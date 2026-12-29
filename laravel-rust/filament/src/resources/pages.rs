@@ -1,7 +1,9 @@
 //! Pages registered under a resource slug.
 
+mod list_tab;
+
 use std::any::Any;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, Weak};
 
 use laravel::auth::{Access, Authenticatable};
@@ -13,15 +15,36 @@ use url::form_urlencoded;
 
 use super::{Resource, request_extension_access, request_user_access, valid_segment};
 pub use crate::Page;
-use crate::page::{AuthorizePage, ResourcePage};
+#[cfg(feature = "agents")]
+use crate::agents::{Agent, Registration, ResolveSource};
+use crate::forms::Form;
+use crate::page::{AuthorizePage, PageTitle, ResourcePage};
 use crate::panel::Settings;
 use crate::panel::tenancy::{Verified, segment};
+use crate::props::Prop;
+use crate::tables::{ResolveAccess, Table};
 use crate::{Context, Schema};
+pub use list_tab::ListTab;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub(crate) enum Kind {
-    List,
+    List(ListTabs),
+    Create,
     Custom,
+}
+
+#[derive(Clone, Debug, Default)]
+pub(crate) struct ListTabs {
+    pub(crate) items: Arc<[(String, ListTab)]>,
+    default: Option<String>,
+}
+
+impl ListTabs {
+    pub(crate) fn default_key(&self) -> Option<&str> {
+        self.default
+            .as_deref()
+            .or_else(|| self.items.first().map(|(key, _)| key.as_str()))
+    }
 }
 
 /// A resource page displaying the default resource table.
@@ -33,7 +56,21 @@ impl ListRecords {
     #[must_use]
     pub fn route(path: impl Into<String>) -> Page {
         let mut page = Page::new(path);
-        page.route_kind = Some(Kind::List);
+        page.route_kind = Some(Kind::List(ListTabs::default()));
+        page
+    }
+}
+
+/// A resource page displaying the registered create action's form.
+#[derive(Debug)]
+pub struct CreateRecord;
+
+impl CreateRecord {
+    /// Sets the path relative to the resource slug.
+    #[must_use]
+    pub fn route(path: impl Into<String>) -> Page {
+        let mut page = Page::new(path);
+        page.route_kind = Some(Kind::Create);
         page
     }
 }
@@ -46,21 +83,124 @@ impl Page {
         page.route_kind = Some(Kind::Custom);
         page
     }
+
+    /// Replaces the tabs above the resource table on a [`ListRecords`] page.
+    ///
+    /// # Panics
+    /// Panics on another kind of page or for blank or duplicate keys.
+    #[must_use]
+    pub fn tabs(mut self, tabs: impl IntoIterator<Item = (impl Into<String>, ListTab)>) -> Self {
+        let mut keys = BTreeSet::new();
+        self.list_tabs().items = tabs
+            .into_iter()
+            .map(|(key, tab)| {
+                let key = key.into();
+                assert!(
+                    !key.trim().is_empty() && keys.insert(key.clone()),
+                    "invalid or duplicate tab key [{key}]"
+                );
+                (key, tab)
+            })
+            .collect();
+        self
+    }
+
+    /// Selects a tab instead of the first one when the URL omits `tab`.
+    ///
+    /// # Panics
+    /// Panics on another kind of page or at registration if the key isn't a tab.
+    #[must_use]
+    pub fn default_active_tab(mut self, key: impl Into<String>) -> Self {
+        self.list_tabs().default = Some(key.into());
+        self
+    }
+
+    /// Restores the first tab as the default.
+    ///
+    /// # Panics
+    /// Panics on another kind of page.
+    #[must_use]
+    pub fn without_default_active_tab(mut self) -> Self {
+        self.list_tabs().default = None;
+        self
+    }
+
+    fn list_tabs(&mut self) -> &mut ListTabs {
+        let Some(Kind::List(settings)) = &mut self.route_kind else {
+            panic!("tabs require a list page");
+        };
+        settings
+    }
+
+    /// Builds the resource table with this list page's tabs for custom content.
+    ///
+    /// # Panics
+    /// Panics on another kind of page, for an unknown default tab or for an unavailable list.
+    #[must_use]
+    pub fn get_table<M: Model + Serialize, A: Authenticatable>(
+        &self,
+        resource: &Resource<M, A>,
+    ) -> Table<A> {
+        self.list_table(resource, request_user_access::<A>)
+    }
+
+    /// Like [`get_table()`](Self::get_table), for pages registered with `pages_from_extension()`.
+    ///
+    /// # Panics
+    /// Panics under the same conditions as [`get_table()`](Self::get_table).
+    #[must_use]
+    pub fn get_table_from_extension<M: Model + Serialize, A: Send + Sync + 'static>(
+        &self,
+        resource: &Resource<M, A>,
+    ) -> Table<A> {
+        self.list_table(resource, request_extension_access::<A>)
+    }
+
+    fn list_table<M: Model + Serialize, A: Send + Sync + 'static>(
+        &self,
+        resource: &Resource<M, A>,
+        access: ResolveAccess<A>,
+    ) -> Table<A> {
+        let Some(Kind::List(tabs)) = &self.route_kind else {
+            panic!("a list table requires a list page");
+        };
+        let Some(default) = tabs.default_key() else {
+            return resource.table_for(None, access);
+        };
+        let (_, tab) = tabs
+            .items
+            .iter()
+            .find(|(key, _)| key == default)
+            .expect("the default tab must be one of the list page tabs");
+        for (_, tab) in tabs.items.iter() {
+            resource
+                .list_layers(tab.list.as_deref())
+                .expect("invalid list for tab");
+        }
+        resource
+            .table_for(tab.list.as_deref(), access)
+            .list_tabs::<M>(resource.slug.clone(), tabs.clone(), access)
+    }
 }
 
 // The panel owns its resources. Keep only a weak reference back to each live panel.
 pub(crate) type Panels = Arc<Mutex<BTreeMap<String, (Weak<Settings>, String)>>>;
-type ListTable<M, A> = fn(&Resource<M, A>) -> Schema;
+type ListTable<M, A> = fn(&Resource<M, A>, &Page) -> Schema;
+type CreateForm<M, A> = fn(&Resource<M, A>) -> Schema;
 
 pub(super) struct Pages<M: Model, A> {
     pub(super) panels: Panels,
     routes: Vec<(String, Page)>,
     authorize: Option<AuthorizePage>,
+    #[cfg(feature = "agents")]
+    agent_source: Option<ResolveSource>,
     table: Option<ListTable<M, A>>,
+    create_form: Option<CreateForm<M, A>>,
     label: String,
     plural: Option<String>,
     title_case: bool,
-    navigation: Page,
+    defaults: Page,
+    protects_editors: bool,
 }
 
 impl<M: Model, A> Pages<M, A> {
@@ -69,11 +209,15 @@ impl<M: Model, A> Pages<M, A> {
             panels: Panels::default(),
             routes: Vec::new(),
             authorize: None,
+            #[cfg(feature = "agents")]
+            agent_source: None,
             table: None,
+            create_form: None,
             label: M::META.name.kebab().replace('-', " "),
             plural: None,
             title_case: true,
-            navigation: Page::new(""),
+            defaults: Page::new(""),
+            protects_editors: false,
         }
     }
 }
@@ -90,9 +234,11 @@ impl<M: Model, A: 'static> Resource<M, A> {
         A: Authenticatable,
     {
         self.table_access = Some(request_user_access::<A>);
+        self.pages.create_form =
+            Some(|resource| Schema::new([resource.get_form_content_component()]));
         self.with_pages(
             pages,
-            |context, slug| {
+            |context, slug, creating| {
                 Box::pin(async move {
                     let Some(user) = context.request().user::<A>().await? else {
                         return Ok(Access::deny_with_status(401));
@@ -100,18 +246,33 @@ impl<M: Model, A: 'static> Resource<M, A> {
                     context
                         .panel
                         .resource::<M, A>(slug)?
-                        .view_any_authorization_response(&user)
+                        .page_access(&user, creating)
                         .await
                 })
             },
-            |resource| Schema::new([resource.get_table()]),
+            |resource, page| Schema::new([page.get_table(resource)]),
         )
+    }
+
+    /// Builds the registered create form for a custom create page layout.
+    ///
+    /// # Panics
+    /// Panics if the resource has no registered create action.
+    #[must_use]
+    pub fn get_form_content_component(&self) -> Form
+    where
+        M: Serialize,
+        A: Authenticatable,
+    {
+        self.action("create")
+            .expect("register CreateAction::new() on the resource to use a create page")
+            .into_create_page_form::<M, A>(self.page_url("index"))
     }
 
     /// Like [`pages()`](Self::pages), using verified access added by middleware.
     ///
     /// # Panics
-    /// Panics for blank or duplicate names or invalid paths.
+    /// Panics for blank or duplicate names, invalid paths or create pages.
     #[must_use]
     pub fn pages_from_extension(
         mut self,
@@ -122,9 +283,10 @@ impl<M: Model, A: 'static> Resource<M, A> {
         A: Send + Sync,
     {
         self.table_access = Some(request_extension_access::<A>);
+        self.pages.create_form = None;
         self.with_pages(
             pages,
-            |context, slug| {
+            |context, slug, creating| {
                 Box::pin(async move {
                     let Some(access) = context.request().extension::<A>() else {
                         return Ok(Access::deny_with_status(403));
@@ -132,12 +294,34 @@ impl<M: Model, A: 'static> Resource<M, A> {
                     context
                         .panel
                         .resource::<M, A>(slug)?
-                        .view_any_authorization_response(access)
+                        .page_access(access, creating)
                         .await
                 })
             },
-            |resource| Schema::new([resource.get_table_from_extension()]),
+            |resource, page| Schema::new([page.get_table_from_extension(resource)]),
         )
+    }
+
+    async fn page_access(&self, user: &A, creating: bool) -> laravel::Result<Access> {
+        let access = self.view_any_authorization_response(user).await?;
+        if creating && access.allowed() {
+            return self.create_authorization_response(user).await;
+        }
+        Ok(access)
+    }
+
+    fn page_url(&self, page: &'static str) -> Prop<String> {
+        let identity = Arc::clone(&self.identity);
+        Prop::from(move |context: Context| {
+            let resource = context.resource_by_identity::<M, A>(&identity);
+            async move {
+                let resource = resource?;
+                if !resource.has_page(page) {
+                    return Ok(String::new());
+                }
+                resource.url().context(&context).page(page).build()
+            }
+        })
     }
 
     fn with_pages(
@@ -145,12 +329,24 @@ impl<M: Model, A: 'static> Resource<M, A> {
         pages: impl IntoIterator<Item = (impl Into<String>, Page)>,
         authorize: AuthorizePage,
         table: ListTable<M, A>,
-    ) -> Self {
+    ) -> Self
+    where
+        M: Serialize,
+        A: Send + Sync,
+    {
         self.pages.authorize = Some(authorize);
+        #[cfg(feature = "agents")]
+        {
+            self.pages.agent_source = Some(Self::agent_source);
+        }
         self.pages.table = Some(table);
         self.pages.routes.clear();
         for (name, page) in pages {
             let name = name.into();
+            assert!(
+                !matches!(page.route_kind, Some(Kind::Create)) || self.pages.create_form.is_some(),
+                "register create pages with pages() and an authenticated user"
+            );
             assert!(
                 valid_segment(&name) && !self.has_page(&name),
                 "invalid or duplicate resource page name [{name}]"
@@ -214,49 +410,127 @@ impl<M: Model, A: 'static> Resource<M, A> {
         self
     }
 
+    /// Sets the default agent for this resource's pages.
+    #[cfg(feature = "agents")]
+    #[must_use]
+    pub fn agent(mut self, agent: Agent<impl laravel::ai::Agent<Output = String> + Clone>) -> Self {
+        self.pages.defaults.agent = Registration::Resource(agent.register());
+        self
+    }
+
+    /// Disables the panel agent unless a page overrides the setting.
+    #[cfg(feature = "agents")]
+    #[must_use]
+    pub fn without_agent(mut self) -> Self {
+        self.pages.defaults = self.pages.defaults.without_agent();
+        self
+    }
+
+    /// Restores the panel's default agent.
+    #[cfg(feature = "agents")]
+    #[must_use]
+    pub fn inherit_agent(mut self) -> Self {
+        self.pages.defaults = self.pages.defaults.inherit_agent();
+        self
+    }
+
+    /// Turns error notifications on or off unless a page overrides the setting.
+    #[must_use]
+    pub fn error_notifications(mut self, condition: bool) -> Self {
+        self.pages.defaults = self.pages.defaults.error_notifications(condition);
+        self
+    }
+
+    /// Sets the fallback notification for failed requests on this resource's pages.
+    #[must_use]
+    pub fn register_error_notification(
+        mut self,
+        title: impl Into<String>,
+        body: impl Into<String>,
+    ) -> Self {
+        self.pages.defaults = self.pages.defaults.register_error_notification(title, body);
+        self
+    }
+
+    /// Sets the notification for this HTTP status unless a page overrides it.
+    #[must_use]
+    pub fn register_error_notification_for(
+        mut self,
+        status_code: u16,
+        title: impl Into<String>,
+        body: impl Into<String>,
+    ) -> Self {
+        self.pages.defaults =
+            self.pages
+                .defaults
+                .register_error_notification_for(status_code, title, body);
+        self
+    }
+
+    /// Shows nothing for this status on the resource's pages.
+    #[must_use]
+    pub fn hidden_error_notification(mut self, status_code: u16) -> Self {
+        self.pages.defaults = self.pages.defaults.hidden_error_notification(status_code);
+        self
+    }
+
+    /// Leaves this status to the browser's own error handling.
+    #[must_use]
+    pub fn disabled_error_notification(mut self, status_code: u16) -> Self {
+        self.pages.defaults = self.pages.defaults.disabled_error_notification(status_code);
+        self
+    }
+
+    /// Checks eligible forms on this resource's pages for concurrent edits by default.
+    #[must_use]
+    pub fn protect_against_conflicts(mut self, condition: bool) -> Self {
+        self.pages.protects_editors = condition;
+        self
+    }
+
     /// Sets the index page's navigation label independently of its title.
     #[must_use]
     pub fn navigation_label(mut self, label: impl Into<String>) -> Self {
-        self.pages.navigation = self.pages.navigation.navigation_label(label);
+        self.pages.defaults = self.pages.defaults.navigation_label(label);
         self
     }
 
     /// Sets the icon beside the resource in navigation.
     #[must_use]
     pub fn navigation_icon(mut self, icon: impl Into<String>) -> Self {
-        self.pages.navigation = self.pages.navigation.navigation_icon(icon);
+        self.pages.defaults = self.pages.defaults.navigation_icon(icon);
         self
     }
 
     /// Sets the navigation icon while any resource page is open.
     #[must_use]
     pub fn active_navigation_icon(mut self, icon: impl Into<String>) -> Self {
-        self.pages.navigation = self.pages.navigation.active_navigation_icon(icon);
+        self.pages.defaults = self.pages.defaults.active_navigation_icon(icon);
         self
     }
 
     /// Groups the index page with other navigation items.
     #[must_use]
     pub fn navigation_group(mut self, group: impl Into<String>) -> Self {
-        self.pages.navigation = self.pages.navigation.navigation_group(group);
+        self.pages.defaults = self.pages.defaults.navigation_group(group);
         self
     }
 
     /// Sets the resource's navigation position, lowest first.
     #[must_use]
     pub fn navigation_sort(mut self, sort: i32) -> Self {
-        self.pages.navigation = self.pages.navigation.navigation_sort(sort);
+        self.pages.defaults = self.pages.defaults.navigation_sort(sort);
         self
     }
 
     /// Whether to link to the resource's index page in navigation.
     #[must_use]
     pub fn register_navigation(mut self, condition: bool) -> Self {
-        self.pages.navigation = self.pages.navigation.register_navigation(condition);
+        self.pages.defaults = self.pages.defaults.register_navigation(condition);
         self
     }
 
-    pub(super) fn plural_label(&self) -> String {
+    pub(crate) fn plural_label(&self) -> String {
         self.pages
             .plural
             .clone()
@@ -280,24 +554,52 @@ impl<M: Model, A: 'static> Resource<M, A> {
                 .collect::<Vec<_>>()
                 .join(" ");
         }
-        let defaults = self.pages.navigation.clone().title(&label);
+        let defaults = self.pages.defaults.clone().title(&label);
+        let create = self
+            .pages
+            .routes
+            .iter()
+            .any(|(name, page)| name == "create" && matches!(page.route_kind, Some(Kind::Create)))
+            .then(|| self.page_url("create"));
         self.pages
             .routes
             .iter()
             .map(|(name, page)| {
+                let kind = page.route_kind.as_ref().expect("resource page");
                 let mut page = page.clone();
-                let title = if matches!(page.route_kind, Some(Kind::List)) {
-                    if !page.has_content {
-                        page = page.content(self.pages.table.expect("list table")(self));
+                let title = match kind {
+                    Kind::List(_) => {
+                        if !page.has_content {
+                            let schema = self.pages.table.expect("list table")(self, &page);
+                            page = page.content(schema);
+                        }
+                        if let Some(url) = &create {
+                            for action in &mut page.header_actions {
+                                action.link_to_create_page(&self.identity, url);
+                            }
+                        }
+                        PageTitle::Fixed(label.clone())
                     }
-                    label.clone()
-                } else {
-                    name.headline()
+                    Kind::Create => {
+                        if !page.has_content {
+                            let form = self.pages.create_form.expect("create form");
+                            page = page.content(form(self));
+                        }
+                        PageTitle::Translated(
+                            "filament-panels::resources/pages/create-record.title",
+                            vec![("label", self.title_case_label())],
+                        )
+                    }
+                    Kind::Custom => PageTitle::Fixed(name.headline()),
                 };
                 let resource = ResourcePage {
                     slug: self.slug.clone(),
                     name: name.clone(),
+                    creating: matches!(kind, Kind::Create),
+                    protects_editors: self.pages.protects_editors,
                     authorize: self.pages.authorize.expect("page access"),
+                    #[cfg(feature = "agents")]
+                    agent_source: self.pages.agent_source.expect("page agent source"),
                 };
                 page.on_resource(resource, &defaults, title).prepare()
             })

@@ -76,11 +76,11 @@ func (p *Panel) check(filesystems config.Filesystems, screens []authScreen) (map
 			return nil, err
 		}
 		list(actionProblems...)
-		for _, screen := range screens {
-			pages = append(pages, screen.page)
-			if screen.name == "profile" && p.HasTenantProfile() && p.tenancy.domain == "" && p.tenancy.profile.page.slug == screen.page.slug {
-				slugs[screen.page.slug]--
-			}
+	}
+	for _, screen := range screens {
+		pages = append(pages, screen.page)
+		if screen.name == "profile" && p.HasTenantProfile() && p.tenancy.domain == "" && p.tenancy.profile.page.slug == screen.page.slug {
+			slugs[screen.page.slug]--
 		}
 	}
 	for _, screen := range []*tenantScreen{p.tenancy.registration, p.tenancy.profile} {
@@ -105,7 +105,7 @@ func (p *Panel) check(filesystems config.Filesystems, screens []authScreen) (map
 		if page.resourcePage && page.resource == nil {
 			list(pageAt.problem("register resource pages on their resource"))
 		}
-		resolved, err := resolveTree(page.pageSchema(), nil, resolveMode{page: true})
+		resolved, err := resolveTree(page.pageSchema(), nil, resolveMode{page: true, protectsEditors: page.protectsEditors})
 		if err != nil {
 			return nil, err
 		}
@@ -157,7 +157,7 @@ func (t *tree) check(pageAt location, isPage bool) ([]error, error) {
 		for _, name := range slices.Sorted(maps.Keys(entry.surfaces)) {
 			modal := entry.surfaces[name]
 			schema, _ := modal.schema.Value()
-			surface, err := modal.resolve(schema, nil, resolveMode{})
+			surface, err := modal.resolve(schema, nil, resolveMode{protectsEditors: t.protectsEditors})
 			if err != nil {
 				return nil, err
 			}

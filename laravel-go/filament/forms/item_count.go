@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
 )
 
@@ -54,7 +55,7 @@ func (c itemCount) error(ctx *filament.Context, field filament.ResolvedField, co
 	}
 
 	if minimum > 0 && count < minimum {
-		message := field.ValidationMessage("min", "The :attribute field must have at least :min items.")
+		message := field.ValidationMessage("min", localization.Get(ctx, "The :attribute field must have at least :min items."))
 
 		return strings.ReplaceAll(message, ":min", strconv.Itoa(minimum)), nil
 	}
@@ -65,7 +66,7 @@ func (c itemCount) error(ctx *filament.Context, field filament.ResolvedField, co
 	}
 
 	if maximum > 0 && count > maximum {
-		message := field.ValidationMessage("max", "The :attribute field must not have more than :max items.")
+		message := field.ValidationMessage("max", localization.Get(ctx, "The :attribute field must not have more than :max items."))
 
 		return strings.ReplaceAll(message, ":max", strconv.Itoa(maximum)), nil
 	}

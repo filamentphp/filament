@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use laravel::validation::Rule;
+use laravel_core::lang;
 use serde_json::{Map, Value, json};
 
 use super::file_upload::Storage;
@@ -146,6 +147,13 @@ pub trait Field: fmt::Debug + Send + Sync + 'static {
     #[doc(hidden)]
     fn can_preserve_value<'a>(&'a self, _: &'a Context) -> BoxFuture<'a, bool> {
         Box::pin(async { Ok(true) })
+    }
+
+    /// Whether the draft accepts text suggestions, or `None` if it cannot be shared.
+    #[cfg(feature = "agents")]
+    #[doc(hidden)]
+    fn agent_draft<'a>(&'a self, context: &'a Context) -> BoxFuture<'a, Option<bool>> {
+        Box::pin(async move { Ok(self.can_preserve_value(context).await?.then_some(false)) })
     }
 
     /// Whether the browser can reuse this field's rendering across collection items.
@@ -1078,6 +1086,11 @@ impl FieldBase {
 
     #[cfg(feature = "database")]
     pub(crate) async fn read_attribute(&self, context: &Context) -> laravel::Result<Option<Value>> {
+        if let Some(attribute) = &self.attribute
+            && !context.allows_form_column(attribute.name())
+        {
+            return Ok(None);
+        }
         if let Some(association) = &self.association {
             return association.read(context).await;
         }
@@ -1240,11 +1253,22 @@ impl ResolvedField {
     /// blank. `:attribute` in the message becomes [`ResolvedField::validation_label`].
     #[must_use]
     pub fn validation_message(&self, rule: &str, default: &str) -> String {
+        self.validation_message_with(rule, default, Vec::new())
+    }
+
+    pub(super) fn validation_message_with(
+        &self,
+        rule: &str,
+        default: &str,
+        mut replacements: Vec<(&str, String)>,
+    ) -> String {
+        let label = self.validation_label();
+        replacements.push(("attribute", lang::translate(&label).into_owned()));
         self.validation_messages
             .get(rule)
-            .map(|message| message.replace(":attribute", &self.validation_label()))
+            .map(|message| lang::replace(message, &replacements))
             .filter(|message| !message.trim().is_empty())
-            .unwrap_or_else(|| default.replace(":attribute", &self.validation_label()))
+            .unwrap_or_else(|| crate::localization::replace(default, &replacements))
     }
 }
 

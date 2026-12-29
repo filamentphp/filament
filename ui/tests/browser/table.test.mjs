@@ -70,6 +70,1135 @@ const table = {
     ],
 }
 
+test('a grouped row action refreshes the displayed selection without applying a filter draft', async (context) => {
+    const key = 'projects.recordActions-303037.more.archive'
+    const row = {
+        ...record('007', 'Elm', 'open'),
+        recordAction: key,
+        recordActions: [
+            {
+                type: 'action-group',
+                props: { label: 'More' },
+                schema: [
+                    {
+                        type: 'button',
+                        key,
+                        props: {
+                            label: 'Archive',
+                            action: { method: 'action', writing: true },
+                        },
+                    },
+                ],
+            },
+        ],
+    }
+    const selection = {
+        tab: 'active',
+        filters: { status: 'open' },
+        search: 'Elm',
+        columnSearches: { status: 'op' },
+        sort: 'name',
+        direction: 'desc',
+        page: 2,
+        perPage: 1,
+    }
+    const { tab, ...settings } = selection
+    const props = {
+        ...table.props,
+        ...settings,
+        searchable: true,
+        columns: [
+            table.props.columns[0],
+            { ...table.props.columns[1], individuallySearchable: true },
+        ],
+        activeTab: tab,
+        tabs: [
+            { key: 'all', label: 'All' },
+            { key: 'active', label: 'Active', hasBadge: true },
+        ],
+        filters: table.props.filters,
+        appliedFilters: selection.filters,
+        hasRecordUrl: false,
+        recordActionsPosition: 'before_columns',
+        recordSelection: {
+            token: 'other-page',
+            count: 1,
+            all: false,
+            excluded: 0,
+        },
+        records: [row],
+    }
+    const schema = [
+        {
+            type: 'slot',
+            props: { slot: 'toolbarActions' },
+            schema: [
+                {
+                    type: 'button',
+                    key: 'projects.toolbarActions.close',
+                    props: {
+                        label: 'Close selected',
+                        bulk: true,
+                        action: { method: 'action', writing: true },
+                    },
+                },
+            ],
+        },
+    ]
+    const calls = []
+    const page = await schemaPage(
+        context,
+        [{ ...table, props, schema }],
+        (request) => {
+            if (request.method === 'getTabBadges')
+                return { result: { active: calls.length ? '2' : '3' } }
+            calls.push(request)
+            if (request.method === 'action')
+                return {
+                    result: null,
+                    outcome: 'partialSuccess',
+                    message: 'Archived without email.',
+                }
+            return {
+                result: { ...props, records: [record('42', 'Maple', 'open')] },
+            }
+        },
+    )
+    await expect(page.getByRole('columnheader').nth(1)).toHaveAccessibleName(
+        'Actions',
+    )
+    await expect(
+        page.getByRole('checkbox', { name: 'Select record 007' }),
+    ).not.toBeChecked()
+    const active = page.getByRole('button', { name: /^Active/ })
+    await expect(active).toContainText('3')
+    const group = page.getByRole('button', { name: 'More for Elm (007)' })
+    await group.press('Enter')
+    await expect(
+        page.getByRole('menuitem', { name: 'Archive for Elm (007)' }),
+    ).toBeVisible()
+    await page.keyboard.press('Escape')
+    const filters = page.getByRole('button', { name: 'Filters', exact: true })
+    await filters.click()
+    const name = page.getByLabel('Project name')
+    await name.fill('Unfinished')
+    await page.keyboard.press('Escape')
+    await page
+        .getByRole('button', { name: 'Archive: Elm (007)' })
+        .press('Enter')
+    await expect(page.getByText('Maple')).toBeVisible()
+    await expect(
+        page.getByText('Archived without email.').first(),
+    ).toBeVisible()
+    expect(calls).toMatchObject([
+        {
+            component: key,
+            method: 'action',
+            table: { ...selection, component: 'projects', key: '007' },
+        },
+        {
+            component: 'projects',
+            method: 'getRecords',
+            arguments: { ...selection, selection: 'other-page' },
+        },
+    ])
+    expect(calls[0].table).not.toHaveProperty('selection')
+    await expect(active).toContainText('2')
+    await expect(
+        page.getByRole('columnheader', { name: 'Actions' }),
+    ).toHaveCount(0)
+    await filters.click()
+    await expect(name).toHaveValue('Unfinished')
+})
+
+test('row activation follows the available action in forms and read-only embeds', async (context) => {
+    const key = 'projects.recordActions-37.edit'
+    const projects = {
+        ...table,
+        props: {
+            ...table.props,
+            hasRecordUrl: false,
+            records: [
+                {
+                    ...record('7', 'Oak', 'open'),
+                    recordAction: key,
+                    recordActions: [
+                        {
+                            type: 'button',
+                            key,
+                            hiddenWhen: {
+                                eq: [{ state: 'name' }, { value: 'hide' }],
+                            },
+                            expressions: {
+                                disabled: {
+                                    eq: [{ state: 'name' }, { value: 'lock' }],
+                                },
+                            },
+                            props: {
+                                label: 'Edit',
+                                hiddenTrigger: true,
+                                action: { method: 'action', writing: true },
+                            },
+                        },
+                    ],
+                },
+            ],
+        },
+    }
+    const page = await schemaPage(context, [
+        {
+            type: 'embedded',
+            key: 'preview',
+            props: { nodes: [projects], url: '/_schemas/resources/projects' },
+        },
+        {
+            type: 'form',
+            key: 'settings',
+            props: { state: { name: 'lock' }, submitActionLabel: null },
+            schema: [
+                {
+                    type: 'text-input',
+                    props: { name: 'name', label: 'Team name', type: 'text' },
+                },
+                projects,
+            ],
+        },
+    ])
+    const open = page.getByRole('button', { name: 'Edit: Oak (7)' })
+    await expect(page.getByRole('table')).toHaveCount(2)
+    await expect(open).toHaveCount(0)
+    const name = page.getByLabel('Team name')
+    await name.fill('show')
+    await expect(open).toHaveCount(1)
+    await name.fill('hide')
+    await expect(open).toHaveCount(0)
+    await name.fill('show')
+    await expect(open).toBeEnabled()
+})
+
+test('a confirmed row action receipt refreshes the table without repeating the write', async (context) => {
+    const key = 'projects.recordActions-37.archive'
+    const row = {
+        ...record('7', 'Oak', 'open'),
+        recordActions: [
+            {
+                type: 'button',
+                key,
+                props: {
+                    label: 'Archive',
+                    retryable: true,
+                    action: { method: 'action', writing: true },
+                },
+            },
+        ],
+    }
+    const calls = []
+    const page = await schemaPage(
+        context,
+        [{ ...table, props: { ...table.props, records: [row] } }],
+        (request) => {
+            calls.push(request.method)
+            if (request.method === 'action')
+                return { result: null, outcome: 'unknown' }
+            if (request.method === 'actionResult')
+                return {
+                    result: {
+                        id: request.arguments.requestId,
+                        outcome: 'success',
+                    },
+                }
+            return {
+                result: {
+                    ...table.props,
+                    records: [record('9', 'Maple', 'open')],
+                },
+            }
+        },
+    )
+    await page.getByRole('button', { name: 'Archive for Oak (7)' }).click()
+    await expect(page.getByText('Maple')).toBeVisible()
+    expect(calls).toEqual(['action', 'actionResult', 'getRecords'])
+})
+
+test('a failed sort during search still refreshes a completed row action', async (context) => {
+    const row = {
+        ...record('7', 'Oak', 'open'),
+        recordActions: [
+            {
+                type: 'button',
+                key: 'overview.projects.recordActions-37.archive',
+                props: {
+                    label: 'Archive',
+                    action: { method: 'action', writing: true },
+                },
+            },
+        ],
+    }
+    const props = {
+        ...table.props,
+        searchable: true,
+        search: 'a',
+        records: [row],
+    }
+    const section = {
+        type: 'section',
+        key: 'overview',
+        props: { heading: 'Overview' },
+        schema: [{ ...table, key: 'overview.projects', props }],
+    }
+    const poll = Promise.withResolvers()
+    const archive = Promise.withResolvers()
+    const search = Promise.withResolvers()
+    let searching = false
+    const page = await schemaPage(
+        context,
+        [{ ...section, pollingInterval: 300 }],
+        async (request) => {
+            if (request.method === 'filament:refresh') {
+                await poll.promise
+                return { result: section }
+            }
+            if (request.method === 'action') {
+                await archive.promise
+                return {
+                    result: null,
+                    outcome: 'partialSuccess',
+                    message: 'Archived without email.',
+                }
+            }
+            if (request.arguments.sort) return { result: null }
+            if (request.arguments.search === 'Oak') {
+                if (searching) archive.resolve()
+                else poll.resolve()
+                searching = true
+                await search.promise
+                return { result: { ...props, search: 'Oak' } }
+            }
+            return {
+                result: {
+                    ...props,
+                    search: request.arguments.search,
+                    records: [record('9', 'Maple', 'open')],
+                },
+            }
+        },
+    )
+    await page.getByRole('button', { name: 'Archive for Oak (7)' }).click()
+    const input = page.getByRole('searchbox')
+    await input.fill('Oak')
+    await input.press('Enter')
+    await expect(
+        page.getByText('Archived without email.').first(),
+    ).toBeVisible()
+    await page.getByRole('button', { name: 'Name', exact: true }).click()
+    await expect(
+        page.getByText('Could not load records. Try again.').first(),
+    ).toBeVisible()
+    search.resolve()
+    await expect(page.getByText('Maple')).toBeVisible()
+    await expect(page.getByText('Search: a', { exact: true })).toBeVisible()
+})
+
+test('a row action sends pending form edits and applies the returned sibling field and table together', async (context) => {
+    const key = 'settings.projects.recordActions-37.select'
+    const schema = [
+        {
+            type: 'text-input',
+            key: 'settings.name',
+            props: { name: 'name', label: 'Team name', type: 'text' },
+        },
+        {
+            ...table,
+            key: 'settings.projects',
+            props: {
+                ...table.props,
+                activeTab: 'available',
+                tabs: [
+                    { key: 'available', label: 'Available', hasBadge: true },
+                ],
+                hasRecordUrl: false,
+                records: [
+                    {
+                        ...record('7', 'Oak', 'open'),
+                        recordActions: [
+                            {
+                                type: 'button',
+                                key,
+                                props: {
+                                    label: 'Select',
+                                    action: { method: 'action', writing: true },
+                                },
+                            },
+                        ],
+                    },
+                ],
+            },
+        },
+    ]
+    const calls = []
+    const page = await schemaPage(
+        context,
+        [
+            {
+                type: 'form',
+                key: 'settings',
+                props: {
+                    state: { name: 'Team' },
+                    editBaseline: 'original',
+                    submitActionLabel: null,
+                },
+                schema,
+            },
+        ],
+        (request) => {
+            if (request.method === 'getTabBadges')
+                return { result: { available: calls.length ? '1' : '2' } }
+            calls.push(request)
+            const updated = structuredClone(schema)
+            updated[1].props.records = [record('8', 'Elm', 'open')]
+            return { result: null, state: { name: 'Chosen' }, schema: updated }
+        },
+    )
+    const available = page.getByRole('button', { name: /^Available/ })
+    await expect(available).toContainText('2')
+    const name = page.getByLabel('Team name')
+    await name.fill('Draft')
+    await page.getByRole('button', { name: 'Select for Oak (7)' }).click()
+    await expect(name).toHaveValue('Chosen')
+    await expect(page.getByText('Elm')).toBeVisible()
+    await expect(available).toContainText('1')
+    expect(calls).toMatchObject([
+        {
+            form: 'settings',
+            component: key,
+            method: 'action',
+            table: {
+                component: 'settings.projects',
+                key: '7',
+                tab: 'available',
+            },
+            state: { name: 'Draft' },
+            updated: ['name'],
+            old: { name: 'Team' },
+            editBaseline: 'original',
+        },
+    ])
+})
+
+test('only the focused row handles a shared shortcut and reports lost access without reloading', async (context) => {
+    const records = ['p1', 'p2'].map((key) => ({
+        ...record(key, 'Oak', 'open'),
+        recordAction: `projects.${key}.close`,
+        recordActions: [
+            {
+                type: 'button',
+                key: `projects.${key}.close`,
+                props: {
+                    label: 'Close',
+                    keyBindings: ['ctrl+shift+p'],
+                    action: { method: 'action', writing: true },
+                },
+            },
+        ],
+    }))
+    const page = await schemaPage(
+        context,
+        [{ ...table, props: { ...table.props, records, hasRecordUrl: false } }],
+        undefined,
+        (page) =>
+            page.addInitScript(() => {
+                window.exampleLocalization = {
+                    locale: 'ar',
+                    direction: 'rtl',
+                    translations: {
+                        'filament-tables::table.record_actions.label':
+                            'الإجراءات',
+                        'filament-tables::table.record_actions.for_title':
+                            'للسجل :title (:key)',
+                        'filament-tables::table.record_actions.unavailable':
+                            'السجل غير متاح',
+                    },
+                }
+            }),
+    )
+    const calls = []
+    await page.route('http://filament.test/', (route) => {
+        calls.push(route.request().postDataJSON())
+        return route.fulfill({ status: 404, json: {} })
+    })
+    await checkAccessibility(page)
+    await expect(
+        page.getByRole('columnheader', { name: 'الإجراءات' }),
+    ).toHaveCount(1)
+    await expect(
+        page.getByRole('button', { name: 'Close للسجل Oak (p2)' }),
+    ).toBeVisible()
+    await page.getByRole('button', { name: 'Close: Oak (p2)' }).focus()
+    await page.keyboard.press('Control+Shift+p')
+    await expect(page.getByText('السجل غير متاح').first()).toBeVisible()
+    expect(calls.map(({ component }) => component)).toEqual([
+        'projects.p2.close',
+    ])
+})
+
+const approved = { name: 'approved', label: 'Approved', sortable: false }
+const reportColumns = [table.props.columns[0], approved]
+
+function report(key, name, state = false, disabled = false) {
+    return {
+        key,
+        cells: [
+            { type: 'text-column', props: { state: name } },
+            { type: 'checkbox-column', props: { state, disabled } },
+        ],
+    }
+}
+
+test('an editable cell saves independently, restores rejected input and refreshes just its row', async (context) => {
+    const requests = []
+    const pending = Promise.withResolvers()
+    const page = await schemaPage(
+        context,
+        [
+            {
+                ...table,
+                props: {
+                    ...table.props,
+                    columns: reportColumns,
+                    columnManager: {
+                        columns: reportColumns.map(({ name, label }) => ({
+                            name,
+                            label,
+                            toggleable: name === 'approved',
+                            visible: true,
+                        })),
+                        reorderable: false,
+                        reordered: false,
+                        deferred: true,
+                        persists: false,
+                    },
+                    records: [
+                        { ...report('r7', 'Travel'), selected: true },
+                        report('r9', 'Supplies', true, true),
+                    ],
+                    recordSelection: {
+                        token: 'snapshot',
+                        count: 1,
+                        all: false,
+                        excluded: 0,
+                    },
+                    page: 2,
+                    perPage: 2,
+                    total: 4,
+                    sort: 'name',
+                    direction: 'desc',
+                    appliedFilters: { name: 's' },
+                },
+            },
+        ],
+        (request) => {
+            requests.push(request)
+            if (requests.length === 1) return pending.promise
+            return {
+                result: {
+                    columns: ['name', 'approved'],
+                    record: report('r7', 'Travel reviewed', true),
+                },
+            }
+        },
+    )
+    const checkbox = page.getByRole('checkbox', {
+        name: 'Approved for Travel (r7)',
+    })
+    await expect(
+        page.getByRole('checkbox', { name: /Supplies/ }),
+    ).toBeDisabled()
+    await checkbox.press('Space')
+    await expect(checkbox).toBeChecked()
+    await expect(checkbox).toHaveAttribute('aria-busy', 'true')
+    const columns = page.getByRole('button', { name: 'Columns', exact: true })
+    await expect(columns).toBeDisabled()
+    await expect(
+        page.getByRole('status').filter({ hasText: 'Saving' }),
+    ).toHaveCount(1)
+    await checkbox.press('Space')
+    pending.resolve({
+        result: null,
+        errors: { approved: ['Receipt missing.'] },
+    })
+    await expect(checkbox).not.toBeChecked()
+    await expect(columns).toBeEnabled()
+    await expect(checkbox).toHaveAttribute('aria-invalid', 'true')
+    await expect(checkbox).toHaveAccessibleDescription(/Receipt missing/)
+    await expect(checkbox).toBeFocused()
+    await checkbox.press('Escape')
+    await expect(page.getByRole('tooltip')).toHaveCount(0)
+    await checkbox.click()
+    await expect(
+        page.getByRole('checkbox', { name: /Travel reviewed/ }),
+    ).toBeChecked()
+    await expect(
+        page.getByRole('status').filter({ hasText: 'Saved' }),
+    ).toHaveCount(1)
+    await expect(page.getByRole('checkbox', { name: /Supplies/ })).toBeChecked()
+    await expect(
+        page.getByRole('row').filter({ hasText: 'Travel reviewed' }),
+    ).toHaveAttribute('data-selected', '')
+    expect(requests).toHaveLength(2)
+    expect(requests[1].arguments).not.toHaveProperty('selection')
+    expect(requests[1]).toMatchObject({
+        component: 'projects',
+        method: 'updateTableColumnState',
+        arguments: {
+            key: 'r7',
+            column: 'approved',
+            columnState: {
+                reordered: false,
+                columns: [
+                    { name: 'name', visible: null },
+                    { name: 'approved', visible: true },
+                ],
+            },
+            input: true,
+            page: 2,
+            perPage: 2,
+            sort: 'name',
+            direction: 'desc',
+            filters: { name: 's' },
+        },
+    })
+    await checkAccessibility(page)
+})
+
+test('an editable first cell leaves the row button alone and stays disabled in a read-only embed', async (context) => {
+    const projects = {
+        ...table,
+        props: {
+            ...table.props,
+            columns: reportColumns.toReversed(),
+            records: [
+                { key: 'r7', cells: report('r7', 'Travel').cells.reverse() },
+            ],
+            filters: [],
+            total: 1,
+            paginationPageOptions: [],
+        },
+    }
+    const methods = []
+    const pending = Promise.withResolvers()
+    const page = await schemaPage(
+        context,
+        [
+            projects,
+            {
+                type: 'embedded',
+                key: 'preview',
+                props: {
+                    nodes: [projects],
+                    url: '/_schemas/resources/projects',
+                },
+            },
+        ],
+        ({ method }) => {
+            methods.push(method)
+            return pending.promise
+        },
+    )
+    const controls = page.getByRole('checkbox', {
+        name: 'Approved for Travel (r7)',
+    })
+    await expect(controls.last()).toBeDisabled()
+    await controls.first().click()
+    await expect(controls.first()).toHaveAttribute('aria-busy', 'true')
+    await expect(
+        page.getByRole('button', { name: 'Open record: (r7)', exact: true }),
+    ).toHaveCount(2)
+    pending.resolve({ result: { record: null } })
+    await expect(controls).toHaveCount(1)
+    await expect(controls).toBeDisabled()
+    await expect(
+        page
+            .getByRole('status')
+            .filter({ hasText: 'Approved for Travel (r7): Saved' }),
+    ).toHaveCount(1)
+    expect(methods).toEqual(['updateTableColumnState'])
+})
+
+test('row activation follows a custom first cell alongside an editable column', async (context) => {
+    const props = {
+        ...table.props,
+        columns: [table.props.columns[1], approved],
+        records: [
+            {
+                key: '7',
+                cells: [
+                    record('7', 'Oak', 'open').cells[1],
+                    report('7', 'Oak').cells[1],
+                ],
+            },
+        ],
+    }
+    const page = await schemaPage(context, [{ ...table, props }])
+    await expect(
+        page.getByRole('button', {
+            name: 'Open record: Open (7)',
+            exact: true,
+        }),
+    ).toBeEnabled()
+    await expect(
+        page.getByRole('checkbox', { name: 'Approved for record 7' }),
+    ).toBeEnabled()
+})
+
+test('editable rows finish saving before the latest requested page loads', async (context) => {
+    const props = {
+        ...table.props,
+        columns: reportColumns,
+        records: [report('r1', 'Travel'), report('r2', 'Supplies')],
+        perPage: 2,
+        total: 6,
+        paginationPageOptions: [2],
+    }
+    const requests = []
+    const travel = Promise.withResolvers()
+    const supplies = Promise.withResolvers()
+    const page = await schemaPage(context, [{ ...table, props }], (request) => {
+        requests.push(request)
+        if (request.method === 'updateTableColumnState')
+            return request.arguments.key === 'r1'
+                ? travel.promise
+                : supplies.promise
+        return {
+            result: {
+                ...props,
+                page: request.arguments.page,
+                records: [report('r5', 'Equipment')],
+            },
+        }
+    })
+    await page.getByRole('checkbox', { name: /Travel/ }).click()
+    await page.getByRole('checkbox', { name: /Supplies/ }).click()
+    await page.getByRole('button', { name: 'Next' }).click()
+    await page.getByRole('navigation').getByText('3', { exact: true }).click()
+    supplies.resolve({
+        result: {
+            columns: ['name', 'approved'],
+            record: report('r2', 'Reviewed', true),
+        },
+    })
+    await expect(page.getByRole('checkbox', { name: /Reviewed/ })).toBeChecked()
+    await expect(
+        page.getByRole('checkbox', { name: /Travel/ }),
+    ).toHaveAttribute('aria-busy', 'true')
+    expect(requests.map(({ method }) => method)).toEqual([
+        'updateTableColumnState',
+        'updateTableColumnState',
+    ])
+    travel.resolve({
+        result: {
+            columns: ['name', 'approved'],
+            record: report('r1', 'Travel', true),
+        },
+    })
+    await expect(page.getByText('Equipment')).toBeVisible()
+    expect(requests.slice(2)).toMatchObject([
+        { method: 'getRecords', arguments: { page: 3 } },
+    ])
+})
+
+test('searches entered during an editable cell save apply together after the write', async (context) => {
+    const props = {
+        ...table.props,
+        columns: [
+            { ...reportColumns[0], individuallySearchable: true },
+            approved,
+        ],
+        records: [report('r1', 'Travel')],
+        searchable: true,
+        searchOnBlur: true,
+        search: 'Trav',
+        columnSearches: { name: 'vel', department: 'Sales' },
+    }
+    const saving = Promise.withResolvers()
+    const requests = []
+    const page = await schemaPage(context, [{ ...table, props }], (request) => {
+        requests.push(request)
+        if (request.method === 'updateTableColumnState') return saving.promise
+        const { search, columnSearches } = request.arguments
+        return {
+            result: {
+                ...props,
+                search,
+                columnSearches,
+                records: [report('r2', 'Equipment')],
+            },
+        }
+    })
+    await page.getByRole('checkbox', { name: /Travel/ }).click()
+    const hidden = page.getByRole('button', {
+        name: 'Remove search: department: Sales',
+    })
+    await expect(hidden).toBeDisabled()
+    const search = page.getByRole('searchbox', { name: 'Search', exact: true })
+    const name = page.getByRole('searchbox', { name: 'Search Name' })
+    await search.fill('Equip')
+    await name.fill('ment')
+    await name.press('Enter')
+    expect(requests).toMatchObject([
+        {
+            method: 'updateTableColumnState',
+            arguments: { search: 'Trav', columnSearches: { name: 'vel' } },
+        },
+    ])
+    saving.resolve({
+        result: {
+            columns: ['name', 'approved'],
+            record: report('r1', 'Travel', true),
+        },
+    })
+    await expect(
+        page.getByRole('button', { name: 'Remove search: Equip' }),
+    ).toBeVisible()
+    await expect(
+        page.getByRole('button', { name: 'Remove search: Name: ment' }),
+    ).toBeVisible()
+    expect(requests.at(-1).arguments).toMatchObject({
+        search: 'Equip',
+        columnSearches: { name: 'ment', department: 'Sales' },
+    })
+    await hidden.click()
+    await expect(hidden).toHaveCount(0)
+    expect(requests.at(-1).arguments.columnSearches).toEqual({ name: 'ment' })
+})
+
+test('an editable row leaving a filtered page refills it and a later edit supersedes the in-flight refresh', async (context) => {
+    const props = {
+        ...table.props,
+        columns: reportColumns,
+        records: [report('r3', 'Travel'), report('r4', 'Supplies')],
+        page: 2,
+        perPage: 2,
+        total: 5,
+        paginationPageOptions: [2],
+        sort: 'name',
+        direction: 'desc',
+        appliedFilters: { status: 'open' },
+    }
+    const refreshed = {
+        ...props,
+        records: [report('r4', 'Supplies'), report('r5', 'Equipment')],
+        total: 4,
+    }
+    const reads = []
+    const stale = Promise.withResolvers()
+    const saving = Promise.withResolvers()
+    const page = await schemaPage(
+        context,
+        [{ ...table, props }],
+        ({ method, arguments: args }) => {
+            if (method === 'updateTableColumnState')
+                return args.key === 'r3'
+                    ? { result: { record: null } }
+                    : saving.promise
+            reads.push(args)
+            if (reads.length === 1) return stale.promise
+            return {
+                result: {
+                    ...refreshed,
+                    records: [
+                        report('r4', 'Supplies', true),
+                        report('r5', 'Equipment'),
+                    ],
+                },
+            }
+        },
+    )
+    await page.getByRole('checkbox', { name: /Travel/ }).click()
+    await expect.poll(() => reads.length).toBe(1)
+    await expect(
+        page.getByRole('row').filter({ hasText: 'Travel' }),
+    ).toHaveCount(0)
+    await expect(
+        page
+            .getByRole('status')
+            .filter({ hasText: 'Approved for Travel (r3): Saved' }),
+    ).toHaveCount(1)
+    const checkbox = page.getByRole('checkbox', { name: /Supplies/ })
+    await checkbox.click()
+    await expect(checkbox).toHaveAttribute('aria-busy', 'true')
+    stale.resolve({ result: refreshed })
+    saving.resolve({
+        result: {
+            columns: ['name', 'approved'],
+            record: report('r4', 'Supplies', true),
+        },
+    })
+    await expect(page.getByText('Equipment')).toBeVisible()
+    await expect(checkbox).toBeChecked()
+    await expect(page.getByText('Showing 3 to 4 of 4 results')).toBeVisible()
+    const selection = {
+        page: 2,
+        perPage: 2,
+        sort: 'name',
+        direction: 'desc',
+        filters: { status: 'open' },
+    }
+    expect(reads).toEqual([selection, selection])
+})
+
+test('editable cells reload changed headings and announce a save when the control disappears', async (context) => {
+    const props = {
+        ...table.props,
+        columns: reportColumns,
+        records: [report('r7', 'Travel')],
+        paginationPageOptions: [],
+    }
+    const columns = [
+        reportColumns[0],
+        { ...approved, name: 'paid', label: 'Paid' },
+    ]
+    const methods = []
+    const page = await schemaPage(
+        context,
+        [{ ...table, props }],
+        ({ method, arguments: args }) => {
+            methods.push(method)
+            const record = report('r7', 'Travel', true)
+            if (method === 'getRecords')
+                return { result: { ...props, columns, records: [record] } }
+            if (args.column === 'paid')
+                record.cells[1] = {
+                    type: 'checkbox-column',
+                    hidden: true,
+                    props: {},
+                }
+            return { result: { columns: ['name', 'paid'], record } }
+        },
+        (page) =>
+            page.addInitScript(() => {
+                window.exampleLocalization = {
+                    locale: 'ar',
+                    direction: 'rtl',
+                    translations: {
+                        'filament-tables::table.record_actions.for_title':
+                            'للسجل :title (:key)',
+                        'filament-tables::table.columns.editable.label':
+                            ':column :record',
+                        'filament-tables::table.columns.editable.saved_for':
+                            'تم حفظ :label',
+                    },
+                }
+            }),
+    )
+    await page.getByRole('checkbox', { name: /Approved للسجل Travel/ }).click()
+    const paid = page.getByRole('checkbox', { name: /Paid للسجل Travel/ })
+    await expect(paid).toBeChecked()
+    await paid.click()
+    await expect(paid).toHaveCount(0)
+    await expect(
+        page
+            .getByRole('status')
+            .filter({ hasText: 'تم حفظ Paid للسجل Travel (r7)' }),
+    ).toHaveCount(1)
+    expect(methods).toEqual([
+        'updateTableColumnState',
+        'getRecords',
+        'updateTableColumnState',
+    ])
+})
+
+test('editable rows with uncertain saves or lost access stay locked until refreshed', async (context) => {
+    const failures = ['network', '500', 'malformed', '403', '404']
+    const props = {
+        ...table.props,
+        columns: reportColumns,
+        records: failures.map((key) => report(key, `Report ${key}`)),
+        perPage: 5,
+        total: 5,
+    }
+    const page = await schemaPage(context, [{ ...table, props }], () => ({
+        result: props,
+    }))
+    const writes = []
+    await page.route('http://filament.test/', (route) => {
+        const request = route.request().postDataJSON()
+        if (request.method === 'getRecords') return route.fallback()
+        const { key } = request.arguments
+        writes.push(key)
+        if (key === 'network') return route.abort()
+        if (key === 'malformed')
+            return route.fulfill({
+                json: { result: { record: { key, cells: [] } } },
+            })
+        return route.fulfill({ status: Number(key), json: {} })
+    })
+    for (const key of failures) {
+        const checkbox = page.getByRole('checkbox', {
+            name: `Approved for Report ${key}`,
+        })
+        await checkbox.click()
+        await expect(checkbox).toBeDisabled()
+        await expect(checkbox).not.toBeChecked()
+        await expect(
+            page.getByRole('tooltip').filter({ hasText: 'Refresh the page' }),
+        ).toBeVisible()
+        await expect(checkbox).toHaveAccessibleDescription(
+            key === '403' || key === '404'
+                ? /no longer available.*Refresh/
+                : /Could not confirm.*Refresh/,
+        )
+        await checkbox.press('Space')
+    }
+    expect(writes).toEqual(failures)
+    await page.getByRole('button', { name: 'Name' }).click()
+    await expect(page.getByRole('checkbox').first()).toBeEnabled()
+    await expect(page.getByRole('checkbox').last()).toBeEnabled()
+})
+
+for (const deferred of [true, false]) {
+    test(`column manager applies ${deferred ? 'deferred' : 'live'} changes and resets immediately`, async (context) => {
+        const requests = []
+        let rejectMove = !deferred
+        const columns = table.props.columns.map(({ name, label }) => ({
+            name,
+            label,
+            toggleable: name === 'status',
+            visible: true,
+        }))
+        const props = {
+            ...table.props,
+            filters: [],
+            columnSearches: { status: 'open' },
+            columnManager: {
+                columns,
+                deferred,
+                reorderable: true,
+                reordered: false,
+                persists: deferred,
+            },
+        }
+        const page = await schemaPage(
+            context,
+            [{ ...table, props }],
+            ({ arguments: selection }) => {
+                requests.push(selection)
+                const state =
+                    selection.columnManager === undefined
+                        ? selection.columnState
+                        : selection.columnManager
+                if (!state) return { result: props }
+                if (rejectMove && state.reordered) {
+                    rejectMove = false
+                    return { result: null }
+                }
+                const items = state.columns.map((item) => ({
+                    ...columns.find(({ name }) => name === item.name),
+                    visible: item.visible ?? true,
+                }))
+                const indices = items
+                    .filter(({ visible }) => visible)
+                    .map((item) =>
+                        columns.findIndex(({ name }) => name === item.name),
+                    )
+                return {
+                    result: {
+                        ...props,
+                        sort: selection.sort,
+                        direction: selection.direction,
+                        columnSearches: selection.columnSearches,
+                        columnManager: {
+                            ...props.columnManager,
+                            ...state,
+                            columns: items,
+                        },
+                        columns: indices.map((index) => props.columns[index]),
+                        records: props.records.map(({ key, cells }) => ({
+                            key,
+                            cells: indices.map((index) => cells[index]),
+                        })),
+                    },
+                }
+            },
+        )
+        const button = (name) => page.getByRole('button', { name, exact: true })
+        const trigger = button('Columns')
+        await trigger.press('Enter')
+        const status = page.getByRole('checkbox', { name: 'Status' })
+        await expect(
+            page.getByRole('checkbox', { name: 'Name' }),
+        ).toBeDisabled()
+        await status.press('Space')
+        if (!deferred)
+            await expect(page.getByRole('columnheader')).toHaveText(['Name'])
+        await expect(status).toBeFocused()
+        const up = button('Move Status up')
+        const announcement = page.getByRole('dialog').getByRole('status')
+        if (!deferred) {
+            const rejected = page.waitForResponse(
+                (response) => response.request().method() === 'POST',
+            )
+            await up.press('Enter')
+            await rejected
+            await expect(up).toBeEnabled()
+            await expect(announcement).toBeEmpty()
+        }
+        await up.press('Enter')
+        await expect(announcement).toContainText(
+            'Status moved to position 1 of 2.',
+        )
+        await expect(up).toBeDisabled()
+        await expect(up).toBeFocused()
+        if (deferred) {
+            await page.keyboard.press('Escape')
+            await expect(trigger).toBeFocused()
+            await trigger.press('Enter')
+            await expect(status).not.toBeChecked()
+            expect(requests).toEqual([])
+            await checkAccessibility(page)
+            await button('Apply columns').press('Enter')
+            await expect(trigger).toBeFocused()
+            await trigger.click()
+        } else {
+            await expect(button('Apply columns')).toHaveCount(0)
+            await expect(button('Reset')).toBeEnabled()
+        }
+        await expect(page.getByRole('columnheader')).toHaveText(['Name'])
+        expect(requests.at(-1).columnManager).toEqual({
+            reordered: true,
+            columns: [
+                { name: 'status', visible: false },
+                { name: 'name', visible: null },
+            ],
+        })
+        if (!props.columnManager.persists) {
+            const applied = requests.at(-1).columnManager
+            await page.keyboard.press('Escape')
+            await button('Name').click()
+            await expect(page.getByRole('columnheader')).toHaveAttribute(
+                'aria-sort',
+                'ascending',
+            )
+            expect(requests.at(-1).columnState).toEqual(applied)
+            expect(requests.at(-1)).not.toHaveProperty('columnManager')
+            expect(requests.at(-1).columnSearches).toEqual({ status: 'open' })
+            const remove = button('Remove search: Status: open')
+            await remove.click()
+            await expect(remove).toHaveCount(0)
+            expect(requests.at(-1)).not.toHaveProperty('columnSearches')
+            expect(requests.at(-1).columnState).toEqual(applied)
+            expect(requests.at(-1).sort).toBe('name')
+            await trigger.click()
+        }
+        await button('Reset').click()
+        await expect(page.getByRole('columnheader')).toHaveText([
+            'Name',
+            'Status',
+        ])
+        await expect(status).toBeChecked()
+        expect(requests.at(-1).columnManager).toBeNull()
+    })
+}
+
 test('simple pagination keeps the size selector and resets the page when it changes', async (context) => {
     const { total: _total, ...props } = table.props
     const requests = []
@@ -86,9 +1215,13 @@ test('simple pagination keeps the size selector and resets the page when it chan
     const navigation = page.getByRole('navigation')
     const next = navigation.getByRole('button', { name: 'Next' })
     const pending = Promise.withResolvers()
-    await page.route('http://filament.test/', (route) => pending.resolve(route), {
-        times: 1,
-    })
+    await page.route(
+        'http://filament.test/',
+        (route) => pending.resolve(route),
+        {
+            times: 1,
+        },
+    )
     await next.press('Enter')
     const route = await pending.promise
     await expect(next).toBeDisabled()
@@ -147,6 +1280,376 @@ test('cursor navigation follows the server and starts over on a new sort', async
         undefined,
     ])
     expect(requests.every((selection) => !('page' in selection))).toBe(true)
+})
+
+test('list tabs clear the old cursor and paginate within the selected tab', async (context) => {
+    const { page: _page, total: _total, ...base } = table.props
+    const props = {
+        ...base,
+        activeTab: 'all',
+        tabs: [
+            { key: 'all', label: 'All' },
+            { key: 'recent', label: 'Recent' },
+        ],
+        previousCursor: null,
+        nextCursor: 'forward',
+    }
+    const requests = []
+    const page = await schemaPage(
+        context,
+        [{ ...table, props: { ...props, cursor: 'old' } }],
+        ({ arguments: selection }) => {
+            requests.push(selection)
+            return { result: { ...props, activeTab: selection.tab } }
+        },
+    )
+    const recent = page.getByRole('button', { name: 'Recent' })
+    await recent.click()
+    await expect(recent).toHaveAttribute('aria-pressed', 'true')
+    await page.getByRole('button', { name: 'Next' }).click()
+    await expect.poll(() => requests.length).toBe(2)
+    expect(requests.map(({ tab, cursor }) => [tab, cursor])).toEqual([
+        ['recent', undefined],
+        ['recent', 'forward'],
+    ])
+})
+
+test('list tabs switch by keyboard before badges load and keep the applied selection', async (context) => {
+    const props = {
+        ...table.props,
+        page: 2,
+        searchable: true,
+        search: 'open',
+        columns: table.props.columns.map((column) => ({
+            ...column,
+            individuallySearchable: column.name === 'name',
+        })),
+        columnSearches: { name: 'Oak' },
+        appliedFilters: { name: 'Oak' },
+        sort: 'name',
+        direction: 'desc',
+        activeTab: 'all',
+        tabs: [
+            { key: 'all', label: 'All' },
+            {
+                key: 'active',
+                label: 'Active',
+                hasBadge: true,
+                extraAttributes: { value: 'other' },
+            },
+        ],
+    }
+    const requests = []
+    const badges = Promise.withResolvers()
+    const page = await schemaPage(
+        context,
+        [{ ...table, props }],
+        async (request) => {
+            if (request.method === 'getTabBadges') {
+                expect(request.arguments).toEqual({})
+                await badges.promise
+                return { result: { active: '0' } }
+            }
+            requests.push(request.arguments)
+            return {
+                result: {
+                    ...props,
+                    activeTab: 'active',
+                    page: 1,
+                    records: [],
+                    total: 0,
+                },
+            }
+        },
+    )
+    const group = page.getByRole('group', { name: 'Filter records' })
+    const all = group.getByRole('button', { name: 'All' })
+    const active = group.getByRole('button', { name: 'Active' })
+    await all.press('ArrowRight')
+    await expect(active).toBeFocused()
+    await expect(all).toHaveAttribute('aria-pressed', 'true')
+    await page.keyboard.press('Enter')
+    await expect(active).toHaveAttribute('aria-pressed', 'true')
+    await expect(active).toBeFocused()
+    await expect(page).toHaveURL('http://filament.test/?tab=active')
+    expect(requests).toEqual([
+        {
+            tab: 'active',
+            page: 1,
+            perPage: 1,
+            search: 'open',
+            columnSearches: { name: 'Oak' },
+            filters: { name: 'Oak' },
+            sort: 'name',
+            direction: 'desc',
+        },
+    ])
+    badges.resolve()
+    await expect(active).toHaveAccessibleName('Active 0')
+    await expect(all).toHaveAccessibleName('All')
+    await checkAccessibility(page)
+})
+
+test('sorting and switching tabs keep a search submitted on blur', async (context) => {
+    const props = {
+        ...table.props,
+        searchable: true,
+        searchOnBlur: true,
+        activeTab: 'all',
+        tabs: [
+            { key: 'all', label: 'All' },
+            { key: 'recent', label: 'Recent' },
+        ],
+    }
+    const page = await schemaPage(context, [{ ...table, props }])
+    const pending = Promise.withResolvers()
+    await page.route('http://filament.test/', async (route) => {
+        const { tab, search, sort } = route.request().postDataJSON().arguments
+        if (!sort || (tab === 'all' && search !== 'Ash')) await pending.promise
+        await route.fulfill({
+            json: { result: { ...props, activeTab: tab, search, sort } },
+        })
+    })
+    await page.getByRole('searchbox').fill('Ash')
+    await page.getByRole('button', { name: 'Name', exact: true }).click()
+    await expect(
+        page.getByRole('columnheader', { name: 'Name' }),
+    ).toHaveAttribute('aria-sort', 'ascending')
+    await expect(page.getByText('Search: Ash')).toBeVisible()
+    await page.getByRole('searchbox').fill('Oak')
+    await page.getByRole('button', { name: 'Recent' }).click()
+    pending.resolve()
+    await expect(page).toHaveURL('http://filament.test/?tab=recent')
+    await expect(page.getByText('Search: Oak')).toBeVisible()
+})
+
+test('list tabs restore the linked records when history contains the initial table', async (context) => {
+    const props = {
+        ...table.props,
+        activeTab: 'all',
+        tabs: [
+            { key: 'all', label: 'All' },
+            { key: 'recent', label: 'Recent' },
+        ],
+    }
+    const page = await schemaPage(
+        context,
+        [{ ...table, props }],
+        ({ arguments: selection }) => ({
+            result: {
+                ...props,
+                activeTab: selection.tab,
+                records: [record('7', 'Elm', 'open')],
+            },
+        }),
+        (page) =>
+            page.addInitScript(() =>
+                history.replaceState(null, '', '?tab=recent#list'),
+            ),
+    )
+    await expect(page.getByRole('button', { name: 'Recent' })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+    )
+    await expect(page.getByRole('cell', { name: 'Elm' })).toBeVisible()
+    await expect(page).toHaveURL('http://filament.test/?tab=recent#list')
+})
+
+test('list tabs drop only settings the destination list rejects', async (context) => {
+    const props = {
+        ...table.props,
+        searchable: true,
+        search: 'Elm',
+        columnSearches: { name: 'Oak', status: 'open' },
+        columns: table.props.columns.map((column) => ({
+            ...column,
+            individuallySearchable: true,
+        })),
+        activeTab: 'all',
+        tabs: [
+            { key: 'all', label: 'All' },
+            { key: 'active', label: 'Active' },
+            { key: 'recent', label: 'Recent' },
+        ],
+        appliedFilters: { name: 'Oak', cost: { until: 200 } },
+        sorts: [{ name: 'lastActivity', label: 'Last activity' }],
+        sort: 'lastActivity',
+        direction: 'desc',
+    }
+    const page = await schemaPage(context, [{ ...table, props }], () => {
+        throw new Error('No tab requests expected on mount')
+    })
+    const requests = []
+    await page.route('http://filament.test/', (route) => {
+        const selection = route.request().postDataJSON().arguments
+        requests.push(selection)
+        if (selection.tab === 'active')
+            return route.fulfill({
+                json: { result: { ...props, activeTab: 'active' } },
+            })
+        const field = selection.sort
+            ? 'sort'
+            : selection.filters.cost
+              ? 'filters.cost.until'
+              : selection.search
+                ? 'search'
+                : selection.columnSearches.status
+                  ? 'columnSearches.status'
+                  : null
+        if (field)
+            return route.fulfill({
+                status: 422,
+                json: {
+                    errors: { [`arguments.${field}`]: ['Invalid selection'] },
+                },
+            })
+        return route.fulfill({
+            json: {
+                result: {
+                    ...props,
+                    sort: null,
+                    direction: 'asc',
+                    sorts: undefined,
+                    search: selection.search,
+                    columnSearches: selection.columnSearches,
+                    appliedFilters: selection.filters,
+                    activeTab: 'recent',
+                },
+            },
+        })
+    })
+    const sort = page.getByRole('combobox', { name: 'Sort by' })
+    await page.getByRole('button', { name: 'Active' }).click()
+    await expect(page).toHaveURL('http://filament.test/?tab=active')
+    await expect(sort).toHaveText('Last activity')
+    await expect(
+        page.getByRole('combobox', { name: 'Sort direction' }),
+    ).toHaveText('Descending')
+    await page.getByRole('button', { name: 'Recent' }).click()
+    await expect(page).toHaveURL('http://filament.test/?tab=recent')
+    await expect(sort).toHaveCount(0)
+    expect(requests).toHaveLength(6)
+    for (const request of requests.slice(0, 2)) {
+        expect(request.sort).toBe('lastActivity')
+        expect(request.direction).toBe('desc')
+    }
+    expect(requests.at(-1)).toEqual({
+        tab: 'recent',
+        page: 1,
+        perPage: 1,
+        columnSearches: { name: 'Oak' },
+        filters: { name: 'Oak' },
+        sort: null,
+        direction: 'asc',
+    })
+})
+
+test('embedded tables translate their own controls without changing records or siblings', async (context) => {
+    const projects = {
+        ...table,
+        props: {
+            ...table.props,
+            searchable: true,
+            search: '123-ABC',
+            columnSearches: { name: '456-DEF' },
+            columns: [
+                {
+                    ...table.props.columns[0],
+                    label: 'اسم',
+                    individuallySearchable: true,
+                },
+                table.props.columns[1],
+            ],
+        },
+    }
+    const props = { nodes: [projects], url: '/_schemas/resources/projects' }
+    const localization = {
+        locale: 'ar_EG',
+        direction: 'rtl',
+        translations: {
+            'filament-tables::table.actions.open.label': 'فتح السجل',
+            'filament-tables::table.fields.search.label': 'بحث',
+            'filament-tables::table.fields.search.column_label':
+                'بحث في :column',
+            'filament-tables::table.fields.search.placeholder': 'اكتب للبحث',
+            'filament-tables::table.fields.search.indicator': 'البحث: :search',
+            'filament-tables::table.fields.search.remove_label':
+                'إزالة البحث: :indicator',
+            'filament::components/pagination.actions.next.label': 'التالي',
+            'filament::components/pagination.overview':
+                '{1} عرض نتيجة واحدة|{2} عرض نتيجتين|[3,10] عرض :first إلى :last من :total نتائج|[11,*] عرض :first إلى :last من :total نتيجة',
+            'filament-tables::table.opening': 'جارٍ فتح السجل',
+            Oak: 'بلوط',
+        },
+    }
+    const page = await schemaPage(context, [
+        { type: 'embedded', key: 'first', props: { ...props, localization } },
+        { type: 'embedded', key: 'second', props },
+    ])
+    const arabic = page.locator('[lang="ar-EG"][dir="rtl"]')
+    await expect(
+        arabic.getByRole('searchbox', { name: 'بحث', exact: true }),
+    ).toHaveValue('123-ABC')
+    await expect(
+        arabic.getByRole('searchbox', { name: 'بحث في اسم' }),
+    ).toHaveAttribute('placeholder', 'اكتب للبحث')
+    for (const [indicator, text, value] of [
+        ['123-ABC', 'البحث: 123-ABC', '123-ABC'],
+        ['اسم: 456-DEF', 'اسم: 456-DEF', '456-DEF'],
+    ]) {
+        const button = arabic.getByRole('button', {
+            name: `إزالة البحث: ${indicator}`,
+        })
+        await expect(button).toHaveText(text)
+        await expect(button.getByText(value, { exact: true })).toHaveCSS(
+            'direction',
+            'ltr',
+        )
+    }
+    await expect(
+        page.getByRole('button', { name: 'Remove search: 123-ABC' }),
+    ).toHaveCount(1)
+    await expect(arabic.getByRole('button', { name: 'التالي' })).toBeEnabled()
+    await expect(arabic).toContainText('عرض 1 إلى 1 من 3 نتائج')
+    await expect(page.getByRole('button', { name: 'Next' })).toHaveCount(1)
+    await expect(page.getByText('Showing 1 to 1 of 3 results')).toHaveCount(1)
+    await expect(page.getByRole('table')).toContainText(['Oak', 'Oak'])
+
+    const pending = Promise.withResolvers()
+    await page.route('**/_schemas/resources/projects', (route) =>
+        pending.resolve(route),
+    )
+    await arabic.getByRole('button', { name: 'فتح السجل: Oak' }).click()
+    const request = await pending.promise
+    await expect(
+        arabic.getByRole('status').filter({ hasText: 'جارٍ فتح السجل' }),
+    ).toBeAttached()
+    await request.fulfill({ json: { result: null } })
+})
+
+test('a fallback translation uses its own plural rules and keeps the requested language', async (context) => {
+    const key = 'filament::components/pagination.overview'
+    const page = await schemaPage(context, [
+        {
+            type: 'embedded',
+            key: 'projects',
+            props: {
+                nodes: [table],
+                url: '/_schemas/resources/projects',
+                localization: {
+                    locale: 'fr',
+                    direction: 'rtl',
+                    translations: {
+                        [key]: 'لا نتائج|نتيجة واحدة|نتيجتان|:COUNT نتائج|:COUNT نتيجة|:COUNT نتيجة',
+                    },
+                    pluralLocales: { [key]: 'ar' },
+                },
+            },
+        },
+    ])
+    await expect(page.locator('[lang="fr"][dir="rtl"]')).toContainText(
+        '3 نتائج',
+    )
 })
 
 test('two embedded tables with the same key and URL page independently', async (context) => {
@@ -219,6 +1722,66 @@ test('an initially empty table accepts a replacement component without adding an
         'All caught up',
     )
     await expect(page.getByRole('heading', { name: 'No tasks' })).toHaveCount(2)
+})
+
+test('a described status shows its label in the filter and sends only its value', async (context) => {
+    const orders = structuredClone(table)
+    const { props } = orders
+    props.hasRecordUrl = false
+    props.records[0].cells[0] = {
+        type: 'text-column',
+        props: {
+            state: null,
+            items: [
+                { state: null },
+                { state: 0 },
+                { state: '' },
+                { state: false },
+            ],
+        },
+    }
+    props.records[0].cells[1] = {
+        type: 'text-column',
+        props: {
+            state: null,
+            badge: true,
+            items: [
+                { state: 'Packed' },
+                { state: 'Shipped', color: 'success', icon: 'heroicon-truck' },
+            ],
+        },
+    }
+    props.filters[0].props.options = [
+        {
+            value: 'sent',
+            label: 'Shipped',
+            description: 'On its way to the customer.',
+        },
+    ]
+    const page = await schemaPage(context, [orders], (request) => {
+        expect(request.arguments.filters).toEqual({ status: 'sent' })
+        return {
+            result: { ...props, appliedFilters: request.arguments.filters },
+        }
+    })
+    await expect(
+        page.getByRole('cell', { name: '0, false', exact: true }),
+    ).toBeVisible()
+    const badges = page.getByRole('cell').locator('.fi-badge')
+    await expect(badges).toHaveText(['Packed', 'Shipped'])
+    await expect(badges.last().locator('svg')).toBeVisible()
+    await page.getByRole('button', { name: 'Filters' }).click()
+    await page.getByRole('combobox', { name: 'Status' }).press('Enter')
+    await page
+        .getByRole('option', { name: 'Shipped On its way to the customer.' })
+        .click()
+    await page.getByRole('button', { name: 'Apply filters' }).click()
+    await expect(
+        page.getByRole('button', {
+            name: 'Remove filter Status: Shipped',
+            exact: true,
+        }),
+    ).toBeVisible()
 })
 
 test('table filters use local fields, apply explicitly and stay out of the enclosing form', async (context) => {
@@ -838,6 +2401,117 @@ test('refreshing a realtime summary preserves a sibling table’s page and draft
     await expect.poll(() => reads).toEqual([2, 3])
 })
 
+test('searches reset the page, survive sorting and clear independently of filters', async (context) => {
+    const searchable = structuredClone(table)
+    const props = searchable.props
+    Object.assign(props, {
+        searchable: true,
+        searchPlaceholder: 'Find projects',
+        searchDebounce: 20,
+        sorts: [{ name: 'lastActivity', label: 'Last activity' }],
+        sort: 'lastActivity',
+        direction: 'desc',
+        page: 2,
+        appliedFilters: { status: 'open' },
+    })
+    props.columns[0].individuallySearchable = true
+    const calls = []
+    const page = await schemaPage(
+        context,
+        [searchable],
+        ({ arguments: selection }) => {
+            calls.push(selection)
+            return {
+                result: {
+                    ...props,
+                    ...selection,
+                    filters: props.filters,
+                    records: selection.columnSearches ? [] : props.records,
+                },
+            }
+        },
+    )
+    const search = page.getByPlaceholder('Find projects')
+    await search.fill('Oak ')
+    await expect(page.getByText('Search: Oak')).toBeVisible()
+    await expect(search).toHaveValue('Oak ')
+    await search.pressSequentially('tree')
+    await expect(page.getByText('Search: Oak tree')).toBeVisible()
+    expect(calls[0]).toMatchObject({
+        page: 1,
+        search: 'Oak',
+        sort: 'lastActivity',
+        direction: 'desc',
+        filters: { status: 'open' },
+    })
+    const name = page.getByRole('searchbox', { name: 'Search Name' })
+    await name.fill('Elm')
+    await expect(page.getByText('No matching projects')).toBeVisible()
+    await checkAccessibility(page)
+    await page.getByRole('button', { name: 'Name', exact: true }).click()
+    await expect(
+        page.getByRole('columnheader', { name: 'Name' }),
+    ).toHaveAttribute('aria-sort', 'ascending')
+    expect(calls.at(-1)).toMatchObject({
+        search: 'Oak tree',
+        columnSearches: { name: 'Elm' },
+    })
+    await page.getByRole('button', { name: 'Remove search: Name: Elm' }).click()
+    await expect(name).toHaveValue('')
+    await expect(search).toHaveValue('Oak tree')
+    await page.getByRole('button', { name: 'Remove search: Oak tree' }).click()
+    await expect(search).toHaveValue('')
+    await expect(search).toBeFocused()
+    expect(calls.at(-1)).toEqual({
+        page: 1,
+        perPage: 1,
+        sort: 'name',
+        direction: 'asc',
+        filters: { status: 'open' },
+    })
+})
+
+test('search on blur keeps typing during a slow read and submits on Enter', async (context) => {
+    const props = {
+        ...table.props,
+        searchable: true,
+        searchOnBlur: true,
+        searchDebounce: 0,
+        filters: [],
+    }
+    const page = await schemaPage(context, [{ ...table, props }])
+    const pending = []
+    await page.route('http://filament.test/', (route) => {
+        pending.push(route)
+    })
+    const search = page.getByRole('searchbox')
+    await search.fill('O')
+    await search.press('Enter')
+    await expect.poll(() => pending.length).toBe(1)
+    await expect(search).toHaveValue('O')
+    await search.pressSequentially('ak')
+    await pending[0].fulfill({ json: { result: { ...props, search: 'O' } } })
+    await expect(page.getByText('Search: O')).toBeVisible()
+    await expect(search).toHaveValue('Oak')
+    expect(pending).toHaveLength(1)
+    await search.blur()
+    await expect
+        .poll(() => pending[1]?.request().postDataJSON().arguments.search)
+        .toBe('Oak')
+    await pending[1].fulfill({ status: 503 })
+    await expect(
+        page.getByText('Could not load records. Try again.'),
+    ).toBeVisible()
+    await expect(page.getByText('Search: O')).toBeVisible()
+    await expect(search).toHaveValue('Oak')
+    await search.press('Enter')
+    await expect
+        .poll(() => pending[2]?.request().postDataJSON().arguments.search)
+        .toBe('Oak')
+    await pending[2].fulfill({ json: { result: { ...props, search: 'Oak' } } })
+    await expect(page.getByText('Search: Oak')).toBeVisible()
+})
+
 test('sorting, pagination and opening a record use the displayed selection, not draft filters', async (context) => {
     const calls = []
     const page = await schemaPage(context, [table], (request) => {
@@ -860,6 +2534,7 @@ test('sorting, pagination and opening a record use the displayed selection, not 
     })
     const sort = page.getByRole('button', { name: 'Name', exact: true })
     const heading = page.getByRole('columnheader', { name: 'Name' })
+    await expect(page.getByRole('combobox', { name: 'Sort by' })).toHaveCount(0)
     await expect(
         page
             .getByRole('cell', { name: 'Open', exact: true })
@@ -920,6 +2595,98 @@ test('sorting, pagination and opening a record use the displayed selection, not 
         method: 'openRecord',
         state: {},
     })
+})
+
+test('named sorts share the displayed order with column headers and reset the page without clearing filters', async (context) => {
+    const calls = []
+    const props = {
+        ...table.props,
+        sorts: [{ name: 'lastActivity', label: 'Last activity' }],
+        appliedFilters: { status: 'open' },
+        page: 2,
+    }
+    const page = await schemaPage(context, [{ ...table, props }], (request) => {
+        calls.push(request.arguments)
+        const { page, sort, direction } = request.arguments
+        return { result: { ...props, page, sort, direction } }
+    })
+    const sort = page.getByRole('combobox', { name: 'Sort by' })
+    const direction = page.getByRole('combobox', { name: 'Sort direction' })
+    const heading = page.getByRole('columnheader', { name: 'Name' })
+    await expect(sort).toHaveText('Default')
+    await expect(direction).toHaveCount(0)
+    await sort.press('Enter')
+    const options = page.getByRole('listbox').getByRole('option')
+    await expect(options).toHaveCount(3)
+    await expect(options.first()).toHaveAccessibleName('Default')
+    await expect(options.nth(1)).toHaveAccessibleName('Last activity')
+    await expect(options.last()).toHaveAccessibleName('Name')
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('Enter')
+    await expect(sort).toHaveText('Last activity')
+    await expect(direction).toHaveText('Ascending')
+    await expect(heading).not.toHaveAttribute('aria-sort')
+    await direction.click()
+    await page.getByRole('option', { name: 'Descending' }).click()
+    await expect(direction).toHaveText('Descending')
+    await checkAccessibility(page)
+
+    await sort.click()
+    await page.getByRole('option', { name: 'Name' }).click()
+    await expect(heading).toHaveAttribute('aria-sort', 'descending')
+    await heading.getByRole('button').click()
+    await expect(sort).toHaveText('Default')
+    await heading.getByRole('button').click()
+    await expect(sort).toHaveText('Name')
+    await expect(direction).toHaveText('Ascending')
+    await sort.click()
+    await page.getByRole('option', { name: 'Default' }).click()
+    await expect(direction).toHaveCount(0)
+    await expect(heading).not.toHaveAttribute('aria-sort')
+
+    const selection = {
+        filters: { status: 'open' },
+        page: 1,
+        perPage: 1,
+        sort: null,
+        direction: 'asc',
+    }
+    expect(calls).toEqual([
+        { ...selection, sort: 'lastActivity' },
+        { ...selection, sort: 'lastActivity', direction: 'desc' },
+        { ...selection, sort: 'name', direction: 'desc' },
+        selection,
+        { ...selection, sort: 'name' },
+        selection,
+    ])
+})
+
+test('a table without filters shows its initial named sort without submitting it with the form', async (context) => {
+    const props = {
+        ...table.props,
+        filters: [],
+        sorts: [{ name: 'lastActivity', label: 'Last activity' }],
+        sort: 'lastActivity',
+        direction: 'desc',
+    }
+    const page = await schemaPage(context, [
+        {
+            type: 'form',
+            key: 'settings',
+            props: { state: {} },
+            schema: [{ ...table, key: 'settings.projects', props }],
+        },
+    ])
+    await expect(page.getByRole('combobox', { name: 'Sort by' })).toHaveText(
+        'Last activity',
+    )
+    await expect(
+        page.getByRole('combobox', { name: 'Sort direction' }),
+    ).toHaveText('Descending')
+    await expect(page.getByRole('button', { name: 'Filters' })).toHaveCount(0)
+    expect(
+        await page.locator('form').evaluate((form) => [...new FormData(form)]),
+    ).toEqual([])
 })
 
 test('a closed filter drops a draft choice that the next page no longer offers', async (context) => {

@@ -12,6 +12,8 @@ import (
 
 	"github.com/filamentphp/filament-laravel-go"
 	store "github.com/filamentphp/filament-laravel-go/internal/history"
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
+	"github.com/filamentphp/filament-laravel-go/internal/wire"
 	laravel "go.laravel.com"
 	"go.laravel.com/auth"
 	"go.laravel.com/date"
@@ -105,6 +107,11 @@ func ReportChange[T any](ctx context.Context, record *T, before, after db.Values
 	if tracking == nil || record == nil {
 		return errors.New("filament: report changes for a registered model instance")
 	}
+	current := store.CurrentChange(ctx)
+	recovery, _ := current.(*store.Recovery)
+	if recovery != nil && recovery.Reports.Add(1) != 1 {
+		return wire.InvalidArguments("restore", localization.Get(ctx, "filament-schemas::components.history.recovery.validation.additional_change"))
+	}
 	if track, err := tracking.ShouldTrack(ctx, record); err != nil || !track {
 		return err
 	}
@@ -132,11 +139,17 @@ func ReportChange[T any](ctx context.Context, record *T, before, after db.Values
 	}
 
 	var change Change
-	switch current := store.CurrentChange(ctx).(type) {
+	if recovery != nil {
+		current = recovery.Requested
+	}
+	switch current := current.(type) {
 	case Change:
 		change = current
 	case store.Requested:
 		change = Change{source: "approval", group: &current.Group, actor: actor(current.PerformedBy)}
+		if recovery != nil {
+			change.source = "recovery"
+		}
 		if change.actor != nil && current.RequesterID != "" {
 			change.requester = new(*change.actor)
 			change.requester.Name = current.RequesterID
@@ -162,15 +175,28 @@ func ReportChange[T any](ctx context.Context, record *T, before, after db.Values
 	if err != nil {
 		return err
 	}
-	id := uuid.NewV7().String()
+	var id string
+	if recovery != nil {
+		if subject != recovery.Subject || !db.InTransaction(ctx) {
+			return wire.InvalidArguments("restore", localization.Get(ctx, "filament-schemas::components.history.recovery.validation.not_updated"))
+		}
+		id = recovery.ID
+	} else {
+		id = uuid.NewV7().String()
+	}
 	occurredAt := date.Now(ctx).UTC().Format("2006-01-02T15:04:05.000000Z")
 
-	return db.AfterCommit(ctx, func(ctx context.Context) error {
-		// tenantquery:allow db.Table: Each entry belongs to the committed model on its writing connection.
+	insert := func(ctx context.Context) error {
+		// tenantquery:allow db.Table: Each entry belongs to the model on its writing connection.
 		return db.Table("filament_history").Insert(ctx, db.Values{
 			"id": id, "subject": subject, "occurred_at": occurredAt, "payload": string(payload),
 		})
-	})
+	}
+	if recovery != nil {
+		return insert(ctx)
+	}
+
+	return db.AfterCommit(ctx, insert)
 }
 
 func attributes[T any](record *T) db.Values {

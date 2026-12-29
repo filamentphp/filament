@@ -15,6 +15,7 @@ import { useFieldState } from './form'
 import { closeNotification, sendNotification } from './notification-queue'
 import { denied, listen } from './realtime'
 import { MethodTransportContext } from './surface-context'
+import { useTranslations } from './translations'
 
 interface Participant {
     name: string
@@ -45,6 +46,7 @@ export function PresenceScope({ children }: { children: ReactNode }) {
 }
 
 export function useFieldPresence(path?: string) {
+    const t = useTranslations()
     const scope = useContext(Scope)
     const form = useFieldState()?.componentKey
     const people = useContext(People)
@@ -70,7 +72,12 @@ export function useFieldPresence(path?: string) {
         indicator: names.length ? (
             <span className="fi-presence-focus">
                 {names.join(', ')}
-                <span className="fi-sr-only"> focused on this field</span>
+                <span className="fi-sr-only">
+                    {' '}
+                    {t('filament-schemas::components.presence.focused', {
+                        count: names.length,
+                    })}
+                </span>
             </span>
         ) : null,
     }
@@ -89,6 +96,7 @@ export function Presence({
     componentKey: string
     subscription?: RealtimeSubscription
 }) {
+    const t = useTranslations()
     const form = useFieldState()?.componentKey
     const { id: root, url = null } = useContext(Scope) ?? {}
     const publish = useContext(Publish)
@@ -103,7 +111,7 @@ export function Presence({
         offlineComponents.add(instance)
         sendNotification({
             id: 'filament.presence',
-            title: 'Presence unavailable',
+            title: t('filament-schemas::components.presence.unavailable'),
             status: 'warning',
             persistent: true,
         })
@@ -111,7 +119,7 @@ export function Presence({
             offlineComponents.delete(instance)
             if (!offlineComponents.size) closeNotification('filament.presence')
         }
-    }, [offline, instance])
+    }, [offline, instance, t])
 
     useEffect(() => {
         if (!channel || !scope || !publish || !url) return
@@ -308,7 +316,9 @@ export function Presence({
             )}
             <span aria-live="polite">
                 {people?.length
-                    ? `Also here: ${people.map((person) => person.name).join(', ')}`
+                    ? t('filament-schemas::components.presence.also_here', {
+                          names: people.map((person) => person.name).join(', '),
+                      })
                     : null}
             </span>
         </div>

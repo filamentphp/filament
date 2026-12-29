@@ -7,6 +7,7 @@ use Filament\Context;
 use Filament\Expression;
 use Filament\Forms\Components\Concerns\HasItemActions;
 use Filament\Forms\Items;
+use Filament\Localization;
 use Filament\Schema;
 use Illuminate\Translation\PotentiallyTranslatedString;
 use LogicException;
@@ -55,6 +56,9 @@ class KeyValue extends Field
 
     /** Built once from the settings, since every row reads it. */
     protected ?Schema $rowSchema = null;
+
+    /** @var array{string, string} | null */
+    private ?array $rowDefaults = null;
 
     public function __clone(): void
     {
@@ -182,9 +186,16 @@ class KeyValue extends Field
 
     public function getItemSchema(?Context $context = null): ?Schema
     {
+        $defaults = [Localization::get('filament-forms::components.key_value.fields.key.label'), Localization::get('filament-forms::components.key_value.fields.value.label')];
+
+        if ($this->rowDefaults !== $defaults) {
+            $this->rowDefaults = $defaults;
+            $this->rowSchema = null;
+        }
+
         return $this->rowSchema ??= Schema::from([
             TextInput::make('key')
-                ->label($this->getRowText($this->withDefaultLabel($this->keyLabel, 'Key')))
+                ->label($this->getRowText($this->withDefaultLabel($this->keyLabel, $defaults[0])))
                 ->placeholder($this->getRowText($this->keyPlaceholder))
                 ->readOnly($this->getReadOnlySetting($this->hasEditableKeys))
                 ->rule('required', static fn (Context $context): bool => ! static::isBlankValue($context->get('value')))
@@ -192,7 +203,7 @@ class KeyValue extends Field
                     static::validateKey($context, $component, $value, $fail);
                 }),
             KeyValueInput::make('value')
-                ->label($this->getRowText($this->withDefaultLabel($this->valueLabel, 'Value')))
+                ->label($this->getRowText($this->withDefaultLabel($this->valueLabel, $defaults[1])))
                 ->placeholder($this->getRowText($this->valuePlaceholder))
                 ->readOnly($this->getReadOnlySetting($this->hasEditableValues)),
         ]);
@@ -290,11 +301,11 @@ class KeyValue extends Field
     {
         return [
             ...parent::getProps($context),
-            'keyLabel' => $this->getLabelProp($context, 'keyLabel', $this->keyLabel, 'Key'),
-            'valueLabel' => $this->getLabelProp($context, 'valueLabel', $this->valueLabel, 'Value'),
-            'addActionLabel' => $this->getLabelProp($context, 'addActionLabel', $this->addActionLabel, 'Add row'),
-            'deleteActionLabel' => $this->getLabelProp($context, 'deleteActionLabel', $this->deleteActionLabel, 'Delete row'),
-            'reorderActionLabel' => $this->getLabelProp($context, 'reorderActionLabel', $this->reorderActionLabel, 'Reorder row'),
+            'keyLabel' => $this->getLabelProp($context, 'keyLabel', $this->keyLabel, Localization::get('filament-forms::components.key_value.fields.key.label')),
+            'valueLabel' => $this->getLabelProp($context, 'valueLabel', $this->valueLabel, Localization::get('filament-forms::components.key_value.fields.value.label')),
+            'addActionLabel' => $this->getLabelProp($context, 'addActionLabel', $this->addActionLabel, Localization::get('filament-forms::components.key_value.actions.add.label')),
+            'deleteActionLabel' => $this->getLabelProp($context, 'deleteActionLabel', $this->deleteActionLabel, Localization::get('filament-forms::components.key_value.actions.delete.label')),
+            'reorderActionLabel' => $this->getLabelProp($context, 'reorderActionLabel', $this->reorderActionLabel, Localization::get('filament-forms::components.key_value.actions.reorder.label')),
             'addable' => $this->evaluateBoolean($this->isAddable, $context, 'addable'),
             'reorderable' => $this->isReorderable($context, 'reorderable'),
         ];
@@ -311,9 +322,9 @@ class KeyValue extends Field
     protected function getActionSlotLabel(string $operation, Context $scope): string | Expression
     {
         return match ($operation) {
-            'add' => $this->getScopedLabel($scope, $this->addActionLabel, 'Add row'),
-            'delete' => $this->getScopedLabel($scope, $this->deleteActionLabel, 'Delete row'),
-            default => $this->getScopedLabel($scope, $this->reorderActionLabel, 'Reorder row'),
+            'add' => $this->getScopedLabel($scope, $this->addActionLabel, Localization::get('filament-forms::components.key_value.actions.add.label')),
+            'delete' => $this->getScopedLabel($scope, $this->deleteActionLabel, Localization::get('filament-forms::components.key_value.actions.delete.label')),
+            default => $this->getScopedLabel($scope, $this->reorderActionLabel, Localization::get('filament-forms::components.key_value.actions.reorder.label')),
         };
     }
 

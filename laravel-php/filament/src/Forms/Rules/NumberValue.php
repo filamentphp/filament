@@ -6,6 +6,7 @@ use Brick\Math\BigDecimal;
 use Closure;
 use Filament\Context;
 use Filament\Forms\Components\TextInput;
+use Filament\Localization;
 use Illuminate\Contracts\Validation\ValidationRule;
 
 /** Checks the value of a numeric or integer text input, which must be a JSON number, using Laravel's messages where they fit. */
@@ -58,7 +59,7 @@ class NumberValue implements ValidationRule
         }
 
         if (! $isInteger && static::significantDigits($value) > TextInput::MAX_SIGNIFICANT_DIGITS) {
-            $reject('significant_digits', 'The :attribute field must not have more than :max significant digits.', ['max' => (string) TextInput::MAX_SIGNIFICANT_DIGITS]);
+            $reject('significant_digits', Localization::get('filament-forms::validation.significant_digits'), ['max' => (string) TextInput::MAX_SIGNIFICANT_DIGITS]);
 
             return;
         }
@@ -99,7 +100,7 @@ class NumberValue implements ValidationRule
         if ($min === null || $min == 0) {
             $reject('multiple_of', 'validation.multiple_of', $replacements);
         } else {
-            $reject('multiple_of', 'The :attribute field must be :min plus a multiple of :value.', $replacements);
+            $reject('multiple_of', Localization::get('filament-forms::validation.multiple_of_with_min'), $replacements);
         }
     }
 

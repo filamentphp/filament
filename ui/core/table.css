@@ -3,6 +3,10 @@
 
     container: fi-table / inline-size;
 
+    & > .fi-tabs {
+        @apply mb-fi-section;
+    }
+
     & .fi-sr-only {
         @apply sr-only;
     }
@@ -20,15 +24,44 @@
         border-block-end: var(--fi-border-width) solid var(--fi-divider-color);
     }
 
-    & > .fi-ta-header-toolbar,
     & > .fi-pagination {
-        @apply gap-fi-action px-fi-section py-fi-action flex min-w-0 flex-wrap items-center;
+        @apply px-fi-section py-fi-action;
+
+        border-block-start: var(--fi-border-width) solid var(--fi-divider-color);
     }
 
     & > .fi-ta-header-toolbar {
-        @apply justify-end;
+        @apply gap-fi-action px-fi-section py-fi-action flex min-w-0 flex-wrap items-center justify-end;
 
         border-block-end: var(--fi-border-width) solid var(--fi-divider-color);
+    }
+
+    & .fi-ta-sorting-settings {
+        @apply contents;
+
+        & > .fi-fo-select {
+            @apply w-36 max-w-full;
+        }
+
+        & > .fi-fo-select:first-child {
+            @apply w-64;
+
+            @container fi-table (width < 28rem) {
+                @apply w-full;
+            }
+        }
+
+        & > .fi-fo-select:last-child {
+            @apply me-auto;
+        }
+    }
+
+    & > .fi-ta-header-toolbar > .fi-ta-search-field {
+        @apply w-64 max-w-full;
+
+        & ~ .fi-ta-filter-indicators {
+            @apply basis-full;
+        }
     }
 
     & .fi-ta-filter-indicators {
@@ -36,6 +69,10 @@
 
         & > .fi-btn {
             @apply max-w-full text-start;
+
+            & .fi-ta-search-indicator {
+                @apply max-w-64 truncate;
+            }
 
             @media (pointer: coarse) {
                 min-height: var(--fi-control-min-height);
@@ -103,6 +140,7 @@
     }
 }
 
+.fi-ta-col-manager-dropdown,
 .fi-ta-filters-dropdown {
     @apply rounded-fi-overlay bg-fi-surface text-fi-text m-0 w-80 overflow-y-auto p-0;
 
@@ -127,6 +165,7 @@
     }
 }
 
+.fi-ta-col-manager,
 .fi-ta-filters {
     @apply gap-fi-group p-fi-group grid;
 
@@ -136,6 +175,7 @@
         @apply gap-fi-group;
     }
 
+    & .fi-ta-col-manager-heading,
     & .fi-ta-filters-heading {
         @apply text-fi-title m-0;
 
@@ -143,8 +183,85 @@
         letter-spacing: var(--fi-letter-spacing-title);
     }
 
+    & .fi-ta-col-manager-actions-ctn,
     & .fi-ta-filters-actions-ctn {
         @apply gap-fi-action flex flex-wrap justify-end;
+    }
+}
+
+.fi-ta-col-manager-status {
+    @apply sr-only;
+}
+
+.fi-ta-col-manager-header,
+.fi-ta-col-manager-item {
+    @apply gap-fi-control-gap flex items-center justify-between;
+}
+
+.fi-ta-col-manager-item {
+    @apply rounded-fi bg-fi-surface text-fi-text;
+
+    &[data-drag-preview] {
+        box-shadow: var(--fi-overlay-shadow);
+    }
+
+    &[data-dragging]:not([data-drag-preview]) {
+        opacity: var(--fi-opacity-disabled);
+    }
+
+    & .fi-ta-col-manager-label {
+        @apply gap-fi-control-gap text-fi-label flex min-w-0 grow items-center wrap-anywhere;
+
+        min-height: var(--fi-control-min-height);
+        font-weight: var(--font-weight-medium, 500);
+
+        &:has(.fi-checkbox-input:not([data-disabled])) {
+            @apply cursor-pointer;
+        }
+    }
+}
+
+.fi-ta-col-manager-reorder-controls {
+    @apply flex shrink-0 items-center;
+
+    & > button,
+    & > .fi-ta-col-manager-reorder-handle {
+        @apply flex items-center justify-center;
+
+        width: var(--fi-inset-button-size);
+        height: var(--fi-inset-button-size);
+        border-radius: var(--fi-inset-button-radius);
+    }
+
+    & > .fi-ta-col-manager-reorder-handle {
+        @apply text-fi-muted cursor-grab touch-none select-none;
+
+        &:active {
+            @apply cursor-grabbing;
+        }
+    }
+}
+
+.fi-ta-col-manager-reorder-controls > button {
+    @apply text-fi-muted cursor-pointer bg-transparent p-0;
+
+    border: 0;
+
+    &:hover:not([aria-disabled='true']) {
+        @apply text-fi-text bg-fi-hover;
+    }
+
+    &:focus-visible {
+        outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
+        outline-offset: calc(var(--fi-focus-width) * -1);
+    }
+
+    &[aria-disabled='true'] {
+        @apply cursor-default;
+
+        & > .fi-icon {
+            opacity: var(--fi-opacity-disabled);
+        }
     }
 }
 
@@ -156,6 +273,7 @@
     color: inherit;
 
     & .fi-ta-header-cell,
+    & .fi-ta-individual-search-cell,
     & .fi-ta-cell {
         @apply px-fi-control-inline text-start align-middle;
 
@@ -165,6 +283,14 @@
 
         &:last-child {
             @apply pe-fi-section;
+        }
+    }
+
+    & .fi-ta-individual-search-cell {
+        @apply py-fi-control-block;
+
+        & .fi-ta-search-field {
+            @apply min-w-32;
         }
     }
 
@@ -197,6 +323,28 @@
         }
     }
 
+    & .fi-ta-cell:has(> .fi-ta-actions) {
+        @apply w-px whitespace-nowrap;
+    }
+
+    & .fi-ta-actions {
+        @apply gap-fi-action relative z-1 flex items-center;
+
+        &.fi-align-center {
+            @apply justify-center;
+        }
+
+        &.fi-align-end,
+        &.fi-align-right {
+            @apply justify-end;
+        }
+
+        &.fi-align-between,
+        &.fi-align-justify {
+            @apply justify-between;
+        }
+    }
+
     & .fi-ta-row.fi-clickable {
         @apply relative;
 
@@ -208,18 +356,33 @@
             @apply bg-fi-hover;
         }
 
-        & button.fi-ta-col {
+        & button.fi-ta-col + .fi-ta-col {
             font-weight: var(--font-weight-medium, 500);
+        }
 
-            &::after {
-                @apply absolute inset-0;
+        & button.fi-ta-col {
+            @apply absolute inset-0;
 
-                content: '';
+            &:focus-visible {
+                outline-offset: calc(-1 * var(--fi-focus-width));
             }
         }
     }
 }
 
+.fi-ta-editable {
+    @apply relative z-1 w-fit;
+}
+
+.fi-ta-text-has-badges {
+    @apply flex flex-wrap items-center gap-1.5;
+}
+
+.fi-ta-text-item > .fi-icon-before {
+    @apply me-1.5 inline-block align-middle;
+}
+
+.fi-ta-bulk-results > button,
 .fi-ta-header-cell-sort-btn,
 button.fi-ta-col,
 .fi-pagination-item-btn {
@@ -243,6 +406,87 @@ button.fi-ta-col,
     }
 }
 
+.fi-ta-selection-indicator {
+    @apply gap-fi-action text-fi-tight text-fi-muted me-auto flex min-w-0 flex-wrap items-center tabular-nums;
+
+    min-height: var(--fi-control-min-height);
+
+    & > span {
+        font-weight: var(--font-weight-medium, 500);
+    }
+
+    & .fi-ta-selection-indicator-actions-ctn {
+        @apply gap-fi-action flex flex-wrap items-center;
+
+        &:empty {
+            @apply hidden;
+        }
+    }
+}
+
+.fi-ta-header-toolbar > .fi-ta-actions {
+    @apply gap-fi-action flex flex-wrap items-center;
+}
+
+.fi-ta-header-toolbar > .fi-ta-actions:first-child {
+    @apply me-auto;
+}
+
+.fi-ta-table .fi-ta-selection-cell {
+    @apply relative w-px;
+
+    & .fi-checkbox-input {
+        @apply relative z-1;
+    }
+}
+
+.fi-ta-row[data-selected] {
+    background-color: var(--fi-selected-fill);
+}
+
+.fi-ta-selection-error:not(:empty) {
+    @apply px-fi-section py-fi-action text-fi-tight;
+
+    color: var(--fi-danger-text-color);
+    border-block-end: var(--fi-border-width) solid var(--fi-divider-color);
+}
+
+.fi-ta-bulk-results {
+    @apply px-fi-section py-fi-action text-fi-tight;
+
+    border-block-end: var(--fi-border-width) solid var(--fi-divider-color);
+
+    & > button {
+        @apply gap-fi-control-gap flex items-center;
+
+        font-weight: var(--font-weight-medium, 500);
+
+        &[aria-expanded='false'] .fi-icon {
+            transform: rotate(-90deg);
+
+            &:dir(rtl) {
+                transform: rotate(90deg);
+            }
+        }
+    }
+
+    & .fi-pagination {
+        @apply mt-fi-action;
+    }
+}
+
+.fi-ta-bulk-result-list {
+    @apply mt-fi-action mb-0 grid list-none gap-2 p-0;
+
+    & li {
+        @apply flex flex-wrap items-center gap-2;
+    }
+
+    & li > span {
+        @apply min-w-0 break-all tabular-nums;
+    }
+}
+
 .fi-ta-header-cell:not([aria-sort]) .fi-ta-header-cell-sort-btn {
     & .fi-icon {
         color: var(--gray-400);
@@ -259,142 +503,6 @@ button.fi-ta-col,
     }
 }
 
-.fi-pagination {
-    @apply text-fi-label text-fi-tight justify-between tabular-nums;
-
-    border-block-start: var(--fi-border-width) solid var(--fi-divider-color);
-
-    & .fi-pagination-overview {
-        font-weight: var(--font-weight-medium, 500);
-    }
-
-    &.fi-simple {
-        & .fi-pagination-previous-btn {
-            @apply justify-self-start;
-        }
-
-        & .fi-pagination-records-per-page-select-ctn {
-            @apply col-start-2 mx-auto;
-        }
-
-        & .fi-pagination-next-btn {
-            @apply col-start-3 ms-auto justify-self-end;
-        }
-    }
-
-    &.fi-simple .fi-btn .fi-icon,
-    & .fi-pagination-item-btn .fi-icon {
-        &:dir(rtl),
-        [dir='rtl'] & {
-            transform: scaleX(-1);
-        }
-    }
-
-    & .fi-select-input-ctn {
-        @apply min-w-16;
-    }
-
-    & .fi-pagination-items {
-        @apply rounded-fi m-0 flex list-none items-center justify-self-end p-0;
-
-        background-color: var(--fi-control-bg);
-        outline: var(--fi-border-width) solid var(--fi-control-ring-color);
-        box-shadow: var(--fi-control-shadow);
-    }
-
-    & .fi-pagination-item {
-        @apply flex items-center justify-center;
-
-        min-width: var(--fi-control-min-height);
-
-        &:not(:first-child) {
-            border-inline-start: var(--fi-border-width) solid
-                var(--fi-divider-color);
-        }
-
-        &:first-child > button {
-            @apply rounded-s-fi;
-        }
-
-        &:last-child > button {
-            @apply rounded-e-fi;
-        }
-    }
-
-    & .fi-pagination-page-count {
-        @apply px-fi-control-inline hidden;
-
-        border-inline-start: var(--fi-border-width) solid
-            var(--fi-divider-color);
-    }
-
-    & .fi-pagination-item-btn {
-        @apply px-fi-item relative flex items-center justify-center rounded-none;
-
-        min-width: var(--fi-control-min-height);
-        font-weight: var(--font-weight-semibold, 600);
-        transition: background-color var(--fi-motion-duration)
-            var(--fi-motion-easing);
-
-        & .fi-icon {
-            @apply text-fi-muted;
-        }
-
-        &:hover:not(:disabled, [aria-disabled='true'], [data-current]) {
-            @apply bg-fi-hover;
-        }
-
-        &:focus-visible {
-            z-index: 1;
-            outline-offset: 0;
-        }
-
-        &:is(:disabled, [aria-disabled='true']):not(:focus-visible) .fi-icon {
-            opacity: var(--fi-opacity-disabled);
-        }
-
-        &[data-current] {
-            color: var(--fi-selected-indicator-color);
-            background-color: var(--fi-selected-fill);
-
-            @media (forced-colors: active) {
-                text-decoration: underline;
-            }
-        }
-    }
-
-    @container fi-table (width >= 54rem) {
-        .fi-ta-ctn > & {
-            @apply grid grid-cols-[1fr_auto_1fr];
-        }
-
-        & .fi-pagination-items {
-            @apply col-start-3;
-        }
-    }
-
-    @container fi-table (width < 54rem) {
-        & .fi-pagination-overview:has(~ .fi-pagination-items) {
-            @apply sr-only;
-        }
-
-        & .fi-pagination-items {
-            @apply ms-auto;
-        }
-    }
-
-    @container fi-table (width < 40rem) {
-        & .fi-input-wrp-prefix,
-        & .fi-pagination-item:not(:first-child, :last-child) {
-            @apply hidden;
-        }
-
-        & .fi-pagination-page-count {
-            @apply flex items-center self-stretch;
-        }
-    }
-}
-
 @container fi-table (width < 40rem) {
     .fi-ta-ctn > .fi-sc-refresh-notice,
     .fi-ta-ctn > .fi-ta-header-toolbar,
@@ -402,7 +510,12 @@ button.fi-ta-col,
         @apply px-fi-group;
     }
 
-    .fi-ta-table :is(.fi-ta-header-cell, .fi-ta-cell) {
+    .fi-ta-ctn > .fi-ta-header-toolbar > .fi-ta-search-field {
+        @apply flex-1 basis-40;
+    }
+
+    .fi-ta-table
+        :is(.fi-ta-header-cell, .fi-ta-individual-search-cell, .fi-ta-cell) {
         @apply px-fi-item;
 
         &:first-child {

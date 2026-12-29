@@ -192,7 +192,7 @@ describe('rendering', function (): void {
 
     it('renders an empty container for a hidden child without evaluating `grow()`', function (): void {
         $flex = Flex::make([
-            TextInput::make('name')->hidden()->grow(static fn () => throw new Exception('Evaluated `grow()` on a hidden child.')),
+            TextInput::make('name')->hidden()->grow(static fn (): never => throw new Exception('Evaluated `grow()` on a hidden child.')),
         ]);
 
         Schema::make(livewire(RenderFlex::class)->instance())

@@ -99,15 +99,21 @@ pub async fn admin() -> laravel::Result<()> {
         .await?;
     }
     user.update().manages_prices(true).await?;
-    Product::first_or_create(
-        Product::name.eq("Oak desk lamp"),
-        create!(Product {
-            name: "Oak desk lamp",
-            price: "89.00".parse::<Decimal>()?,
-            stock: 24,
-        }),
-    )
-    .await?;
+    for (name, price, stock) in [
+        ("Oak desk lamp", "89.00", 24),
+        ("Felt desk mat", "29.50", 0),
+        ("Walnut bookends", "45.00", 12),
+    ] {
+        Product::first_or_create(
+            Product::name.eq(name),
+            create!(Product {
+                name,
+                price: price.parse::<Decimal>()?,
+                stock,
+            }),
+        )
+        .await?;
+    }
 
     for name in ["Product launch", "Design review", "Team retreat"] {
         ProjectTemplate::first_or_create(

@@ -4,6 +4,7 @@ mod badge;
 mod button;
 mod callout;
 mod center;
+mod chart;
 #[cfg(feature = "database")]
 mod collaboration_center;
 pub(crate) mod display_items;
@@ -26,11 +27,14 @@ pub(crate) mod presence;
 mod section;
 mod simple_header;
 mod surface;
+mod tab;
 mod table_column;
+mod tabs;
 mod text;
 mod timeline;
 mod trigger;
 mod unordered_list;
+mod wizard;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
@@ -42,6 +46,7 @@ use std::sync::Arc;
 use std::sync::Weak;
 use std::time::Duration;
 
+use laravel::str::Str;
 use laravel::validation::{InvalidInput, Rules};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -55,6 +60,9 @@ use crate::infolists::EntryScope;
 use crate::props::{IntoProps, Prop, Props};
 #[cfg(feature = "database")]
 use crate::realtime::ListSubscription;
+#[cfg(feature = "database")]
+use crate::subject::Instance;
+use crate::tables::RecordActionSchema;
 use crate::tree::lock;
 use crate::{Alignment, Context, HtmlString, Subject, Upload};
 
@@ -62,12 +70,14 @@ pub use badge::Badge;
 pub use button::Button;
 pub use callout::Callout;
 pub use center::Center;
+pub use chart::{Chart, ChartAssistiveContent, ChartSetting};
 #[cfg(feature = "database")]
 pub use collaboration_center::CollaborationCenter;
 pub use display_items::{DisplayItem, DisplayItems};
 pub use dropdown::{Dropdown, DropdownConfiguration, DropdownPlacement};
 pub use dropdown_item::DropdownItem;
-pub use empty_state::EmptyState;
+pub(crate) use empty_state::EmptyStateSource;
+pub use empty_state::{EmptyState, EmptyStateContent};
 pub use fieldset::Fieldset;
 pub use flex::Flex;
 #[doc(hidden)]
@@ -90,7 +100,10 @@ pub use presence::Presence;
 pub use section::{HeadingLevel, Section};
 pub use simple_header::SimpleHeader;
 pub(crate) use surface::{Dispatch, Surface, Surfaces};
+pub use tab::{Tab, TabBadgeSetting};
 pub use table_column::{TableColumn, TableColumnWidth};
+pub use tabs::Tabs;
+pub(crate) use text::Content as TextSetting;
 pub use text::{Text, TextContent};
 pub use timeline::{Timeline, TimelineEntry, TimelinePage, TimelineSource};
 #[doc(hidden)]
@@ -98,6 +111,7 @@ pub use trigger::TriggerChange;
 pub(crate) use trigger::Triggers;
 pub use trigger::{Trigger, TriggerConfiguration};
 pub use unordered_list::UnorderedList;
+pub use wizard::{Step, Wizard, WizardActionCustomizer, WizardSteps};
 
 // Optional settings must preserve explicit false values without sending defaults.
 macro_rules! optional_settings {
@@ -315,6 +329,7 @@ impl Schema {
             },
             inline_label: self.inline_label.unwrap_or(parent.inline_label),
             display_only: parent.display_only,
+            record_actions: parent.record_actions,
             local_items: parent.local_items.clone(),
         }
     }
@@ -663,7 +678,7 @@ macro_rules! component_builders {
         }
     };
     (@display $type:ty) => {
-        $crate::component_builders!(@leaf $type);
+        $crate::component_builders!(@layout $type);
         impl $type {
             /// Sets the components inside this one: an array, a vector, or a closure that
             /// works them out from the [`Context`]($crate::Context), as
@@ -676,7 +691,11 @@ macro_rules! component_builders {
                 self.component = self.component.schema(components);
                 self
             }
-
+        }
+    };
+    (@layout $type:ty) => {
+        $crate::component_builders!(@leaf $type);
+        impl $type {
             /// Overrides the body schema's column counts, as
             /// [`CustomComponent::columns`]($crate::schemas::CustomComponent::columns) does.
             #[must_use]
@@ -857,10 +876,13 @@ pub struct CustomComponent {
     pub(crate) subject_key: Option<Arc<Prop<String>>>,
     #[cfg(feature = "database")]
     pub(crate) list_subscription: Option<Arc<ListSubscription>>,
-    /// For a resource's table, the resource's slug and the list it reads, or `None` for the
-    /// default list.
+    /// Resource lists exposed by this table. `None` denotes the default list.
     #[cfg(feature = "database")]
-    pub(crate) resource_read: Option<Arc<(String, Option<String>)>>,
+    pub(crate) resource_reads: Arc<[(String, Option<String>)]>,
+    #[cfg(feature = "database")]
+    pub(crate) table: Option<Instance>,
+    #[cfg(feature = "agents")]
+    pub(crate) table_controls: Option<Arc<Prop<Value>>>,
     pub(crate) subject: Option<Subject>,
     pub(crate) kind: String,
     pub(crate) key: Option<String>,
@@ -872,6 +894,7 @@ pub struct CustomComponent {
     pub(crate) supports_local_items: bool,
     pub(crate) schema: Prop<Schema>,
     pub(crate) display_items: Option<Arc<DisplayItems>>,
+    pub(crate) record_actions: Option<Arc<RecordActionSchema>>,
     pub(crate) columns: Option<Responsive<usize>>,
     pub(crate) spacing: Spacing,
     pub(crate) slots: Vec<Component>,
@@ -889,6 +912,7 @@ pub struct CustomComponent {
     pub(crate) renders_disabled_state: bool,
     /// What only actions and action groups hold, behind one pointer so other components stay small.
     pub(crate) action: Option<Box<ActionNode>>,
+    step: Option<Box<wizard::ValidationHooks>>,
     /// The triggers a slot gives the actions and action groups directly inside it.
     pub(crate) default_triggers: Option<Box<(Trigger, Trigger)>>,
     upload: Option<Arc<Upload>>,
@@ -909,6 +933,7 @@ pub struct CustomComponent {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct ActionNode {
     pub(crate) default_subject: Option<Subject>,
+    pub(crate) scoped_subject: Option<Subject>,
     pub(crate) parent_form: Option<ParentForm>,
     pub(crate) refresh_form: Option<RefreshForm>,
     /// Whether disabling the owner also blocks reads such as opening the action's form.
@@ -919,6 +944,14 @@ pub(crate) struct ActionNode {
     /// For an action, the registered definition it places.
     #[cfg(feature = "database")]
     pub(crate) registration: Option<Weak<Action>>,
+    /// For a bulk placement, its own settings, which replace the registered definition's.
+    #[cfg(feature = "database")]
+    pub(crate) bulk: Option<Arc<Action>>,
+    /// Only this resource's table can read a receipt after the row disappears.
+    #[cfg(feature = "database")]
+    pub(crate) result_resource: Option<Arc<str>>,
+    #[cfg(feature = "database")]
+    pub(crate) file: Option<crate::actions::files::FileAction>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -930,6 +963,20 @@ pub(crate) struct RefreshForm {
 impl CustomComponent {
     pub(crate) fn action_node(&mut self) -> &mut ActionNode {
         self.action.get_or_insert_default()
+    }
+
+    /// Whether this is an action group, whose actions belong wherever the group is placed.
+    #[cfg(feature = "database")]
+    pub(crate) fn is_action_group(&self) -> bool {
+        self.action
+            .as_ref()
+            .is_some_and(|action| action.menu.is_some())
+    }
+
+    /// Whether this is the slot holding a table's toolbar actions.
+    #[cfg(feature = "database")]
+    pub(crate) fn is_toolbar_slot(&self) -> bool {
+        self.kind == "slot" && self.key.as_deref() == Some("toolbarActions")
     }
 
     pub(crate) fn parent_form(&self) -> Option<&ParentForm> {
@@ -1011,7 +1058,11 @@ impl CustomComponent {
             #[cfg(feature = "database")]
             list_subscription: None,
             #[cfg(feature = "database")]
-            resource_read: None,
+            resource_reads: Arc::default(),
+            #[cfg(feature = "database")]
+            table: None,
+            #[cfg(feature = "agents")]
+            table_controls: None,
             subject: None,
             kind: kind.into(),
             key: None,
@@ -1021,6 +1072,7 @@ impl CustomComponent {
             supports_local_items: false,
             schema: Prop::fixed(Schema::default()),
             display_items: None,
+            record_actions: None,
             columns: None,
             spacing: Spacing::default(),
             slots: Vec::new(),
@@ -1034,6 +1086,7 @@ impl CustomComponent {
             is_action: false,
             renders_disabled_state: false,
             action: None,
+            step: None,
             default_triggers: None,
             upload: None,
             after_state_updated: None,
@@ -1101,6 +1154,20 @@ impl CustomComponent {
             "{} does not support child schemas",
             self.kind
         );
+    }
+
+    fn infer_key_from_heading(&mut self, heading: &Prop<String>) {
+        if self.key.is_none()
+            && let Some(slug) = heading
+                .value()
+                .map(|heading| heading.ascii().slug())
+                .filter(|slug| !slug.is_empty())
+        {
+            self.key = Some(match self.nested_state_path() {
+                Some(path) if !path.is_empty() => format!("{slug}::{path}::{}", self.kind),
+                _ => format!("{slug}::{}", self.kind),
+            });
+        }
     }
 
     /// Whether the component uses a key to address itself or its content: for slots, methods,
@@ -1201,7 +1268,7 @@ impl CustomComponent {
         &self.slots
     }
 
-    /// The methods given to [`method()`](Self::method), by name.
+    /// The component's methods, by name.
     #[must_use]
     pub fn get_methods(&self) -> &BTreeMap<String, Method> {
         &self.methods
@@ -1534,6 +1601,20 @@ impl CustomComponent {
         self
     }
 
+    /// Replaces the component's methods, including any added with [`Self::method`] or
+    /// [`Self::write_method`]. Use this to configure a [`Method`] before registering it.
+    #[must_use]
+    pub fn methods(
+        mut self,
+        methods: impl IntoIterator<Item = (impl Into<String>, Method)>,
+    ) -> Self {
+        self.methods = methods
+            .into_iter()
+            .map(|(name, method)| (name.into(), method))
+            .collect();
+        self
+    }
+
     /// Adds a method that the component's React component calls on the server after the page
     /// renders, such as to load data as the user types. It needs [`CustomComponent::key`]. The
     /// method receives a [`Context`], with the request and the values of the form around the
@@ -1839,7 +1920,7 @@ pub(crate) struct InvalidArguments(pub(crate) &'static str);
 
 impl InvalidArguments {
     pub(crate) fn input(&self) -> InvalidInput {
-        InvalidInput::new().with("arguments", self.0)
+        InvalidInput::new().with("arguments", crate::localization::get(self.0))
     }
 
     pub(crate) fn error(self, context: &Context) -> laravel::Error {
@@ -1852,7 +1933,7 @@ impl InvalidArguments {
 
 impl fmt::Display for InvalidArguments {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(self.0)
+        formatter.write_str(&crate::localization::get(self.0))
     }
 }
 
@@ -1867,6 +1948,8 @@ pub struct Method {
     pub(crate) function: MethodFn,
     pub(crate) mode: MethodMode,
     pub(crate) validate_parent: bool,
+    /// Settle pending edits before the method validates a narrower scope itself.
+    pub(crate) settle_pending: bool,
 }
 
 impl Method {
@@ -1895,6 +1978,14 @@ impl Method {
         Self::decoding(MethodMode::Write, method)
     }
 
+    /// Runs pending container and form update hooks before this writing method and checks
+    /// access again. Use this before [`Context::validate_schema`] to validate the updated draft.
+    #[must_use]
+    pub fn settle_updates(mut self, enabled: bool) -> Self {
+        self.settle_pending = enabled;
+        self
+    }
+
     fn decoding<A, R, F, Fut>(mode: MethodMode, method: F) -> Self
     where
         A: DeserializeOwned,
@@ -1914,7 +2005,9 @@ impl Method {
                         column = error.column(),
                         "A component method's arguments are invalid."
                     );
-                    let invalid = InvalidArguments("The arguments are invalid.").error(&context);
+                    let invalid =
+                        InvalidArguments("filament-forms::validation.items.invalid_arguments")
+                            .error(&context);
                     return Box::pin(async move { Err(invalid) });
                 }
             };
@@ -1938,6 +2031,7 @@ impl Method {
             function,
             mode,
             validate_parent: false,
+            settle_pending: false,
         }
     }
 

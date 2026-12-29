@@ -9,10 +9,11 @@ mod reset_password;
 use std::fmt;
 use std::sync::Arc;
 
-use laravel::auth::Authenticatable;
+use laravel::auth::{Access, Authenticatable};
 use laravel::axum::http::request::Parts;
 use laravel::hash::Password;
 use laravel::validation::{InvalidInput, Rule};
+use laravel_core::lang;
 use laravel_http::auth::{Provider, Registry, services};
 use laravel_http::validation::typed;
 use serde::de::DeserializeOwned;
@@ -38,6 +39,8 @@ type Content<Body> = dyn Fn(SimpleHeader, Body) -> Schema + Send + Sync;
 #[derive(Clone)]
 pub struct AuthPage<Fields, Body = Form> {
     title: String,
+    access_authorization: Option<Prop<Access>>,
+    title_translation: Option<&'static str>,
     header: Arc<dyn Fn(SimpleHeader) -> SimpleHeader + Send + Sync>,
     form: Arc<dyn Fn(Fields) -> Schema + Send + Sync>,
     submit_action_label: Option<Prop<String>>,
@@ -49,9 +52,11 @@ pub struct AuthPage<Fields, Body = Form> {
 }
 
 impl<Fields: Into<Schema> + 'static, Body: Into<Component> + 'static> AuthPage<Fields, Body> {
-    pub(in crate::panel) fn new(title: &str) -> Self {
+    pub(in crate::panel) fn new(key: &'static str) -> Self {
         Self {
-            title: title.to_owned(),
+            access_authorization: None,
+            title: crate::localization::english(key),
+            title_translation: Some(key),
             header: Arc::new(|header| header),
             form: Arc::new(Into::into),
             submit_action_label: None,
@@ -68,6 +73,21 @@ impl<Fields: Into<Schema> + 'static, Body: Into<Component> + 'static> AuthPage<F
     #[must_use]
     pub fn title(mut self, title: impl Into<String>) -> Self {
         self.title = title.into();
+        self.title_translation = None;
+        self
+    }
+
+    /// Restricts visits and submissions in addition to the account page's own checks.
+    #[must_use]
+    pub fn authorize_access(mut self, decision: impl Into<Prop<Access>>) -> Self {
+        self.access_authorization = Some(decision.into());
+        self
+    }
+
+    /// Removes the additional access restriction.
+    #[must_use]
+    pub fn without_authorize_access(mut self) -> Self {
+        self.access_authorization = None;
         self
     }
 
@@ -92,32 +112,64 @@ impl<Fields: Into<Schema> + 'static, Body: Into<Component> + 'static> AuthPage<F
         self
     }
 
-    fn page(&self, slug: &str, subheading: Schema, body: impl FnOnce(String) -> Body) -> Arc<Page> {
+    pub(super) fn page(
+        &self,
+        slug: &str,
+        subheading: Schema,
+        body: impl FnOnce(Prop<String>) -> Body,
+    ) -> Arc<Page> {
         let mut page = if self.simple {
             Page::simple(slug)
         } else {
             Page::new(slug)
         }
         .title(self.title.clone());
+        if let Some(key) = self.title_translation {
+            page = page.translated_title(key);
+        }
         page.is_login = slug == LOGIN;
-        let title = page.title_text();
-        let header = SimpleHeader::new(title.clone())
+        page.access_authorization
+            .clone_from(&self.access_authorization);
+        let title = page.title_prop();
+        let heading = self
+            .title_translation
+            .and_then(|key| key.strip_suffix(".title"))
+            .map_or_else(
+                || title.clone(),
+                |prefix| Prop::translated(format!("{prefix}.heading")),
+            );
+        let header = SimpleHeader::new(heading)
             .logo(|context: Context| async move { Ok(context.panel.brand_name()) })
             .schema(subheading);
         let header = (self.header)(header);
         let body = body(title);
         let schema = match &self.content {
             Some(content) => content(header, body),
-            None if !self.simple => Schema::new([Section::new("").schema([body])]),
-            None => {
-                Schema::new([Center::new()
-                    .max_width(Width::Medium)
-                    .schema([Section::new("")
-                        .extra_attributes([("class", "fi-simple-page-card")])
-                        .schema((header, body))])])
-            }
+            None => default_content(self.simple, header, body, None),
         };
         Arc::new(page.content(schema))
+    }
+}
+
+fn default_content(
+    simple: bool,
+    header: SimpleHeader,
+    body: impl Into<Component>,
+    extra: Option<Section>,
+) -> Schema {
+    let card = if simple {
+        Section::new("")
+            .extra_attributes([("class", "fi-simple-page-card")])
+            .schema((header, body))
+    } else {
+        Section::new("").schema([body])
+    };
+    let mut sections = vec![card];
+    sections.extend(extra);
+    if simple {
+        Schema::new([Center::new().max_width(Width::Medium).schema(sections)])
+    } else {
+        Schema::new(sections)
     }
 }
 
@@ -179,11 +231,17 @@ impl<Fields: Into<Schema> + 'static> AuthPage<Fields> {
             let form = Form::new("form")
                 .submit_directly(true)
                 .schema((self.form)(fields))
-                .submit_action_label(
-                    self.submit_action_label
-                        .clone()
-                        .unwrap_or_else(|| title.into()),
-                );
+                .submit_action_label(self.submit_action_label.clone().unwrap_or_else(|| {
+                    match self.title_translation {
+                        Some("filament-panels::auth/pages/login.title") => Prop::translated(
+                            "filament-panels::auth/pages/login.form.actions.authenticate.label",
+                        ),
+                        Some("filament-panels::auth/pages/register.title") => Prop::translated(
+                            "filament-panels::auth/pages/register.form.actions.register.label",
+                        ),
+                        _ => title,
+                    }
+                }));
 
             (self.form_content_component)(configure(form))
         })
@@ -294,6 +352,9 @@ impl<User: Authenticatable, Tenant> Panel<User, Tenant> {
 impl<User: Authenticatable> Accounts<User> {
     fn password(&self, name: &str) -> TextInput {
         TextInput::new(name)
+            .label(Prop::translated(
+                "filament-panels::auth/pages/login.form.password.label",
+            ))
             .password()
             .revealable(self.revealable_passwords.clone())
             .autocomplete("new-password")
@@ -306,7 +367,9 @@ impl<User: Authenticatable> Accounts<User> {
 
     fn password_confirmation(&self) -> TextInput {
         self.password("password_confirmation")
-            .label("Confirm password")
+            .label(Prop::translated(
+                "filament-panels::auth/pages/register.form.password_confirmation.label",
+            ))
             .submitted(false)
     }
 
@@ -315,6 +378,7 @@ impl<User: Authenticatable> Accounts<User> {
         if let Some(profile) = &self.profile {
             pages.push((profile.page)(self, panel));
         }
+        self.multi_factor.add_pages(&mut pages, panel, self.login);
         if !self.login {
             return pages;
         }
@@ -333,10 +397,10 @@ impl<User: Authenticatable> Accounts<User> {
     }
 }
 
-fn login_link(panel: &Settings) -> Schema {
+fn login_link(panel: &Settings, key: &'static str) -> Schema {
     Schema::center(
         Action::new("login")
-            .label("Back to login")
+            .label(Prop::translated(key))
             .link()
             .url(panel.route(LOGIN)),
     )
@@ -344,7 +408,9 @@ fn login_link(panel: &Settings) -> Schema {
 
 fn email() -> TextInput {
     TextInput::new("email")
-        .label("Email address")
+        .label(Prop::translated(
+            "filament-panels::auth/pages/login.form.email.label",
+        ))
         .email()
         .autocomplete("email")
         .required(true)
@@ -357,7 +423,9 @@ pub(super) struct AccountRequest<User> {
     pub(super) parts: Parts,
 }
 
-fn account_request<User: Authenticatable>(context: &Context) -> (&Arc<Accounts<User>>, Parts) {
+pub(super) fn account_request<User: Authenticatable>(
+    context: &Context,
+) -> (&Arc<Accounts<User>>, Parts) {
     let request = context
         .request()
         .extension::<AccountRequest<User>>()
@@ -365,7 +433,7 @@ fn account_request<User: Authenticatable>(context: &Context) -> (&Arc<Accounts<U
     (&request.accounts, request.parts.clone())
 }
 
-async fn user_provider<User: Authenticatable>(
+pub(super) async fn user_provider<User: Authenticatable>(
     parts: &Parts,
 ) -> laravel::Result<Arc<dyn Provider<User>>> {
     let services = services(&parts.extensions)?;
@@ -384,10 +452,35 @@ fn credentials<T: DeserializeOwned>(values: Map<String, Value>) -> laravel::Resu
 fn require(name: &str, value: &str) -> laravel::Result<()> {
     if value.trim().is_empty() {
         return Err(InvalidInput::new()
-            .with(name, format!("The {name} field is required."))
+            .with(
+                name,
+                lang::replace(
+                    &lang::translate("The :attribute field is required."),
+                    &[(
+                        "attribute",
+                        crate::localization::get(&format!(
+                            "filament-panels::auth/validation.attributes.{name}"
+                        )),
+                    )],
+                ),
+            )
             .into());
     }
     Ok(())
+}
+
+#[cfg(feature = "database")]
+fn email_taken() -> InvalidInput {
+    InvalidInput::new().with(
+        "email",
+        lang::replace(
+            &lang::translate("The :attribute has already been taken."),
+            &[(
+                "attribute",
+                crate::localization::get("filament-panels::auth/validation.attributes.email"),
+            )],
+        ),
+    )
 }
 
 fn check_new_password(context: &Context, password: &Password) -> laravel::Result<()> {
@@ -395,7 +488,10 @@ fn check_new_password(context: &Context, password: &Password) -> laravel::Result
     require("password", password.as_str())?;
     if context.request().parse::<NewPassword>()?.password != *password {
         return Err(InvalidInput::new()
-            .with("password", "The password must be submitted unchanged.")
+            .with(
+                "password",
+                crate::localization::get("filament-panels::auth/validation.password_unchanged"),
+            )
             .into());
     }
     Ok(())

@@ -1,4 +1,6 @@
 import {
+    type AgentProps,
+    AgentScope,
     Badge,
     Entry,
     type EntryProps,
@@ -6,6 +8,16 @@ import {
     type ComponentRenderer,
     type DataBinding,
     dataMethods,
+    Button,
+    Dropdown,
+    DropdownDivider,
+    DropdownItem,
+    IconButton,
+    Link,
+    LoadingIndicator,
+    Pagination,
+    type Localization,
+    registerChartPlugin,
     registerComponents,
     Schema,
     type SchemaComponent,
@@ -15,7 +27,7 @@ import {
     useSchemaVisibility,
 } from '@filament-hq/ui/react'
 import '@filament-hq/ui/theme.css'
-import { type ReactNode, useMemo } from 'react'
+import { type ReactNode, StrictMode, useMemo, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 
 import {
@@ -30,12 +42,15 @@ import { timelineRenderers } from '../../../react/timeline-source'
 declare global {
     interface Window {
         exampleSchema: SchemaComponent[]
+        exampleLocalization?: Localization
+        chartPlugin?: Parameters<typeof registerChartPlugin>[0]
         realtime?: Realtime
         entryRenders?: EntryProps[]
     }
 }
 
 configureRealtime(window.realtime)
+if (window.chartPlugin) registerChartPlugin(window.chartPlugin)
 
 timelineRenderers.set('messages', {
     Controls({ component, sourceKey, refresh, disabled }) {
@@ -64,6 +79,85 @@ timelineRenderers.set('messages', {
 
 function Card({ header = 'Overview' }: { header?: ReactNode }) {
     return <article>{header}</article>
+}
+
+function TeamPicker({ componentKey }: { componentKey: string }) {
+    const { write } = useComponentMethod(componentKey)
+    const [team, setTeam] = useState('')
+    const [pending, setPending] = useState(false)
+
+    return (
+        <>
+            <Dropdown
+                trigger={
+                    <IconButton
+                        label="Assign team"
+                        tooltip="Choose a team"
+                        icon="heroicon-user-plus"
+                        disabled={pending}
+                        focusableWhenDisabled
+                    />
+                }
+            >
+                <DropdownItem
+                    render={<button type="button" />}
+                    icon="heroicon-banknotes"
+                    badge={0}
+                    badgeColor="success"
+                    onClick={async () => {
+                        setPending(true)
+                        await write('assign', { team: 'Finance' })
+                        setTeam('Finance')
+                        setPending(false)
+                    }}
+                >
+                    Finance
+                </DropdownItem>
+                <DropdownItem disabled href="#unavailable">
+                    Unavailable
+                </DropdownItem>
+                <DropdownDivider />
+                <DropdownItem href="#teams" color="primary">
+                    Manage teams
+                </DropdownItem>
+            </Dropdown>
+            {pending && <LoadingIndicator label="Assigning…" />}
+            {team && (
+                <Link href="#finance" target="_blank" rel="noopener">
+                    {team}
+                </Link>
+            )}
+        </>
+    )
+}
+
+function InvoiceLinks() {
+    const [perPage, setPerPage] = useState(10)
+    return (
+        <>
+            <Button render={<a href="#new" />}>New invoice</Button>
+            <Pagination
+                page={2}
+                total={23}
+                perPage={perPage}
+                pageOptions={[5, 10]}
+                onPerPageChange={setPerPage}
+                getHref={(page) => `#page-${page}-${perPage}`}
+            />
+            <Pagination
+                label="Unpaid"
+                page={1}
+                hasMore
+                getHref={(page) => `#unpaid-${page}`}
+            />
+            <Pagination
+                label="Paid"
+                previousCursor="a+b"
+                nextCursor={null}
+                getHref={(cursor) => `#paid-${encodeURIComponent(cursor)}`}
+            />
+        </>
+    )
 }
 
 function Summary({ schema }: { schema: SchemaComponent[] }) {
@@ -103,6 +197,8 @@ const orderedList: ComponentRenderer = (_props, { schema, layout }) => (
 orderedList.hideWhenEmpty = true
 
 registerComponents({
+    'team-picker': (_props, { key }) => <TeamPicker componentKey={key} />,
+    'invoice-links': () => <InvoiceLinks />,
     amount: builtInRenderers['text-input'],
     members: builtInRenderers.repeater,
     'office-image': builtInRenderers.image,
@@ -122,8 +218,16 @@ registerComponents({
     'status-column': ({ state }: TextColumnProps) => (
         <Badge>{state === 'open' ? 'Open' : 'Closed'}</Badge>
     ),
-    embedded: ({ nodes, url }: { nodes: SchemaComponent[]; url: string }) => (
-        <Schema schema={nodes} methodsUrl={url} />
+    embedded: ({
+        nodes,
+        url,
+        localization,
+    }: {
+        nodes: SchemaComponent[]
+        url: string
+        localization?: Localization
+    }) => (
+        <Schema schema={nodes} methodsUrl={url} localization={localization} />
     ),
     'browser-built': BrowserBuilt,
     // Records the props each render receives, to prove deferred entries only render loaded props.
@@ -140,16 +244,30 @@ registerComponents({
     ),
 })
 
-createRoot(document.getElementById('root')!).render(
+const agent = window.exampleSchema.find(({ type }) => type === 'agent')
+    ?.props as AgentProps | undefined
+
+const example = (
     <Notifications>
         <MethodsUrlContext.Provider value="/">
             <main>
                 <h1>Workspace settings</h1>
-                <Schema
-                    schema={window.exampleSchema}
-                    layout={{ columns: { lg: 2 } }}
-                />
+                <AgentScope agent={agent} methodsUrl="/">
+                    <Schema
+                        schema={window.exampleSchema}
+                        localization={window.exampleLocalization}
+                        layout={{ columns: { lg: 2 } }}
+                    />
+                </AgentScope>
             </main>
         </MethodsUrlContext.Provider>
-    </Notifications>,
+    </Notifications>
+)
+
+createRoot(document.getElementById('root')!).render(
+    document.body.hasAttribute('data-strict') ? (
+        <StrictMode>{example}</StrictMode>
+    ) : (
+        example
+    ),
 )

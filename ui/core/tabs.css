@@ -1,0 +1,65 @@
+.fi-tabs {
+    @apply rounded-fi-surface mx-auto w-fit max-w-full overflow-x-auto p-1;
+
+    background-color: var(--fi-track-fill);
+
+    & > .fi-sc-tabs-tablist {
+        @apply flex gap-1;
+    }
+}
+
+.fi-tabs-item {
+    @apply text-fi-body text-fi-label gap-fi-control-gap px-fi-control-inline flex shrink-0 items-center justify-center whitespace-nowrap;
+
+    min-height: var(--fi-control-min-height);
+    border: 0;
+    border-radius: max(
+        0px,
+        calc(var(--fi-surface-radius) - var(--spacing, 0.25rem))
+    );
+    background-color: transparent;
+    font-family: inherit;
+    font-weight: var(--font-weight-medium, 500);
+    cursor: pointer;
+    transition: background-color var(--fi-motion-duration)
+        var(--fi-motion-easing);
+
+    &:hover {
+        background-color: var(--fi-hover-fill);
+    }
+
+    &.fi-active {
+        @apply text-fi-text;
+
+        background-color: var(--fi-raised-bg);
+        box-shadow: var(--fi-raised-shadow);
+
+        & > .fi-icon {
+            color: var(--fi-selected-indicator-color);
+        }
+    }
+
+    &:focus-visible {
+        outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
+        outline-offset: calc(-1 * var(--fi-focus-width));
+        box-shadow: 0 0 0 var(--fi-focus-halo-width) var(--fi-focus-halo-color);
+    }
+
+    &[data-disabled] {
+        cursor: default;
+    }
+
+    & > .fi-icon:first-child {
+        margin-inline-start: -0.25em;
+    }
+
+    & > .fi-badge {
+        @apply justify-center py-0.5;
+    }
+
+    & > .fi-tabs-item-badge-placeholder {
+        @apply rounded-fi-small size-6;
+
+        background-color: var(--fi-track-fill);
+    }
+}

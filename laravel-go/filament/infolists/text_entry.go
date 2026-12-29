@@ -17,6 +17,10 @@ import (
 	"go.laravel.com/str"
 
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/internal/dates"
+	"github.com/filamentphp/filament-laravel-go/internal/enums"
+	"github.com/filamentphp/filament-laravel-go/internal/fields"
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"github.com/filamentphp/filament-laravel-go/internal/slots"
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
 )
@@ -29,8 +33,8 @@ type TextEntry struct {
 
 	formatState           func(ctx *filament.Context, state any) (any, error)
 	timezone              filament.Prop[string]
-	dateFormats           dateFormats
-	tooltipDateFormats    dateFormats
+	dateFormats           dates.Formats
+	tooltipDateFormats    dates.Formats
 	numeric               numberFormat
 	moneyDivideBy         filament.Prop[int]
 	moneyLocale           filament.Prop[string]
@@ -44,8 +48,7 @@ type TextEntry struct {
 	html                  filament.Prop[bool]
 	markdown              filament.Prop[bool]
 	prose                 filament.Prop[bool]
-	color                 filament.Prop[filament.Color]
-	icon                  filament.Prop[string]
+	style                 enums.Style
 	iconColor             filament.Prop[filament.Color]
 	iconPosition          filament.Prop[filament.IconPosition]
 	badge                 filament.Prop[bool]
@@ -78,42 +81,8 @@ type numberFormat struct {
 	thousandsSeparator *filament.Prop[string]
 }
 
-// dateKind selects a date format, or Since for a time relative to now.
-type dateKind int
-
-const (
-	dateKindDate dateKind = iota
-	dateKindDateTime
-	dateKindTime
-	dateKindSince
-)
-
-// dateFormats holds the layouts set for each date format. Empty uses the default.
-type dateFormats struct {
-	date, dateTime, time filament.Prop[string]
-}
-
-// layout returns the layout for kind, or false for a time relative to now.
-func (f dateFormats) layout(ctx *filament.Context, kind dateKind) (string, bool, error) {
-	setting, fallback := f.date, "Jan 2, 2006"
-	switch kind {
-	case dateKindDateTime:
-		setting, fallback = f.dateTime, "Jan 2, 2006 15:04:05"
-	case dateKindTime:
-		setting, fallback = f.time, "15:04:05"
-	case dateKindSince:
-		return "", false, nil
-	}
-	layout, err := setting.Resolve(ctx)
-
-	return cmp.Or(layout, fallback), true, err
-}
-
 // numericText matches the strings PHP's `is_numeric()` accepts in decimal notation.
 var numericText = regexp.MustCompile(`^\s*[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?\s*$`)
-
-// Layouts that dates read from text, besides RFC 3339.
-var dateLayouts = []string{time.DateTime, time.DateOnly, time.RFC3339Nano}
 
 // NewTextEntry returns a text entry whose name supplies the default label and lookup path.
 func NewTextEntry(name string) *TextEntry {
@@ -134,10 +103,10 @@ func NewTextEntryFromAttribute(attributeCase filament.HasAttribute) *TextEntry {
 	return filament.FromAttribute(attributeCase, NewTextEntry)
 }
 
-// FormatStateUsing formats each value on the server as text or [filament.HTMLString].
+// FormatStateUsing formats each value on the server as text, an enum or [filament.HTMLString].
 // The callback receives the value itself, such as one item of a list, which
 // [filament.Context.EntryState] also returns. Each format replaces the last.
-func (e *TextEntry) FormatStateUsing[T string | filament.HTMLString](format func(ctx *filament.Context, state any) (T, error)) *TextEntry {
+func (e *TextEntry) FormatStateUsing[T filament.SelectOptionKey](format func(ctx *filament.Context, state any) (T, error)) *TextEntry {
 	if format == nil {
 		return e.WithoutFormatStateUsing()
 	}
@@ -164,92 +133,92 @@ func (e *TextEntry) WithoutFormatStateUsing() *TextEntry {
 // or a Unix timestamp in the entry's [TextEntry.Timezone], by default with
 // the layout `Jan 2, 2006`. Other values stay unchanged.
 func (e *TextEntry) Date() *TextEntry {
-	e.formatState = e.dateFormatter(&e.dateFormats, dateKindDate)
+	e.formatState = e.dateFormatter(&e.dateFormats, dates.Date)
 
 	return e
 }
 
 // DateFormat sets the Go layout for [TextEntry.Date].
 func (e *TextEntry) DateFormat[V string | func(ctx *filament.Context) (string, error)](layout V) *TextEntry {
-	e.dateFormats.date = filament.NewProp[string](layout)
+	e.dateFormats.Date = filament.NewProp[string](layout)
 
 	return e
 }
 
 // DateTime formats a date like [TextEntry.Date], by default with the layout `Jan 2, 2006 15:04:05`.
 func (e *TextEntry) DateTime() *TextEntry {
-	e.formatState = e.dateFormatter(&e.dateFormats, dateKindDateTime)
+	e.formatState = e.dateFormatter(&e.dateFormats, dates.DateTime)
 
 	return e
 }
 
 // DateTimeFormat sets the Go layout for [TextEntry.DateTime].
 func (e *TextEntry) DateTimeFormat[V string | func(ctx *filament.Context) (string, error)](layout V) *TextEntry {
-	e.dateFormats.dateTime = filament.NewProp[string](layout)
+	e.dateFormats.DateTime = filament.NewProp[string](layout)
 
 	return e
 }
 
 // Time formats a date like [TextEntry.Date], by default with the layout `15:04:05`.
 func (e *TextEntry) Time() *TextEntry {
-	e.formatState = e.dateFormatter(&e.dateFormats, dateKindTime)
+	e.formatState = e.dateFormatter(&e.dateFormats, dates.Time)
 
 	return e
 }
 
 // TimeFormat sets the Go layout for [TextEntry.Time].
 func (e *TextEntry) TimeFormat[V string | func(ctx *filament.Context) (string, error)](layout V) *TextEntry {
-	e.dateFormats.time = filament.NewProp[string](layout)
+	e.dateFormats.Time = filament.NewProp[string](layout)
 
 	return e
 }
 
 // Since describes a date relative to now, such as `2 days ago`.
 func (e *TextEntry) Since() *TextEntry {
-	e.formatState = e.dateFormatter(&e.dateFormats, dateKindSince)
+	e.formatState = e.dateFormatter(&e.dateFormats, dates.Since)
 
 	return e
 }
 
 // DateTooltip sets the tooltip to the date, formatted like [TextEntry.Date].
 func (e *TextEntry) DateTooltip() *TextEntry {
-	return e.dateTooltip(dateKindDate)
+	return e.dateTooltip(dates.Date)
 }
 
 // DateTooltipFormat sets the Go layout for [TextEntry.DateTooltip].
 func (e *TextEntry) DateTooltipFormat[V string | func(ctx *filament.Context) (string, error)](layout V) *TextEntry {
-	e.tooltipDateFormats.date = filament.NewProp[string](layout)
+	e.tooltipDateFormats.Date = filament.NewProp[string](layout)
 
 	return e
 }
 
 // DateTimeTooltip sets the tooltip to the date, formatted like [TextEntry.DateTime].
 func (e *TextEntry) DateTimeTooltip() *TextEntry {
-	return e.dateTooltip(dateKindDateTime)
+	return e.dateTooltip(dates.DateTime)
 }
 
 // DateTimeTooltipFormat sets the Go layout for [TextEntry.DateTimeTooltip].
 func (e *TextEntry) DateTimeTooltipFormat[V string | func(ctx *filament.Context) (string, error)](layout V) *TextEntry {
-	e.tooltipDateFormats.dateTime = filament.NewProp[string](layout)
+	e.tooltipDateFormats.DateTime = filament.NewProp[string](layout)
 
 	return e
 }
 
 // TimeTooltip sets the tooltip to the date, formatted like [TextEntry.Time].
 func (e *TextEntry) TimeTooltip() *TextEntry {
-	return e.dateTooltip(dateKindTime)
+	return e.dateTooltip(dates.Time)
 }
 
 // TimeTooltipFormat sets the Go layout for [TextEntry.TimeTooltip].
 func (e *TextEntry) TimeTooltipFormat[V string | func(ctx *filament.Context) (string, error)](layout V) *TextEntry {
-	e.tooltipDateFormats.time = filament.NewProp[string](layout)
+	e.tooltipDateFormats.Time = filament.NewProp[string](layout)
 
 	return e
 }
 
 // SinceTooltip sets the tooltip to the date relative to now, like [TextEntry.Since].
 func (e *TextEntry) SinceTooltip() *TextEntry {
-	return e.dateTooltip(dateKindSince)
+	return e.dateTooltip(dates.Since)
 }
 
 // Timezone sets the IANA time zone that dates and date tooltips display in, UTC by default.
@@ -497,14 +466,28 @@ func (e *TextEntry) Prose[V bool | func(ctx *filament.Context) (bool, error) | f
 
 // Color sets the text color. For a list, the callback runs for each item.
 func (e *TextEntry) Color[V filament.Color | func(ctx *filament.Context) (filament.Color, error) | filament.Expression[filament.Color]](color V) *TextEntry {
-	e.color = filament.NewProp[filament.Color](color)
+	e.style.Color, e.style.WithoutColor = filament.NewProp[filament.Color](color), false
+
+	return e
+}
+
+// WithoutColor suppresses the enum's color.
+func (e *TextEntry) WithoutColor() *TextEntry {
+	e.style.Color, e.style.WithoutColor = filament.Prop[filament.Color]{}, true
 
 	return e
 }
 
 // Icon sets an icon beside the value. For a list, the callback runs for each item.
 func (e *TextEntry) Icon[V string | func(ctx *filament.Context) (string, error) | filament.Expression[string]](icon V) *TextEntry {
-	e.icon = filament.NewProp[string](icon)
+	e.style.Icon, e.style.WithoutIcon = filament.NewProp[string](icon), false
+
+	return e
+}
+
+// WithoutIcon suppresses the enum's icon.
+func (e *TextEntry) WithoutIcon() *TextEntry {
+	e.style.Icon, e.style.WithoutIcon = filament.Prop[string]{}, true
 
 	return e
 }
@@ -630,7 +613,7 @@ func (e *TextEntry) Node() filament.Node { return filament.Node{Type: "text-entr
 // LocalItemSupport allows text and expressions the browser can resolve.
 func (e *TextEntry) LocalItemSupport() filament.LocalItemSupport {
 	if e.HasEntryCallbacks() || !e.DisplaysStateInBrowser() || filament.HasCallbacks(
-		e.html, e.markdown, e.prose, e.color, e.icon, e.iconColor, e.iconPosition, e.badge, e.size, e.weight,
+		e.html, e.markdown, e.prose, e.style.Color, e.style.Icon, e.iconColor, e.iconPosition, e.badge, e.size, e.weight,
 		e.fontFamily, e.lineClamp, e.wrap, e.copyable, e.copyMessage,
 		e.listWithLineBreaks, e.bulleted, e.listLimit, e.expandableLimitedList,
 	) {
@@ -713,9 +696,34 @@ type textEntryItem struct {
 	Tooltip       any    `json:"tooltip"`
 }
 
+func enumFallback[T ~string](setting filament.Prop[T], fallback func() T) (filament.Prop[T], error) {
+	expression, ok := fields.PropExpression(setting).(filament.Expression[T])
+	if !ok {
+		return setting, nil
+	}
+	err := fields.MapExpressionResults(&expression, func(result any) (any, error) {
+		if result.(T) == "" {
+			return fallback(), nil
+		}
+
+		return result, nil
+	})
+
+	return filament.NewProp[T](expression), err
+}
+
 // addValueProps adds the text settings, leaving out those at the browser's default.
 func (e *TextEntry) addValueProps(ctx *filament.Context, state any, props map[string]any) error {
 	list, isList := state.([]any)
+	var options []filament.SelectOption
+	if attribute := e.AttributeCase(); attribute != nil {
+		options = fields.DisplayOptions(attribute.Attribute(), ctx.SubjectType()).([]filament.SelectOption)
+		// The browser can't format a newly selected enum from its stored key.
+		if state == nil && slices.ContainsFunc(options, enums.IsOption) {
+			props["state"] = nil
+		}
+	}
+	value, label := enums.Resolve(ctx, state, options)
 	html, err := e.html.Resolve(ctx)
 	if err != nil {
 		return err
@@ -729,12 +737,23 @@ func (e *TextEntry) addValueProps(ctx *filament.Context, state any, props map[st
 		// Each item resolves its own link, tooltip, color and icon.
 		props["tooltip"], props["url"] = nil, nil
 	} else {
-		if err := optionalColor(ctx, props, "color", e.color); err != nil {
+		style := e.style
+		if source, ok := value.(filament.HasColor); ok {
+			if style.Color, err = enumFallback(style.Color, source.Color); err != nil {
+				return err
+			}
+		}
+		if source, ok := value.(filament.HasIcon); ok {
+			if style.Icon, err = enumFallback(style.Icon, source.Icon); err != nil {
+				return err
+			}
+		}
+		color, icon, err := style.Resolve(ctx, value, "text entry")
+		if err != nil {
 			return err
 		}
-		if _, err := optional(ctx, props, "icon", e.icon, ""); err != nil {
-			return err
-		}
+		props["color"] = filament.OptionalProp(color, style.Color, "")
+		props["icon"] = filament.OptionalProp(icon, style.Icon, "")
 		if err := optionalColor(ctx, props, "iconColor", e.iconColor); err != nil {
 			return err
 		}
@@ -778,7 +797,7 @@ func (e *TextEntry) addValueProps(ctx *filament.Context, state any, props map[st
 	}
 	// The message is only needed while copying can be on, including in the browser.
 	if _, fixed := e.copyable.Value(); copyable || !fixed && !filament.HasCallbacks(e.copyable) {
-		message := filament.OrIfBlank(e.copyMessage, "Copied")
+		message := filament.OrIfBlank(e.copyMessage, localization.Get(ctx, "filament::components/copyable.messages.copied"))
 		copyMessage, err := message.Resolve(ctx)
 		if err != nil {
 			return err
@@ -825,16 +844,16 @@ func (e *TextEntry) addValueProps(ctx *filament.Context, state any, props map[st
 	case isList:
 		items := make([]textEntryItem, len(list))
 		for index, value := range list {
-			if items[index], err = e.listItem(ctx, value, formatted); err != nil {
+			if items[index], err = e.listItem(ctx, value, formatted, options); err != nil {
 				return err
 			}
 		}
 		props["items"] = items
-	case e.DisplaysStateInBrowser() && !isTime:
+	case label == "" && e.DisplaysStateInBrowser() && !isTime:
 	default:
 		// A single value takes its color, icon, link and tooltip from the
 		// entry's props, which follow their expressions.
-		item, err := e.formatItem(ctx, state, formatted)
+		item, err := e.formatItem(ctx, state, formatted, label)
 		if err != nil {
 			return err
 		}
@@ -856,17 +875,14 @@ func (e *TextEntry) addValueProps(ctx *filament.Context, state any, props map[st
 }
 
 // listItem formats one item of a list, running callbacks with the item as the entry state.
-func (e *TextEntry) listItem(ctx *filament.Context, value any, formatted bool) (textEntryItem, error) {
+func (e *TextEntry) listItem(ctx *filament.Context, value any, formatted bool, options []filament.SelectOption) (textEntryItem, error) {
 	ctx = e.EntryValueContext(ctx, value)
-	item, err := e.formatItem(ctx, value, formatted)
+	source, label := enums.Resolve(ctx, value, options)
+	item, err := e.formatItem(ctx, value, formatted, label)
 	if err != nil {
 		return item, err
 	}
-	color, err := e.color.Resolve(ctx)
-	if err != nil {
-		return item, err
-	}
-	icon, err := e.icon.Resolve(ctx)
+	color, icon, err := e.style.Resolve(ctx, source, "text entry")
 	if err != nil {
 		return item, err
 	}
@@ -874,10 +890,8 @@ func (e *TextEntry) listItem(ctx *filament.Context, value any, formatted bool) (
 	if err != nil {
 		return item, err
 	}
-	for _, color := range []filament.Color{color, iconColor} {
-		if err := validateColor(ctx, color); err != nil {
-			return item, err
-		}
+	if err := validateColor(ctx, iconColor); err != nil {
+		return item, err
 	}
 
 	return item, e.decorate(ctx, &item, color, icon, iconColor)
@@ -894,13 +908,17 @@ func (e *TextEntry) decorate(ctx *filament.Context, item *textEntryItem, color f
 	return nil
 }
 
-func (e *TextEntry) formatItem(ctx *filament.Context, value any, formatted bool) (textEntryItem, error) {
+func (e *TextEntry) formatItem(ctx *filament.Context, value any, formatted bool, label string) (textEntryItem, error) {
 	var item textEntryItem
 	if e.formatState != nil {
 		var err error
 		if value, err = e.formatState(ctx.Clone(), value); err != nil {
 			return item, err
 		}
+		_, label = enums.Resolve(ctx, value, nil)
+	}
+	if label != "" {
+		value = label
 	}
 	if html, ok := value.(formattedHTML); ok {
 		item.Text = html.HTMLString
@@ -963,6 +981,7 @@ func (e *TextEntry) shorten(ctx *filament.Context, text string) (string, error) 
 }
 
 func (e *TextEntry) normalizeItem(state any) (any, error) {
+	state = enums.Indirect(state)
 	switch value := state.(type) {
 	case nil, time.Time:
 		return value, nil
@@ -997,9 +1016,9 @@ func (e *TextEntry) normalizeItem(state any) (any, error) {
 	return nil, fmt.Errorf("filament: text entry %q requires text, a finite number, a bool, a time, a list of them or nil, got %T", e.EntryName(), state)
 }
 
-func (e *TextEntry) dateFormatter(formats *dateFormats, kind dateKind) func(ctx *filament.Context, state any) (any, error) {
+func (e *TextEntry) dateFormatter(formats *dates.Formats, kind dates.Kind) func(ctx *filament.Context, state any) (any, error) {
 	return func(ctx *filament.Context, state any) (any, error) {
-		moment, ok := parseTime(state)
+		moment, ok := dates.Parse(state)
 		if !ok {
 			return state, nil
 		}
@@ -1011,19 +1030,12 @@ func (e *TextEntry) dateFormatter(formats *dateFormats, kind dateKind) func(ctx 
 		if err != nil {
 			return nil, fmt.Errorf("filament: text entry %q timezone: %w", e.EntryName(), err)
 		}
-		layout, hasLayout, err := formats.layout(ctx, kind)
-		if err != nil {
-			return nil, err
-		}
-		if !hasLayout {
-			return formatSince(ctx, moment.In(location)), nil
-		}
 
-		return moment.In(location).Format(layout), nil
+		return formats.Format(ctx, moment.In(location), kind)
 	}
 }
 
-func (e *TextEntry) dateTooltip(kind dateKind) *TextEntry {
+func (e *TextEntry) dateTooltip(kind dates.Kind) *TextEntry {
 	formatter := e.dateFormatter(&e.tooltipDateFormats, kind)
 
 	return e.Tooltip(func(ctx *filament.Context) (string, error) {
@@ -1034,39 +1046,6 @@ func (e *TextEntry) dateTooltip(kind dateKind) *TextEntry {
 
 		return stringify(tooltip)
 	})
-}
-
-// parseTime reads a time, a Unix timestamp, or text in one of the date
-// layouts, which is UTC unless it has an offset.
-func parseTime(state any) (time.Time, bool) {
-	switch value := state.(type) {
-	case time.Time:
-		return value, true
-	case string:
-		for _, layout := range dateLayouts {
-			if moment, err := time.Parse(layout, value); err == nil {
-				return moment, true
-			}
-		}
-
-		return time.Time{}, false
-	case json.Number:
-		seconds, err := value.Int64()
-
-		return time.Unix(seconds, 0), err == nil
-	}
-
-	timestamp := reflect.ValueOf(state)
-	switch timestamp.Kind() {
-	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		return time.Unix(timestamp.Int(), 0), true
-	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-		if timestamp.Uint() <= math.MaxInt64 {
-			return time.Unix(int64(timestamp.Uint()), 0), true
-		}
-	}
-
-	return time.Time{}, false
 }
 
 // Keep integer and decimal digits exact, using the shortest decimal form of floats.

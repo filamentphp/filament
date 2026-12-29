@@ -25,6 +25,174 @@ function details(columns) {
     }
 }
 
+test('a create page submits once per draft, including while the redirect is pending', async (context) => {
+    const state = { name: '', team: '' }
+    const schema = [
+        field('name', 'Project name'),
+        field('team', 'Team'),
+        {
+            type: 'slot',
+            props: { slot: 'footer' },
+            schemaLayout: { alignment: 'start' },
+            schema: [
+                {
+                    type: 'button',
+                    key: 'settings.footer.repeat',
+                    props: {
+                        label: 'Create another',
+                        submit: true,
+                        arguments: { another: true },
+                        resetFormAfterSubmit: [],
+                    },
+                },
+                {
+                    type: 'button',
+                    key: 'settings.footer.cancel',
+                    props: { label: 'Cancel', url: '/' },
+                },
+            ],
+        },
+    ]
+    const repeat = Promise.withResolvers()
+    context.after(() => repeat.resolve())
+    const submissions = []
+    const page = await schemaPage(
+        context,
+        [
+            {
+                type: 'form',
+                key: 'settings',
+                props: {
+                    state,
+                    requiresRequestId: true,
+                    submitActionLabel: 'Create',
+                },
+                schema,
+            },
+        ],
+        async (request) => {
+            submissions.push(request.arguments)
+            if (request.arguments.another) await repeat.promise
+            return {
+                result: null,
+                submitted: { state: { ...state, name: 'Next' }, schema },
+                notifications: [{ title: `Created ${request.state.name}` }],
+                actionSuccess: request.arguments.another
+                    ? { preserve: { team: request.state.team } }
+                    : { redirectUrl: '/projects/2' },
+            }
+        },
+    )
+    const name = page.getByLabel('Project name')
+    const team = page.getByLabel('Team')
+    await name.fill('Atlas')
+    await team.fill('North')
+    const create = page.getByRole('button', { name: 'Create', exact: true })
+    const another = page.getByRole('button', { name: 'Create another' })
+    const cancel = page.getByRole('link', { name: 'Cancel' })
+    expect((await create.boundingBox()).x).toBeLessThan(
+        (await another.boundingBox()).x,
+    )
+    expect((await another.boundingBox()).x).toBeLessThan(
+        (await cancel.boundingBox()).x,
+    )
+    const bounds = await another.boundingBox()
+    await another.click()
+    await expect(another).toHaveAttribute('aria-busy', 'true')
+    await expect(create).not.toHaveAttribute('aria-busy', 'true')
+    await expect(create).toBeDisabled()
+    const status = page.getByRole('status').filter({ hasText: 'Submitting…' })
+    await expect(status).toHaveCSS('position', 'absolute')
+    expect(await another.boundingBox()).toEqual(bounds)
+    repeat.resolve()
+    await expect(name).toHaveValue('Next')
+    await expect(another).not.toHaveAttribute('aria-busy', 'true')
+    await expect(name).toBeFocused()
+    await expect(team).toHaveValue('North')
+    const redirect = Promise.withResolvers()
+    await page.route('**/projects/2', async (route) => {
+        await redirect.promise
+        await route.fulfill({ body: 'Beacon', contentType: 'text/html' })
+    })
+    await name.fill('Beacon')
+    await page.evaluate(() => {
+        window.addEventListener('pagehide', () => {
+            sessionStorage.setItem(
+                'lastDraft',
+                JSON.stringify({
+                    name: document.querySelector('input[name="name"]').value,
+                    disabled: document
+                        .querySelector('[data-fi-action="settings.submit"]')
+                        .matches(':disabled, [aria-disabled="true"]'),
+                    notified:
+                        document.body.innerText.includes('Created Beacon'),
+                }),
+            )
+        })
+    })
+    const navigation = page.waitForRequest('**/projects/2')
+    await name.press('Enter', { noWaitAfter: true })
+    await navigation
+    await page.keyboard.press('Enter')
+    redirect.resolve()
+    await expect(page).toHaveURL(/\/projects\/2$/)
+    const pending = await page.evaluate(() =>
+        JSON.parse(sessionStorage.getItem('lastDraft')),
+    )
+    expect(pending).toEqual({ name: 'Beacon', disabled: true, notified: false })
+    expect(submissions).toEqual([
+        { another: true, requestId: expect.any(String) },
+        { requestId: expect.any(String) },
+    ])
+    expect(submissions[0].requestId).not.toBe(submissions[1].requestId)
+})
+
+test('a create page settles the saved draft when the redirect leaves the page open', async (context) => {
+    const state = { name: '' }
+    const schema = [field('name', 'Project name')]
+    const page = await schemaPage(
+        context,
+        [
+            {
+                type: 'form',
+                key: 'settings',
+                props: {
+                    state,
+                    requiresRequestId: true,
+                    submitActionLabel: 'Create',
+                },
+                schema,
+            },
+        ],
+        () => ({
+            result: null,
+            submitted: { state, schema },
+            notifications: [{ title: 'Created Atlas' }],
+            actionSuccess: { redirectUrl: '/projects/1' },
+        }),
+    )
+    await page.clock.install()
+    await page.route('**/projects/1', (route) => route.fulfill({ status: 204 }))
+    const name = page.getByLabel('Project name')
+    await name.fill('Atlas')
+    const navigation = page.waitForResponse('**/projects/1')
+    const create = page.getByRole('button', { name: 'Create' })
+    await create.click()
+    await navigation
+    await expect(create).toBeDisabled()
+    await page.clock.fastForward(16000)
+    await expect(name).toHaveValue('')
+    await expect(create).toBeEnabled()
+    await expect(
+        page.getByRole('region', { name: 'Notifications' }),
+    ).toContainText('Created Atlas')
+    expect(
+        await page.evaluate(() =>
+            sessionStorage.getItem('filament.notifications'),
+        ),
+    ).toBeNull()
+})
+
 test('embedded copies ignore the host action URL and direct form submission', async (context) => {
     const edit = {
         type: 'button',
@@ -1316,9 +1484,12 @@ test('normal, compact and zero gaps scale on both axes with the theme layout den
         }, density)
         for (const [gap, size] of gaps) {
             const section = page.getByRole('region', { name: gap ?? 'Normal' })
-            const first = await section.getByText('First').boundingBox()
-            const second = await section.getByText('Second').boundingBox()
-            const third = await section.getByText('Third').boundingBox()
+            const cells = section.locator('.fi-sc-text')
+            const first = await cells.filter({ hasText: 'First' }).boundingBox()
+            const second = await cells
+                .filter({ hasText: 'Second' })
+                .boundingBox()
+            const third = await cells.filter({ hasText: 'Third' }).boundingBox()
             expect(second.x - first.x - first.width).toBe(size * density)
             expect(third.y - first.y - first.height).toBe(size * density)
         }
@@ -1754,7 +1925,10 @@ test('aligned inline slots use the space beside section labels, fields and entri
             if (alignment === 'start' || alignment === 'between') {
                 expect(first.start, name).toBeCloseTo(slot.start, 1)
             }
-            if (alignment === 'end' || alignment === 'between') {
+            if (alignment === 'end') {
+                expect(first.end, name).toBeCloseTo(slot.end, 1)
+            }
+            if (alignment === 'between') {
                 expect(last.end, name).toBeCloseTo(slot.end, 1)
             }
             if (alignment === 'center') {

@@ -5,6 +5,7 @@ namespace Filament\Forms\Rules;
 use Closure;
 use Filament\Context;
 use Filament\Forms\Components\FileUpload;
+use Filament\Localization;
 use Filament\Upload;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Http\Exceptions\HttpResponseException;
@@ -23,7 +24,7 @@ class FileUploadValue implements ValidationRule
     public function validate(string $attribute, mixed $value, Closure $fail): void
     {
         $messages = $this->field->getValidationMessages($this->context);
-        $invalid = $messages['file'] ?? 'The selected :attribute is invalid.';
+        $invalid = $messages['file'] ?? Localization::get('filament-forms::validation.file_upload.invalid');
 
         if ($this->field->isMultiple($this->context)) {
             if ($this->isObject || ! is_array($value) || ! array_is_list($value)) {
@@ -38,13 +39,13 @@ class FileUploadValue implements ValidationRule
         }
 
         if (count($files) < $this->field->getMinFiles($this->context)) {
-            $fail(str_replace(':min', (string) $this->field->getMinFiles($this->context), $messages['min'] ?? 'The :attribute field must have at least :min files.'));
+            $fail(str_replace(':min', (string) $this->field->getMinFiles($this->context), $messages['min'] ?? Localization::get('filament-forms::validation.file_upload.min')));
 
             return;
         }
 
         if (count($files) > $this->field->getMaxFiles($this->context)) {
-            $fail(str_replace(':max', (string) $this->field->getMaxFiles($this->context), $messages['max'] ?? 'The :attribute field must not have more than :max files.'));
+            $fail(str_replace(':max', (string) $this->field->getMaxFiles($this->context), $messages['max'] ?? Localization::get('filament-forms::validation.file_upload.max')));
 
             return;
         }
@@ -88,7 +89,7 @@ class FileUploadValue implements ValidationRule
             }
 
             if (! $valid) {
-                $fail($messages['dimensions'] ?? 'The :attribute field has invalid image dimensions.');
+                $fail($messages['dimensions'] ?? Localization::get('filament-forms::validation.file_upload.dimensions'));
 
                 return;
             }

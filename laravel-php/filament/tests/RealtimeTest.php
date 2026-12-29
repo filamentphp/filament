@@ -126,6 +126,7 @@ it('signals both lists after commit and rechecks access on reconnect and refresh
     expect($this->broadcaster->messages)->toBeEmpty();
     DB::commit();
     $this->actingAs($reader);
+
     foreach ($nodes as $index => $node) {
         $this->postJson('/admin/projects', ['component' => $node['key'], 'method' => 'filament:refreshSubject', 'arguments' => ['scope' => $node['realtime']['scope']]])
             ->assertOk()->assertJsonPath('result.props.total', 1)->assertJsonPath('result.props.records.0.cells.0.props.state', $index ? 'Oak' : 'Ash');
@@ -133,6 +134,7 @@ it('signals both lists after commit and rechecks access on reconnect and refresh
     $new = LiveProject::create(['name' => 'Alder']);
     $new->delete();
     expect($this->broadcaster->messages)->toHaveCount(3);
+
     foreach ($this->broadcaster->messages as [$channels, $event, $payload]) {
         expect($channels)->toContain($channel)->and($event)->toBe('filament.subject.changed')->and($payload)->toBeEmpty();
     }
@@ -140,6 +142,7 @@ it('signals both lists after commit and rechecks access on reconnect and refresh
     $request = ['component' => 'pending', 'arguments' => ['scope' => $nodes[0]['realtime']['scope'], 'socketId' => '12.34']];
     $this->postJson('/admin/projects', [...$request, 'method' => 'filament:authorizeRealtime'])->assertOk();
     $access->allowed = false;
+
     foreach (['filament:authorizeRealtime', 'filament:refreshSubject', 'getRecords'] as $method) {
         $this->postJson('/admin/projects', [...$request, 'method' => $method])->assertForbidden();
     }

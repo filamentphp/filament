@@ -40,6 +40,7 @@ use laravel::validation::InvalidInput;
 use laravel_core::context::{Context as LaravelContext, Internals, RequestState};
 #[cfg(feature = "database")]
 use laravel_core::crypt::hmac;
+use laravel_core::lang;
 use laravel_http::http::identity::Identify;
 use percent_encoding::percent_decode_str;
 use serde::Serialize;
@@ -50,14 +51,19 @@ use url::form_urlencoded;
 use self::auth::{Accounts, PanelAccess};
 pub use self::plugin::Plugin;
 use self::plugin::RegisteredPlugin;
+#[cfg(feature = "database")]
+use crate::actions::files::Download;
 use crate::actions::{Action, Actions, RegisteredAction};
+#[cfg(feature = "agents")]
+use crate::agents::{Agent, Conversations, RegisteredAgent};
 #[cfg(feature = "database")]
 use crate::collaboration::audience::{PageSlug, Participant};
 #[cfg(feature = "database")]
 use crate::database_notifications::{self, Mailbox};
 use crate::error_notifications::ErrorNotifications;
-use crate::navigation::NavigationGroup;
+use crate::navigation::{GroupProps, Navigation, NavigationGroup, NavigationItem, setting};
 use crate::page::{Page, PageProps, ResourcePage, filled};
+use crate::props::Prop;
 #[cfg(feature = "database")]
 use crate::realtime::Realtime;
 #[cfg(feature = "database")]
@@ -88,7 +94,7 @@ const MAX_LOADED_SCHEMAS: usize = 500;
 
 /// What a request over one of the limits of a method request gets, with a `413`, as Laravel's
 /// own body limit answers.
-const TOO_LARGE: &str = "The POST data is too large.";
+const TOO_LARGE: &str = "filament-forms::uploads.errors.too_large";
 
 /// A panel without a session guard.
 #[derive(Clone, Debug)]
@@ -136,6 +142,8 @@ impl Panel {
                 error_notifications: ErrorNotifications::default(),
                 #[cfg(feature = "database")]
                 database_notifications: None,
+                #[cfg(feature = "agents")]
+                agent: None,
                 #[cfg(feature = "database")]
                 origin_routes: OnceLock::new(),
                 vite_theme: None,
@@ -155,7 +163,12 @@ impl Panel {
                 tenancy: None,
                 #[cfg(feature = "database")]
                 tenant_routes: tenancy::TenantRoutes::default(),
+                top_navigation: false.into(),
+                sidebar_collapsible_on_desktop: false.into(),
+                sidebar_fully_collapsible_on_desktop: false.into(),
+                collapsible_navigation_groups: true.into(),
                 navigation_groups: Vec::new(),
+                navigation_items: Vec::new(),
                 profile_action: OnceLock::new(),
                 actions: OnceLock::new(),
                 shared_actions: Actions::default(),
@@ -213,6 +226,22 @@ impl<User, Tenant> Panel<User, Tenant> {
     #[must_use]
     pub fn notification_duration(mut self, milliseconds: u32) -> Self {
         self.settings.notifications.get_or_insert_default().duration = Some(milliseconds);
+        self
+    }
+
+    /// Sets the default agent for authenticated panel pages.
+    #[cfg(feature = "agents")]
+    #[must_use]
+    pub fn agent(mut self, agent: Agent<impl laravel::ai::Agent<Output = String> + Clone>) -> Self {
+        self.settings.agent = Some(agent.register());
+        self
+    }
+
+    /// Removes the panel's default agent.
+    #[cfg(feature = "agents")]
+    #[must_use]
+    pub fn without_agent(mut self) -> Self {
+        self.settings.agent = None;
         self
     }
 
@@ -342,8 +371,8 @@ impl<User, Tenant> Panel<User, Tenant> {
     }
 
     /// Replaces the panel's pages. They appear in the navigation in this order unless they set
-    /// [`Page::navigation_sort`], and the panel's own path redirects to the first navigation
-    /// item. Pages from [plugins](Plugin) stay. Inside [`Plugin::register`], this replaces the
+    /// [`Page::navigation_sort`], and the panel's own path redirects to the first listed page
+    /// the user can access. Pages from [plugins](Plugin) stay. Inside [`Plugin::register`], this replaces the
     /// plugin's pages instead.
     #[must_use]
     pub fn pages(mut self, pages: impl IntoIterator<Item = Page>) -> Self {
@@ -425,7 +454,7 @@ impl<User, Tenant> Panel<User, Tenant> {
     ///
     /// # Panics
     ///
-    /// Panics for duplicate slugs, invalid API route segments, unknown or duplicate API lists,
+    /// Panics for duplicate slugs or record audience checks, invalid API route segments, unknown or duplicate API lists,
     /// attribute schemas for columns from another model, or if the same resource instance is
     /// registered both with and without tenant scoping.
     #[cfg(feature = "database")]
@@ -448,6 +477,7 @@ impl<User, Tenant> Panel<User, Tenant> {
             self.settings.resources.push(resource);
         }
         let mut slugs = BTreeSet::new();
+        let mut audiences = BTreeSet::new();
         for resource in &self.settings.resources {
             resource.definition.validate_api(&self.settings.id);
             assert!(
@@ -456,6 +486,14 @@ impl<User, Tenant> Panel<User, Tenant> {
                 resource.slug,
                 self.settings.id
             );
+            for name in resource.participants.keys() {
+                assert!(
+                    audiences.insert((resource.model, name)),
+                    "panel [{}] has more than one participant check for the model of [{}] and audience {name:?}",
+                    self.settings.id,
+                    resource.slug
+                );
+            }
         }
         self
     }
@@ -468,6 +506,49 @@ impl<User, Tenant> Panel<User, Tenant> {
     #[cfg(feature = "database")]
     pub fn resource<M: Model, A: 'static>(&self, slug: &str) -> laravel::Result<&Resource<M, A>> {
         self.settings.resource(slug)
+    }
+
+    /// Displays navigation in the topbar instead of the sidebar on desktop.
+    ///
+    /// # Panics
+    /// Panics for a form expression. Use a fixed flag or a context callback.
+    #[must_use]
+    pub fn top_navigation(mut self, condition: impl Into<Prop<bool>>) -> Self {
+        self.settings.top_navigation = setting(condition);
+        self
+    }
+
+    /// Lets users collapse the sidebar to icons on desktop.
+    ///
+    /// # Panics
+    /// Panics for a form expression. Use a fixed flag or a context callback.
+    #[must_use]
+    pub fn sidebar_collapsible_on_desktop(mut self, condition: impl Into<Prop<bool>>) -> Self {
+        self.settings.sidebar_collapsible_on_desktop = setting(condition);
+        self
+    }
+
+    /// Lets users hide the entire sidebar on desktop.
+    ///
+    /// # Panics
+    /// Panics for a form expression. Use a fixed flag or a context callback.
+    #[must_use]
+    pub fn sidebar_fully_collapsible_on_desktop(
+        mut self,
+        condition: impl Into<Prop<bool>>,
+    ) -> Self {
+        self.settings.sidebar_fully_collapsible_on_desktop = setting(condition);
+        self
+    }
+
+    /// Sets whether users can collapse sidebar groups by default. Enabled by default.
+    ///
+    /// # Panics
+    /// Panics for a form expression. Use a fixed flag or a context callback.
+    #[must_use]
+    pub fn collapsible_navigation_groups(mut self, condition: impl Into<Prop<bool>>) -> Self {
+        self.settings.collapsible_navigation_groups = setting(condition);
+        self
     }
 
     /// Registers groups for the panel's navigation, after any that earlier calls registered.
@@ -484,6 +565,13 @@ impl<User, Tenant> Panel<User, Tenant> {
             .extend(groups.into_iter().map(Into::into));
         self
     }
+
+    /// Appends custom links and parents. At equal sort positions they precede page links.
+    #[must_use]
+    pub fn navigation_items(mut self, items: impl IntoIterator<Item = NavigationItem>) -> Self {
+        self.settings.navigation_items.extend(items);
+        self
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -495,6 +583,8 @@ pub(crate) struct Settings {
     error_notifications: ErrorNotifications,
     #[cfg(feature = "database")]
     pub(crate) database_notifications: Option<crate::props::Prop<bool>>,
+    #[cfg(feature = "agents")]
+    pub(crate) agent: Option<RegisteredAgent>,
     #[cfg(feature = "database")]
     origin_routes: OnceLock<laravel::axum::Router>,
     vite_theme: Option<String>,
@@ -514,8 +604,13 @@ pub(crate) struct Settings {
     tenancy: Option<tenancy::Tenancy>,
     #[cfg(feature = "database")]
     tenant_routes: tenancy::TenantRoutes,
+    top_navigation: Prop<bool>,
+    sidebar_collapsible_on_desktop: Prop<bool>,
+    sidebar_fully_collapsible_on_desktop: Prop<bool>,
+    collapsible_navigation_groups: Prop<bool>,
     navigation_groups: Vec<NavigationGroup>,
-    profile_action: OnceLock<Schema>,
+    navigation_items: Vec<NavigationItem>,
+    profile_action: OnceLock<(Arc<Page>, Schema)>,
     actions: OnceLock<Schema>,
     pub(crate) shared_actions: Actions,
     plugins: Vec<RegisteredPlugin>,
@@ -565,21 +660,18 @@ impl Settings {
     }
 
     fn home(self: &Arc<Self>, route: &mut Router, path: &str) {
-        if !self.pages.is_empty() || self.has_tenancy() {
+        if !self.pages.is_empty() || !self.navigation_items.is_empty() || self.has_tenancy() {
             let panel = Arc::clone(self);
             route.get(path, move |request: Request| async move {
                 let context = Context::new(request, Arc::clone(&panel));
-                let navigation = panel.navigation(&context).await?;
-                let mut first = navigation
-                    .first()
-                    .and_then(|group| group.pages.first().copied());
+                let mut first = panel.navigation(&context).await?.first_page();
                 if first.is_none() {
                     for page in &panel.pages {
                         if page
                             .resource
                             .as_ref()
                             .is_none_or(|resource| resource.name == "index")
-                            && page.access(&context).await?.allowed()
+                            && page.can_access(&context).await?
                         {
                             first = Some(page);
                             break;
@@ -587,11 +679,10 @@ impl Settings {
                     }
                 }
                 #[cfg(feature = "database")]
-                if first.is_none()
-                    && let Some(tenancy) = &panel.tenancy
-                {
-                    first = tenancy.pages.home(&context).await?;
-                }
+                let first = match (first, &panel.tenancy) {
+                    (None, Some(tenancy)) => tenancy.pages.home(&context).await?,
+                    _ => first,
+                };
                 let slug = first.or_abort(403)?.slug();
                 let request = context.request();
                 let origin = request
@@ -631,83 +722,14 @@ impl Settings {
         format!("{}/{slug}", self.path.trim_end_matches('/'))
     }
 
-    /// The pages in the panel's navigation, by group: ungrouped pages first, then the groups
-    /// that [`Panel::navigation_groups`] registers, in its order, then the others in the order
-    /// of their first page. Pages without a sort count as `-1`, and a stable sort keeps pages
-    /// that sort the same in their registration order.
-    async fn navigation(&self, context: &Context) -> laravel::Result<Vec<Navigation<'_>>> {
-        let mut pages = Vec::new();
-        for page in &self.pages {
-            if page.registers_navigation() && page.access(context).await?.allowed() {
-                pages.push(page);
-            }
-        }
-        pages.sort_by_key(|page| page.navigation_sort_value());
-
-        let mut groups: Vec<Navigation<'_>> = Vec::new();
-        for page in pages {
-            let label = page.navigation_group_label();
-            if let Some(group) = groups.iter_mut().find(|group| group.label == label) {
-                group.pages.push(page);
-                continue;
-            }
-
-            // A group matches the first registered group with its label.
-            let registered = label.and_then(|label| {
-                self.navigation_groups
-                    .iter()
-                    .position(|group| group.label() == label)
-            });
-            groups.push(Navigation {
-                label,
-                icon: registered.and_then(|index| self.navigation_groups[index].icon_name()),
-                position: match (label, registered) {
-                    (None, _) => -1,
-                    (Some(_), Some(index)) => index_position(index),
-                    (Some(_), None) => index_position(self.navigation_groups.len()),
-                },
-                pages: vec![page],
-            });
-        }
-        // Stable, so groups in the same position keep the order of their first page.
-        groups.sort_by_key(|group| group.position);
-        Ok(groups)
-    }
-
-    async fn navigation_props(
-        &self,
-        current: &Page,
-        path: &str,
-        context: &Context,
-    ) -> laravel::Result<Vec<NavigationGroupProps>> {
-        Ok(self
-            .navigation(context)
-            .await?
-            .into_iter()
-            .map(|group| NavigationGroupProps {
-                label: group.label.map(str::to_owned),
-                icon: group.icon.map(str::to_owned),
-                items: group
-                    .pages
-                    .into_iter()
-                    .map(|page| {
-                        let active = page.slug() == current.slug()
-                            || page
-                                .resource
-                                .as_ref()
-                                .zip(current.resource.as_ref())
-                                .is_some_and(|(item, current)| item.slug == current.slug);
-
-                        NavigationItem {
-                            label: page.navigation_label_text(),
-                            url: format!("{}/{}", path.trim_end_matches('/'), page.slug()),
-                            icon: page.navigation_icon_name(active).map(str::to_owned),
-                            active,
-                        }
-                    })
-                    .collect(),
-            })
-            .collect())
+    async fn navigation(&self, context: &Context) -> laravel::Result<Navigation<'_>> {
+        Navigation::resolve(
+            context,
+            &self.pages,
+            &self.navigation_items,
+            &self.navigation_groups,
+        )
+        .await
     }
 
     fn brand_name(&self) -> String {
@@ -729,9 +751,15 @@ impl Settings {
             context,
         )
         .await?;
-        let profile = self.profile_action.get().filter(|_| {
-            current.is_some_and(|page| page.slug() != auth::PROFILE || self.has_tenancy())
-        });
+        let profile = if protected
+            && current.is_some_and(|page| page.slug() != auth::PROFILE || self.has_tenancy())
+            && let Some((page, action)) = self.profile_action.get()
+            && page.can_access(context).await?
+        {
+            Some(action)
+        } else {
+            None
+        };
         let mut actions = Vec::new();
         for schema in [profile, self.actions.get()]
             .into_iter()
@@ -747,6 +775,7 @@ impl Settings {
         let path = self.current_path(context.request());
         #[cfg(feature = "database")]
         let mailbox = Mailbox::current(context).await?;
+        let show_navigation = current.is_some_and(|page| !page.is_simple);
         let panel = PanelProps {
             id: self.id.clone(),
             path: path.to_owned(),
@@ -757,10 +786,30 @@ impl Settings {
                 Some(mailbox) => Some(mailbox.props().await?),
                 None => None,
             },
+            #[cfg(feature = "agents")]
+            agent: match current {
+                Some(page) => Conversations::current(context, page)
+                    .await?
+                    .map(|agent| agent.props()),
+                None => None,
+            },
             navigation: match current {
-                Some(page) => self.navigation_props(page, path, context).await?,
+                Some(page) => {
+                    self.navigation(context)
+                        .await?
+                        .props(page, path, context, &self.collapsible_navigation_groups)
+                        .await?
+                }
                 None => Vec::new(),
             },
+            top_navigation: show_navigation && self.top_navigation.resolve(context).await?,
+            sidebar_collapsible_on_desktop: show_navigation
+                && self.sidebar_collapsible_on_desktop.resolve(context).await?,
+            sidebar_fully_collapsible_on_desktop: show_navigation
+                && self
+                    .sidebar_fully_collapsible_on_desktop
+                    .resolve(context)
+                    .await?,
             actions: (!actions.is_empty()).then_some(actions),
             #[cfg(feature = "database")]
             tenant_menu: match &self.tenancy {
@@ -770,8 +819,11 @@ impl Settings {
                 _ => None,
             },
         };
-        let mut response = inertia::render("filament/Page", props! { panel, page })
-            .with_view_data("filament", self.view_data());
+        let mut response = inertia::render(
+            "filament/Page",
+            props! { panel, page, localization => inertia::always(crate::localization::props()) },
+        )
+        .with_view_data("filament", self.view_data());
         let request = context.request();
         if request.method() == "GET"
             && !request.prefetch()
@@ -807,7 +859,7 @@ impl Settings {
     /// location, such as `panel "admin", page "settings", form "settings", field "owner": ...`.
     /// Every page and form is checked, even a duplicate, and each line appears once, in
     /// definition order.
-    async fn problems<User>(
+    async fn problems<User: 'static>(
         &self,
         filesystems: &Filesystems,
         accounts: Option<&Accounts<User>>,
@@ -833,11 +885,14 @@ impl Settings {
             slugs.insert("logout");
         }
         for (name, actions) in [
-            ("profile_action", self.profile_action.get()),
+            (
+                "profile_action",
+                self.profile_action.get().map(|(_, schema)| schema),
+            ),
             ("logout_action", self.actions.get()),
         ] {
             let Some(actions) = actions else { continue };
-            let tree = tree::resolve(actions, &[], &[], Mode::Static).await?;
+            let tree = tree::resolve(actions, &[], &[], Mode::Static(false)).await?;
             for problem in Page::tree_problems(&tree, None).await? {
                 problems.push(format!("{panel}, {name}(){problem}"));
             }
@@ -849,6 +904,9 @@ impl Settings {
         }
         if accounts.is_some_and(|accounts| !accounts.login && accounts.requires_login) {
             problems.push(format!("{panel}: built-in account pages require login()"));
+        }
+        if let Some(problem) = accounts.and_then(|accounts| accounts.multi_factor.problem()) {
+            problems.push(format!("{panel}: {problem}"));
         }
         #[cfg(feature = "database")]
         if let Some(problem) = accounts.and_then(Accounts::profile_problem) {
@@ -919,7 +977,14 @@ pub(crate) struct CurrentPanel(Arc<Settings>);
 #[cfg(feature = "database")]
 impl CurrentPanel {
     fn slot() -> Option<Arc<OnceLock<Self>>> {
-        LaravelContext::current().and_then(|context| context.request().map(RequestState::local))
+        panel_local()
+    }
+
+    pub(crate) fn restore(panel: Arc<Settings>) -> laravel::Result<()> {
+        Self::slot()
+            .or_abort(403)?
+            .set(Self(panel))
+            .map_err(|_| laravel::abort(403))
     }
 
     pub(crate) fn settings() -> Option<Arc<Settings>> {
@@ -929,6 +994,17 @@ impl CurrentPanel {
     pub(crate) fn id() -> Option<String> {
         Self::slot()?.get().map(|panel| panel.0.id.clone())
     }
+}
+
+// A queued file runs in a fresh application context, not an HTTP request. Keep its
+// verified state local to that unit of work, including when dispatched synchronously.
+#[cfg(feature = "database")]
+pub(crate) fn panel_local<T: Default + Send + Sync + 'static>() -> Option<Arc<T>> {
+    LaravelContext::current().map(|context| {
+        context
+            .request()
+            .map_or_else(|| context.local(), RequestState::local)
+    })
 }
 
 #[cfg(feature = "database")]
@@ -1078,10 +1154,18 @@ fn continuation(
 
 impl Context {
     pub(crate) async fn for_page(
-        mut request: Request,
+        request: Request,
         panel: Arc<Settings>,
         page: &Page,
     ) -> laravel::Result<Self> {
+        let context = Self::page_context(request, panel, page);
+        page.access_authorization_response(&context)
+            .await?
+            .authorize()?;
+        Ok(context)
+    }
+
+    fn page_context(mut request: Request, panel: Arc<Settings>, page: &Page) -> Self {
         #[cfg(feature = "database")]
         if request.extension::<Participant>().is_some()
             && panel
@@ -1098,9 +1182,7 @@ impl Context {
         if let Some(resource) = &page.resource {
             request.extensions_mut().insert(resource.clone());
         }
-        let context = Self::new(request, panel);
-        page.access(&context).await?.authorize()?;
-        Ok(context)
+        Self::new(request, panel)
     }
 
     /// The resource slug of the current page, if any.
@@ -1146,6 +1228,7 @@ impl<User: Clone + Send + Sync + 'static, Tenant: Clone + Send + Sync + 'static>
         reason = "registration wires every panel service in the order boot depends on"
     )]
     fn register(&self, app: &mut Registrar) {
+        crate::register_translations(app);
         app.views().minijinja(|environment| {
             environment.add_function("filament_vite", crate::vite::render);
         });
@@ -1236,8 +1319,14 @@ impl<User: Clone + Send + Sync + 'static, Tenant: Clone + Send + Sync + 'static>
                     let page = Arc::clone(page);
 
                     route.get(&url, move |request: Request| async move {
+                        #[cfg(feature = "database")]
+                        let (request, download) = Download::prepare(request)?;
                         let url = panel.url_with_query(&page, &request);
                         let context = Context::for_page(request, Arc::clone(&panel), &page).await?;
+                        #[cfg(feature = "database")]
+                        if let Some(download) = download {
+                            return download.serve(&context, &page).await;
+                        }
                         let props = page.props(url, &context).await?;
                         panel
                             .render_page(&context, props, Some(&page), protected)
@@ -1319,21 +1408,6 @@ impl<User: Clone + Send + Sync + 'static, Tenant: Clone + Send + Sync + 'static>
             }
         }
     }
-}
-
-/// A group of pages in a panel's navigation, before it's rendered.
-struct Navigation<'a> {
-    label: Option<&'a str>,
-    icon: Option<&'a str>,
-    /// Where the group sorts: `-1` without a label, then its index among the registered
-    /// groups, then after every registered group.
-    position: i64,
-    pages: Vec<&'a Arc<Page>>,
-}
-
-/// `index` as a group's position.
-fn index_position(index: usize) -> i64 {
-    i64::try_from(index).unwrap_or(i64::MAX)
 }
 
 /// Registered panel IDs and their user and tenant types.
@@ -1423,37 +1497,16 @@ async fn dispatch(
         .content()
         .filter(|body| body.len() > MAX_METHOD_BODY)
     {
-        let mut size = content.len();
-        if form.is_none() && default_form.is_none() && is_json(request) {
-            let mut target = &input;
-            loop {
-                if let Some(Value::String(baseline)) = target.get("editBaseline") {
-                    size = size.saturating_sub(baseline.len());
-                    if let Some(Value::Object(choices)) = target.get("resolutions") {
-                        for choice in choices.values() {
-                            if let Some(token) = choice["token"].as_str() {
-                                size = size.saturating_sub(token.len());
-                            }
-                        }
-                    }
-                }
-                if !matches!(
-                    target.get("method").and_then(Value::as_str),
-                    Some("surface" | "readSurface" | "applySurface")
-                ) {
-                    break;
-                }
-                let Some(nested) = target
-                    .get("arguments")
-                    .and_then(|arguments| arguments["request"].as_object())
-                else {
-                    break;
-                };
-                target = nested;
-            }
-        }
+        let size = if form.is_none() && default_form.is_none() && is_json(request) {
+            size_without_edit_tokens(content.len(), &input)
+        } else {
+            content.len()
+        };
         if size > MAX_METHOD_BODY {
-            return Err(laravel::abort_with(413, TOO_LARGE));
+            return Err(laravel::abort_with(
+                413,
+                crate::localization::get(TOO_LARGE),
+            ));
         }
     }
     let fallback = default_form.filter(|_| {
@@ -1470,29 +1523,34 @@ async fn dispatch(
         };
     }
 
-    require_json(request)?;
-    if request.header("x-inertia").is_some() {
-        return Err(laravel::abort_with(
-            400,
-            "Component methods must be called with JSON, not an Inertia visit.",
-        ));
-    }
+    require_method_request(request)?;
 
     // Laravel accepts numeric-keyed objects as vectors. The wire format requires a JSON list.
     if input.get("loadedSchemas").is_some_and(Value::is_object) {
         return Err(InvalidInput::new()
-            .with("loadedSchemas", "The loadedSchemas field must be a list.")
+            .with(
+                "loadedSchemas",
+                crate::localization::get("filament-panels::requests.errors.loaded_schemas"),
+            )
             .into());
     }
     let input: MethodRequest = request.parse()?;
     input.require()?;
     #[cfg(feature = "database")]
-    if input.component == database_notifications::COMPONENT {
-        // Embedded schemas never expose the recipient's notifications.
-        if !matches!(dispatch, Dispatch::Page) {
-            return Err(laravel::abort(404));
+    match (input.component.as_str(), dispatch) {
+        #[cfg(feature = "agents")]
+        ("filament:agent", Dispatch::Page) => {
+            return Box::pin(Conversations::respond(context, page, input))
+                .await
+                .map(Some);
         }
-        return Mailbox::respond(context, input).await.map(Some);
+        #[cfg(feature = "agents")]
+        ("filament:agent", _) => return Err(laravel::abort(403)),
+        (database_notifications::COMPONENT, Dispatch::Page) => {
+            return Mailbox::respond(context, input).await.map(Some);
+        }
+        (database_notifications::COMPONENT, _) => return Err(laravel::abort(404)),
+        _ => {}
     }
     let mut response = Box::pin(page.call(context, input, dispatch))
         .await?
@@ -1501,6 +1559,34 @@ async fn dispatch(
         response["notifications"] = Value::Array(messages);
     }
     Ok(Some(Json(response).into_response()))
+}
+
+fn size_without_edit_tokens(mut size: usize, mut target: &Map<String, Value>) -> usize {
+    loop {
+        if let Some(Value::String(baseline)) = target.get("editBaseline") {
+            size = size.saturating_sub(baseline.len());
+            if let Some(Value::Object(choices)) = target.get("resolutions") {
+                for choice in choices.values() {
+                    if let Some(token) = choice["token"].as_str() {
+                        size = size.saturating_sub(token.len());
+                    }
+                }
+            }
+        }
+        if !matches!(
+            target.get("method").and_then(Value::as_str),
+            Some("surface" | "readSurface" | "applySurface")
+        ) {
+            return size;
+        }
+        let Some(nested) = target
+            .get("arguments")
+            .and_then(|arguments| arguments["request"].as_object())
+        else {
+            return size;
+        };
+        target = nested;
+    }
 }
 
 /// Laravel's default validation redirect would flash sensitive fields as old input.
@@ -1555,13 +1641,21 @@ pub(crate) fn is_json(request: &Request) -> bool {
     media_type == "application/json" || media_type.ends_with("+json")
 }
 
-/// Fails with a `415` unless the request's body is JSON.
-fn require_json(request: &Request) -> laravel::Result<()> {
-    if is_json(request) {
-        Ok(())
-    } else {
-        Err(laravel::abort_with(415, "The request body must be JSON."))
+/// Method calls use JSON outside the Inertia protocol.
+fn require_method_request(request: &Request) -> laravel::Result<()> {
+    if !is_json(request) {
+        return Err(laravel::abort_with(
+            415,
+            crate::localization::get("filament-panels::requests.errors.json_required"),
+        ));
     }
+    if request.header("x-inertia").is_some() {
+        return Err(laravel::abort_with(
+            400,
+            crate::localization::get("filament-panels::requests.errors.inertia_method"),
+        ));
+    }
+    Ok(())
 }
 
 #[derive(Serialize)]
@@ -1575,30 +1669,21 @@ struct PanelProps {
     #[cfg(feature = "database")]
     #[serde(skip_serializing_if = "Option::is_none")]
     database_notifications: Option<Value>,
-    navigation: Vec<NavigationGroupProps>,
+    #[cfg(feature = "agents")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    agent: Option<Value>,
+    navigation: Vec<GroupProps>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    top_navigation: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    sidebar_collapsible_on_desktop: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    sidebar_fully_collapsible_on_desktop: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     actions: Option<Vec<Node>>,
     #[cfg(feature = "database")]
     #[serde(skip_serializing_if = "Option::is_none")]
     tenant_menu: Option<tenancy::MenuProps>,
-}
-
-#[derive(Serialize)]
-struct NavigationGroupProps {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    label: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    icon: Option<String>,
-    items: Vec<NavigationItem>,
-}
-
-#[derive(Serialize)]
-struct NavigationItem {
-    label: String,
-    url: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    icon: Option<String>,
-    active: bool,
 }
 
 /// What the root view loads on a panel page, in place of the app's CSS and page file.
@@ -1621,7 +1706,10 @@ pub(crate) fn limit_body(body: &Map<String, Value>) -> laravel::Result<()> {
         count += 1;
 
         if count > max {
-            return Err(laravel::abort_with(413, TOO_LARGE));
+            return Err(laravel::abort_with(
+                413,
+                crate::localization::get(TOO_LARGE),
+            ));
         }
 
         let inner = match value {
@@ -1634,7 +1722,10 @@ pub(crate) fn limit_body(body: &Map<String, Value>) -> laravel::Result<()> {
         if (value.is_array() || value.is_object()) && depth + 1 > MAX_METHOD_DEPTH {
             return Err(laravel::abort_with(
                 400,
-                format!("The request body is nested more than {MAX_METHOD_DEPTH} levels deep."),
+                crate::localization::replace(
+                    "filament-panels::requests.errors.depth",
+                    &[("max", MAX_METHOD_DEPTH.to_string())],
+                ),
             ));
         }
 
@@ -1651,6 +1742,7 @@ pub(crate) struct MethodRequest {
     pub(crate) component: String,
     /// The absolute key of the form containing the component, if specified.
     pub(crate) form: Option<String>,
+    pub(crate) table: Option<Map<String, Value>>,
     pub(crate) method: String,
     pub(crate) arguments: Option<Map<String, Value>>,
     /// The values of the form around the component, as the browser has them.
@@ -1672,15 +1764,27 @@ impl MethodRequest {
     /// Checks addresses and loaded schema limits for both page and surface requests.
     pub(crate) fn require(&self) -> laravel::Result<()> {
         let mut invalid = InvalidInput::new();
+        let too_long = |name: &str| {
+            lang::replace(
+                &lang::translate("The :attribute field must not be greater than :max bytes."),
+                &[
+                    ("attribute", lang::translate(name).into_owned()),
+                    ("max", MAX_ADDRESS_BYTES.to_string()),
+                ],
+            )
+        };
 
         for (name, value) in [("component", &self.component), ("method", &self.method)] {
             if value.is_empty() {
-                invalid = invalid.with(name, format!("The {name} field is required."));
-            } else if value.len() > MAX_ADDRESS_BYTES {
                 invalid = invalid.with(
                     name,
-                    format!("The {name} field must not be greater than {MAX_ADDRESS_BYTES} bytes."),
+                    lang::replace(
+                        &lang::translate("The :attribute field is required."),
+                        &[("attribute", lang::translate(name).into_owned())],
+                    ),
                 );
+            } else if value.len() > MAX_ADDRESS_BYTES {
+                invalid = invalid.with(name, too_long(name));
             }
         }
 
@@ -1688,14 +1792,19 @@ impl MethodRequest {
             if keys.len() > MAX_LOADED_SCHEMAS {
                 invalid = invalid.with(
                     "loadedSchemas",
-                    format!("The loadedSchemas field must not have more than {MAX_LOADED_SCHEMAS} items."),
+                    lang::replace(
+                        &lang::translate(
+                            "The :attribute field must not have more than :max items.",
+                        ),
+                        &[
+                            ("attribute", lang::translate("loadedSchemas").into_owned()),
+                            ("max", MAX_LOADED_SCHEMAS.to_string()),
+                        ],
+                    ),
                 );
             } else if let Some(index) = keys.iter().position(|key| key.len() > MAX_ADDRESS_BYTES) {
                 let name = format!("loadedSchemas.{index}");
-                invalid = invalid.with(
-                    &name,
-                    format!("The {name} field must not be greater than {MAX_ADDRESS_BYTES} bytes."),
-                );
+                invalid = invalid.with(&name, too_long(&name));
             }
         }
 

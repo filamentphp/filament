@@ -78,9 +78,21 @@ Show `message` as plain text for `failure`, `partialSuccess` and `unknown`, with
 
 For a `retryable` action, the built-in button sends a unique `requestId` and checks `actionResult` once if the outcome is unknown. In a custom renderer, generate the ID before the write and use `write('action', { requestId })`. For `applySurface`, put the ID in `mount.requestId` instead.
 
-To check the result, call `call('actionResult', { requestId }, signal)` from the same `useComponentMethod(key)` and check that the returned `id` matches. The receipt confirms the application outcome, but can't restore lost form updates or redirects.
+To check a retryable action's result, call `call('actionResult', { requestId }, signal)` from the same `useComponentMethod(key)` and check that the returned `id` matches. The receipt confirms the application outcome, but can't restore lost form updates or redirects.
+
+When a form has `requiresRequestId`, send `requestId` in the `submit` arguments alongside any button arguments. Reuse it only for the same submission. **Create & create another** starts a new draft, so its next submission needs a new ID.
 
 The form displays `errors` beside fields with matching state paths and below wrapped `layoutOnly` components with matching form-relative keys. It also lists the messages in the summary.
+
+### Rendering bulk actions
+
+A resource table enables record selection when its `toolbarActions` slot contains a visible button with `bulk: true`. Bulk buttons, including those nested in action groups, appear only while records are selected; ordinary toolbar actions remain visible.
+
+Use the built-in `Action` renderer for toolbar buttons. The table supplies the applied filters, sort, tab and pagination to action and modal requests separately from your application arguments. Only bulk buttons receive the server-owned selection token. Do not copy selected record keys or selection tokens into action arguments.
+
+The table displays each record's `completed`, `rejected`, `failed`, `unknown` or `unattempted` status from `BulkActionResult`, including partial outcomes. Completion refreshes only the owning table, preserving other forms and unapplied filter drafts; the server decides whether to retain the selection.
+
+An export returns one background action receipt for the whole file. The download appears in the requesting user's database notifications when the file is ready.
 
 ### Selecting an action in browser tests
 

@@ -41,6 +41,42 @@ Use `checkbox()` to restore the checkbox, `formComponent()` to supply a boolean 
 
 <DynamicSetting language="php" methods="label() default()" expressions="none" />
 
+## Filtering soft-deletable records
+
+If your model uses Laravel's `SoftDeletes` trait, add `TrashedFilter` to let users include deleted records or show only deleted records. Register the filter only for users who may view deleted records:
+
+```php
+use App\Models\Project;
+use App\Models\User;
+use Filament\Resources\Filters\TrashedFilter;
+use Filament\Tables\Table;
+
+Table::make()
+    ->filters(static fn (User $user): array => $user->can('viewDeleted', Project::class)
+        ? [TrashedFilter::make()]
+        : []);
+```
+
+By default, the table excludes deleted records. Use `default(true)` to include them on the first load or `default(false)` to show only deleted records. Clearing the filter excludes them again.
+
+Use `placeholder()`, `trueLabel()` and `falseLabel()` to change the three choices. The selected option's label also appears in the filter indicator:
+
+```php
+use Filament\Resources\Filters\TrashedFilter;
+
+TrashedFilter::make()
+    ->label('Projects')
+    ->placeholder('Current projects')
+    ->trueLabel('Current and deleted projects')
+    ->falseLabel('Deleted projects only');
+```
+
+<DynamicSetting language="php" methods="label() placeholder() trueLabel() falseLabel() default()" expressions="none" />
+
+For `paginate()` and API reads, register the filter with the same permission check on the resource's [RecordList](../resources/overview#filtering-and-sorting-a-list). The API doesn't use filters registered only on the table.
+
+Pass `filters: ['trashed' => ['value' => '1']]` to `paginate()` or `?filter[trashed][value]=1` to the API to include deleted records. Use `0` instead of `1` to show only deleted records.
+
 ## Using a custom filter form
 
 Pass fields to `form()` to collect several values for one condition. Filament validates the fields on the server before passing them to `query()` as `$data`:

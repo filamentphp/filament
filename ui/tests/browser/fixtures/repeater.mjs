@@ -232,12 +232,6 @@ export function defaultFooter({ extras = [], submit = true } = {}) {
         key: 'footer',
         props: { slot: 'footer' },
         schema: [
-            {
-                type: 'button',
-                key: 'footer.cancel',
-                props: { label: 'Cancel', modalLabel: 'cancel', close: true },
-            },
-            ...extras,
             ...(submit
                 ? [
                       {
@@ -251,6 +245,12 @@ export function defaultFooter({ extras = [], submit = true } = {}) {
                       },
                   ]
                 : []),
+            ...extras,
+            {
+                type: 'button',
+                key: 'footer.cancel',
+                props: { label: 'Cancel', modalLabel: 'cancel', close: true },
+            },
         ],
     }
 }

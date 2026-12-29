@@ -1,0 +1,388 @@
+//! Private conversations and shared answers from Laravel AI agents.
+
+mod conversations;
+mod prompt;
+mod source;
+mod store;
+
+use std::any::type_name;
+use std::collections::{BTreeMap, HashSet};
+use std::fmt;
+use std::sync::Arc;
+
+use laravel::ai;
+use laravel::auth::{Access, Authenticatable};
+use laravel::model::Model;
+use serde::Serialize;
+use serde_json::Value;
+
+pub(crate) use self::conversations::Conversations;
+use self::prompt::{Answer, EDIT, Prompt, READ, SUGGEST};
+pub(crate) use self::source::{ResolveSource, Source};
+pub use self::store::migrate_agent_conversations;
+use crate::Context;
+use crate::collaboration::audience::{Audience, Policy, display_name, identify};
+use crate::forms::CallbackFuture;
+use crate::props::Prop;
+use crate::resources::{AttributeName, IntoRequirements};
+use crate::subject::Instance;
+
+type Check = Arc<dyn Fn(Context, String) -> CallbackFuture<Option<Member>> + Send + Sync>;
+type Members = Arc<dyn Fn(Context) -> CallbackFuture<Vec<String>> + Send + Sync>;
+type SendPrompt = Box<dyn Fn(Prompt) -> CallbackFuture<Answer> + Send + Sync>;
+type Bind = Arc<dyn Fn(Context) -> CallbackFuture<(Vec<String>, SendPrompt)> + Send + Sync>;
+
+pub(crate) struct Member {
+    name: String,
+    pub(crate) user: Instance,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) enum Registration {
+    Inherit,
+    Disabled,
+    Page(RegisteredAgent),
+    Resource(RegisteredAgent),
+}
+
+/// A text agent registered on a panel, resource or page.
+#[derive(Clone)]
+pub struct Agent<A> {
+    sdk: A,
+    tools: Prop<ai::Tools<A>>,
+    check: Option<Check>,
+    members: Option<Members>,
+}
+
+impl<A: ai::Agent<Output = String> + Clone> Agent<A> {
+    /// Uses a fresh clone for each turn, replacing the agent's own tools.
+    #[must_use]
+    pub fn new(agent: A) -> Self {
+        Self {
+            sdk: agent,
+            tools: Prop::fixed(ai::Tools::new()),
+            check: None,
+            members: None,
+        }
+    }
+
+    /// Offers read-only application tools for selection on the original page.
+    #[must_use]
+    pub fn tools(mut self, tools: impl Into<Prop<ai::Tools<A>>>) -> Self {
+        self.tools = tools.into();
+        self
+    }
+
+    /// Checks the current account and every proposed reader against a fresh user model.
+    #[must_use]
+    pub fn authorize_using<User, F, Fut, Decision>(mut self, authorize: F) -> Self
+    where
+        User: Model + Authenticatable<Id = <User as Model>::Key>,
+        F: Fn(Context, User) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = laravel::Result<Decision>> + Send + 'static,
+        Decision: Into<Access>,
+    {
+        let policy: Policy<User> = Arc::new(move |context, user| {
+            let result = authorize(context, user);
+            Box::pin(async move { result.await.map(Into::into) })
+        });
+        self.check = Some(Arc::new(move |context, identity| {
+            let policy = Arc::clone(&policy);
+            Box::pin(async move {
+                let Some(audience) = Audience::resolve(&context, None, Some(&policy), None)? else {
+                    return Ok(None);
+                };
+                Ok(audience.participant(&identity).await?.map(|user| Member {
+                    name: display_name(&user),
+                    user: Arc::new(user),
+                }))
+            })
+        }));
+        self
+    }
+
+    /// Removes the participant check. Sharing requires a check.
+    #[must_use]
+    pub fn without_authorize_using(mut self) -> Self {
+        self.check = None;
+        self
+    }
+
+    /// Offers a separate conversation whose answers are visible to these users, including the author.
+    #[must_use]
+    pub fn audience_using<User, F, Fut>(mut self, members: F) -> Self
+    where
+        User: Model + Authenticatable<Id = <User as Model>::Key>,
+        F: Fn(Context) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = laravel::Result<Vec<User>>> + Send + 'static,
+    {
+        self.members = Some(Arc::new(move |context| {
+            let result = members(context);
+            Box::pin(async move { result.await?.iter().map(identify).collect() })
+        }));
+        self
+    }
+
+    /// Offers only private conversations.
+    #[must_use]
+    pub fn without_audience_using(mut self) -> Self {
+        self.members = None;
+        self
+    }
+
+    pub(crate) fn register(self) -> RegisteredAgent {
+        let sdk = Arc::new(self.sdk);
+        let settings = Arc::new(self.tools);
+        RegisteredAgent {
+            name: type_name::<A>(),
+            check: self.check,
+            members: self.members,
+            bind: Arc::new(move |context| {
+                let settings = Arc::clone(&settings);
+                let sdk = Arc::clone(&sdk);
+                Box::pin(async move {
+                    let tools = settings.resolve(&context).await?;
+                    let mut names = Vec::new();
+                    let mut seen = HashSet::new();
+                    for tool in tools.as_slice() {
+                        let name = tool.name();
+                        if name.trim().is_empty()
+                            || matches!(name, READ | SUGGEST | EDIT)
+                            || !seen.insert(name)
+                        {
+                            return Err(laravel::Error::msg(format!(
+                                "agent tool name [{name}] is empty, reserved or already in use"
+                            )));
+                        }
+                        if matches!(tool.definition(), ai::ToolDefinition::Provider(_)) {
+                            return Err(laravel::Error::msg(
+                                "agent tools must be application functions",
+                            ));
+                        }
+                        names.push(name.to_owned());
+                    }
+                    let prompt: SendPrompt = Box::new(move |prompt| {
+                        let mut selected = ai::Tools::new();
+                        for tool in tools.as_slice() {
+                            if prompt.allows_tool(tool.name()) {
+                                selected.push(tool.clone());
+                            }
+                        }
+                        Box::pin(prompt.run(sdk.as_ref().clone(), selected))
+                    });
+                    Ok((names, prompt))
+                })
+            }),
+        }
+    }
+}
+
+impl<A> fmt::Debug for Agent<A> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("Agent")
+            .field("name", &type_name::<A>())
+            .finish_non_exhaustive()
+    }
+}
+
+impl<A: 'static> From<ai::Tools<A>> for Prop<ai::Tools<A>> {
+    fn from(tools: ai::Tools<A>) -> Self {
+        Self::fixed(tools)
+    }
+}
+
+impl<A: 'static, const N: usize> From<[ai::Tool<A>; N]> for Prop<ai::Tools<A>> {
+    fn from(tools: [ai::Tool<A>; N]) -> Self {
+        Self::fixed(tools.into_iter().fold(ai::Tools::new(), ai::Tools::with))
+    }
+}
+
+#[derive(Clone)]
+pub(crate) struct RegisteredAgent {
+    name: &'static str,
+    bind: Bind,
+    check: Option<Check>,
+    members: Option<Members>,
+}
+
+impl fmt::Debug for RegisteredAgent {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("Agent")
+            .field("name", &self.name)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Server-selected record keys or a callback returning them. `Kind` is inferred.
+pub trait Selection<Kind> {
+    #[doc(hidden)]
+    fn keys(self) -> Prop<Value>;
+}
+
+impl<I: IntoIterator<Item: Serialize>> Selection<()> for I {
+    fn keys(self) -> Prop<Value> {
+        Prop::fixed(
+            serde_json::to_value(self.into_iter().collect::<Vec<_>>())
+                .expect("serializable record keys"),
+        )
+    }
+}
+
+impl<F, Fut, I> Selection<(Fut, I)> for F
+where
+    F: Fn(Context) -> Fut + Send + Sync + 'static,
+    Fut: Future<Output = laravel::Result<I>> + Send + 'static,
+    I: IntoIterator<Item: Serialize>,
+{
+    fn keys(self) -> Prop<Value> {
+        Prop::from(move |context| {
+            let result = self(context);
+            async move {
+                Ok(serde_json::to_value(
+                    result.await?.into_iter().collect::<Vec<_>>(),
+                )?)
+            }
+        })
+    }
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct ContextFields<T> {
+    pub(crate) defaults: Prop<T>,
+    pub(crate) optional: Prop<T>,
+}
+
+impl<T: Clone + Default + Send + 'static> Default for ContextFields<T> {
+    fn default() -> Self {
+        Self {
+            defaults: Prop::fixed(T::default()),
+            optional: Prop::fixed(T::default()),
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+struct DraftFields {
+    defaults: Prop<Vec<String>>,
+    optional: Prop<Vec<String>>,
+    editable: Prop<Vec<String>>,
+}
+
+impl Default for DraftFields {
+    fn default() -> Self {
+        Self {
+            defaults: Prop::fixed(Vec::new()),
+            optional: Prop::fixed(Vec::new()),
+            editable: Prop::fixed(Vec::new()),
+        }
+    }
+}
+
+/// The context a user can let the agent read or edit on a turn.
+#[derive(Clone, Debug, Default)]
+pub struct AgentContext {
+    page: ContextFields<BTreeMap<String, Value>>,
+    pub(crate) record: ContextFields<Vec<AttributeName>>,
+    pub(crate) selection: Option<(Prop<Value>, Prop<Vec<AttributeName>>)>,
+    drafts: BTreeMap<String, DraftFields>,
+    table: Option<(String, bool)>,
+}
+
+impl AgentContext {
+    /// Starts without any choices.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Offers named values from this page.
+    #[must_use]
+    pub fn page(mut self, values: impl Into<Prop<BTreeMap<String, Value>>>) -> Self {
+        self.page.optional = values.into();
+        self
+    }
+
+    /// Preselects named page values for a new private conversation, taking precedence over `page()`.
+    #[must_use]
+    pub fn default_page(mut self, values: impl Into<Prop<BTreeMap<String, Value>>>) -> Self {
+        self.page.defaults = values.into();
+        self
+    }
+
+    /// Offers readable attributes of the resource record in the route.
+    #[must_use]
+    pub fn record<Kind>(mut self, attributes: impl IntoRequirements<Kind>) -> Self {
+        self.record.optional = attributes.requirements();
+        self
+    }
+
+    /// Preselects readable record attributes for a new private conversation.
+    #[must_use]
+    pub fn default_record<Kind>(mut self, attributes: impl IntoRequirements<Kind>) -> Self {
+        self.record.defaults = attributes.requirements();
+        self
+    }
+
+    /// Offers the readable attributes of each permitted record as a separate choice.
+    #[must_use]
+    pub fn selection<Keys, Fields>(
+        mut self,
+        keys: impl Selection<Keys>,
+        attributes: impl IntoRequirements<Fields>,
+    ) -> Self {
+        self.selection = Some((keys.keys(), attributes.requirements()));
+        self
+    }
+
+    /// Offers individual unsaved fields from this form.
+    #[must_use]
+    pub fn draft(mut self, form: impl Into<String>, fields: impl Into<Prop<Vec<String>>>) -> Self {
+        self.drafts.entry(form.into()).or_default().optional = fields.into();
+        self
+    }
+
+    /// Offers unsaved fields and allows edits to selected text fields without saving the form.
+    #[must_use]
+    pub fn editable_draft(
+        mut self,
+        form: impl Into<String>,
+        fields: impl Into<Prop<Vec<String>>>,
+    ) -> Self {
+        self.drafts.entry(form.into()).or_default().editable = fields.into();
+        self
+    }
+
+    /// Preselects unsaved fields from this form for a new private conversation.
+    #[must_use]
+    pub fn default_draft(
+        mut self,
+        form: impl Into<String>,
+        fields: impl Into<Prop<Vec<String>>>,
+    ) -> Self {
+        self.drafts.entry(form.into()).or_default().defaults = fields.into();
+        self
+    }
+
+    /// Offers reads of applied filters and sorting, and suggestions for supported controls.
+    #[must_use]
+    pub fn table(mut self, key: impl Into<String>) -> Self {
+        self.table = Some((key.into(), false));
+        self
+    }
+
+    /// Preselects this table for reads and suggestions in a new private conversation.
+    #[must_use]
+    pub fn default_table(mut self, key: impl Into<String>) -> Self {
+        self.table = Some((key.into(), true));
+        self
+    }
+
+    /// Removes the table choice.
+    #[must_use]
+    pub fn without_table(mut self) -> Self {
+        self.table = None;
+        self
+    }
+}

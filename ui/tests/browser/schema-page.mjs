@@ -6,6 +6,16 @@ import { expect } from 'playwright/test'
 
 import { addTheme } from './fixtures/accessibility.mjs'
 
+export const refreshResponse = (request, render) => ({
+    result: request.arguments?.components
+        ? request.arguments.components.map((component) => ({
+              component,
+              status: 200,
+              result: render(component),
+          }))
+        : render(request.component),
+})
+
 export async function schemaPage(context, schema, respond, setup) {
     const dependencies = resolve('laravel-php/demo/node_modules')
     const bundle = await build({
@@ -28,12 +38,12 @@ export async function schemaPage(context, schema, respond, setup) {
         viewport: { width: 1280, height: 900 },
     })
     await setup?.(page)
-    await page.route('http://filament.test/', (route) => {
+    await page.route('http://filament.test/', async (route) => {
         if (route.request().headers()['x-filament-upload'])
             return route.fallback()
         if (route.request().method() === 'POST') {
             return route.fulfill({
-                json: respond(route.request().postDataJSON()),
+                json: await respond(route.request().postDataJSON()),
             })
         }
         return route.fulfill({

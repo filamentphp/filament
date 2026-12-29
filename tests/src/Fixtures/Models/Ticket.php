@@ -25,4 +25,10 @@ class Ticket extends Model
             ->withPivot(['quantity', 'price'])
             ->withTimestamps();
     }
+
+    public function usersByScore(): BelongsToMany
+    {
+        return $this->belongsToMany(User::class, 'department_ticket', 'ticket_id', 'department_id', relatedKey: 'score')
+            ->withTimestamps();
+    }
 }

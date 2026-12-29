@@ -20,6 +20,7 @@ export interface Submitter extends Pick<
     'arguments' | 'resetFormAfterSubmit'
 > {
     trigger?: HTMLElement | null
+    setSubmitting: (submitting: boolean) => void
     retry?: {
         label: string
         target: () => HTMLElement | null
@@ -214,9 +215,7 @@ export function FormTargets({
     const [directPending, setDirectPending] = useState(false)
     // Remounting a form or action doesn't make the last write safe to repeat.
     // Scope page-owned blocks by dialog so siblings can reuse local keys.
-    const [blocks, update] = useState(
-        () => new Map<string, SubmissionBlock>(),
-    )
+    const [blocks, update] = useState(() => new Map<string, SubmissionBlock>())
     const targets = useMemo<Targets>(() => {
         const path = (key: string) => `${owner}:${key}`
         return {
@@ -234,9 +233,7 @@ export function FormTargets({
             block: (key, details = {}) =>
                 surrounding
                     ? surrounding.block(path(key), details)
-                    : update((current) =>
-                          new Map(current).set(key, details),
-                      ),
+                    : update((current) => new Map(current).set(key, details)),
         }
     }, [
         actions,

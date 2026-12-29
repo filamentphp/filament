@@ -11,6 +11,8 @@ use super::{Accounts, AuthPage, Settings, account_request, credentials, email, f
 use crate::actions::Action;
 use crate::forms::{Checkbox, TextInput};
 use crate::panel::auth::{FORGOT, LOGIN, REGISTER};
+use crate::props::Prop;
+use crate::schemas::Text;
 use crate::{Context, Page, Schema};
 
 fields!(LoginFields {
@@ -21,7 +23,7 @@ fields!(LoginFields {
 
 impl Default for AuthPage<LoginFields> {
     fn default() -> Self {
-        Self::new("Sign in")
+        Self::new("filament-panels::auth/pages/login.title")
     }
 }
 
@@ -35,16 +37,22 @@ pub(super) fn page<User: Authenticatable>(
     if accounts.recipient.is_some() {
         login_password = login_password.hint_action(
             Action::new("requestPasswordReset")
-                .label("Forgot password?")
+                .label(Prop::translated(
+                    "filament-panels::auth/pages/login.actions.request_password_reset.label",
+                ))
                 .link()
                 .url(panel.route(FORGOT)),
         );
     }
     let subheading = if accounts.registration.is_some() {
         Schema::center((
-            "Or",
+            Text::new(Prop::translated(
+                "filament-panels::auth/pages/login.actions.register.before",
+            )),
             Action::new("register")
-                .label("sign up for an account")
+                .label(Prop::translated(
+                    "filament-panels::auth/pages/login.actions.register.label",
+                ))
                 .link()
                 .url(panel.route(REGISTER)),
         ))
@@ -57,7 +65,9 @@ pub(super) fn page<User: Authenticatable>(
         LoginFields {
             email: email().autofocus(true),
             password: login_password,
-            remember: Checkbox::new("remember").label("Remember me"),
+            remember: Checkbox::new("remember").label(Prop::translated(
+                "filament-panels::auth/pages/login.form.remember.label",
+            )),
         },
         authenticate::<User>,
     )
@@ -77,9 +87,19 @@ async fn authenticate<User: Authenticatable>(
         .filter(|user| accounts.allows(user))
     else {
         return Err(InvalidInput::new()
-            .with("email", "These credentials do not match our records.")
+            .with(
+                "email",
+                crate::localization::get("filament-panels::auth/pages/login.messages.failed"),
+            )
             .into());
     };
+    if accounts
+        .multi_factor
+        .start_challenge(&context, &user, input.remember)
+        .await?
+    {
+        return Ok(());
+    }
     auth.login(&user)
         .with_two_factor()
         .remember(input.remember)

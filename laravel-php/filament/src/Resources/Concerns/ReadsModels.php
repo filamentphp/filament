@@ -2,11 +2,13 @@
 
 namespace Filament\Resources\Concerns;
 
+use Closure;
 use Filament\Resources\Attribute;
 use Filament\Resources\Filters\Filter;
 use Filament\Resources\Filters\QueryBuilder;
 use Filament\Resources\Filters\QueryFilter;
 use Filament\Resources\Filters\SelectFilter;
+use Filament\Resources\Filters\TrashedFilter;
 use Filament\Resources\InvalidSelection;
 use Filament\Resources\ListSelection;
 use Filament\Resources\Record;
@@ -20,6 +22,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
 use Illuminate\Database\Eloquent\Relations\Relation;
+use Illuminate\Database\Eloquent\SoftDeletingScope;
 use Illuminate\Database\Query\Grammars\PostgresGrammar;
 use Illuminate\Database\Query\Grammars\SQLiteGrammar;
 use Illuminate\Database\Query\Grammars\SqlServerGrammar;
@@ -39,8 +42,19 @@ trait ReadsModels
      * @param  Builder<covariant Model>  $source
      * @return Builder<Model>
      */
-    private function modelQuery(Builder $source, PaginationMode $mode): Builder
+    private function modelQuery(Builder $source, PaginationMode $mode, bool $withTrashed = false): Builder
     {
+        // Cloning a builder shares its model. Isolate scope-specific visibility without losing the source alias `setModel()` resets.
+        $source = clone $source;
+        $from = $source->getQuery()->from;
+        $source->setModel(clone $source->getModel());
+        $source->getQuery()->from = $from;
+
+        if ($withTrashed) {
+            // @phpstan-ignore filament.directQuery (Deleted-record actions and validated filters retain all other scopes.)
+            $source->withoutGlobalScope(SoftDeletingScope::class);
+        }
+
         $source = $source->applyScopes();
         // @phpstan-ignore filament.directQuery (Copy the applied scopes, including tenancy, without reapplying model scopes.)
         $query = $source->getModel()->newModelQuery()->setEagerLoads($source->getEagerLoads());
@@ -151,19 +165,55 @@ trait ReadsModels
         $model = $query->getModel();
         $position = $selection->resolveCursor([$model::class, ...$source], $page, $cursor);
         $this->applyListFilters($query, $selection, $validateInput);
-        $direction = $position?->pointsToPreviousItems() ? ($selection->direction === 'asc' ? 'desc' : 'asc') : $selection->direction;
-        $key = $model->getQualifiedKeyName();
-        $sort = $selection->sort === null ? $key : $query->qualifyColumn($selection->sort);
 
-        if ($sort !== $key) {
-            $query->orderBy($sort, $direction);
+        return $this->paginateFilteredQuery($query, $selection, $page, $position);
+    }
+
+    /**
+     * @param  Builder<Model>  $query
+     * @param  'asc'|'desc'  $direction
+     */
+    private function applyListOrder(Builder $query, ListSelection $selection, string $direction): void
+    {
+        $model = $query->getModel();
+        $key = $model->getQualifiedKeyName();
+
+        if ($selection->sortQuery instanceof Closure) {
+            // Only take the ordering, never changes to the authorized selection.
+            $ordered = clone $query;
+            ($selection->sortQuery)($ordered);
+            $query->getQuery()->orders = $ordered->getQuery()->orders;
+            $query->getQuery()->setBindings($ordered->getQuery()->getRawBindings()['order'], 'order');
+        } else {
+            foreach ($selection->sortQuery ?? (array) $selection->sort as $column) {
+                $query->orderBy($query->qualifyColumn($column), $direction);
+            }
         }
 
-        $query->orderBy($key, $direction);
+        $orderedColumns = array_column($query->getQuery()->orders ?? [], 'column');
+
+        if (! in_array($key, $orderedColumns, true) && ! in_array($model->getKeyName(), $orderedColumns, true)) {
+            $query->orderBy($key, $direction);
+        }
+    }
+
+    /**
+     * @param  Builder<Model>  $query
+     * @return LengthAwarePaginator<int, Record> | Paginator<int, Record> | RecordCursorPaginator
+     */
+    private function paginateFilteredQuery(Builder $query, ListSelection $selection, int $page, ?Cursor $position): LengthAwarePaginator | Paginator | RecordCursorPaginator
+    {
+        $model = $query->getModel();
+        $key = $model->getQualifiedKeyName();
+        $direction = $position?->pointsToPreviousItems() ? ($selection->direction === 'asc' ? 'desc' : 'asc') : $selection->direction;
+        $this->applyListOrder($query, $selection, $direction);
         $aliases = $this->selectDisplayAttributes($query, $selection);
 
         if ($selection->paginationMode === PaginationMode::Cursor) {
-            if (($sort !== $key) && ! isset($selection->attributes[$selection->sort])) {
+            $column = is_array($selection->sortQuery) ? $selection->sortQuery[0] : ($selection->sort ?? $model->getKeyName());
+            $sort = $query->qualifyColumn($column);
+
+            if (($sort !== $key) && ! isset($selection->attributes[$column])) {
                 $query->addSelect($sort);
             }
 
@@ -198,7 +248,7 @@ trait ReadsModels
                     [$keyIsBlob, $sortIsBlob] = $blobs[count($items)] ?? [false, false];
                     $positions[$item->key] = [
                         'key' => $record->getRawOriginal($model->getKeyName()),
-                        'value' => $record->getRawOriginal($selection->sort ?? $model->getKeyName()),
+                        'value' => $record->getRawOriginal($column),
                         'keyIsBlob' => $keyIsBlob,
                         'sortIsBlob' => $sortIsBlob,
                     ];
@@ -299,11 +349,12 @@ trait ReadsModels
         }
 
         foreach ($selection->filters as $name => $filter) {
-            if (! isset($selection->values[$name])) {
+            // A blank `TrashedFilter` excludes deleted records even on a `withTrashed()` source.
+            if (! isset($selection->values[$name]) && ! ($filter instanceof TrashedFilter)) {
                 continue;
             }
 
-            $value = $selection->values[$name];
+            $value = $selection->values[$name] ?? [];
 
             if ($filter instanceof QueryBuilder && is_array($value)) {
                 $filter->apply($scope ?? $query, $value, $selection->paginationMode);
@@ -335,6 +386,8 @@ trait ReadsModels
 
             ($scope ?? $query)->where($query->qualifyColumn($attribute), '=', $value);
         }
+
+        $selection->search?->apply($scope ?? $query);
 
         if (isset($scope)) {
             $filtered = $this->modelQuery($scope, $selection->paginationMode);
@@ -523,13 +576,14 @@ trait ReadsModels
         return array_filter($attributes, static fn (Attribute $attribute): bool => $attribute->canViewAttribute($record));
     }
 
-    private function relatedValue(Model $record, string $path): mixed
+    /** @return array<string, mixed> */
+    private function relatedValues(Model $record, string $path): array
     {
         [$relationship, $field] = explode('.', $path, 2);
 
         $related = $record->getRelations()[$relationship] ?? null;
 
-        return $related instanceof Model && $this->visibleAttributes($related, [$field => Attribute::make($field)]) && $related->hasAttribute($field) ? $related->getAttributeValue($field) : null;
+        return $related instanceof Model && $this->visibleAttributes($related, [$field => Attribute::make($field)]) && $related->hasAttribute($field) ? [$path => $related->getAttributeValue($field)] : [];
     }
 
     /**
@@ -556,7 +610,7 @@ trait ReadsModels
             }
 
             if (str_contains($attribute, '.')) {
-                $values[$attribute] = $this->relatedValue($record, $attribute);
+                $values[$attribute] = $this->relatedValues($record, $attribute)[$attribute] ?? null;
 
                 continue;
             }

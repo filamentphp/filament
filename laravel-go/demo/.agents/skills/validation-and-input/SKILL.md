@@ -18,7 +18,10 @@ Consult `<docs>/validation.md` and `<docs>/requests.md` (locate via `.agents/ski
 - Use pointer fields (`*string`) for nullable fields (empty text inputs are trimmed and converted to `null` by default middleware). Use `validation.Sometimes[T]` for `PATCH` or partial-update forms where a missing field means "keep current value". When `null` should clear the field, declare it as a pointer (`validation.Sometimes[*string]`), because `null` sent for a value type such as `Sometimes[int]` fails as required.
 - Use `numeric.Decimal` (never `float64`) for money and exact decimal values.
 - Use `failed, err := validation.Validate(ctx, &input)` when validating a struct outside an HTTP request (such as in an action, job, or command). Validation failures come back in `failed` (`validation.Errors`); `err` only reports a rule that could not run.
+- Write custom messages, labels, and `field.Fail(...)` text in plain English, without `lang.Get`. Laravel translates them by their English text, so add that text to the application's `lang/*.json` files if it has any.
 - Keep one-off custom rules inline with `rule.Func(...)` or in the handler package; place reusable rules in `rules/`.
+
+Protect this route with authentication middleware before reading `models.CurrentUser(r).ID`.
 
 ```go
 package posts
@@ -55,6 +58,6 @@ func Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	return web.RedirectRoute("posts.show", "post", post.ID)
+	return web.RedirectRoute("posts.show", &post)
 }
 ```

@@ -1,0 +1,373 @@
+---
+title: Actions
+---
+
+## Introduction
+
+Use `RecordActions()` to add [actions](../actions/overview) to each row. On a resource or query table, use `ctx.Subject[Project]()` to access the row's model in the action's callbacks:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/tables"
+	"go.laravel.com/auth"
+	"go.laravel.com/db"
+	"go.laravel.com/model"
+)
+
+type Project struct {
+	ID     int64
+	Name   string
+	Owner  string
+	Status string
+}
+
+tables.NewTable().
+	Query[Project](func(ctx *filament.Context) (*model.Builder[Project], error) {
+		query, err := ctx.NewQuery[Project]()
+		if err != nil {
+			return nil, err
+		}
+
+		return query.WhereEq("owner", auth.ID(ctx)), nil
+	}).
+	Columns(tables.NewTextColumn("name")).
+	RecordActions(
+		actions.NewAction("edit").
+			AuthorizeUsing(func(ctx *filament.Context) error {
+				project, err := ctx.Subject[Project]()
+				if err != nil {
+					return err
+				}
+
+				return auth.Allow(project.Owner != "" && project.Owner == auth.ID(ctx))
+			}).
+			Disabled(func(ctx *filament.Context) (bool, error) {
+				project, err := ctx.Subject[Project]()
+				return err == nil && project.Status == "archived", err
+			}).
+			FillForm(func(ctx *filament.Context) (map[string]any, error) {
+				project, err := ctx.Subject[Project]()
+				if err != nil {
+					return nil, err
+				}
+
+				return map[string]any{"name": project.Name}, nil
+			}).
+			Schema([]filament.Component{
+				forms.NewTextInput("name").
+					Required(true),
+			}).
+			Action(filament.NewWriteMethod(func(ctx *filament.Context, data map[string]string) (any, error) {
+				project, err := ctx.Subject[Project]()
+				if err != nil {
+					return nil, err
+				}
+
+				return nil, model.Update(ctx, project, db.Values{"name": data["name"]})
+			})).
+			SuccessNotificationTitle("Project updated"),
+	)
+```
+
+Scope the table's source to records the user may see. On a resource table, actions also require permission to view the individual record.
+
+The row's record takes precedence over any `Subject()` set on the action or its group.
+
+When loading a [modal](../actions/modals) from the server or running an action, Filament looks up the record by key on the current page after applying the searches and filters. It checks access and the action's rules again.
+
+If you set the query's connection with `On()`, use a custom action that writes through the same connection, for example `model.Update(archive.Context(ctx), project, values)`. Registered record handlers use the request connection and are unavailable on these rows.
+
+After a successful write, Filament refreshes the table and any tab counts. It keeps the active tab, searches, sort order, applied filters, unfinished filter edits and, where possible, the current page.
+
+Use `PushRecordActions()` to append actions. Calling `RecordActions()` again replaces the previous actions. Call it without arguments to remove them all.
+
+## Grouping actions
+
+Use an [action group](../actions/grouping-actions) to put less common actions in a dropdown. You may include actions [registered on the resource](../actions/delete):
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/tables"
+)
+
+func ProjectsTable[T any](projects *filament.Resource[T], archive *actions.Action) (*tables.Table, error) {
+	remove, err := actions.Lookup(projects, "delete")
+	if err != nil {
+		return nil, err
+	}
+
+	return projects.GetTable().
+		RecordActions(
+			actions.NewActionGroup("more").
+				Actions([]filament.Component{archive, remove}),
+		), nil
+}
+```
+
+## Positioning actions
+
+Actions appear after the columns by default. Use `RecordActionsPosition()` to place them before the columns, `RecordActionsColumnLabel()` to set a heading and `RecordActionsAlignment()` to align the controls:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/tables"
+)
+
+tables.NewTable().
+	RecordActionsPosition(filament.RecordActionsPositionBeforeColumns).
+	RecordActionsColumnLabel("Actions").
+	RecordActionsAlignment(filament.AlignmentStart)
+```
+
+Use `WithoutRecordActionsPosition()`, `WithoutRecordActionsColumnLabel()` or `WithoutRecordActionsAlignment()` to restore the corresponding default.
+
+<DynamicSetting language="go" methods="RecordActionsPosition()" expressions="none" />
+
+<DynamicSetting language="go" methods="RecordActionsColumnLabel() RecordActionsAlignment()" expressions="server" />
+
+## Customizing ungrouped actions
+
+Ungrouped actions appear as small links by default. Call `ModifyUngroupedRecordActionsUsing()` before adding actions to customize them together:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/tables"
+)
+
+tables.NewTable().
+	ModifyUngroupedRecordActionsUsing(func(action *actions.Action) {
+		action.Button()
+	})
+```
+
+Use `WithoutModifyUngroupedRecordActionsUsing()` to stop customizing subsequent actions.
+
+## Opening an action when a row is clicked
+
+Pass the name of a record action to `RecordAction()` to run it when the user clicks the row or presses Enter on its button. A [record URL](overview#opening-records) takes precedence, so remove an inherited URL first:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/tables"
+)
+
+func ProjectTable(table *tables.Table, edit *actions.Action) *tables.Table {
+	return table.
+		WithoutRecordURL().
+		RecordActions(edit).
+		RecordAction("edit")
+}
+```
+
+The action may be inside a group. Return `""` from the callback for rows that shouldn't open an action, or use `WithoutRecordAction()` to remove the setting. Action keyboard shortcuts apply only to the row with focus.
+
+<DynamicSetting language="go" methods="RecordAction()" expressions="server" />
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/tables"
+)
+
+type Project struct {
+	ID     int64
+	Status string
+}
+
+tables.NewTable().
+	RecordAction(func(ctx *filament.Context) (string, error) {
+		project, err := ctx.Subject[Project]()
+		if err != nil || project.Status == "archived" {
+			return "", err
+		}
+
+		return "edit", nil
+	})
+```
+
+## Using custom records
+
+When you [supply your own records](overview#supplying-your-own-records), use stable keys and request a `filament.Record` instead of a model:
+
+```go
+import (
+	"fmt"
+	"net/url"
+
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/tables"
+)
+
+tables.NewTable().
+	RecordActions(
+		actions.NewAction("view").
+			URL(func(ctx *filament.Context) (string, error) {
+				record, err := ctx.Subject[filament.Record]()
+				if err != nil {
+					return "", err
+				}
+
+				return "/projects/" + url.PathEscape(fmt.Sprint(record.Key)), nil
+			}),
+	)
+```
+
+Authorize the destination independently.
+
+## Running bulk actions
+
+Use `ToolbarActions()` to place a bulk action on a [resource table](overview#displaying-a-resource-table). Pass the [record action](../actions/overview#running-an-action-on-selected-records) registered on the resource to `actions.NewBulkAction()`:
+
+```go
+import (
+	"context"
+
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/tables"
+	"go.laravel.com/auth"
+	"go.laravel.com/model"
+
+	"app/models"
+)
+
+type Project struct {
+	ID      int64
+	OwnerID int64
+	Name    string
+	Status  string
+}
+
+var archive = actions.NewAction("archive").
+	RecordHandler(func(ctx context.Context, project *Project) (*Project, error) {
+		if err := auth.Allow(auth.User[models.User](ctx).ID == project.OwnerID); err != nil {
+			return nil, err
+		}
+		project.Status = "archived"
+
+		return project, model.Save(ctx, project)
+	})
+
+var projects = filament.NewResource[Project]().
+	Actions(archive).
+	Table(tables.NewTable().
+		Columns(
+			tables.NewTextColumn("name"),
+			tables.NewTextColumn("status"),
+		).
+		ToolbarActions(actions.NewBulkAction(archive)))
+```
+
+The action appears when the user selects records. Filament calls the handler once per record and shows each result, including records it couldn't process. Authorize the operation in the handler.
+
+Configure the confirmation and form on the bulk action itself. The user's input applies to every selected record.
+
+Users can select individual rows, the current page or every matching record, then uncheck exceptions. Filament stores the selected keys in Laravel's cache for one hour. Use a cache shared by all application servers. New matches don't join the selection.
+
+### Grouping bulk actions
+
+Pass an `ActionGroup` to `ToolbarActions()` to display several bulk actions in a dropdown:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/tables"
+)
+
+func WithActions(table *tables.Table, archive, restore filament.BulkActionHandler) *tables.Table {
+	return table.ToolbarActions(
+		actions.NewActionGroup("bulk").
+			Actions([]filament.Component{
+				actions.NewBulkAction(archive),
+				actions.NewBulkAction(restore),
+			}),
+	)
+}
+```
+
+### Disabling bulk actions for some rows
+
+Use `CheckIfRecordIsSelectableUsing()` to decide which rows users may select. The callback receives the record's readable table attributes. Filament checks it again before running the action:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/tables"
+)
+
+tables.NewTable().
+	CheckIfRecordIsSelectableUsing(func(ctx *filament.Context, record filament.Record) (bool, error) {
+		return record.Attributes["status"] == "open", nil
+	})
+```
+
+### Limiting the number of selectable records
+
+Use `MaxSelectableRecords()` to set a limit across pages. With a limit of `1`, selecting a different record replaces the previous selection:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/tables"
+
+tables.NewTable().
+	MaxSelectableRecords(10)
+```
+
+<DynamicSetting language="go" methods="MaxSelectableRecords()" expressions="none" />
+
+Selecting all matching records checks each record and caches every selected key. On large tables, set a limit so Filament can stop as soon as the selection exceeds it.
+
+### Selecting records on the current page only
+
+By default, users can select records across pages. Use `SelectCurrentPageOnly(true)` to clear the selection when the page or page size changes:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/tables"
+
+tables.NewTable().
+	SelectCurrentPageOnly(true)
+```
+
+<DynamicSetting language="go" methods="SelectCurrentPageOnly()" expressions="none" />
+
+### Keeping selected records when filtering
+
+Changing the filters, general search or an individual column search clears the selection by default. To keep the same records, including those outside the new results, use `DeselectAllRecordsWhenFiltered(false)`:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/tables"
+
+tables.NewTable().
+	DeselectAllRecordsWhenFiltered(false)
+```
+
+<DynamicSetting language="go" methods="DeselectAllRecordsWhenFiltered()" expressions="none" />
+
+If you also use `SelectCurrentPageOnly(true)`, only records still on the displayed page stay selected. Switching list tabs always clears the selection.
+
+### Keeping selected records after a bulk action
+
+Filament clears the selection after a bulk action finishes, even if some records failed. To keep it, use `DeselectRecordsAfterCompletion(false)`:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+)
+
+func KeepSelection(archive filament.BulkActionHandler) *actions.BulkAction {
+	return actions.NewBulkAction(archive).
+		DeselectRecordsAfterCompletion(false)
+}
+```
+
+<DynamicSetting language="go" methods="DeselectRecordsAfterCompletion()" expressions="none" />

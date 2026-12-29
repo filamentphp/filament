@@ -70,12 +70,6 @@ func (r *Resource[T]) inspectionFacts(run *inspectionRun, placements *inspection
 // inspectReads describes the record read, the default list and each named
 // list, with the pages that show them and their API route.
 func (r *Resource[T]) inspectReads(run *inspectionRun, placements *inspectionPlacements) map[string]any {
-	var recordPages []string
-	for _, page := range run.panel.pages {
-		if page.resource == ResourceReader(r) && strings.Contains(page.slug, "{record}") {
-			recordPages = appendPage(recordPages, page.slug)
-		}
-	}
 	var api API
 	for _, registered := range run.panel.apis {
 		if registered.resource == r {
@@ -110,7 +104,7 @@ func (r *Resource[T]) inspectReads(run *inspectionRun, placements *inspectionPla
 
 	// Record pages come from routes, so callbacks can't add more.
 	recordUI := placements.uiFact(nil)
-	if recordPages != nil {
+	if recordPages := placements.records[r]; recordPages != nil {
 		recordUI = map[string]any{"pages": recordPages}
 	}
 	slug := r.resourceSlug()
@@ -276,6 +270,12 @@ func combineReadable(group, attribute map[string]any) map[string]any {
 // inspectPolicy describes the policy of a built-in resource action.
 func (r *Resource[T]) inspectPolicy(run *inspectionRun, ability resourceAbility) map[string]any {
 	switch {
+	case ability == abilityRelationship:
+		return run.dynamic("AuthorizeOptionUsing() callback", nil)
+	case ability == abilityEdit && r.authorizeEdit != nil:
+		return run.dynamic("AuthorizeEditUsing() callback", nil)
+	case ability == abilityView && r.authorizeRecord != nil:
+		return run.dynamic("AuthorizeRecordUsing() callback", nil)
 	case ability == abilityDelete && r.authorizeDelete != nil:
 		return run.dynamic("AuthorizeDeleteUsing() callback", nil)
 	case ability == abilityCreate && r.authorizeCreate != nil:

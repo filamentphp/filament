@@ -389,11 +389,21 @@ if (! function_exists('Filament\Support\generate_search_column_expression')) {
             }
         }
 
+        $collation = $shouldApplySearchCollation ? $databaseConnection->getConfig('search_collation') : null;
+
+        // Wrap the column before it is placed in raw SQL, so a table name is prefixed and quoted.
+        if (
+            (! $isColumnExpression) &&
+            ($driverName !== 'pgsql') &&
+            ($isSearchForcedCaseInsensitive || filled($collation)) &&
+            (! str($column)->contains('('))
+        ) {
+            $column = $databaseConnection->getQueryGrammar()->wrap($column);
+        }
+
         if ($isSearchForcedCaseInsensitive) {
             $column = "lower({$column})";
         }
-
-        $collation = $shouldApplySearchCollation ? $databaseConnection->getConfig('search_collation') : null;
 
         if (filled($collation)) {
             $column = "{$column} collate {$collation}";

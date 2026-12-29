@@ -1,0 +1,38 @@
+[
+    {
+        "reason": "Complete",
+        "outcome": "success",
+        "notification": "Project archived"
+    },
+    {
+        "reason": "Locked",
+        "outcome": "failure",
+        "notification": "Project locked"
+    },
+    {
+        "reason": "Offline",
+        "outcome": "partialSuccess",
+        "notification": "Archived without email"
+    },
+    {
+        "reason": "Timeout",
+        "outcome": "unknown",
+        "notification": "Check the archive"
+    },
+    {
+        "reason": "Failed without a message",
+        "outcome": "failure",
+        "notification": "The action failed."
+    },
+    {
+        "reason": "Partial without a message",
+        "outcome": "partialSuccess",
+        "notification": "Only part of the action completed. Check the result before continuing."
+    },
+    {
+        "reason": "Unknown without a message",
+        "outcome": "unknown",
+        "notification": "We couldn't confirm what happened. Check the result before making more changes."
+    },
+    { "reason": "Review", "outcome": "halt" }
+]

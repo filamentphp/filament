@@ -27,6 +27,7 @@ use user::User;
 
 db::migrations!(fn users = "tests/fixtures/authentication");
 db::migrations!(fn reviewer_applied = "tests/fixtures/reviewer_applied");
+db::migrations!(fn approval_rounds = "tests/fixtures/approval_rounds");
 db::migrations!(fn history = "tests/fixtures/history");
 db::migrations!(fn organizations = "tests/fixtures/tenancy");
 
@@ -186,6 +187,7 @@ async fn setup_panel(tenancy: bool) -> Test {
         .with_env("BCRYPT_ROUNDS", "4")
         .with_migrations(users())
         .with_migrations(reviewer_applied())
+        .with_migrations(approval_rounds())
         .with_migrations(history());
     let (app, path) = if tenancy {
         let price = Action::new("correct")

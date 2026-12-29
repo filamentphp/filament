@@ -6,12 +6,12 @@ import (
 	"fmt"
 	"reflect"
 
+	"github.com/filamentphp/filament-laravel-go/internal/fields"
 	"github.com/filamentphp/filament-laravel-go/internal/keys"
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"go.laravel.com/auth"
 	"go.laravel.com/db"
 )
-
-const missingActionRecord = "This record is no longer available."
 
 // The resource supplies the native model type at registration, so the action
 // definition can be reused across resources without repeating that type.
@@ -23,8 +23,10 @@ type resourceAction struct {
 	authorize  func(*Context) error
 	prepare    func(*Context, any, *string) error
 	defaults   func(*Context, map[string]any) error
+	viewModal  func(*Action, *modalSettings) error
 	heading    anyProp
 	failure    string
+	picker     *fields.RecordSelect
 	// builtIn names the constructor of the built-in operation, for inspection.
 	builtIn string
 	// ability is the resource authorization the built-in operation checks.
@@ -36,7 +38,10 @@ type resourceAbility int
 
 const (
 	abilityCreate resourceAbility = iota + 1
+	abilityEdit
 	abilityDelete
+	abilityView
+	abilityRelationship
 )
 
 // Using replaces a built-in operation without replacing its policy or hooks.
@@ -87,7 +92,7 @@ func (a *Action) RequestApproval[T any](ctx context.Context, resource *Resource[
 // ReviseApproval replaces an unused request for the same record.
 func (a *Action) ReviseApproval[T any](ctx context.Context, resource *Resource[T], key any, previous *ApprovalRequest) (*ApprovalRequest, error) {
 	if previous == nil {
-		return nil, errApprovalUnavailable()
+		return nil, errApprovalUnavailable(ctx)
 	}
 
 	return a.requestApproval(ctx, resource, key, nil, &previous.ID)
@@ -101,7 +106,7 @@ func (a *Action) RequestApprovalWithReadIdentifier[T any](ctx context.Context, r
 // ReviseApprovalWithReadIdentifier binds the replacement request to a read of the same record.
 func (a *Action) ReviseApprovalWithReadIdentifier[T any](ctx context.Context, resource *Resource[T], key any, identifier string, previous *ApprovalRequest) (*ApprovalRequest, error) {
 	if previous == nil {
-		return nil, errApprovalUnavailable()
+		return nil, errApprovalUnavailable(ctx)
 	}
 
 	return a.requestApproval(ctx, resource, key, &identifier, &previous.ID)
@@ -125,9 +130,9 @@ func (a *Action) RunWithApproval[T any](ctx context.Context, resource *Resource[
 	approval := bindApproval(registered.template, resource)
 	switch {
 	case approval == nil:
-		return false, errApprovalNotRequired()
+		return false, errApprovalNotRequired(ctx)
 	case request == nil:
-		return false, errApprovalRequired()
+		return false, errApprovalRequired(ctx)
 	}
 	var target *string
 	if key != nil {
@@ -162,7 +167,7 @@ func (a *Action) FindApproval[T any](resource *Resource[T], id string) *Approval
 func (a *Action) registeredResourceAction(source ActionSource, key any) (registeredAction, error) {
 	registered := source.action(a.GetKey())
 	template := registered.template
-	if template == nil || template.resourceAction == nil || template.resourceAction.definition != a || template.requiresRecordLock != (key != nil) {
+	if template == nil || registered.method.call == nil || template.resourceAction == nil || template.resourceAction.definition != a || template.requiresRecordLock != (key != nil) {
 		return registeredAction{}, fmt.Errorf("filament: expected a registered record action and key for %q", a.GetKey())
 	}
 
@@ -181,7 +186,7 @@ func runResourceAction(ctx context.Context, registered registeredAction, key any
 			target = &value
 		}
 		var err error
-		if approved, err = registered.approvals.bound.directRun(target, identifier); err != nil {
+		if approved, err = registered.approvals.bound.directRun(ctx, target, identifier); err != nil {
 			return false, err
 		}
 	}
@@ -194,15 +199,8 @@ func runResourceAction(ctx context.Context, registered registeredAction, key any
 	completed, err := runActionTransaction(ctx, func(ctx context.Context) (bool, error) {
 		here := newContext(ctx, nil)
 		here.actionFeedback = &actionOutcome{}
-		if err := template.resourceAction.prepare(here, key, identifier); err != nil {
+		if err := template.resourceAction.prepareRun(here, key, identifier, approved); err != nil {
 			return false, err
-		}
-		if approved != nil {
-			approvedContext, err := approved.authorize(here.Context, here.subjectInstance(), nil)
-			if err != nil {
-				return false, err
-			}
-			here.Context = approvedContext
 		}
 		_, err := template.process(here, registered.method, nil)
 		reported = here.actionFeedback.outcome
@@ -218,8 +216,28 @@ func runResourceAction(ctx context.Context, registered registeredAction, key any
 	return completed, err
 }
 
+func (a *resourceAction) prepareRun(ctx *Context, key any, identifier *string, approved *approvedRun) error {
+	if approved == nil {
+		return a.prepare(ctx, key, identifier)
+	}
+
+	// Database rows may still read the context used to lock the record after prepare returns.
+	preparing := *ctx
+	if err := a.prepare(&preparing, key, identifier); err != nil {
+		return err
+	}
+	approvedContext, err := approved.authorize(preparing.Context, preparing.subjectInstance(), nil)
+	if err != nil {
+		return err
+	}
+	ctx.subject = preparing.subject
+	ctx.Context = approvedContext
+
+	return nil
+}
+
 func (a *Action) registerResourceAction(source ActionSource) registeredAction {
-	if a.api != nil {
+	if a.api != nil && a.resourceAction.ability != abilityRelationship {
 		panic("filament: API requires a shared record handler")
 	}
 	template := a.snapshot()
@@ -235,26 +253,54 @@ func (r *Resource[T]) bindResourceAction(template *Action, policy func(context.C
 		// Every path to the built-in operation or Using passes through this check.
 		call := handler.call
 		handler.call = func(ctx *Context, arguments map[string]any) (any, error) {
-			// Derive from the embedded context, which the attributed one then replaces.
 			attributed, end, err := checkApprovedRun(ctx.Context, template)
 			if err != nil {
 				return nil, err
 			}
 			defer end()
-			previous := ctx.Context
-			ctx.Context = attributed
-			defer func() { ctx.Context = previous }()
+			here := *ctx
+			here.Context = attributed
+			result, err := call(&here, arguments)
+			ctx.actionReplacement = here.actionReplacement
 
-			return call(ctx, arguments)
+			return result, err
 		}
 	}
 	registered := registeredAction{template: template, owner: r, method: handler, approvals: r.resourceApprovalMethods(template, handler)}
 	if template.requiresRecordLock {
 		registered.binding = &recordBinding{required: template.requiresReadIdentifier, identifier: r.actionIdentifier}
+	}
+	if template.requiresRecordLock || template.isView() {
 		action.subject = NewSubject[T]()
 		action.subject.resolverType = reflect.TypeFor[T]()
 		action.subject.resolve = func(ctx *Context) (any, error) {
-			if r.pageRecordKey(ctx) == "" || auth.ID(ctx) == "" {
+			if auth.ID(ctx) == "" {
+				return nil, nil
+			}
+			if action.ability == abilityEdit || action.ability == abilityRelationship || template.isView() {
+				if template.isView() && (memoOf(ctx).panel.resources[r.slug] != r || !registered.isRegistered(ctx)) {
+					return nil, nil
+				}
+				if allowed, err := r.CanViewAny(ctx); err != nil || !allowed {
+					return nil, err
+				}
+				if ctx.subject != nil {
+					if ctx.subject.resource == r {
+						return ctx.subjectInstance(), nil
+					}
+					key, err := r.actionSubjectKey(ctx)
+					if err != nil {
+						return nil, nil
+					}
+					record, err := r.findModel(ctx, key, false)
+					if db.IsNotFound(err) {
+						return nil, nil
+					}
+
+					return &record, err
+				}
+			}
+			if r.pageRecordKey(ctx) == "" {
 				return nil, nil
 			}
 			query, err := r.query(ctx, nil, nil, PaginationModeDefault)
@@ -273,11 +319,13 @@ func (r *Resource[T]) bindResourceAction(template *Action, policy func(context.C
 		if auth.ID(ctx) == "" {
 			return auth.Allow(false)
 		}
-		if err := r.AuthorizeViewAny(ctx); err != nil {
-			return err
-		}
-		if !template.requiresRecordLock {
-			return policy(ctx, nil)
+		if !template.isView() {
+			if err := r.AuthorizeViewAny(ctx); err != nil {
+				return err
+			}
+			if !template.requiresRecordLock {
+				return policy(ctx, nil)
+			}
 		}
 		if _, err := r.actionSubjectKey(ctx); err != nil {
 			return auth.Allow(false)
@@ -354,7 +402,7 @@ func (r *Resource[T]) resourceApprovalMethods(template *Action, handler Method) 
 		run = func(ctx context.Context, key string, request *ApprovalRequest) error {
 			completed, err := template.resourceAction.definition.RunWithApproval(ctx, r, key, request)
 			if err == nil && !completed {
-				return resourceActionFailure{cause: errors.New(template.resourceAction.failure)}
+				return resourceActionFailure{cause: errors.New(localization.Get(ctx, template.resourceAction.failure))}
 			}
 
 			return err
@@ -400,14 +448,9 @@ func (r *Resource[T]) resourceApprovalMethods(template *Action, handler Method) 
 			if approved.snapshot.Target != nil {
 				key = *approved.snapshot.Target
 			}
-			if err := template.resourceAction.prepare(ctx, key, approved.snapshot.ReadIdentifier); err != nil {
+			if err := template.resourceAction.prepareRun(ctx, key, approved.snapshot.ReadIdentifier, approved); err != nil {
 				return Method{}, err
 			}
-			approvedContext, err := approved.authorize(ctx.Context, ctx.subjectInstance(), nil)
-			if err != nil {
-				return Method{}, err
-			}
-			ctx.Context = approvedContext
 
 			return handler, nil
 		},

@@ -14,6 +14,7 @@ use Filament\Forms\FormState;
 use Filament\Forms\Items;
 use Filament\Infolists\Components\Entry;
 use Filament\Infolists\Components\RepeatableEntry;
+use Filament\Localization;
 use Filament\Realtime;
 use Filament\Schema;
 use Filament\Schemas\Components\Component;
@@ -21,6 +22,7 @@ use Filament\Schemas\Contracts\HasDisplayItems;
 use Filament\Schemas\Contracts\RendersDisabledState;
 use Filament\Subject\DisplaySubject;
 use Filament\Subject\SubjectScope;
+use Filament\Tables\Table;
 use Illuminate\Contracts\Debug\ExceptionHandler;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Contracts\View\View;
@@ -34,6 +36,8 @@ use Throwable;
 /** @internal */
 class Tree
 {
+    private readonly bool $protectsEditorsByDefault;
+
     /** @var list<ResolvedComponent> */
     public array $entries = [];
 
@@ -64,20 +68,20 @@ class Tree
         $limit = $this->maxItemsForProcessingByPath[$path];
 
         if ($count > $limit) {
-            $error = $path;
-            $message = "The {$path} field may not have more than {$limit} items.";
-        } elseif ($count > $this->maxItemsForProcessing - $otherItems) {
-            $error = 'state';
-            $message = "The form may not have more than {$this->maxItemsForProcessing} items.";
-        } else {
-            return;
+            if (! $this->isBrowserInput) {
+                throw new LogicException("The {$path} field may not have more than {$limit} items.");
+            }
+
+            throw ValidationException::withMessages([$path => Localization::get('filament-forms::validation.items.max', ['attribute' => $path, 'max' => $limit])]);
         }
 
-        if ($this->isBrowserInput) {
-            throw ValidationException::withMessages([$error => $message]);
-        }
+        if ($count > $this->maxItemsForProcessing - $otherItems) {
+            if (! $this->isBrowserInput) {
+                throw new LogicException("The form may not have more than {$this->maxItemsForProcessing} items.");
+            }
 
-        throw new LogicException($message);
+            throw ValidationException::withMessages(['state' => Localization::get('filament-forms::validation.form.max_items', ['max' => $this->maxItemsForProcessing])]);
+        }
     }
 
     /** @return list<string> */
@@ -109,7 +113,7 @@ class Tree
         Context $context,
         FormState $state,
         protected string $root = '',
-        protected bool $isDisabled = false,
+        public bool $isDisabled = false,
         protected int $maxItemsForProcessing = 500,
         protected bool $isBrowserInput = false,
         protected ?SubjectScope $persistenceOwner = null,
@@ -118,6 +122,7 @@ class Tree
         ?string $primaryForm = null,
         protected bool $requiresReadOnly = false,
         protected bool $direct = false,
+        ?ResolvedComponent $parent = null,
     ) {
         $schema = Schema::from($components);
 
@@ -125,9 +130,12 @@ class Tree
             throw new LogicException('A lazy child schema requires a keyed owner in an ordinary page or form.');
         }
 
-        $container = $entryFields === null ? '' : $context->getContainer();
+        $this->protectsEditorsByDefault = $schema->protectsEditorsByDefault;
+        $container = $parent->path ?? ($entryFields === null ? '' : $context->getContainer());
+        $this->isDisabled = $parent->tree->isDisabled ?? $isDisabled;
+        $formKey = $parent->tree->root ?? $root;
         $this->collectFields($schema, $context, $container);
-        $this->resolve($schema->getComponents(), $schema->scopeContext($context->at($state, $container), $root, $container), $state, $root, $container, [], '');
+        $this->resolve($schema->getComponents(), $schema->scopeContext($context->at($state, $container), $root, $container), $state, $root, $container, $parent === null ? [] : [...$parent->ancestors, $parent], $parent->location ?? '');
 
         // A suffix action can depend on an option expression over a later field.
         foreach ($this->deferredSlots as [$entry, $scope, $bound]) {
@@ -136,7 +144,7 @@ class Tree
         $this->deferredSlots = [];
 
         $keys = [];
-        $targets = $root === '' ? new FormTargets($primaryForm) : $context->formTargets;
+        $targets = $root === '' ? new FormTargets($primaryForm, protectsEditorsByDefault: $this->protectsEditorsByDefault) : $context->formTargets;
 
         foreach ($this->entries as $entry) {
             if ($this->direct) {
@@ -151,12 +159,12 @@ class Tree
                 throw new LogicException('Automatic refreshes require a read-only component subtree.');
             }
 
-            if ($root === '' && $entry->component instanceof Action && $entry->component->shouldValidateParentForm()) {
+            if ($formKey === '' && $entry->component instanceof Action && $entry->component->shouldValidateParentForm()) {
                 throw new LogicException('validateParentForm() requires a writing action inside a form.');
             }
 
             if ($entry->component instanceof Action) {
-                $targets?->collect($entry->component, $root === '' ? null : $root);
+                $targets?->collect($entry->component, $formKey === '' ? null : $formKey);
             } elseif ($root === '' && $entry->component instanceof Form) {
                 $targets->register($entry->key, $entry->component);
             }
@@ -210,9 +218,17 @@ class Tree
                 $component = (clone $component)->hidden($hidden->scopedTo($parent->container));
             }
 
+            if ($this->protectsEditorsByDefault && $component instanceof Form) {
+                $component = $component->withDefaultConflictProtection();
+            }
+
             DisplayItems::validateComponent($component, $this->entryFields !== null);
             $component->validate();
             $component->getUpload()?->validate();
+
+            if ($component instanceof Form && $context->getSubjectScope()?->display !== null) {
+                throw new LogicException('Provide fields or entries in the view schema instead of a separate form.');
+            }
 
             if (($component instanceof Field || ($this->root !== '' && $component instanceof Form)) && array_any($ancestors, static fn (ResolvedComponent $ancestor): bool => $ancestor->component instanceof Slot && ! $ancestor->component->allowsFields)) {
                 throw new LogicException($component instanceof Form
@@ -227,8 +243,9 @@ class Tree
             $key = trim($parentKey . '.' . $component->getKey(), '.');
             $path = trim($container . '.' . ($component instanceof Field ? $component->getName() : $component->getStatePath()), '.');
             $componentLocation = $location . '/' . ($component instanceof Item ? 'item:' . $component->getKey() : $index);
-            $entry = new ResolvedComponent($component, $key, $parentKey, $path, $container, $ancestors, $componentLocation, $this->entryFields ?? $this, inDisplayItem: $this->entryFields !== null);
-            $isRelationship = $component->getRelationship() !== null;
+            $entry = new ResolvedComponent($component, $key, $parentKey, $path, $container, $ancestors, $componentLocation, $this->entryFields ?? $parent->tree ?? $this, inDisplayItem: $this->entryFields !== null);
+            $relationship = $component->getRelationship()['name'] ?? null;
+            $isRelationship = $relationship !== null;
 
             if ($isRelationship) {
                 foreach ($entry->getStateAncestors() as $ancestor) {
@@ -240,7 +257,29 @@ class Tree
 
             // A layout's `subject()` changes its callbacks, not the record that owns a relationship.
             $binding = $isRelationship && $owner !== null ? $context->withSubjectScope($owner) : $context;
-            $bound = $component instanceof Form ? $context : $component->bindSubjectContext($binding->at(clone $state, $container), $key . '/' . $componentLocation);
+            $display = $isRelationship ? $binding->getSubjectScope()?->display : null;
+
+            if ($display !== null && ($binding->getSubject() !== $display->getRecord() || ! $display->canViewRelationship($relationship))) {
+                continue;
+            }
+
+            if ($entry->isRecordAction()) {
+                $binding = $context->withResolvedComponent($entry);
+            }
+
+            $bound = $component instanceof Form
+                ? $context
+                : $component->bindSubjectContext($binding->at(clone $state, $container), $key . '/' . $componentLocation);
+
+            if ($display !== null && ! $component instanceof Field) {
+                if ($bound->getSubject() === null || ($scope = $bound->getSubjectScope()) === null) {
+                    continue;
+                }
+
+                $scope->display = $display;
+                $bound = $bound->withSubjectPath($relationship);
+            }
+
             $entry->subject = ($isRelationship && $component instanceof Field ? $context : $bound)->getSubjectScope();
             $entry->entryScope = $bound->getEntryScope();
             $entry->persistenceOwner = $owner;
@@ -305,7 +344,9 @@ class Tree
 
                     $child = new Item((string) $item, $component, $itemIndex);
 
-                    if (($relationship = $component->getRelationship($bound->getSubjectType())) !== null) {
+                    if ($display !== null) {
+                        $child->subject($display->items[$path][$item] ?? null);
+                    } elseif (($relationship = $component->getRelationship($bound->getSubjectType())) !== null) {
                         if ($relationship['mapping'] === null) {
                             throw new LogicException('A relationship requires a parent model.');
                         }
@@ -346,7 +387,9 @@ class Tree
             $entry->lazySchema = $children;
         }
         $entry->schemaLayoutProps = $children->getLayoutProps();
-        $childContext = $children->scopeContext($bound, $entry->key . '/' . $entry->location, $path, $component instanceof Item ? $component : null);
+        $childContext = $entry->isRecordAction()
+            ? $bound
+            : $children->scopeContext($bound, $entry->key . '/' . $entry->location, $path, $component instanceof Item ? $component : null);
 
         if ($component instanceof Item && $parent !== null) {
             $parent->itemSubjects[$path] = $entry->subject = $childContext->getSubjectScope();
@@ -386,6 +429,12 @@ class Tree
                 $fields[$path] = $component;
             }
         }
+    }
+
+    /** @return list<ResolvedComponent> */
+    public function childrenOf(ResolvedComponent $parent): array
+    {
+        return $this->children[$parent->location] ?? [];
     }
 
     /** @return list<ResolvedComponent> */
@@ -450,6 +499,41 @@ class Tree
         return null;
     }
 
+    public function findMethodOwner(string $key, Context $context, FormState $state): ?ResolvedComponent
+    {
+        $entry = $this->find($key);
+        $table = $context->wireRequest->table ?? null;
+
+        if ($entry !== null || ! $table instanceof stdClass || ! is_string($table->component ?? null) || ! is_string($table->key ?? null)) {
+            return $entry;
+        }
+
+        $owner = $this->find($table->component);
+        $root = $table->component . '.recordActions-' . bin2hex($table->key);
+
+        if (! $owner?->component instanceof Table || ! str_starts_with($key, $root . '.') || $owner->isHidden($context, $state) || ! ($actions = $owner->component->getRecordActions())) {
+            return null;
+        }
+
+        // Resolve the row only for dispatch. It may no longer exist when the form renders after the action.
+        $here = $owner->context($context, $state);
+        $selection = json_decode(json_encode($table, JSON_THROW_ON_ERROR), true, flags: JSON_THROW_ON_ERROR);
+        $record = is_array($selection) ? $owner->component->resolveRecord($here, $selection) : null;
+
+        if ($record === null && (($context->wireRequest->method ?? null) !== 'actionResult' || $owner->component->getResourceSlug() === null)) {
+            return null;
+        }
+
+        $here = $here->withSubjectScope(new SubjectScope($record === null ? null : $record::class, $record, $here->getSubjectScope()));
+        $entry = new self($actions, $here, $state, $root, parent: $owner)->find($key);
+
+        if ($record === null && (! $entry?->component instanceof ResourceAction || ! $entry->component->hasResultAuthorization() || ($entry->component->getRegistration()[0] ?? null) !== $owner->component->getResourceSlug())) {
+            return null;
+        }
+
+        return $entry;
+    }
+
     public function survivingOwner(ResolvedComponent $component): ?ResolvedComponent
     {
         // A method can remove its own row or disappear from a dynamic schema.
@@ -491,7 +575,7 @@ class Tree
      */
     public function callComponent(Context $context, FormState $state, array $request, bool $readOnly = false): array
     {
-        $entry = $this->find($request['component']);
+        $entry = $this->findMethodOwner($request['component'], $context, $state);
         $method = $entry?->component->getMethods()[$request['method']] ?? null;
 
         if ($entry === null || $method === null) {
@@ -506,14 +590,14 @@ class Tree
                 $method->isWriting() &&
                 $entry->context($context, $state)->getSubject() === null
             ) {
-                return ['result' => null, 'outcome' => 'failure', 'message' => 'This record is no longer available.'];
+                return ['result' => null, 'outcome' => 'failure', 'message' => Localization::get('filament-actions::action.errors.record_unavailable')];
             }
 
             abort(404);
         }
 
-        abort_if($readOnly && ! $method->isReading(), 403, 'A reading request cannot run a writing method.');
-        abort_if(! $method->isReading() && $entry->isDisabled($context, $state), 403, 'This component is disabled.');
+        abort_if($readOnly && ! $method->isReading(), 403, Localization::get('filament-schemas::errors.read_only'));
+        abort_if((! $method->isReading() || $entry->isRecordAction()) && $entry->isDisabled($context, $state), 403, Localization::get('filament-schemas::errors.disabled'));
 
         $here = $entry->context($context, $state);
 
@@ -617,7 +701,7 @@ class Tree
 
     private function planDisplayReads(ResolvedComponent $entry, Context $context, FormState $state, DisplaySubject $source): void
     {
-        if ($entry->subject?->instance !== $source || $entry->component->hasLazyLoadingConfiguration() || $entry->displayHidden !== null) {
+        if ($entry->subject?->getDisplaySubject() !== $source || $entry->component->hasLazyLoadingConfiguration() || $entry->displayHidden !== null) {
             return;
         }
 
@@ -642,7 +726,10 @@ class Tree
             }
 
             $entry->displayPaths = $entry->component->displayAttributes($here);
-            $source->request($entry->displayPaths);
+
+            if ($entry->displayPaths !== null || $entry->subject->instance === $source) {
+                $source->request($entry->displayPaths);
+            }
         }
 
         if ($entry->lazySchema === null) {
@@ -663,7 +750,7 @@ class Tree
         $children = $this->children[$parent->location ?? ''] ?? [];
 
         foreach ($children as $entry) {
-            if (($source = $entry->subject?->instance) instanceof DisplaySubject) {
+            if (($source = $entry->subject?->getDisplaySubject()) !== null) {
                 $this->planDisplayReads($entry, $context, $state, $source);
             }
         }
@@ -1005,6 +1092,10 @@ class Tree
         if (! $loaded && $updates === null) {
             if ($deferred || $component->isLazyLoaded($here)) {
                 $node['lazyLoaded'] = ['target' => 'component'];
+
+                if (! $deferred && ($key = $component->getKey()) !== null && str_contains($key, '.')) {
+                    $node['lazyLoaded']['relativeKey'] = $key;
+                }
 
                 if ($deferred) {
                     $node['lazyLoaded']['entry'] = $component->getEntryLabelProps($here);

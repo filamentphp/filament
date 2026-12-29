@@ -1,0 +1,194 @@
+{
+    "description": "Row actions use the shared action and modal methods. The exact custom key belongs to the table selection, never to action arguments.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/record-actions",
+                "json": { "component": "projects", "method": "getRecords" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": {
+                        "$etc": true,
+                        "recordActionsPosition": "before_columns",
+                        "records": [
+                            {
+                                "$etc": true,
+                                "key": "p.7",
+                                "recordAction": "projects.recordActions-702e37.edit",
+                                "recordActions": [
+                                    {
+                                        "$etc": true,
+                                        "type": "button",
+                                        "key": "projects.recordActions-702e37.edit",
+                                        "props": {
+                                            "$etc": true,
+                                            "trigger": "link",
+                                            "size": "sm",
+                                            "surface": "modal",
+                                            "disabled": false
+                                        }
+                                    },
+                                    {
+                                        "$etc": true,
+                                        "type": "action-group",
+                                        "schema": [
+                                            {
+                                                "$etc": true,
+                                                "type": "button",
+                                                "key": "projects.recordActions-702e37.more.archive",
+                                                "props": {
+                                                    "$etc": true,
+                                                    "requiresConfirmation": true
+                                                }
+                                            }
+                                        ]
+                                    }
+                                ]
+                            },
+                            {
+                                "$etc": true,
+                                "key": "p2",
+                                "recordActions": [
+                                    {
+                                        "$etc": true,
+                                        "props": {
+                                            "$etc": true,
+                                            "disabled": true
+                                        }
+                                    },
+                                    {
+                                        "$etc": true,
+                                        "schema": [
+                                            { "$etc": true, "hidden": true }
+                                        ]
+                                    }
+                                ]
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/record-actions",
+                "json": {
+                    "component": "projects.recordActions-702e37.edit",
+                    "method": "prepareSurface",
+                    "table": { "component": "projects", "key": "p.7" },
+                    "arguments": { "surface": "modal", "key": "modal" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": {
+                        "$etc": true,
+                        "schema": [
+                            {
+                                "$etc": true,
+                                "props": {
+                                    "$etc": true,
+                                    "state": { "name": "Oak" }
+                                }
+                            },
+                            "$any"
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/record-actions",
+                "json": {
+                    "component": "projects.recordActions-7032.edit",
+                    "method": "prepareSurface",
+                    "table": { "component": "projects", "key": "p2" },
+                    "arguments": { "surface": "modal", "key": "modal" }
+                }
+            },
+            "response": { "status": 403 }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/record-actions",
+                "json": {
+                    "component": "projects.recordActions-702e37.edit",
+                    "method": "applySurface",
+                    "table": { "component": "projects", "key": "p.7" },
+                    "arguments": {
+                        "surface": "modal",
+                        "key": "modal",
+                        "request": {
+                            "component": "form",
+                            "method": "submit",
+                            "arguments": {},
+                            "state": { "name": "Pine" }
+                        }
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": { "result": { "$etc": true, "result": "p.7:Pine" } }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/record-actions",
+                "json": {
+                    "component": "projects.recordActions-702e37.more.archive",
+                    "method": "action",
+                    "table": { "component": "projects", "key": "p.7" },
+                    "arguments": { "key": "p2" }
+                }
+            },
+            "response": { "status": 200, "json": { "result": "Oak" } }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/record-actions",
+                "json": {
+                    "component": "projects.recordActions-7032.more.archive",
+                    "method": "action",
+                    "table": { "component": "projects", "key": "p2" }
+                }
+            },
+            "response": { "status": 404 }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/record-actions",
+                "json": {
+                    "component": "projects.recordActions-702e37.more.archive",
+                    "method": "action",
+                    "table": { "component": "projects", "key": "p2" }
+                }
+            },
+            "response": { "status": 404 }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/record-actions",
+                "json": {
+                    "component": "projects.recordActions-30.edit",
+                    "method": "prepareSurface",
+                    "table": { "component": "projects", "key": "0" },
+                    "arguments": { "surface": "modal", "key": "modal" }
+                }
+            },
+            "response": { "status": 404 }
+        }
+    ]
+}

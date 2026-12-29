@@ -45,11 +45,14 @@ import {
 import { isMethodResponse, MethodError, unconfirmed } from './method-error'
 import { ModalSurface } from './modal-surface'
 import {
+    componentScope,
     invocationArguments,
+    submissionBlockKey,
     type OperationOptions,
     type OperationScope,
     OperationScopeContext,
 } from './operation-scope'
+import { PanelIdContext } from './panel-id'
 import { componentProps, reconcileValues } from './schema-values'
 import {
     MethodTransportContext,
@@ -57,6 +60,7 @@ import {
     type SurfaceActivity,
     SurfaceActivityContext,
 } from './surface-context'
+import { type Translate, useTranslations } from './translations'
 
 type OpeningAction = Pick<
     ActionProps,
@@ -110,6 +114,8 @@ interface Invocation extends OpeningAction {
 function initializeContent(
     prepared: SurfaceContent,
     ownerValues: Record<string, FormValue>,
+    t: Translate,
+    panel?: string,
 ): SurfaceContent {
     const content = structuredClone(prepared)
     const editable = (
@@ -160,7 +166,9 @@ function initializeContent(
             for (const [path, expression] of Object.entries(bindings)) {
                 if (!Object.hasOwn(baseline, path))
                     throw new Error(
-                        `Surface fill target \`${path}\` is unavailable.`,
+                        t('filament-actions::modal.errors.fill_unavailable', {
+                            path,
+                        }),
                     )
                 Object.defineProperty(values, path, {
                     value: structuredClone(evaluate(expression, ownerValues)),
@@ -175,6 +183,7 @@ function initializeContent(
                 baseline,
                 schema,
                 values,
+                panel,
                 paths,
             ).values
             const before = editable(schema, baseline)
@@ -185,7 +194,9 @@ function initializeContent(
                 const owners = after.get(path)
                 if (!before.has(path) || !owners)
                     throw new Error(
-                        `Surface fill target \`${path}\` must remain editable.`,
+                        t('filament-actions::modal.errors.fill_not_editable', {
+                            path,
+                        }),
                     )
                 for (const key of owners) loaded.add(key)
             }
@@ -262,6 +273,7 @@ export function SurfaceTrigger({
 
 /** Opens a named surface registered on this schema component, including custom components. */
 export function useSurface(componentKey: string) {
+    const t = useTranslations()
     let owner = useContext(SurfaceOwnerContext)
     while (owner && owner.componentKey !== componentKey) owner = owner.parent
     return {
@@ -272,7 +284,7 @@ export function useSurface(componentKey: string) {
             options?: OpeningOptions,
         ) => {
             if (!owner)
-                throw new Error('This component has no registered surfaces.')
+                throw new Error(t('filament-actions::modal.errors.no_surfaces'))
             return owner.open(name, mountArguments, options)
         },
     }
@@ -291,11 +303,16 @@ export function SurfaceOwner({
     lifetime?: string
     anchor?: SurfaceAnchor
 }) {
+    const t = useTranslations()
     const parent = useContext(SurfaceOwnerContext)
+    const panel = useContext(PanelIdContext)
     const activity = useContext(SurfaceActivityContext)
     const targets = useContext(FormTargetsContext)
     const actions = targets?.actions
-    const scope = useContext(OperationScopeContext)
+    const scope = componentScope(
+        useContext(OperationScopeContext),
+        componentKey,
+    )
     const form = useContext(FormContext)
     const [instances, setInstances] = useState<Invocation[]>([])
     const active = useRef(new Map<string, Invocation>()).current
@@ -338,7 +355,9 @@ export function SurfaceOwner({
     }, [definitions])
     const canOpen = (name: string) =>
         !!definitions[name] &&
-        !targets?.getBlock(JSON.stringify([componentKey, name])) &&
+        !targets?.getBlock(
+            submissionBlockKey(JSON.stringify([componentKey, name]), scope),
+        ) &&
         !activity?.closing &&
         !scope.disabled &&
         !scope.busy &&
@@ -350,7 +369,9 @@ export function SurfaceOwner({
     ) => {
         const definition = definitions[name]
         if (!definition)
-            throw new Error(`The surface \`${name}\` is not registered.`)
+            throw new Error(
+                t('filament-actions::modal.errors.not_registered', { name }),
+            )
         if (!canOpen(name)) return false
         const values = structuredClone(form?.shownValues ?? {})
         const instance: Invocation = {
@@ -366,7 +387,7 @@ export function SurfaceOwner({
             content:
                 definition.content &&
                 !unavailableContent.has(definition.content)
-                    ? initializeContent(definition.content, values)
+                    ? initializeContent(definition.content, values, t, panel)
                     : null,
             restoreFocus: true,
             version: actions ? ++actions.version : 0,
@@ -424,20 +445,26 @@ function MountedSurface({
     deactivate: () => void
     dispose: () => void
 }) {
+    const t = useTranslations()
     const methods = useComponentMethod(componentKey)
+    const panel = useContext(PanelIdContext)
     const ownerForm = useContext(FormContext)
-    const operation = useContext(OperationScopeContext)
+    const operation = componentScope(
+        useContext(OperationScopeContext),
+        componentKey,
+    )
     const parentActivity = useContext(SurfaceActivityContext)
     const targets = useContext(FormTargetsContext)
     const actions = targets?.actions
     const latest = useRef({
+        t,
         methods,
         ownerForm,
         definition,
         dispose,
         operation,
     })
-    latest.current = { methods, ownerForm, definition, dispose, operation }
+    latest.current = { t, methods, ownerForm, definition, dispose, operation }
     const [content, setContent] = useState<SurfaceContent | null>(
         invocation.content,
     )
@@ -447,6 +474,7 @@ function MountedSurface({
     const [discarding, setDiscarding] = useState(false)
     const [pending, setPending] = useState(false)
     const [open, setOpen] = useState(true)
+    useLayoutEffect(() => invocation.scope.beginSurface?.(), [invocation])
     const extraArguments = useRef<Record<string, unknown>>({})
     const writes = useRef(0)
     const submissions = useRef(0)
@@ -462,7 +490,12 @@ function MountedSurface({
                 latest.current.ownerForm?.values ?? {},
             ) ?? true
         )) {
-            throw new DOMException('The surface owner changed.', 'AbortError')
+            throw new DOMException(
+                latest.current.t(
+                    'filament-actions::modal.errors.owner_changed',
+                ),
+                'AbortError',
+            )
         }
     }
     const replace = (replacement: ActionReplacement) => {
@@ -475,7 +508,11 @@ function MountedSurface({
             version: invocation.version,
             unavailable: () => {
                 invocation.restoreFocus = true
-                notifyError('The next action is unavailable.')
+                notifyError(
+                    latest.current.t(
+                        'filament-actions::feedback.next_unavailable',
+                    ),
+                )
             },
         })
     }
@@ -509,8 +546,17 @@ function MountedSurface({
         return true
     }
     const blockOpening = (requestId?: string) => {
-        targets?.block(JSON.stringify([componentKey, invocation.name]))
-        if (invocation.source) targets?.block(invocation.source, { requestId })
+        targets?.block(
+            submissionBlockKey(
+                JSON.stringify([componentKey, invocation.name]),
+                invocation.scope,
+            ),
+        )
+        if (invocation.source)
+            targets?.block(
+                submissionBlockKey(invocation.source, invocation.scope),
+                { requestId },
+            )
     }
     const activity = useMemo<SurfaceActivity>(
         () => ({
@@ -599,9 +645,15 @@ function MountedSurface({
             submit: async (submitArguments) => {
                 guard()
                 if (activity.isBusy())
-                    throw new Error('Wait for the current change to finish.')
+                    throw new Error(
+                        latest.current.t('filament-actions::feedback.busy'),
+                    )
                 if (!invocation.action)
-                    throw new Error('This surface has no opening operation.')
+                    throw new Error(
+                        latest.current.t(
+                            'filament-actions::modal.errors.no_operation',
+                        ),
+                    )
                 const release = activity.beginSubmit(null)
                 setFeedback(undefined)
                 try {
@@ -642,7 +694,11 @@ function MountedSurface({
                 // The form shows a halt's message beside the input to correct.
                 if (
                     response.outcome !== 'halt' &&
-                    notifyOutcome(response, invocation.failure)
+                    notifyOutcome(
+                        response,
+                        invocation.failure,
+                        latest.current.t,
+                    )
                 ) {
                     if (blocksResubmission(response))
                         blockOpening(response.requestId)
@@ -651,7 +707,7 @@ function MountedSurface({
                 if (blocksResubmission(response)) {
                     blockOpening(response.requestId)
                     if (response.outcome === 'accepted' && response.requestId) {
-                        notifyAccepted(response.requestId)
+                        notifyAccepted(response.requestId, latest.current.t)
                         closeWhenSettled.current = 'cancelled'
                         finish()
                     }
@@ -710,7 +766,9 @@ function MountedSurface({
             if (
                 !event.defaultPrevented &&
                 dirty() &&
-                !window.confirm('Discard unsaved changes?')
+                !window.confirm(
+                    t('filament-actions::modal.discard.confirmation'),
+                )
             )
                 event.preventDefault()
         }
@@ -720,7 +778,7 @@ function MountedSurface({
             window.removeEventListener('beforeunload', unload)
             document.removeEventListener('inertia:before', before)
         }
-    }, [open, definition.unsavedChangesAlert, dirties])
+    }, [open, definition.unsavedChangesAlert, dirties, t])
 
     useEffect(() => {
         if (invocation.content) return
@@ -739,17 +797,24 @@ function MountedSurface({
             .then((prepared) => {
                 guard()
                 preparation.signal.throwIfAborted()
-                setContent(initializeContent(prepared, invocation.values))
+                setContent(
+                    initializeContent(
+                        prepared,
+                        invocation.values,
+                        latest.current.t,
+                        panel,
+                    ),
+                )
             })
             .catch((failure) => {
                 if (
                     !preparation.signal.aborted &&
                     !controller.current.signal.aborted
                 )
-                    setError(failureMessage(failure))
+                    setError(failureMessage(failure, latest.current.t))
             })
         return () => preparation.abort()
-    }, [attempt])
+    }, [attempt, panel])
 
     const transport = useMemo<FormTransport>(
         () =>
@@ -799,7 +864,10 @@ function MountedSurface({
                                             applied.requestId
                                         ) {
                                             blockOpening(applied.requestId)
-                                            notifyAccepted(applied.requestId)
+                                            notifyAccepted(
+                                                applied.requestId,
+                                                latest.current.t,
+                                            )
                                             return
                                         }
                                         if (
@@ -807,6 +875,7 @@ function MountedSurface({
                                             notifyOutcome(
                                                 applied,
                                                 invocation.failure,
+                                                latest.current.t,
                                             )
                                         ) {
                                             if (blocksResubmission(applied))
@@ -848,6 +917,7 @@ function MountedSurface({
                                         }
                                     },
                                 },
+                                latest.current.t,
                             )
                         try {
                             const ownerResponse = latest.current.operation.run
@@ -862,7 +932,9 @@ function MountedSurface({
                                     result: null,
                                     outcome: 'halt',
                                     formErrors: [
-                                        'Correct the errors in the surrounding form before continuing.',
+                                        latest.current.t(
+                                            'filament-actions::feedback.parent_form_invalid',
+                                        ),
                                     ],
                                 }
                             }
@@ -929,12 +1001,11 @@ function MountedSurface({
                                             submitActionColor={invocation.color}
                                             definition={definition}
                                             content={content}
-                                            afterContent={invocation[extraFields]?.(
-                                                (values) => {
-                                                    extraArguments.current =
-                                                        values
-                                                },
-                                            )}
+                                            afterContent={invocation[
+                                                extraFields
+                                            ]?.((values) => {
+                                                extraArguments.current = values
+                                            })}
                                             submitBlocked={feedback?.blocked}
                                             pending={pending}
                                             onOpenChange={(next) => {
@@ -956,7 +1027,10 @@ function MountedSurface({
                                                     error ? 'alert' : 'status'
                                                 }
                                             >
-                                                {error ?? 'Loading…'}
+                                                {error ??
+                                                    t(
+                                                        'filament::loading.label',
+                                                    )}
                                             </p>
                                             <div className="fi-modal-footer">
                                                 {error && (
@@ -968,14 +1042,18 @@ function MountedSurface({
                                                             )
                                                         }
                                                     >
-                                                        Try again
+                                                        {t(
+                                                            'filament::loading.actions.retry.label',
+                                                        )}
                                                     </Button>
                                                 )}
                                                 <Button
                                                     color="gray"
                                                     onClick={activity.close}
                                                 >
-                                                    Cancel
+                                                    {t(
+                                                        'filament-actions::modal.actions.cancel.label',
+                                                    )}
                                                 </Button>
                                             </div>
                                         </ModalSurface>
@@ -990,15 +1068,25 @@ function MountedSurface({
                                                 }
                                                 setDiscarding(next)
                                             }}
-                                            heading="Discard changes?"
+                                            heading={t(
+                                                'filament-actions::modal.discard.heading',
+                                            )}
                                             color="danger"
-                                            description="Your changes in this surface will be lost."
-                                            confirmLabel="Discard changes"
-                                            cancelLabel="Keep editing"
+                                            description={t(
+                                                'filament-actions::modal.discard.description',
+                                            )}
+                                            confirmLabel={t(
+                                                'filament-actions::modal.discard.actions.confirm.label',
+                                            )}
+                                            cancelLabel={t(
+                                                'filament-actions::modal.discard.actions.cancel.label',
+                                            )}
                                             action={async () => {
                                                 if (activity.isBusy())
                                                     throw new Error(
-                                                        'Wait for the current change to finish.',
+                                                        t(
+                                                            'filament-actions::feedback.busy',
+                                                        ),
                                                     )
                                                 disposeCurrent(
                                                     closeWhenSettled.current ??

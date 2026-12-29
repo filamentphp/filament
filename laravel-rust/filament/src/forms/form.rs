@@ -7,7 +7,8 @@ use std::fmt;
 use std::future::Future;
 use std::iter;
 use std::mem;
-use std::sync::Arc;
+use std::ptr;
+use std::sync::{Arc, Mutex};
 
 #[cfg(feature = "database")]
 use laravel::db;
@@ -28,7 +29,7 @@ use crate::actions::Action;
 use crate::actions::ActionForm;
 #[cfg(feature = "database")]
 use crate::context::ActionStop;
-use crate::context::{FilledState, ItemStateResolver, PersistenceMode};
+use crate::context::{FilledState, PersistenceMode};
 use crate::infolists::EntryScope;
 use crate::notifications::Notification;
 use crate::panel::MethodRequest;
@@ -111,7 +112,7 @@ pub struct Form {
     // An action can own the write after its modal form resolves edit conflicts.
     pub(crate) submits_to_action: bool,
     subject: Option<Subject>,
-    subject_key: Option<Arc<Prop<String>>>,
+    pub(crate) subject_key: Option<Arc<Prop<String>>>,
     realtime: Option<Arc<Prop<bool>>>,
     pub(crate) persistence: Option<Box<PersistentForm>>,
     #[cfg(feature = "database")]
@@ -119,6 +120,7 @@ pub struct Form {
     #[cfg(feature = "database")]
     pub(crate) action: Option<Arc<ActionForm>>,
     pub(crate) protects_against_conflicts: bool,
+    conflict_protection_set: bool,
     opened_from: Option<Arc<Opening>>,
     pub(crate) hidden: Prop<bool>,
     pub(crate) grow: Option<Prop<bool>>,
@@ -142,7 +144,9 @@ impl Form {
             columns: None,
             spacing: crate::schemas::Spacing::default(),
             column_span: Responsive::default(),
-            submit_action_label: Prop::fixed("Save".to_owned()),
+            submit_action_label: Prop::translated(
+                "filament-forms::components.form.actions.save.label",
+            ),
             submit_action: DefaultAction::Default,
             success_notification: Feedback::Default,
             failure_notification: Feedback::Default,
@@ -161,6 +165,7 @@ impl Form {
             #[cfg(feature = "database")]
             action: None,
             protects_against_conflicts: false,
+            conflict_protection_set: false,
             opened_from: None,
             hidden: Prop::fixed(false),
             grow: None,
@@ -335,6 +340,7 @@ impl Form {
     #[must_use]
     pub fn protect_against_conflicts(mut self, condition: bool) -> Self {
         self.protects_against_conflicts = condition;
+        self.conflict_protection_set = true;
         self
     }
 
@@ -382,7 +388,45 @@ impl Form {
         Ok(None)
     }
 
+    #[cfg(feature = "database")]
+    fn requires_request_id(&self) -> bool {
+        self.action
+            .as_deref()
+            .is_some_and(ActionForm::requires_request_id)
+    }
+
+    fn is_manual_editor(&self) -> bool {
+        self.subject
+            .as_ref()
+            .is_some_and(Subject::resolves_instance)
+            && self
+                .subject_key
+                .as_ref()
+                .is_some_and(|key| key.value().is_none_or(|key| !key.trim().is_empty()))
+            && self.fill_using.is_some()
+            && (self.submit_using.is_some() || self.submits_to_action)
+    }
+
+    pub(crate) fn inherits_conflict_protection(&self) -> bool {
+        if self.conflict_protection_set || self.submits_directly {
+            return false;
+        }
+        if self.persistence.is_some() {
+            return self
+                .subject
+                .as_ref()
+                .is_some_and(Subject::resolves_instance);
+        }
+        self.is_manual_editor()
+    }
+
     pub(crate) fn check_conflict_protection(&self) -> laravel::Result<()> {
+        #[cfg(feature = "database")]
+        if self.submits_directly && self.requires_request_id() {
+            return Err(laravel::Error::msg(
+                "a create page form requires a request ID and cannot use submit_directly()",
+            ));
+        }
         if self.protects_against_conflicts && self.submits_directly {
             return Err(laravel::Error::msg(
                 "protect_against_conflicts() requires an ordinary form without submit_directly()",
@@ -403,18 +447,7 @@ impl Form {
                 "subject_key() does not accept an expression",
             ));
         }
-        if self.protects_against_conflicts
-            && self.persistence.is_none()
-            && (!self
-                .subject
-                .as_ref()
-                .is_some_and(Subject::resolves_instance)
-                || self
-                    .subject_key
-                    .as_ref()
-                    .is_none_or(|key| key.value().is_some_and(|key| key.trim().is_empty()))
-                || self.fill_using.is_none()
-                || (self.submit_using.is_none() && !self.submits_to_action))
+        if self.protects_against_conflicts && self.persistence.is_none() && !self.is_manual_editor()
         {
             return Err(laravel::Error::msg(
                 "protect_against_conflicts() requires model persistence or a subject() resolver, a nonblank subject_key(), fill_using() and submit_using() without submit_directly()",
@@ -467,6 +500,18 @@ impl Form {
             .then_some("persistence cannot be combined with a form's fill or submit handler")
     }
 
+    #[cfg(feature = "database")]
+    async fn resolve_action_columns(&self, context: &mut Context) -> laravel::Result<()> {
+        if let Some(columns) = self
+            .action
+            .as_ref()
+            .and_then(|action| action.columns.as_ref())
+        {
+            context.form_columns = Some(Arc::new(columns(context.clone()).await?));
+        }
+        Ok(())
+    }
+
     pub(crate) async fn bound(&self, context: &Context, key: &str) -> laravel::Result<Context> {
         let mut context = context
             .with_subject(None)
@@ -475,6 +520,10 @@ impl Form {
         context.converts_for.clone_from(&context.form_key);
         context.edit = None;
         context.persistence = PersistenceMode::None;
+        #[cfg(feature = "database")]
+        {
+            context.form_columns = None;
+        }
 
         if let Some(persistence) = &self.persistence {
             if let Some(problem) = self.persistence_handler_problem() {
@@ -483,7 +532,11 @@ impl Form {
 
             (persistence.check)()?;
             #[cfg(feature = "database")]
-            if self.action.is_some() {
+            if self
+                .action
+                .as_ref()
+                .is_some_and(|action| action.columns.is_none())
+            {
                 context.persistence = PersistenceMode::Bound;
                 return Ok(context.for_instance(persistence.model, None));
             }
@@ -495,6 +548,8 @@ impl Form {
                 ));
             }
             (persistence.authorize_read)(bound.clone()).await?;
+            #[cfg(feature = "database")]
+            self.resolve_action_columns(&mut bound).await?;
             bound.persistence = PersistenceMode::Bound;
             return Ok(bound);
         }
@@ -900,16 +955,21 @@ impl Form {
                 non_empty(self.submit_action_label.resolve(&root).await?).into(),
             ),
         ]);
+        #[cfg(feature = "database")]
+        if self.requires_request_id() {
+            props.insert("requiresRequestId".to_owned(), Value::Bool(true));
+        }
         for (name, notification, default) in [
             (
                 "successNotification",
                 &self.success_notification,
-                (!self.submits_directly).then_some("Saved"),
+                (!self.submits_directly)
+                    .then_some("filament-forms::components.form.notifications.saved.title"),
             ),
             ("failureNotification", &self.failure_notification, None),
         ] {
             let title = match notification {
-                Feedback::Default => default.map(str::to_owned),
+                Feedback::Default => default.map(crate::localization::get),
                 Feedback::Without => None,
                 Feedback::Title(title) => Some(title.resolve(&root).await?),
                 Feedback::Message(message) => {
@@ -1037,11 +1097,9 @@ impl Form {
             .await?
         {
             Submission::Accepted(_) => Ok(bound),
-            Submission::Conflict(_) | Submission::Rejected => {
-                unreachable!("direct submissions cannot use conflict protection")
-            }
             Submission::AfterCommitFailed(error) => Err(error),
             Submission::Invalid(errors) => Err(errors.into_input().into()),
+            _ => unreachable!("direct submissions cannot conflict or replay"),
         }
     }
 
@@ -1060,9 +1118,6 @@ impl Form {
                 action.parent_data = Some(Arc::new(data.result));
                 Ok(None)
             }
-            Submission::Conflict(_) | Submission::Rejected => {
-                unreachable!("validation does not save")
-            }
             Submission::AfterCommitFailed(error) => Err(error),
             Submission::Invalid(errors) => {
                 let mut response = json!({"result":null, "outcome":"halt"});
@@ -1072,56 +1127,14 @@ impl Form {
                 response["errors"] = Value::Object(errors.fields);
                 Ok(Some(response))
             }
+            _ => unreachable!("validation does not save"),
         }
-    }
-
-    /// Works out an item's submitted data for [`Context::parent_repeater_item_state`] from the
-    /// form's state in `context` as the action changes it.
-    fn item_state_resolver(
-        &self,
-        context: &Context,
-        key: &str,
-        input: &Map<String, Value>,
-    ) -> ItemStateResolver {
-        let (form, context, key, input) =
-            (self.clone(), context.clone(), key.to_owned(), input.clone());
-        ItemStateResolver(Arc::new(move |path: String, validate: bool| {
-            let (form, context, key, input) =
-                (form.clone(), context.clone(), key.clone(), input.clone());
-            Box::pin(async move {
-                let state = context.state().clone();
-                match form
-                    .handle_submit(
-                        &context,
-                        &key,
-                        &state,
-                        &input,
-                        None,
-                        Some((&path, validate)),
-                    )
-                    .await?
-                {
-                    Submission::Accepted(data) => Ok(match &data.result {
-                        Value::Object(values) => match get_path(values, &path) {
-                            Some(Value::Object(item)) => item.clone(),
-                            _ => Map::new(),
-                        },
-                        _ => Map::new(),
-                    }),
-                    Submission::Conflict(_) | Submission::Rejected => {
-                        unreachable!("item validation does not save")
-                    }
-                    Submission::AfterCommitFailed(error) => Err(error),
-                    Submission::Invalid(errors) => Err(errors.into_input().into()),
-                }
-            })
-        }))
     }
 
     /// Validates `state` and passes the values of the enabled, visible fields that are submitted,
     /// and of the hidden or disabled ones that opt in, to the submit handler, each after its
-    /// `submit_using()` callback, and each repeater's as a list of its items. `only` limits the
-    /// fields to those inside the item at a state path, and whether they're validated.
+    /// `submit_using()` callback, and each repeater's as a list of its items. A component scope
+    /// limits rules, not comparison values, and stops before submission transforms.
     #[expect(
         clippy::too_many_lines,
         reason = "one pass over the fields decides, in order, what each validates and submits"
@@ -1133,7 +1146,7 @@ impl Form {
         state: &FormState,
         input: &Map<String, Value>,
         mut submit: Option<Submit<'_>>,
-        only: Option<(&str, bool)>,
+        only: Option<Only<'_>>,
     ) -> laravel::Result<Submission> {
         #[cfg(feature = "database")]
         if submit.is_some()
@@ -1144,7 +1157,26 @@ impl Form {
         {
             hook(context.sharing(state)).await?;
         }
-        let tree = self.tree(context, key, state).await?;
+        let mut tree = self.tree(context, key, state).await?;
+        let (only, scope) = match only {
+            Some(Only::Schema(key, writing)) => {
+                // Prefer the updated children. If a hook removed the scope itself, validate
+                // the original components against the changed draft, not their old values.
+                let (owner, present) = if let Some(owner) = tree.index_of(key) {
+                    (owner, true)
+                } else {
+                    tree = Arc::clone(&writing.tree);
+                    (
+                        tree.index_of(key).ok_or_else(|| laravel::abort(404))?,
+                        false,
+                    )
+                };
+                (None, Some((owner, present, &writing.validation)))
+            }
+            Some(Only::Item(path, validate)) => (Some((path, validate)), None),
+            None => (None, None),
+        };
+        let mut paths = Vec::new();
         let should_validate = only.is_none_or(|(_, validate)| validate);
         let mut invalid = SubmissionErrors::default();
         let mut values = Map::new();
@@ -1175,7 +1207,23 @@ impl Form {
             // Exclusion applies to both items and slots, even when a slot field
             // has a sibling state path and opts in to submitting.
             let ancestors = tree.ancestors(index);
+            let in_scope = scope.is_none_or(|(owner, ..)| ancestors.contains(&owner));
+            if scope.is_some() && in_scope && !tree.server_hidden(index, context, state).await? {
+                paths.push(path.to_owned());
+            }
             if ancestors.iter().any(|outer| skipped.contains(outer)) {
+                continue;
+            }
+
+            // Exclude inaccessible columns before validation and custom save callbacks, too.
+            #[cfg(feature = "database")]
+            if context.form_columns.is_some()
+                && let Some(attribute) = &field.base().attribute
+                && !tree
+                    .at_owner(context, index)
+                    .allows_form_column(attribute.name())
+            {
+                skipped.insert(index);
                 continue;
             }
 
@@ -1193,7 +1241,8 @@ impl Form {
 
             // The form keeps the stored value, but a request that changes it is refused rather
             // than ignored. The browser holds a collection as its item keys.
-            if let Some(attribute) = field.base().attribute_case()
+            if in_scope
+                && let Some(attribute) = field.base().attribute_case()
                 && input.get(path).is_some_and(|sent| {
                     !crate::expression::same(sent, &field.flat(state.get(path)))
                 })
@@ -1242,9 +1291,10 @@ impl Form {
 
             // A protected server value normally needs no validation, unless the field needs
             // to recheck it before submission, such as a reference that may have expired.
-            if (resolved.disabled || resolved.hidden)
-                && !(is_submitted && field.validates_protected_state())
-                && tree.path_from_server(path, context, state).await?
+            if (!in_scope && validated)
+                || (resolved.disabled || resolved.hidden)
+                    && !(is_submitted && field.validates_protected_state())
+                    && tree.path_from_server(path, context, state).await?
             {
                 converted.push((index, field, path));
             } else if validated {
@@ -1274,6 +1324,10 @@ impl Form {
 
             if !is_submitted {
                 left_out.insert(index);
+                continue;
+            }
+
+            if scope.is_some() {
                 continue;
             }
 
@@ -1335,9 +1389,40 @@ impl Form {
             .await?;
         }
 
+        if let Some((owner, present, validation)) = scope {
+            // Keep fields revealed by a hook editable unless it removed or hid their scope.
+            let keep_draft = !invalid.fields.is_empty()
+                && present
+                && !tree.hidden_disabled(owner, context, state).await?.0;
+            let mut checked = tree::lock(validation);
+            let checked = checked.get_or_insert_default();
+            checked.paths.extend(paths);
+            if !invalid.fields.is_empty() {
+                let fields = invalid.fields.clone();
+                let error: laravel::Error = invalid.into_input().into();
+                checked.failure = Some((error.clone(), fields));
+                checked.draft = keep_draft.then(|| state.checkpoint());
+                return Err(error);
+            }
+            return Ok(Submission::Accepted(Value::Null.into()));
+        }
         if !invalid.fields.is_empty() {
             return Ok(Submission::Invalid(invalid));
         }
+
+        // The submitted input is stable across retries; stored uploads and transformed values aren't.
+        #[cfg(feature = "database")]
+        let pending = if let Some(Submit::Method { arguments, .. }) = &submit
+            && let Some(action) = &self.action
+            && action.requires_request_id()
+        {
+            let Some(pending) = action.claim(context, arguments, input).await? else {
+                return Ok(Submission::Replayed);
+            };
+            Some(pending)
+        } else {
+            None
+        };
 
         let conditions = HashMap::new();
         #[cfg(feature = "database")]
@@ -1516,35 +1601,47 @@ impl Form {
                         // The next draft must not inherit the newly created subject.
                         let writing = if direct {
                             writing.clone()
+                        } else if self.protects_against_conflicts {
+                            writing.with_arguments(arguments)
                         } else {
                             writing.with_arguments(arguments).writing()
                         };
                         action.authorize_submit(&writing).await?;
-                        if let Some(hook) = &action.after_validate {
-                            hook(writing.clone()).await?;
-                        }
                         writing
                     } else {
                         writing.clone()
                     };
-                    let outcome = (persistence.save)(
+                    let save = (persistence.save)(
                         writing.clone(),
                         Arc::clone(&tree),
                         submitted,
                         conditions,
-                    )
-                    .await;
+                    );
+                    #[cfg(feature = "database")]
+                    let outcome = if let Some(action) = &self.action {
+                        action.save(&writing, pending, save).await
+                    } else {
+                        save.await
+                    };
+                    #[cfg(not(feature = "database"))]
+                    let outcome = save.await;
                     #[cfg(feature = "database")]
                     if let Some(action) = &self.action
                         && !direct
                     {
                         match outcome {
+                            // The comparison transaction still owns the lock. Delay feedback
+                            // until it commits, keeping the saved subject for the next draft.
+                            Ok(None) if self.protects_against_conflicts => {
+                                return Ok(Submission::Accepted(Value::Object(values).into()));
+                            }
                             Ok(None) => {
                                 context.mark_saved(key, true);
                                 let record = writing
                                     .for_instance(persistence.model, writing.subject_instance());
                                 let success =
-                                    Box::pin(action.success(record, context, &tree, state)).await;
+                                    Box::pin(action.success(record, context, Some((&tree, state))))
+                                        .await;
                                 return Ok(match success {
                                     Ok(success) => Submission::Accepted(success.into()),
                                     Err(error) => Submission::AfterCommitFailed(error),
@@ -1554,12 +1651,13 @@ impl Form {
                             Err(error)
                                 if !error.status().is_client_error()
                                     && !error.is::<ActionStop>()
+                                    && !error.is::<StructureConflict>()
                                     && !error.is::<InvalidInput>() =>
                             {
                                 laravel::report(error);
-                                return Err(ActionStop::Failure(
-                                    "The record could not be created.".to_owned(),
-                                )
+                                return Err(ActionStop::Failure(crate::localization::get(
+                                    action.failure,
+                                ))
                                 .into());
                             }
                             Err(error) => return Err(error),
@@ -1837,6 +1935,7 @@ impl Form {
         let MethodRequest {
             component,
             form: _,
+            table,
             method: name,
             arguments,
             state: input,
@@ -1937,7 +2036,10 @@ impl Form {
             }
 
             if !method.mode.writes() {
-                let at = index.map_or_else(|| tree.root(context), |index| tree.at(context, index));
+                let at = match index {
+                    Some(index) => tree.method_context(context, &state, index, table).await?,
+                    None => tree.root(context),
+                };
                 let mut response = method
                     .call(at.with_state(state.snapshot()), arguments)
                     .await?;
@@ -1953,9 +2055,11 @@ impl Form {
             Some(Write {
                 input: &input,
                 component: component.clone(),
+                table,
                 name,
                 mode: method.mode,
                 validate_parent: method.validate_parent,
+                settle_pending: method.settle_pending,
                 identities: index.map(|index| tree.identities(index, &state)),
                 arguments,
             })
@@ -1964,7 +2068,7 @@ impl Form {
         let mut manual =
             (self.persistence.is_none() && context.edit.is_some()).then(|| ManualInput {
                 values: input.clone(),
-                pending: &updated,
+                pending: updated.clone(),
                 written: HashSet::new(),
             });
         if let Some(manual) = &mut manual {
@@ -1990,11 +2094,11 @@ impl Form {
         let after = self
             .state_after_changes(
                 context,
-                key,
+                (key, &input),
                 &tree,
-                &input,
                 (&written, convert_all),
                 manual.as_mut(),
+                None,
             )
             .await?;
         let changes = self.changed_state(context, key, &input, &after).await?;
@@ -2208,7 +2312,7 @@ impl Form {
         tree: &mut Arc<Tree>,
         (updated, old): (&[String], &Map<String, Value>),
         write: Option<Write<'_>>,
-        manual: Option<&mut ManualInput<'_>>,
+        mut manual: Option<&mut ManualInput>,
     ) -> laravel::Result<Option<(Value, Render, FormState, bool)>> {
         let mut called = self.changing(context, tree);
         // A field changed more than once counts in the place of its last change.
@@ -2223,7 +2327,7 @@ impl Form {
 
         if let Some(write) = write {
             let mut bubbled = Vec::new();
-            if write.validate_parent && !bubbling.is_empty() {
+            if (write.validate_parent || write.settle_pending) && !bubbling.is_empty() {
                 bubbled = self
                     .run_bubbled(
                         &called,
@@ -2240,28 +2344,45 @@ impl Form {
                 let settled = self
                     .state_after_changes(
                         context,
-                        key,
+                        (key, write.input),
                         tree,
-                        write.input,
                         (called.state(), false),
-                        manual,
+                        manual.as_deref_mut(),
+                        None,
                     )
                     .await?;
                 *tree = self.tree(context, key, &settled).await?;
                 called = self.changing(context, tree);
             }
             let called = &called;
-            let tree = self.tree(called, key, called.state()).await?;
-            let Some((method, index)) = self.resolve_write(&tree, called, key, &write).await?
+            let method_tree = self.tree(called, key, called.state()).await?;
+            let Some((method, index)) = self
+                .resolve_write(&method_tree, called, key, &write)
+                .await?
             else {
                 return Ok(None);
             };
 
             let (before, write_count) = called.state().checkpoint();
             let mut writing = index
-                .map_or_else(|| tree.root(called), |index| tree.at(called, index))
+                .map_or_else(
+                    || method_tree.root(called),
+                    |index| method_tree.at_method(called, index, write.table.clone()),
+                )
                 .writing();
-            writing.item_state = Some(self.item_state_resolver(called, key, write.input));
+            let form = Arc::new(WritingForm {
+                form: self.clone(),
+                context: called.clone(),
+                key: key.to_owned(),
+                input: write.input.clone(),
+                manual: manual.as_deref().cloned(),
+                write_count,
+                settled: Mutex::new(Arc::clone(tree)),
+                tree: Arc::clone(&method_tree),
+                index,
+                validation: Mutex::default(),
+            });
+            writing.writing_form = Some(Arc::clone(&form));
             if method.validate_parent {
                 if let Some(invalid) = self
                     .validate_parent(called, key, &write, &mut writing)
@@ -2273,6 +2394,16 @@ impl Form {
             }
             let applying = method.mode == MethodMode::Apply;
             let result = method.call(writing.clone(), write.arguments).await;
+            let mut scoped_errors = None;
+            if let Some(mut validation) = tree::lock(&form.validation).take() {
+                let mut seen = HashSet::new();
+                validation.paths.retain(|path| seen.insert(path.clone()));
+                response["validatedPaths"] = validation.paths.into();
+                scoped_errors = validation
+                    .failure
+                    .map(|(error, fields)| (error, fields, validation.draft));
+            }
+            let mut rejected_draft = None;
             let (mut method_response, rejected) = match result {
                 Ok(result) => {
                     let rejected = applying && result.result.get("submitted").is_none();
@@ -2280,6 +2411,18 @@ impl Form {
                 }
                 Err(ref error) if let Some(stop) = context.action_stop(error) => {
                     stop.write_to(&mut response);
+                    (Value::Null.into(), true)
+                }
+                // A method may catch the scoped failure and return a different 422.
+                Err(ref error)
+                    if let Some((original, errors, draft)) = scoped_errors
+                        && let Some(input) = editable_input(error)
+                        && original
+                            .downcast_ref::<InvalidInput>()
+                            .is_some_and(|scoped| ptr::eq(input, scoped)) =>
+                {
+                    rejected_draft = draft;
+                    response["errors"] = Value::Object(errors);
                     (Value::Null.into(), true)
                 }
                 Err(ref error)
@@ -2295,7 +2438,9 @@ impl Form {
             };
             // Preserve the writing scope while the item check resolves the changed state.
             let rollback = if rejected {
-                called.state().restore(before.clone(), write_count);
+                let (values, writes) =
+                    rejected_draft.unwrap_or_else(|| (before.clone(), write_count));
+                called.state().restore(values, writes);
                 None
             } else {
                 writing.publish_subject()
@@ -2324,9 +2469,9 @@ impl Form {
             let partial = index.filter(|&index| {
                 !applying
                     && !subject_changed
-                    && tree.entries[index].field().is_some()
+                    && method_tree.entries[index].field().is_some()
                     && !form_hooked
-                    && !tree.has_hooks(index)
+                    && !method_tree.has_hooks(index)
             });
             render = render.and(partial.map(|_| vec![write.component]));
 
@@ -2335,9 +2480,16 @@ impl Form {
             let changed = !called.state().holds(&before);
             convert_all =
                 (applying || method.mode == MethodMode::Action) && (changed || subject_changed);
+            if changed {
+                let settled = tree::lock(&form.settled);
+                if !Arc::ptr_eq(tree, &settled) {
+                    *tree = Arc::clone(&settled);
+                    convert_all &= subject_changed || !called.state().holds(&tree.values);
+                }
+            }
             if let Some(index) = index.filter(|_| changed) {
                 bubbling.push(Changed::Component {
-                    tree,
+                    tree: method_tree,
                     index,
                     bubbled,
                 });
@@ -2364,7 +2516,10 @@ impl Form {
         let Some((method, index)) = self.method(tree, key, &write.component, &write.name) else {
             return Ok(None);
         };
-        if method.mode != write.mode || method.validate_parent != write.validate_parent {
+        if method.mode != write.mode
+            || method.validate_parent != write.validate_parent
+            || method.settle_pending != write.settle_pending
+        {
             return Ok(None);
         }
         if let Some(index) = index
@@ -2374,7 +2529,10 @@ impl Form {
         }
         if index.map(|index| tree.identities(index, called.state())) != write.identities {
             return Err(InvalidInput::new()
-                .with("arguments", "The item has changed. Open the action again.")
+                .with(
+                    "arguments",
+                    crate::localization::get("filament-forms::validation.items.stale_action"),
+                )
                 .into());
         }
         Ok(Some((method, index)))
@@ -2411,7 +2569,7 @@ impl Form {
         context: &Context,
         key: &str,
         (mut tree, mut state): (Arc<Tree>, FormState),
-        manual: &mut ManualInput<'_>,
+        manual: &mut ManualInput,
         source: Option<Input<'_>>,
     ) -> laravel::Result<(Arc<Tree>, FormState)> {
         let snapshot = context.edit.as_ref().expect("protected manual edit");
@@ -2454,7 +2612,7 @@ impl Form {
                         context,
                         (&tree, &state),
                         &mut manual.values,
-                        manual.pending,
+                        &manual.pending,
                         &manual.written,
                     )
                     .await?;
@@ -2473,11 +2631,11 @@ impl Form {
     async fn state_after_changes(
         &self,
         context: &Context,
-        key: &str,
+        (key, input): (&str, &Map<String, Value>),
         before: &Tree,
-        input: &Map<String, Value>,
         (written, convert_all): (&FormState, bool),
-        manual: Option<&mut ManualInput<'_>>,
+        manual: Option<&mut ManualInput>,
+        scope: Option<(&str, &Tree)>,
     ) -> laravel::Result<FormState> {
         let (held, writes) = written.finish_writes();
 
@@ -2496,7 +2654,27 @@ impl Form {
             let mut converted = false;
             let mut seen = HashSet::new();
 
-            for (index, field, path) in tree.fields() {
+            // Convert a removed step's answers in the same passes, without overwriting
+            // protected or defaulted values on surviving fields.
+            let mut restored = Vec::new();
+            if let Some((scope, original)) = scope
+                && tree.index_of(scope).is_none()
+                && let Some(owner) = original.index_of(scope)
+            {
+                let values = held.snapshot();
+                for entry @ (index, _, path) in original.fields() {
+                    if get_path(&tree.values, path).is_none()
+                        && original.ancestors(index).contains(&owner)
+                        && let Some(value) = get_path(&values, path)
+                    {
+                        after.set(path, value.clone());
+                        restored.push((original, entry));
+                    }
+                }
+            }
+
+            let current = tree.fields().map(|entry| (tree.as_ref(), entry));
+            for (owner, (index, field, path)) in current.chain(restored) {
                 if field.item_schema().is_some() || !seen.insert(path) {
                     continue;
                 }
@@ -2527,7 +2705,7 @@ impl Form {
 
                 originals.insert(path.to_owned(), value.clone());
                 let value = field
-                    .to_browser(&tree.at(context, index), &after, value)
+                    .to_browser(&owner.at(context, index), &after, value)
                     .await?;
 
                 if value != after.get(path) {
@@ -2685,9 +2863,16 @@ impl Form {
             let result = connection
                 .transaction(async |_| {
                     (persistence.lock)(writing.with_state(after.snapshot())).await?;
-                    let result = self
-                        .submit_edit(&writing, key, after, input, resolutions, submit)
-                        .await?;
+                    self.resolve_action_columns(&mut writing).await?;
+                    let result = Box::pin(self.submit_edit(
+                        &writing,
+                        key,
+                        after,
+                        input,
+                        resolutions,
+                        submit,
+                    ))
+                    .await?;
                     written = matches!(result, Submission::Accepted(_));
                     Ok(result)
                 })
@@ -2742,6 +2927,8 @@ impl Form {
         }
         match result? {
             Submission::Rejected => unreachable!("a rejected write is compared again"),
+            #[cfg(feature = "database")]
+            Submission::Replayed => {}
             Submission::Conflict(conflict) => {
                 if conflict.get("reason").is_some() {
                     *response = json!({"result":null,"conflict":conflict});
@@ -2765,8 +2952,19 @@ impl Form {
             }
             Submission::Accepted(mut result) => {
                 #[cfg(feature = "database")]
-                if self.action.is_some() {
-                    response["actionSuccess"] = mem::replace(&mut result.result, json!({}));
+                if let Some(action) = &self.action {
+                    let data = mem::replace(&mut result.result, json!({}));
+                    response["actionSuccess"] = if self.protects_against_conflicts {
+                        context.mark_saved(key, true);
+                        let Value::Object(values) = data else {
+                            unreachable!("persistence submits a map")
+                        };
+                        action
+                            .success(context.with_state(values), context, None)
+                            .await?
+                    } else {
+                        data
+                    };
                 }
                 if self.persistence.is_some() {
                     context.mark_saved(key, true);
@@ -2782,10 +2980,39 @@ impl Form {
             }
         }
 
-        let close = dispatch.close();
+        self.render_submitted(response, context, key, after, dispatch.close())
+            .await?;
+        Ok(true)
+    }
+
+    async fn render_submitted(
+        &self,
+        response: &mut Value,
+        context: &Context,
+        key: &str,
+        after: &FormState,
+        close: Option<bool>,
+    ) -> laravel::Result<()> {
         if let Some(close) = close {
             response["completion"] = json!({"close":close});
         }
+        // A committed edit may revoke access. A closing modal needs no new draft.
+        #[cfg(feature = "database")]
+        if close == Some(true) && self.action.is_some() && self.protects_against_conflicts {
+            response["submitted"] = json!({"state":{}, "schema":[]});
+            return Ok(());
+        }
+        // The saved record can change which attributes the next draft may read.
+        #[cfg(feature = "database")]
+        let mut refreshed;
+        #[cfg(feature = "database")]
+        let context = if context.form_columns.is_some() {
+            refreshed = context.clone();
+            self.resolve_action_columns(&mut refreshed).await?;
+            &refreshed
+        } else {
+            context
+        };
         // Mounted editors need the new baseline and selectors before another save.
         let (reloaded, tree, displayed, proof) =
             if close.is_some() && self.persistence.is_none() && !self.protects_against_conflicts {
@@ -2816,7 +3043,7 @@ impl Form {
                 response["submitted"]["realtime"] = json!(subscription);
             }
         }
-        Ok(true)
+        Ok(())
     }
 
     async fn render_surfaces(
@@ -2928,8 +3155,18 @@ impl Form {
     /// What's wrong with the setup of the form and its fields, each with its location, such as
     /// `field "owner": ...`. `key` is the form's absolute key. Components that only a
     /// `schema()` callback returns aren't checked, and a repeater's items show as `*`.
-    pub(crate) async fn problems(&self, key: &str) -> laravel::Result<Vec<String>> {
-        let tree = tree::resolve(&self.schema, &levels(key), &[], Mode::Static).await?;
+    pub(crate) async fn problems(
+        &self,
+        key: &str,
+        protects_editors: bool,
+    ) -> laravel::Result<Vec<String>> {
+        let tree = tree::resolve(
+            &self.schema,
+            &levels(key),
+            &[],
+            Mode::Static(protects_editors),
+        )
+        .await?;
         let keys: Vec<&str> = tree
             .entries
             .iter()
@@ -3051,6 +3288,120 @@ impl From<Form> for Component {
     }
 }
 
+/// The original method target and the shared, changing draft, not a settings callback's copy.
+pub(crate) struct WritingForm {
+    form: Form,
+    context: Context,
+    key: String,
+    input: Map<String, Value>,
+    manual: Option<ManualInput>,
+    write_count: usize,
+    settled: Mutex<Arc<Tree>>,
+    pub(crate) tree: Arc<Tree>,
+    pub(crate) index: Option<usize>,
+    validation: Mutex<Option<Validation>>,
+}
+
+impl WritingForm {
+    pub(crate) async fn item(
+        &self,
+        path: &str,
+        validate: bool,
+    ) -> laravel::Result<Map<String, Value>> {
+        let data = self.check(Only::Item(path, validate)).await?;
+        Ok(data
+            .as_object()
+            .and_then(|data| get_path(data, path))
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default())
+    }
+
+    pub(crate) async fn validate_schema(&self, key: &str) -> laravel::Result<()> {
+        let absolute;
+        let key = if key == "." || key.starts_with("./") {
+            let owner = self
+                .index
+                .and_then(|index| self.tree.entries[index].key.as_deref())
+                .ok_or_else(|| laravel::abort(404))?;
+            absolute = join(owner, key.strip_prefix("./").unwrap_or_default());
+            absolute.trim_end_matches('.')
+        } else {
+            key
+        };
+
+        let state = self.context.state();
+        let before = Arc::clone(&tree::lock(&self.settled));
+        if !state.holds(&before.values) {
+            if self
+                .form
+                .holds_too_many_items(&self.context, &self.key, &self.tree.values)
+                .await?
+            {
+                state.restore(Arc::clone(&self.tree.values), self.write_count);
+            } else {
+                let draft = self
+                    .form
+                    .state_after_changes(
+                        &self.context,
+                        (&self.key, &self.input),
+                        &before,
+                        (&state.draft(), false),
+                        self.manual.clone().as_mut(),
+                        Some((key, &self.tree)),
+                    )
+                    .await?;
+                let settled = self.form.tree(&self.context, &self.key, &draft).await?;
+                state.restore(draft.snapshot(), state.checkpoint().1);
+                *tree::lock(&self.settled) = settled;
+            }
+        }
+
+        self.check(Only::Schema(key, self)).await?;
+        Ok(())
+    }
+
+    async fn check(&self, only: Only<'_>) -> laravel::Result<Value> {
+        let submission = self
+            .form
+            .handle_submit(
+                &self.context,
+                &self.key,
+                self.context.state(),
+                &self.input,
+                None,
+                Some(only),
+            )
+            .await?;
+        match submission {
+            Submission::Accepted(data) => Ok(data.result),
+            Submission::Invalid(errors) => Err(errors.into_input().into()),
+            _ => unreachable!("validation does not save"),
+        }
+    }
+}
+
+impl fmt::Debug for WritingForm {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("WritingForm")
+            .field("key", &self.key)
+            .finish_non_exhaustive()
+    }
+}
+
+#[derive(Default)]
+struct Validation {
+    paths: Vec<String>,
+    failure: Option<(laravel::Error, Map<String, Value>)>,
+    draft: Option<(Arc<Map<String, Value>>, usize)>,
+}
+
+enum Only<'a> {
+    Item(&'a str, bool),
+    Schema(&'a str, &'a WritingForm),
+}
+
 struct SubmitRequest<'a> {
     dispatch: Dispatch<'a>,
     arguments: Map<String, Value>,
@@ -3070,6 +3421,8 @@ enum Submit<'a> {
 enum Submission {
     Conflict(Value),
     Rejected,
+    #[cfg(feature = "database")]
+    Replayed,
     Invalid(SubmissionErrors),
     AfterCommitFailed(laravel::Error),
     Accepted(MethodResponse),
@@ -3159,9 +3512,10 @@ fn handler_path(path: &str, lists: &HashMap<&str, SubmittedList<'_>>) -> Option<
     Some(browser)
 }
 
-struct ManualInput<'a> {
+#[derive(Clone)]
+struct ManualInput {
     values: Map<String, Value>,
-    pending: &'a [String],
+    pending: Vec<String>,
     written: HashSet<String>,
 }
 
@@ -3170,9 +3524,11 @@ struct ManualInput<'a> {
 struct Write<'a> {
     input: &'a Map<String, Value>,
     component: String,
+    table: Option<Map<String, Value>>,
     name: String,
     mode: MethodMode,
     validate_parent: bool,
+    settle_pending: bool,
     identities: Option<Map<String, Value>>,
     arguments: Map<String, Value>,
 }
@@ -3257,7 +3613,9 @@ fn reject_handoff(context: &Context, result: &mut Value) -> laravel::Result<()> 
         response.insert("result".to_owned(), Value::Null);
         response.insert(
             "formErrors".to_owned(),
-            json!(["The change exceeds the form item limit."]),
+            json!([crate::localization::get(
+                "filament-forms::validation.form.item_limit_exceeded"
+            )]),
         );
     }
     Ok(())
@@ -3266,7 +3624,10 @@ fn reject_handoff(context: &Context, result: &mut Value) -> laravel::Result<()> 
 /// The `403` for a writing method, or a form's change or submission, that a disabled component
 /// can't take.
 pub(crate) fn disabled_component() -> laravel::Error {
-    laravel::abort_with(403, "This component is disabled.")
+    laravel::abort_with(
+        403,
+        crate::localization::get("filament-schemas::errors.disabled"),
+    )
 }
 
 /// The levels of a form's absolute key `key`, which the keys inside it start from: one level,

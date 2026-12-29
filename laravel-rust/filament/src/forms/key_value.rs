@@ -12,11 +12,11 @@ use crate::props::{Prop, Props, browser_number, non_empty};
 use crate::schemas::{Component, Method};
 use crate::{Attributes, Context, Schema};
 
-const KEY_LABEL: &str = "Key";
-const VALUE_LABEL: &str = "Value";
-const ADD_LABEL: &str = "Add row";
-const DELETE_LABEL: &str = "Delete row";
-const REORDER_LABEL: &str = "Reorder row";
+const KEY_LABEL: &str = "filament-forms::components.key_value.fields.key.label";
+const VALUE_LABEL: &str = "filament-forms::components.key_value.fields.value.label";
+const ADD_LABEL: &str = "filament-forms::components.key_value.actions.add.label";
+const DELETE_LABEL: &str = "filament-forms::components.key_value.actions.delete.label";
+const REORDER_LABEL: &str = "filament-forms::components.key_value.actions.reorder.label";
 
 /// Named values, such as metadata, edited as rows of a key and its value.
 ///
@@ -68,11 +68,11 @@ impl KeyValue {
             item_actions: ItemActions::default(),
             reorderable: Prop::fixed(false),
             submits_as_list: false,
-            add_action_label: ADD_LABEL.into(),
-            delete_action_label: DELETE_LABEL.into(),
-            reorder_action_label: REORDER_LABEL.into(),
-            key_label: KEY_LABEL.into(),
-            value_label: VALUE_LABEL.into(),
+            add_action_label: Prop::translated(ADD_LABEL),
+            delete_action_label: Prop::translated(DELETE_LABEL),
+            reorder_action_label: Prop::translated(REORDER_LABEL),
+            key_label: Prop::translated(KEY_LABEL),
+            value_label: Prop::translated(VALUE_LABEL),
             key_placeholder: Prop::fixed(String::new()),
             value_placeholder: Prop::fixed(String::new()),
             editable_keys: Prop::fixed(true),
@@ -106,7 +106,7 @@ impl KeyValue {
     /// it's set, or while it's blank.
     #[must_use]
     pub fn key_label(mut self, label: impl Into<Prop<String>>) -> Self {
-        self.key_label = label.into().or_if_blank(KEY_LABEL);
+        self.key_label = label.into().or_translated_if_blank(KEY_LABEL);
         self
     }
 
@@ -114,7 +114,7 @@ impl KeyValue {
     /// [`Self::key_label`] takes it. It's "Value" until it's set, or while it's blank.
     #[must_use]
     pub fn value_label(mut self, label: impl Into<Prop<String>>) -> Self {
-        self.value_label = label.into().or_if_blank(VALUE_LABEL);
+        self.value_label = label.into().or_translated_if_blank(VALUE_LABEL);
         self
     }
 
@@ -192,7 +192,7 @@ impl KeyValue {
     /// until it's set, or while it's blank. A customizer from [`Self::add_action`] can replace it.
     #[must_use]
     pub fn add_action_label(mut self, label: impl Into<Prop<String>>) -> Self {
-        self.add_action_label = label.into().or_if_blank(ADD_LABEL);
+        self.add_action_label = label.into().or_translated_if_blank(ADD_LABEL);
         self
     }
 
@@ -200,7 +200,7 @@ impl KeyValue {
     /// "Delete row" until it's set, or while it's blank.
     #[must_use]
     pub fn delete_action_label(mut self, label: impl Into<Prop<String>>) -> Self {
-        self.delete_action_label = label.into().or_if_blank(DELETE_LABEL);
+        self.delete_action_label = label.into().or_translated_if_blank(DELETE_LABEL);
         self
     }
 
@@ -208,7 +208,7 @@ impl KeyValue {
     /// "Reorder row" until it's set, or while it's blank.
     #[must_use]
     pub fn reorder_action_label(mut self, label: impl Into<Prop<String>>) -> Self {
-        self.reorder_action_label = label.into().or_if_blank(REORDER_LABEL);
+        self.reorder_action_label = label.into().or_translated_if_blank(REORDER_LABEL);
         self
     }
 }
@@ -526,10 +526,7 @@ impl Field for KeyValueInput {
     ) -> BoxFuture<'a, Option<String>> {
         Box::pin(async move {
             Ok((value.is_array() || value.is_object()).then(|| {
-                field.validation_message(
-                    "scalar",
-                    "The :attribute field must be text, a number, true or false.",
-                )
+                field.validation_message("scalar", "filament-forms::validation.key_value.value")
             }))
         })
     }

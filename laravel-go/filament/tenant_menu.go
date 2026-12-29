@@ -84,7 +84,7 @@ func (p *Panel) TenantMenuItems[V *Action | []*Action](items ...V) *Panel {
 // TenantProfileAction places the built-in profile link in a TenantMenuItems group.
 func TenantProfileAction() *Action {
 	action := NewAction("profile").Icon(HeroiconCog6Tooth).Sort(-2).
-		Label(func(ctx *Context) (string, error) { return memoOf(ctx).panel.tenancy.profile.label, nil }).
+		Label(func(ctx *Context) (string, error) { return memoOf(ctx).panel.tenancy.profile.localizedLabel(ctx), nil }).
 		URL(func(ctx *Context) (string, error) { return memoOf(ctx).panel.TenantProfileURL(ctx, nil) })
 	action.tenantPage = func(panel *Panel) *tenantScreen { return panel.tenancy.profile }
 
@@ -94,7 +94,9 @@ func TenantProfileAction() *Action {
 // TenantRegistrationAction places the built-in registration link in a TenantMenuItems group.
 func TenantRegistrationAction() *Action {
 	action := NewAction("register").Icon(HeroiconPlus).Sort(math.MaxInt).
-		Label(func(ctx *Context) (string, error) { return memoOf(ctx).panel.tenancy.registration.label, nil }).
+		Label(func(ctx *Context) (string, error) {
+			return memoOf(ctx).panel.tenancy.registration.localizedLabel(ctx), nil
+		}).
 		URL(func(ctx *Context) (string, error) { return memoOf(ctx).panel.TenantRegistrationURL(), nil })
 	action.tenantPage = func(panel *Panel) *tenantScreen { return panel.tenancy.registration }
 

@@ -8,8 +8,10 @@ use Filament\Actions\ActionFailed;
 use Filament\Actions\ActionInterrupted;
 use Filament\Actions\ApprovalRequest;
 use Filament\Actions\StaleRecord;
+use Filament\Localization;
 use Filament\Resources\InvalidSelection;
 use Filament\Resources\RecordSelection;
+use Filament\Resources\Resource;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
@@ -30,6 +32,10 @@ trait RunsBulkActions
     {
         $this->ensureRegistered?->__invoke(null);
         $resource = $this->resource ?? throw new LogicException('Bulk actions require a registered resource action.');
+
+        if ($this->requiresTrashedRecord) {
+            throw new LogicException('Restore and force delete require a single record.');
+        }
 
         if ($this->registeredHandler !== $this->handler) {
             throw new LogicException('Bulk actions must use the registered record handler.');
@@ -53,7 +59,7 @@ trait RunsBulkActions
         if ($rules === null) {
             abort_if($approval !== null, 409);
         } elseif ($approval === null) {
-            abort_unless($rules->hasDirectRunAuthorization(), 409, 'Request approval before running this action.');
+            abort_unless($rules->hasDirectRunAuthorization(), 409, Localization::get('filament-actions::approval.errors.required'));
         } else {
             if (! is_array($data)) {
                 abort(422);
@@ -74,7 +80,7 @@ trait RunsBulkActions
         $continue = true;
         $attempted = false;
 
-        foreach ($targets as $key => $identifier) {
+        foreach ($targets as $key => [$identifier, $generation]) {
             if (! $continue) {
                 $results[] = ['key' => (string) $key, 'status' => 'unattempted'];
 
@@ -83,14 +89,16 @@ trait RunsBulkActions
 
             try {
                 $registered->ensureRegistered?->__invoke(null);
-                $registered->withCurrentRecord($key, null, $registered->requiresReadIdentifier ? $identifier : null, static function (Action $action, Model $record) use ($resource, $key, $data, $rules, $rounds, $snapshot, $approval, &$attempted): void {
+                $registered->expectedGeneration = $generation;
+                $registered->withCurrentRecord($key, null, $registered->requiresReadIdentifier ? $identifier : null, static function (Action $action, Model $record) use ($resource, $selection, $key, $data, $rules, $rounds, $snapshot, $approval, &$attempted): void {
                     $currentKey = $record->getKey();
 
-                    if ((! is_int($currentKey) && ! is_string($currentKey)) || (string) $currentKey !== (string) $key) {
+                    if ((! is_int($currentKey) && ! is_string($currentKey)) || (string) $currentKey !== (string) $key || Resource::isRecordTrashed($record)) {
                         throw new ModelNotFoundException;
                     }
 
                     $resource->authorizeView($record);
+                    $selection->ensureSelectable($record);
 
                     if ($rules !== null && $rounds !== null && $snapshot !== null && $approval !== null) {
                         $rules->authorizeRequest($record, (string) $key, $snapshot['input']);

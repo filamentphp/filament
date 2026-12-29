@@ -14,6 +14,7 @@ type Subject struct {
 	resolverType reflect.Type
 	resolve      func(*Context) (any, error)
 	fixed        bool
+	view         *displaySubject
 }
 
 // NewSubject identifies a native type without constructing an instance.
@@ -74,9 +75,12 @@ type subjectSetting struct {
 }
 
 type subjectScope struct {
-	subjectType reflect.Type
-	instance    any
-	parent      *subjectScope
+	subjectType        reflect.Type
+	instance           any
+	parent             *subjectScope
+	resource           ResourceReader
+	explicitConnection bool
+	view               *displaySubject
 	// Resolver refreshes keep the scope; only explicit subject replacement changes its revision.
 	revision   uint64
 	resolution uint64
@@ -135,7 +139,7 @@ func (s subjectSetting) context(ctx *Context, address string) (*Context, error) 
 	}
 
 	if scope == nil {
-		scope = &subjectScope{subjectType: configuration.subjectType, parent: ctx.subject}
+		scope = &subjectScope{subjectType: configuration.subjectType, parent: ctx.subject, view: configuration.view}
 	}
 	if configuration.resolve != nil {
 		resolving := newContext(ctx, ctx.State)

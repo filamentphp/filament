@@ -4,11 +4,15 @@ use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Actor;
 use Filament\Alignment;
+use Filament\Auth\MultiFactor\App\AppAuthentication;
 use Filament\Auth\Pages\Login;
 use Filament\Breakpoint;
 use Filament\Collaboration\Discussion;
 use Filament\Color;
 use Filament\Context;
+use Filament\Contracts\HasColor;
+use Filament\Contracts\HasDescription;
+use Filament\Contracts\HasIcon;
 use Filament\Contracts\HasLabel;
 use Filament\Contracts\Plugin;
 use Filament\Expression;
@@ -44,17 +48,20 @@ use Filament\Infolists\Components\KeyValueEntry;
 use Filament\Infolists\Components\RepeatableEntry;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Navigation\NavigationGroup;
+use Filament\Navigation\NavigationItem;
 use Filament\Notifications\Notification;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Persistence\ModelPersistence;
 use Filament\Resources\Attribute;
+use Filament\Resources\Filters\SelectFilter;
 use Filament\Resources\Record;
 use Filament\Resources\Resource;
 use Filament\Schema;
 use Filament\Schemas\Components\Button;
 use Filament\Schemas\Components\Callout;
 use Filament\Schemas\Components\Center;
+use Filament\Schemas\Components\Chart;
 use Filament\Schemas\Components\CollaborationCenter;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Dropdown;
@@ -67,9 +74,13 @@ use Filament\Schemas\Components\Inbox;
 use Filament\Schemas\Components\InboxItem;
 use Filament\Schemas\Components\Modal;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Tabs;
+use Filament\Schemas\Components\Tabs\Tab;
 use Filament\Schemas\Components\Text;
 use Filament\Schemas\Components\Timeline;
 use Filament\Schemas\Components\UnorderedList;
+use Filament\Schemas\Components\Wizard;
+use Filament\Schemas\Components\Wizard\Step;
 use Filament\Schemas\Contracts\TimelineSource;
 use Filament\Schemas\HeadingLevel;
 use Filament\Schemas\Method;
@@ -78,27 +89,43 @@ use Filament\Schemas\TimelinePage;
 use Filament\SimplePage;
 use Filament\Size;
 use Filament\SlideOverPosition;
+use Filament\Support\Exceptions\Halt;
 use Filament\Support\State\LazyLoadedStateGroup;
+use Filament\Tables\Columns\CheckboxColumn;
 use Filament\Tables\Columns\Column;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Filament\TextSize;
 use Filament\Upload;
 use Filament\Width;
+use Illuminate\Auth\Access\Response;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Foundation\Auth\User;
+use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\HtmlString;
+use Illuminate\Support\Traits\Localizable;
 use Illuminate\Validation\ValidationException;
 use Opis\JsonSchema\Validator;
+
+class ConformanceLocale
+{
+    use Localizable;
+
+    public function handle(Request $request, Closure $next): mixed
+    {
+        return $this->withLocale($request->headers->get('X-Locale'), static fn () => $next($request));
+    }
+}
 
 class ConformanceTimelineSource implements TimelineSource
 {
     public function __construct(
-        private string $key,
+        private readonly string $key,
     ) {}
 
     public function getKey(): string
@@ -157,6 +184,32 @@ it('passes the shared HTTP contract', function (string $name): void {
     config(['auth.providers.users.model' => User::class]);
     ConformanceFixture::panel()->register();
     ConformanceFixture::navigationPanel()->register();
+    Panel::make('sidebar')->brandName('Shop')->errorNotifications(false)
+        ->sidebarCollapsibleOnDesktop(static fn (Context $context): bool => $context->request->query('layout') === 'icons')
+        ->sidebarFullyCollapsibleOnDesktop(static fn (Context $context): bool => $context->request->query('layout') === 'full')
+        ->collapsibleNavigationGroups(false)
+        ->navigationGroups([
+            NavigationGroup::make('Sales')->collapsible()->collapsible(null),
+            NavigationGroup::make('Settings')->collapsed(),
+        ])
+        ->pages([
+            Page::make('orders')->navigationGroup('Sales'),
+            Page::make('billing')->navigationGroup('Settings'),
+            SimplePage::make('welcome'),
+        ])
+        ->register();
+    Panel::make('top')->brandName('Support')->errorNotifications(false)->topNavigation()->register();
+    Panel::make('shop')->errorNotifications(false)->pages([
+        Page::make('archive')->registerNavigation(false),
+        Page::make('orders')->navigationGroup('Sales')->navigationParentItem('manage')->navigationBadge(static fn (): int => 0)->navigationBadgeColor('warning')->navigationBadgeTooltip('Outstanding orders'),
+        Page::make('returns')->navigationGroup('Sales')->navigationSort(4),
+        Page::make('orphan')->navigationGroup('Other')->navigationParentItem('manage'),
+    ])->navigationItems([
+        NavigationItem::make('Help')->url('https://example.org/help', shouldOpenInNewTab: true)->icon('heroicon-o-question-mark-circle')->extraAttributes(['data-track' => 'help']),
+        NavigationItem::make('Manage')->key('manage')->group('Sales')->childItems([NavigationItem::make('Export')->url('/export')->sort(2)]),
+        NavigationItem::make('Support')->url('/support')->group('Sales')->sort(5)->badge('New', 'success'),
+        NavigationItem::make('Hidden')->url('/hidden')->group('Empty')->hidden(),
+    ])->register();
     Schema::make('directory')->inputs(['team' => ['required', 'in:north,south']])->components([
         Form::make('filters')->submitAction(false)->schema([
             TextInput::make('country'),
@@ -171,6 +224,7 @@ it('passes the shared HTTP contract', function (string $name): void {
         ]),
     ])->register();
     Panel::make('staff')->errorNotifications(false)->brandName('Staff')->login()->canAccessPanel(true)->register();
+    Panel::make('secure')->canAccessPanel(true)->multiFactorAuthentication(static fn () => AppAuthentication::make()->recoverable(), isRequired: true)->register();
     Panel::make('projects')->errorNotifications(false)->brandName('Projects')->login(ConformanceLogin::class)->canAccessPanel(true)->profile()->revealablePasswords(false)->register();
     Panel::make('plugins')->errorNotifications(false)->plugin(ConformancePlugin::make()->currency('GBP'))->pages([Page::make('overview')])->register();
     $contract = json_decode(file_get_contents(__DIR__ . '/../../../conformance/contract.schema.json'), flags: JSON_THROW_ON_ERROR);
@@ -334,6 +388,7 @@ class ConformancePlugin implements Plugin
             Page::make('revenue')->content([
                 Text::make(static fn (): string => 'Revenue in ' . ConformancePlugin::get()->getCurrency()),
             ]),
+            Page::make('private')->authorizeAccess(Response::deny())->content([Form::make('details')->schema([TextInput::make('name')])]),
         ]);
     }
 
@@ -433,7 +488,7 @@ class ConformanceFixture
             ->metadataRateLimit(2);
         $restricted = Upload::make('restricted')->scopeUsing(static fn (): null => null)->acceptedFileTypes(['image/png'])->maxSize(1);
 
-        return Panel::make('admin')->errorNotifications(false)->resources([
+        return Panel::make('admin')->middleware([ConformanceLocale::class])->errorNotifications(false)->resources([
             Resource::make(ConformanceEloquentPost::class)->slug('posts')->attributes([
                 Attribute::make('title')->readable(static fn (): bool => ! request()->hasHeader('X-Hide-Title')),
                 Attribute::make('owner'),
@@ -520,6 +575,60 @@ class ConformanceFixture
                         ->submitUsing(static fn (string $state): string => strtolower($state)),
                 ]),
             ])->fillUsing(static fn (): array => ['rows' => [['code' => '  row  ']]])]),
+            Page::make('charts')->registerNavigation(false)->content([
+                Chart::make('bar')->heading('Orders')->description('This quarter')->collapsible()
+                    ->data(['labels' => ['Jan', 'Feb'], 'datasets' => [['label' => 'Paid', 'data' => [0, 17]], ['label' => 'Pending', 'data' => [3, null], 'backgroundColor' => 'blue']]])
+                    ->options(['plugins' => ['legend' => ['display' => false]], 'scales' => ['y' => ['min' => 0]]])
+                    ->maxHeight('18rem')->color('info')->lazyLoaded(false)->poll(null),
+                Chart::make('pie'),
+                Form::make('editor')->schema([
+                    TextInput::make('period')->default('month'),
+                    Chart::make('line')->heading('Net sales')->lazyLoaded()->poll('10s')
+                        ->data(static fn (Context $context): array => $context->getString('period') === 'year' ? ['labels' => ['Jan', 'Feb'], 'datasets' => [['data' => [3, 9]]]] : [])
+                        ->chartAssistiveContent(static fn (array $data): string => 'Sales rose to ' . $data['datasets'][0]['data'][1])
+                        ->emptyState(EmptyState::make('No sales')->footer([Action::make('import')->action(static fn (): string => 'Imported')])),
+                ]),
+            ]),
+            Page::make('wizard')->registerNavigation(false)->content([
+                Form::make('editor')->schema([
+                    Wizard::make([
+                        Step::make('Project')->key('project')->description('Name your project')->icon('folder')->completedIcon('check')->columns(2)
+                            ->schema(static fn (Context $context): array => [
+                                TextInput::make('name')->required(),
+                                ...($context->get('mode') === '7' ? [
+                                    TextInput::make('code')->required(),
+                                    TextInput::make('region')->required()->default('West'),
+                                ] : []),
+                            ])
+                            ->beforeValidation(static function (Context $context): void {
+                                if ($context->get('mode') === 'paused') {
+                                    throw new Halt;
+                                }
+
+                                if ($context->get('mode') === 'verify') {
+                                    $context->set('mode', 7);
+                                }
+                            })
+                            ->afterValidation(static function (Context $context): void {
+                                if ($context->get('name') === 'Reserved') {
+                                    throw new Halt;
+                                }
+
+                                $context->set('mode', 'checked');
+                            }),
+                        Step::make('Access')->key('access')->schema(Schema::make()->lazyLoaded()->components([
+                            TextInput::make('owner')->required(),
+                        ])),
+                    ])->key('setup')->startOnStep(2)->persistStepInQueryString('stage')
+                        ->skippable(static fn (Context $context): bool => $context->get('mode') === 'draft')
+                        ->nextAction(static fn (Action $action): Action => $action->label('Continue')),
+                    TextInput::make('mode')->required(),
+                ]),
+                Action::make('invite')->steps([
+                    Step::make('Contact')->key('contact')->schema([TextInput::make('email')->required()]),
+                    Step::make('Access')->key('access')->schema([TextInput::make('role')->required()]),
+                ])->action(static fn (): string => 'Invited'),
+            ]),
             Page::make('lazy-entries')->registerNavigation(false)->content([
                 TextEntry::make('health')->lazyLoadedState(group: $metrics, key: 'score')->badge(),
                 TextEntry::make('flag')->lazyLoadedState(group: $metrics),
@@ -589,8 +698,11 @@ class ConformanceFixture
                 Table::make()->key('tasks')->subjectKey('tasks.7')->realtime()
                     ->columns([TextColumn::make('name')])
                     ->paginated([1])
-                    ->records(static fn (int $page): \Illuminate\Pagination\LengthAwarePaginator => new \Illuminate\Pagination\LengthAwarePaginator(
-                        $page === 1 ? ['a' => ['name' => 'Review']] : [], 1, 1, $page,
+                    ->records(static fn (int $page): LengthAwarePaginator => new LengthAwarePaginator(
+                        $page === 1 ? ['a' => ['name' => 'Review']] : [],
+                        1,
+                        1,
+                        $page,
                     )),
             ]),
             Page::make('timeline')->content([
@@ -604,6 +716,42 @@ class ConformanceFixture
                 Timeline::make()->subject(static fn (): ConformanceEloquentPost => ConformanceEloquentPost::findOrFail(7))
                     ->sources([History::record('posts')->authorizeUsing(static fn (): bool => ! request()->hasHeader('X-Hide-History'))]),
             ]),
+            Page::make('enum-presentation')->content([
+                Table::make()->key('orders')
+                    ->columns([TextColumn::make('status')->badge()->toggleable()->sortable(), TextColumn::make('history'), TextColumn::make('reference')->state('A42')->toggleable(isToggledHiddenByDefault: true)])
+                    ->reorderableColumns()
+                    ->filters([SelectFilter::make('status')->options(ShippingStatus::class)])
+                    ->records(static fn (array $filters): array => array_filter([
+                        'first' => ['status' => ShippingStatus::AwaitingPickup, 'history' => [ShippingStatus::AwaitingPickup]],
+                        'second' => ['status' => ShippingStatus::Shipped, 'history' => ShippingStatus::cases()],
+                    ], static fn (array $order): bool => ! isset($filters['status']) || $order['status']->value === $filters['status'])),
+                TextEntry::make('status')->state(ShippingStatus::Shipped)->badge(),
+                TextEntry::make('history')->state(ShippingStatus::cases()),
+                Form::make('edit')->schema([
+                    Radio::make('delivery')->options(ShippingStatus::class),
+                    Select::make('status')->options(ShippingStatus::class),
+                ]),
+            ]),
+            Page::make('record-actions')->content([
+                Table::make()->key('projects')
+                    ->columns([TextColumn::make('name')])
+                    ->records(static fn (): array => ['p.7' => ['name' => 'Oak'], 'p2' => ['name' => 'Ash']])
+                    ->recordActions([
+                        Action::make('edit')
+                            ->disabled(static fn (Record $record): bool => $record->key === 'p2')
+                            ->schema([TextInput::make('name')->required()])
+                            ->fillForm(static fn (Record $record): array => $record->attributes)
+                            ->action(static fn (Record $record, array $data): string => $record->key . ':' . $data['name']),
+                        ActionGroup::make('more')->actions([
+                            Action::make('archive')
+                                ->hidden(static fn (Record $record): bool => $record->key === 'p2')
+                                ->requiresConfirmation()
+                                ->action(static fn (Record $record): string => $record->attributes['name']),
+                        ]),
+                    ], position: 'before_columns')
+                    ->recordAction('edit'),
+            ]),
+            static::approvalPage(),
             Page::make('tables')->content([
                 Table::make()->key('recent')
                     ->columns([
@@ -988,7 +1136,7 @@ class ConformanceFixture
                 }),
                 Form::make('order')->schema([
                     TextInput::make('email'),
-                    Action::make('check')->action(static function (): void {
+                    Action::make('check')->action(static function (): never {
                         throw ValidationException::withMessages([
                             'email' => 'Choose a recipient.',
                             'delivery' => 'Check delivery.',
@@ -1001,6 +1149,12 @@ class ConformanceFixture
             static::customColors(),
             static::entriesPage(),
             static::textEntriesPage(),
+            Page::make('date-entries')->content(Schema::make()->subject(['at' => '2026-03-01T01:30:45Z'])->components([
+                TextEntry::make('at')->key('date')->timezone('America/New_York')->date()->dateTimeTooltip('F Y H:i'),
+                TextEntry::make('at')->key('time')->timezone('America/New_York')->time()->dateTooltip('l j F Y'),
+                TextEntry::make('at')->key('combined')->timezone('America/New_York')->dateTime('j F Y H:i')->timeTooltip('H:i'),
+                TextEntry::make('earlier')->state(static fn () => now()->subHours(49))->since()->sinceTooltip(),
+            ])),
             static::repeatableEntriesPage(),
             static::keyValueEntriesPage(),
             static::keyValuePage(),
@@ -1012,8 +1166,37 @@ class ConformanceFixture
             ]),
             static::fieldBasesPage(),
             static::fieldsetsPage(),
+            static::tabsPage(),
             static::fieldWrapperPage(),
             static::entryWrapperPage(),
+        ]);
+    }
+
+    protected static function approvalPage(): Page
+    {
+        $reports = new ArrayObject([
+            'r7' => ['name' => 'Travel', 'approved' => false],
+            'r9' => ['name' => 'Supplies', 'approved' => true],
+        ]);
+
+        return Page::make('approvals')->content([
+            Table::make()->key('reports')
+                ->columns([
+                    TextColumn::make('name'),
+                    CheckboxColumn::make('approved')
+                        ->disabled(static fn (bool $state): bool => $state)
+                        ->rules(['accepted'])
+                        ->beforeStateUpdated(static function (Record $record) use ($reports): void {
+                            $reports[$record->key]['name'] .= ' reviewed';
+                        })
+                        ->updateStateUsing(static function (Record $record, bool $state) use ($reports): void {
+                            $reports[$record->key]['approved'] = $state;
+                        })
+                        ->afterStateUpdated(static function (Record $record) use ($reports): void {
+                            $reports[$record->key]['name'] .= ' and saved';
+                        }),
+                ])
+                ->records(static fn (): array => $reports->getArrayCopy()),
         ]);
     }
 
@@ -1079,6 +1262,30 @@ class ConformanceFixture
                     Text::make('Note')->id('note')->extraAttributes(['data-text' => 'note']),
                     UnorderedList::make()->id('removed')->id(null)->extraAttributes(['data-list' => 'terms'])->schema([Text::make('Terms')]),
                 ]),
+        ]);
+    }
+
+    protected static function tabsPage(): Page
+    {
+        return Page::make('tabs')->content([
+            Form::make('edit')->schema([
+                Tabs::make('Settings')->id('account-settings')->persistTab()->persistTabInQueryString('settings')
+                    ->activeTab(2)->vertical()->scrollable(false)->contained(false)->activateTabOnFocus()
+                    ->tabs([
+                        Tab::make('Profile')->columns(2)->icon('heroicon-o-user')->iconPosition('after')->badge(0)
+                            ->id('profile-panel')->extraAttributes(['id' => 'profile-header'])
+                            ->schema([TextInput::make('name')->default('Ada')]),
+                        Tab::make('Billing')->key('billing')
+                            ->badge(static fn (Context $context): string => $context->getString('name'))
+                            ->badgeColor(static fn (string $badge): string => $badge === 'Grace' ? 'success' : 'warning')
+                            ->badgeIcon('heroicon-o-check')->badgeIconPosition('after')
+                            ->badgeTooltip(Expression::when(Expression::state('name')->is('Grace'), 'Account owner', 'Member'))
+                            ->lazyLoadedBadge()
+                            ->schema(Schema::make()->components([TextInput::make('email')->required()])->lazyLoaded()),
+                        Tab::make('Stats')->key('project.stats')->lazyLoaded(),
+                        Tab::make('Secret')->hidden()->badge('Private')->lazyLoadedBadge(),
+                    ]),
+            ]),
         ]);
     }
 
@@ -1875,7 +2082,7 @@ class ConformanceFixture
             Checkbox::make('consent')->accepted()->same('strict')->accepted($strict)->inline($strict),
             Checkbox::make('locked')->default(Expression::value(true)->isTrue())->disabled()
                 ->inlineLabel(static fn (): bool => true)
-                ->inline(static fn (): bool => throw new LogicException('An inline label overrides the checkbox layout.')),
+                ->inline(static fn (): never => throw new LogicException('An inline label overrides the checkbox layout.')),
             Repeater::make('members')->defaultItems(0)->schema([
                 Checkbox::make('lead')->fixIndistinctState(false)->declined(Expression::state('active')->is(false))->fixIndistinctState()
                     ->afterStateUpdated(static function (Context $context): void {
@@ -2776,7 +2983,7 @@ class ConformanceFixture
                 Repeater::make('emails')->defaultItems(0)->simple(TextInput::make('contact.email')),
                 Repeater::make('rows')->defaultItems(0)->simple(Repeater::make('meta.cells')->defaultItems(0)->simple(TextInput::make('value.cell'))),
                 Repeater::make('contacts')->defaultItems(0)->simple(TextInput::make('obsolete'))->schema(static fn (): array => [TextInput::make('email')]),
-                Repeater::make('tags')->defaultItems(0)->schema(static fn (): array => throw new RuntimeException('The replaced schema callback ran.'))->simple(TextInput::make('tag')),
+                Repeater::make('tags')->defaultItems(0)->schema(static fn (): never => throw new RuntimeException('The replaced schema callback ran.'))->simple(TextInput::make('tag')),
             ])->fillUsing(static fn (): array => [
                 'emails' => ['first@example.com', 'second@example.com'],
                 'rows' => [['north', 'east'], ['south']],
@@ -2786,6 +2993,10 @@ class ConformanceFixture
         ]);
     }
 
+    /**
+     * @param  list<Component>  $components
+     * @param  ?array<string, mixed>  $initial
+     */
     protected static function recordingForm(string $key, array $components, ?array $initial = null): Form
     {
         $received = null;
@@ -3305,6 +3516,32 @@ class ConformanceChecklist extends Field
     public function getItemProps(Context $context): array
     {
         return ['done' => $context->getString('entry') === 'done'];
+    }
+}
+
+enum ShippingStatus: string implements HasColor, HasDescription, HasIcon, HasLabel
+{
+    case AwaitingPickup = 'pending';
+    case Shipped = 'sent';
+
+    public function getLabel(): ?string
+    {
+        return $this === self::Shipped ? 'Shipped' : null;
+    }
+
+    public function getColor(): ?string
+    {
+        return $this === self::Shipped ? 'success' : null;
+    }
+
+    public function getIcon(): ?string
+    {
+        return $this === self::Shipped ? 'heroicon-truck' : null;
+    }
+
+    public function getDescription(): string
+    {
+        return $this === self::Shipped ? 'On its way to the customer.' : 'Ready for the carrier to collect.';
     }
 }
 

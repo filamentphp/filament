@@ -5,6 +5,7 @@ namespace Filament\Infolists\Components;
 use Closure;
 use Filament\Context;
 use Filament\Expression;
+use Filament\Localization;
 use LogicException;
 use stdClass;
 use Stringable;
@@ -15,13 +16,17 @@ use Stringable;
 class KeyValueEntry extends Entry
 {
     /** @var string | Expression<string | null> | Closure(mixed ...): (string | null) | null */
-    protected string | Expression | Closure | null $placeholder = 'No entries';
-
-    /** @var string | Expression<string | null> | Closure(mixed ...): (string | null) | null */
     protected string | Expression | Closure | null $keyLabel = null;
 
     /** @var string | Expression<string | null> | Closure(mixed ...): (string | null) | null */
     protected string | Expression | Closure | null $valueLabel = null;
+
+    public function __construct(string $name)
+    {
+        parent::__construct($name);
+
+        $this->placeholder = static fn (): string => Localization::get('filament-infolists::components.entries.key_value.placeholder');
+    }
 
     public function getType(): string
     {
@@ -118,8 +123,8 @@ class KeyValueEntry extends Entry
     {
         return [
             ...parent::getValueProps($context, $state, $parameters),
-            'keyLabel' => $this->evaluateLabel($this->keyLabel, 'Key', $context, 'keyLabel', $parameters),
-            'valueLabel' => $this->evaluateLabel($this->valueLabel, 'Value', $context, 'valueLabel', $parameters),
+            'keyLabel' => $this->evaluateLabel($this->keyLabel, Localization::get('filament-infolists::components.entries.key_value.columns.key.label'), $context, 'keyLabel', $parameters),
+            'valueLabel' => $this->evaluateLabel($this->valueLabel, Localization::get('filament-infolists::components.entries.key_value.columns.value.label'), $context, 'valueLabel', $parameters),
             'rows' => $state ?? [],
         ];
     }

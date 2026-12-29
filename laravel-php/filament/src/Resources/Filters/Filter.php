@@ -16,8 +16,8 @@ class Filter extends QueryFilter
     /** @var list<Component> | Closure(mixed ...): list<Component> | null */
     protected array | Closure | null $formSchema = null;
 
-    /** @var bool | Closure(mixed ...): bool */
-    protected bool | Closure $defaultState = false;
+    /** @var bool | Closure(mixed ...): (bool | null) | null */
+    protected bool | Closure | null $defaultState = false;
 
     /** @var class-string<Field> */
     protected string $formComponent = Checkbox::class;
@@ -42,8 +42,11 @@ class Filter extends QueryFilter
 
     public function getFormField(): Field
     {
-        $field = $this->formComponent::make($this->getName())->label($this->getLabel());
+        return $this->modifyFormField($this->formComponent::make($this->getName())->label($this->getLabel()));
+    }
 
+    protected function modifyFormField(Field $field): Field
+    {
         return $this->modifyFormFieldUsing === null ? $field : ($this->evaluate($this->modifyFormFieldUsing, ['field' => $field, 'filter' => $this]) ?? $field);
     }
 
@@ -54,14 +57,14 @@ class Filter extends QueryFilter
         return $this;
     }
 
-    public function default(bool | Closure $state = true): static
+    public function default(bool | Closure | null $state = true): static
     {
         $this->defaultState = $state;
 
         return $this;
     }
 
-    public function getDefaultState(): bool
+    public function getDefaultState(): ?bool
     {
         return $this->defaultState instanceof Closure ? $this->evaluate($this->defaultState, ['filter' => $this]) : $this->defaultState;
     }

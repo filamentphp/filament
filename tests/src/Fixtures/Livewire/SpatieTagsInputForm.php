@@ -8,8 +8,8 @@ use Filament\Forms\Components\SpatieTagsInput;
 use Filament\Schemas\Concerns\InteractsWithSchemas;
 use Filament\Schemas\Contracts\HasSchemas;
 use Filament\Schemas\Schema;
-use Filament\Tests\Fixtures\Models\Article;
 use Illuminate\Contracts\View\View;
+use Illuminate\Database\Eloquent\Model;
 use Livewire\Component;
 
 class SpatieTagsInputForm extends Component implements HasActions, HasSchemas
@@ -19,13 +19,13 @@ class SpatieTagsInputForm extends Component implements HasActions, HasSchemas
 
     public $data = [];
 
-    public Article $record;
+    public Model $record;
 
     public ?string $tagType = null;
 
     public bool $useNullType = false;
 
-    public function mount(Article $record): void
+    public function mount(Model $record): void
     {
         $this->record = $record;
         $this->form->fill([]);

@@ -3,12 +3,14 @@ package filament
 import (
 	"context"
 	"slices"
+	"strings"
 )
 
 const maxLoadedSchemas = 500
 
 type lazyLoading struct {
 	Target      string           `json:"target"`
+	RelativeKey string           `json:"relativeKey,omitempty"`
 	Placeholder *string          `json:"placeholder,omitempty"`
 	Fields      []string         `json:"fields,omitempty"`
 	Entry       *lazyLoadedEntry `json:"entry,omitempty"`
@@ -121,6 +123,8 @@ func (t *tree) lazyLoading(ctx *Context, index int) (*lazyLoading, error) {
 		}
 	} else if loading.Target, err = entry.lazyTarget(ctx); err != nil || loading.Target == "" {
 		return nil, err
+	} else if loading.Target == "component" && strings.Contains(settings.key, ".") {
+		loading.RelativeKey = settings.key
 	}
 	placeholder := settings.lazyLoadingPlaceholder
 	if loading.Target == "schema" {
@@ -153,7 +157,7 @@ func (t *tree) lazyLoading(ctx *Context, index int) (*lazyLoading, error) {
 }
 
 func (t *tree) load(ctx context.Context, key string, arguments map[string]any, state *FormState) (response methodResponse, ok bool, err error) {
-	keys, digest, grouped, err := lazyStateRequest(key, arguments)
+	keys, digest, grouped, err := lazyStateRequest(ctx, key, arguments)
 	if err != nil {
 		return response, true, err
 	}

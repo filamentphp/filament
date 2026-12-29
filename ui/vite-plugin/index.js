@@ -556,6 +556,7 @@ export default function filament(options = {}) {
             copied = copyPackages(root, options)
             icons = iconModules(root, copied, options.icons, {
                 aliases: options.iconAliases,
+                panelAliases: options.panelIconAliases,
                 bundled: options.bundledIcons,
                 ui: copied[0].source,
             })

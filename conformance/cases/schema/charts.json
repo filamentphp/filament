@@ -1,0 +1,187 @@
+{
+    "description": "Charts keep actions outside the read-only plot and load the current draft on each read.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/charts",
+                "headers": { "X-Inertia": "true" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "type": "chart",
+                                    "props": {
+                                        "heading": "Orders",
+                                        "description": "This quarter",
+                                        "collapsible": true
+                                    },
+                                    "schema": [
+                                        {
+                                            "type": "chart-plot",
+                                            "props": {
+                                                "chartType": "bar",
+                                                "color": "info",
+                                                "maxHeight": "18rem",
+                                                "chartAssistiveContent": null,
+                                                "data": {
+                                                    "labels": ["Jan", "Feb"],
+                                                    "datasets": [
+                                                        {
+                                                            "label": "Paid",
+                                                            "data": [0, 17]
+                                                        },
+                                                        {
+                                                            "label": "Pending",
+                                                            "data": [3, null],
+                                                            "backgroundColor": "blue"
+                                                        }
+                                                    ]
+                                                },
+                                                "options": {
+                                                    "plugins": {
+                                                        "legend": {
+                                                            "display": false
+                                                        }
+                                                    },
+                                                    "scales": {
+                                                        "y": { "min": 0 }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    ]
+                                },
+                                {
+                                    "type": "chart",
+                                    "props": {
+                                        "heading": null,
+                                        "description": null,
+                                        "collapsible": false
+                                    },
+                                    "schema": [
+                                        {
+                                            "type": "chart-plot",
+                                            "props": {
+                                                "emptyStateHeading": "No data to display"
+                                            }
+                                        }
+                                    ]
+                                },
+                                {
+                                    "$etc": true,
+                                    "schema": [
+                                        "$any",
+                                        {
+                                            "type": "chart",
+                                            "key": "editor.net-sales::chart",
+                                            "props": {
+                                                "heading": "Net sales",
+                                                "description": null,
+                                                "collapsible": false
+                                            },
+                                            "schema": [
+                                                {
+                                                    "$etc": true,
+                                                    "type": "slot",
+                                                    "props": {
+                                                        "slot": "emptyState"
+                                                    },
+                                                    "schema": [
+                                                        {
+                                                            "$etc": true,
+                                                            "type": "empty-state",
+                                                            "schema": [
+                                                                {
+                                                                    "$etc": true,
+                                                                    "schema": [
+                                                                        {
+                                                                            "$etc": true,
+                                                                            "key": "editor.net-sales::chart.emptyState.footer.import"
+                                                                        }
+                                                                    ]
+                                                                }
+                                                            ]
+                                                        }
+                                                    ]
+                                                },
+                                                {
+                                                    "type": "chart-plot",
+                                                    "key": "editor.net-sales::chart.plot",
+                                                    "props": {},
+                                                    "lazyLoaded": {
+                                                        "target": "component"
+                                                    }
+                                                }
+                                            ]
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/charts",
+                "json": {
+                    "component": "editor.net-sales::chart.plot",
+                    "method": "filament:load",
+                    "state": { "period": "year" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": {
+                        "type": "chart-plot",
+                        "key": "editor.net-sales::chart.plot",
+                        "pollingInterval": 10000,
+                        "props": {
+                            "chartType": "line",
+                            "data": {
+                                "labels": ["Jan", "Feb"],
+                                "datasets": [{ "data": [3, 9] }]
+                            },
+                            "color": "primary",
+                            "maxHeight": null,
+                            "options": null,
+                            "chartAssistiveContent": "Sales rose to 9"
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/charts",
+                "json": {
+                    "component": "editor.net-sales::chart.plot",
+                    "method": "filament:refresh",
+                    "state": { "period": "month" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": {
+                        "$etc": true,
+                        "pollingInterval": 10000,
+                        "props": { "emptyStateHeading": "No data to display" }
+                    }
+                }
+            }
+        }
+    ]
+}

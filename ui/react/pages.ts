@@ -43,6 +43,11 @@ export function createPageResolver(
          * registers them.
          */
         components?: Record<string, ComponentRenderer<never>>
+        /** Schema component overrides by panel ID, then by `type`. */
+        panelComponents?: Record<
+            string,
+            Record<string, ComponentRenderer<never>>
+        >
         /** Create a shared private-channel client when a component receives real-time updates. */
         realtime?: Realtime
     } = {},
@@ -60,7 +65,7 @@ export function createPageResolver(
                 const panel = page.props.panel as Panel | undefined
                 const flash = page.flash?.filamentNotifications as
                     Notification[] | undefined
-                redirectWithNotifications(
+                void redirectWithNotifications(
                     page.url,
                     flash?.map((message) => ({
                         ...message,
@@ -92,6 +97,11 @@ export function createPageResolver(
         configureRealtime(options.realtime)
         registerComponents(packageComponents)
         registerComponents(options.components ?? {})
+        for (const [panel, components] of Object.entries(
+            options.panelComponents ?? {},
+        )) {
+            registerComponents(components, panel)
+        }
 
         return component
     }

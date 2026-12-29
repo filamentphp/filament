@@ -36,6 +36,8 @@ In a resource class, define the fields in `configureForm(Schema $schema): Schema
 
 Use `schema()` on the action to supply a different fixed schema. Put dynamic fields in a section and use `fillForm()` to set initial values.
 
+Use `steps()` instead of `schema()` to [split the form into steps](../schemas/wizards#using-a-wizard-to-create-a-record).
+
 Filament checks resource access and the model policy's `create()` method when opening the modal and again on submit. A missing `create()` method allows creation. Use `authorizeCreateUsing()` on the resource to restrict it further.
 
 ## Customizing data before saving
@@ -232,6 +234,8 @@ CreateAction::make()
 
 ## Displaying the form on a page
 
-To display the form directly on a page, add `$projects->getAction('create')->getForm()` to the page's content. `retryable()` requires a modal or slide-over.
+Register a [create page](../resources/creating-records) and run the action receipt migration to open the form from the list page instead of in a modal. Configure the page's form, hooks, notification and redirect on the registered create action, not the list header button.
+
+To embed the form in a custom page instead, add `$projects->getAction('create')->getForm()` to the page's content. An embedded form doesn't support `retryable()`.
 
 You may also run the [shared action](overview#sharing-an-action-across-interfaces) without a page using `$projects->getAction('create')->run(data: ['name' => 'Atlas'])`.

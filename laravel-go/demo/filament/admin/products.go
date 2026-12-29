@@ -6,7 +6,10 @@ import (
 
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/actions/exports"
+	"github.com/filamentphp/filament-laravel-go/filters"
 	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/tables"
 	"go.laravel.com/auth"
 	"go.laravel.com/model"
 
@@ -26,6 +29,21 @@ func (a ProductAttribute) Attribute() *filament.Attribute {
 	}
 
 	return filament.NewAttribute(string(a))
+}
+
+type ProductExporter struct{}
+
+var _ exports.Exporter = ProductExporter{}
+
+func (ProductExporter) Columns() []*exports.ExportColumn {
+	return []*exports.ExportColumn{
+		exports.NewExportColumn("name").Label("Product"),
+		exports.NewExportColumnFromAttribute(ProductPrice).Label("Price (£)").
+			FormatStateUsing(func(_ *filament.Context, state any) (string, error) {
+				return strconv.FormatFloat(state.(float64), 'f', 2, 64), nil
+			}),
+		exports.NewExportColumnFromAttribute(ProductStock),
+	}
 }
 
 type productCorrection struct {
@@ -74,6 +92,17 @@ func products() *filament.Resource[models.Product] {
 		Handler(correctProduct)
 
 	return filament.NewResource[models.Product]().
-		Attributes([]filament.ResourceAttribute{ProductPrice.Attribute(), ProductStock.Attribute()}).
-		Actions(correct)
+		Attributes([]filament.ResourceAttribute{filament.NewAttribute("name"), ProductPrice.Attribute(), ProductStock.Attribute()}).
+		Table(tables.NewTable().Columns(
+			tables.NewTextColumn("name").Sortable(true),
+			tables.NewTextColumnFromAttribute(ProductPrice).FormatStateUsing(func(_ *filament.Context, state any) (any, error) {
+				return "£" + strconv.FormatFloat(state.(float64), 'f', 2, 64), nil
+			}),
+			tables.NewTextColumnFromAttribute(ProductStock),
+		).Filters([]filament.ListFilter{
+			filters.NewFilter("available").Label("In stock").Query[models.Product](func(_ context.Context, query *model.Builder[models.Product]) *model.Builder[models.Product] {
+				return query.Where("stock", ">", 0)
+			}),
+		})).
+		Actions(actions.NewExportAction().Exporter(ProductExporter{}), actions.NewExportBulkAction().Exporter(ProductExporter{}), correct)
 }

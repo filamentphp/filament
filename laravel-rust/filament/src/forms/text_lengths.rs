@@ -46,19 +46,17 @@ impl TextLengths {
         if let Some(length) = positive(self.length.resolve(context).await?) {
             return Ok((count != Some(length)).then(|| {
                 if number {
-                    field
-                        .validation_message(
-                            "digits",
-                            "The :attribute field must be :digits digits.",
-                        )
-                        .replace(":digits", &length.to_string())
+                    field.validation_message_with(
+                        "digits",
+                        "The :attribute field must be :digits digits.",
+                        vec![("digits", length.to_string())],
+                    )
                 } else {
-                    field
-                        .validation_message(
-                            "size",
-                            "The :attribute field must be :size characters.",
-                        )
-                        .replace(":size", &length.to_string())
+                    field.validation_message_with(
+                        "size",
+                        "filament-forms::validation.rules.size",
+                        vec![("size", length.to_string())],
+                    )
                 }
             }));
         }
@@ -78,11 +76,11 @@ impl TextLengths {
                 )
             };
 
-            return Ok(Some(
-                field
-                    .validation_message(key, default)
-                    .replace(":max", &max.to_string()),
-            ));
+            return Ok(Some(field.validation_message_with(
+                key,
+                default,
+                vec![("max", max.to_string())],
+            )));
         }
 
         if let Some(min) = positive(self.min.resolve(context).await?)
@@ -100,11 +98,11 @@ impl TextLengths {
                 )
             };
 
-            return Ok(Some(
-                field
-                    .validation_message(key, default)
-                    .replace(":min", &min.to_string()),
-            ));
+            return Ok(Some(field.validation_message_with(
+                key,
+                default,
+                vec![("min", min.to_string())],
+            )));
         }
 
         Ok(None)

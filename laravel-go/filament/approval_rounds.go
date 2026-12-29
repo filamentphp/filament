@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/filamentphp/filament-laravel-go/internal/history"
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"github.com/filamentphp/filament-laravel-go/internal/subjects"
 	"go.laravel.com/auth"
 	"go.laravel.com/db"
@@ -25,8 +26,8 @@ import (
 const approvalRoundsTable = "filament_approval_rounds"
 
 var approvalRefusals = map[string]string{
-	"rejected":         "The reviewer rejected this request.",
-	"changesRequested": "The reviewer requested changes.",
+	"rejected":         "filament-actions::approval.errors.rejected",
+	"changesRequested": "filament-actions::approval.errors.changes_requested",
 }
 
 var approvalIDPattern = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
@@ -62,6 +63,8 @@ type approvalSnapshot struct {
 	Input          map[string]any `json:"input"`
 	ReadIdentifier *string        `json:"readIdentifier"`
 	Original       map[string]any `json:"original,omitempty"`
+	RecoveryOf     string         `json:"recoveryOf,omitempty"`
+	Fingerprint    string         `json:"fingerprint,omitempty"`
 }
 
 type approvalRound struct {
@@ -153,7 +156,7 @@ func (r approvalRounds) query(ctx context.Context) (*db.Query, error) {
 
 func (r approvalRounds) get(ctx context.Context, id string, lock bool) (approvalRound, error) {
 	if !approvalIDPattern.MatchString(id) {
-		return approvalRound{}, web.Errorf(http.StatusNotFound, "Not found")
+		return approvalRound{}, web.Errorf(http.StatusNotFound, "%s", localization.Get(ctx, "filament::errors.not_found"))
 	}
 	query, err := r.query(ctx)
 	if err != nil {
@@ -241,7 +244,7 @@ func (r approvalRounds) request(ctx context.Context, snapshot approvalSnapshot, 
 					return err
 				}
 				if !slices.EqualFunc(stored.Targets, snapshot.Targets, func(old, current [2]*string) bool { return *old[0] == *current[0] }) {
-					return web.Errorf(http.StatusConflict, "This request can no longer be revised.")
+					return web.Errorf(http.StatusConflict, "%s", localization.Get(ctx, "filament-actions::approval.errors.cannot_revise"))
 				}
 			}
 			query = query.WhereEq("id", *previous).WhereEq("origin", approvalOrigin(ctx)).WhereEq("requester", requester).WhereNull("superseded_at").WhereNull("outcome")
@@ -255,7 +258,7 @@ func (r approvalRounds) request(ctx context.Context, snapshot approvalSnapshot, 
 				return err
 			}
 			if changed != 1 {
-				return web.Errorf(http.StatusConflict, "This request can no longer be revised.")
+				return web.Errorf(http.StatusConflict, "%s", localization.Get(ctx, "filament-actions::approval.errors.cannot_revise"))
 			}
 		}
 
@@ -307,7 +310,7 @@ func (r approvalRounds) decide(ctx context.Context, id, decision string, explana
 	}
 	changed, err := query.WhereEq("id", id).WhereNull("superseded_at").WhereNull("decision").Update(ctx, values)
 	if err == nil && changed != 1 {
-		return web.Errorf(http.StatusConflict, "This request is no longer awaiting review.")
+		return web.Errorf(http.StatusConflict, "%s", localization.Get(ctx, "filament-actions::approval.errors.not_awaiting_review"))
 	}
 
 	return err
@@ -328,10 +331,10 @@ func (b *boundApproval) checkRound(ctx context.Context, id string, snapshot *app
 		return auth.Allow(false)
 	}
 	if row.SupersededAt != nil {
-		return approvalConflict("A newer request replaced this approval.")
+		return approvalConflict(localization.Get(ctx, "filament-actions::approval.errors.superseded"))
 	}
 	if decision := cmp.Or(row.Decision, new("")); *decision != "approved" {
-		return approvalConflict(cmp.Or(approvalRefusals[*decision], "This request is awaiting approval."))
+		return approvalConflict(localization.Get(ctx, cmp.Or(approvalRefusals[*decision], "filament-actions::approval.errors.pending")))
 	}
 	if snapshot == nil {
 		return nil
@@ -342,10 +345,10 @@ func (b *boundApproval) checkRound(ctx context.Context, id string, snapshot *app
 	}
 	if string(encoded) != row.Snapshot {
 		if lock && snapshot.Targets != nil {
-			return auth.Deny("The request has changed. Request approval again.")
+			return auth.Deny(localization.Get(ctx, "filament-actions::approval.errors.changed"))
 		}
 
-		return approvalConflict("The request has changed. Request approval again.")
+		return approvalConflict(localization.Get(ctx, "filament-actions::approval.errors.changed"))
 	}
 	if lock {
 		return b.checkTarget(ctx, row, *snapshot, record)
@@ -355,9 +358,6 @@ func (b *boundApproval) checkRound(ctx context.Context, id string, snapshot *app
 }
 
 func (r approvalRounds) reserve(ctx context.Context, id string) error {
-	if db.InTransaction(ctx) {
-		return errors.New("filament: start approved actions outside a transaction")
-	}
 	requester, err := approvalParticipant(ctx)
 	if err != nil {
 		return err
@@ -369,7 +369,7 @@ func (r approvalRounds) reserve(ctx context.Context, id string) error {
 	changed, err := query.WhereEq("id", id).WhereEq("origin", approvalOrigin(ctx)).WhereEq("requester", requester).WhereNull("superseded_at").
 		WhereEq("decision", "approved").WhereNull("outcome").Update(ctx, db.Values{"outcome": "unknown"})
 	if err == nil && changed != 1 {
-		return errApprovalUnavailable()
+		return errApprovalUnavailable(ctx)
 	}
 
 	return err
@@ -451,10 +451,10 @@ func (b *boundApproval) performer(ctx context.Context) any {
 	return nil
 }
 
-func participantIdentity(participant string) (table, id string, err error) {
+func participantIdentity(ctx context.Context, participant string) (table, id string, err error) {
 	var identity []string
 	if json.Unmarshal([]byte(participant), &identity) != nil || len(identity) != 2 || identity[1] == "" {
-		return "", "", errApprovalUnavailable()
+		return "", "", errApprovalUnavailable(ctx)
 	}
 
 	return identity[0], identity[1], nil
@@ -466,7 +466,7 @@ func participantName(ctx context.Context, participant *string) *string {
 	if participant == nil || panel == nil || panel.auth == nil {
 		return nil
 	}
-	table, id, err := participantIdentity(*participant)
+	table, id, err := participantIdentity(ctx, *participant)
 	if err != nil {
 		return nil
 	}
@@ -475,7 +475,7 @@ func participantName(ctx context.Context, participant *string) *string {
 }
 
 // approvalInput is the handler input as the JSON object a round stores.
-func approvalInput(value any) (map[string]any, error) {
+func approvalInput(ctx context.Context, value any) (map[string]any, error) {
 	raw, err := json.Marshal(value)
 	if err != nil {
 		return nil, err
@@ -484,7 +484,7 @@ func approvalInput(value any) (map[string]any, error) {
 	decoder.UseNumber()
 	var input map[string]any
 	if err := decoder.Decode(&input); err != nil {
-		return nil, web.Errorf(http.StatusUnprocessableEntity, "Approval input must be a JSON object.")
+		return nil, web.Errorf(http.StatusUnprocessableEntity, "%s", localization.Get(ctx, "filament-actions::approval.validation.input_object"))
 	}
 	if input == nil {
 		input = map[string]any{}
@@ -509,7 +509,7 @@ type approvedMark struct {
 func checkApprovedRun(ctx context.Context, template *Action) (attributed context.Context, end func(), err error) {
 	mark, _ := ctx.Value(approvedRunKey{}).(*approvedMark)
 	if mark == nil || mark.template != template || mark.used {
-		return ctx, func() {}, errApprovalRequired()
+		return ctx, func() {}, errApprovalRequired(ctx)
 	}
 	mark.used = true
 	if mark.id == "" {
@@ -550,7 +550,7 @@ func (r *approvedRun) authorizeKey(ctx context.Context, record any, key string, 
 		return r.mark(ctx), nil
 	}
 	// A previous bulk handler or continuation may have changed the input.
-	mapped, err := approvalInput(input)
+	mapped, err := approvalInput(ctx, input)
 	if err != nil {
 		return nil, err
 	}
@@ -596,6 +596,10 @@ func (r *approvedRun) reserve(ctx context.Context) error {
 		return nil
 	}
 	// An external effect can survive a rollback. Reserve the round before the write transaction.
+	if db.InTransaction(ctx) {
+		return errors.New("filament: start approved actions outside a transaction")
+	}
+
 	return r.approval.rounds.reserve(ctx, r.id)
 }
 

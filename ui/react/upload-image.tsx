@@ -47,24 +47,26 @@ import { type IconAlias } from '../core/icon-aliases'
 import { Icon } from './icon'
 import { InputWrapper, inputClassName } from './input-wrapper'
 import { Modal } from './modal'
+import { useTranslations, type Translate } from './translations'
 
 const handles = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'] as const
 const maxZoom = 10
 const dragModes = [
     {
         value: 'frame',
-        label: 'Pan image',
+        label: 'filament-forms::components.file_upload.editor.drag_modes.frame',
         icon: 'forms::components.file-upload.editor.actions.drag-move' as const,
     },
     {
         value: 'box',
-        label: 'Crop box',
+        label: 'filament-forms::components.file_upload.editor.drag_modes.box',
         icon: 'forms::components.file-upload.editor.actions.drag-crop' as const,
     },
 ] as const
 
-function ratioLabel(ratio: number | null) {
-    if (ratio === null) return 'Free'
+function ratioLabel(ratio: number | null, t: Translate) {
+    if (ratio === null)
+        return t('filament-forms::components.file_upload.editor.free')
 
     for (let height = 1; height <= 32; height++) {
         const width = Math.round(ratio * height)
@@ -135,6 +137,7 @@ function PrecisionInput({
     onCommit: (value: number) => void
     angle?: boolean
 }) {
+    const t = useTranslations()
     const [draft, setDraft] = useState<number | null>()
     const step = angle ? 0.1 : 1
     return (
@@ -145,7 +148,11 @@ function PrecisionInput({
                 <>
                     {' '}
                     <span className="fi-fo-file-upload-editor-unit">
-                        {angle ? '°' : 'px'}
+                        {angle
+                            ? '°'
+                            : t(
+                                  'filament-forms::components.file_upload.editor.pixels',
+                              )}
                     </span>
                 </>
             }
@@ -182,6 +189,7 @@ function ImageActions({
     mode: ImageCropperMode
     disabled: boolean
 }) {
+    const t = useTranslations()
     function move(horizontal: number, vertical: number) {
         const crop = controller.getCrop()
         if (!crop) return
@@ -197,50 +205,75 @@ function ImageActions({
 
     const groups = [
         {
-            label: mode === 'frame' ? 'Move image' : 'Move selection',
+            label:
+                mode === 'frame'
+                    ? t(
+                          'filament-forms::components.file_upload.editor.move_image',
+                      )
+                    : t(
+                          'filament-forms::components.file_upload.editor.move_selection',
+                      ),
             actions: [
                 {
-                    label: 'Move left',
+                    label: t(
+                        'filament-forms::components.file_upload.editor.actions.move_left.label',
+                    ),
                     icon: 'forms::components.file-upload.editor.actions.move-left' as const,
                     run: () => move(-1, 0),
                 },
                 {
-                    label: 'Move right',
+                    label: t(
+                        'filament-forms::components.file_upload.editor.actions.move_right.label',
+                    ),
                     icon: 'forms::components.file-upload.editor.actions.move-right' as const,
                     run: () => move(1, 0),
                 },
                 {
-                    label: 'Move up',
+                    label: t(
+                        'filament-forms::components.file_upload.editor.actions.move_up.label',
+                    ),
                     icon: 'forms::components.file-upload.editor.actions.move-up' as const,
                     run: () => move(0, -1),
                 },
                 {
-                    label: 'Move down',
+                    label: t(
+                        'filament-forms::components.file_upload.editor.actions.move_down.label',
+                    ),
                     icon: 'forms::components.file-upload.editor.actions.move-down' as const,
                     run: () => move(0, 1),
                 },
             ],
         },
         {
-            label: 'Transform image',
+            label: t(
+                'filament-forms::components.file_upload.editor.transform_image',
+            ),
             actions: [
                 {
-                    label: 'Rotate left',
+                    label: t(
+                        'filament-forms::components.file_upload.editor.actions.rotate_left.label',
+                    ),
                     icon: 'forms::components.file-upload.editor.actions.rotate-left' as const,
                     run: () => controller.rotate(-1),
                 },
                 {
-                    label: 'Rotate right',
+                    label: t(
+                        'filament-forms::components.file_upload.editor.actions.rotate_right.label',
+                    ),
                     icon: 'forms::components.file-upload.editor.actions.rotate-right' as const,
                     run: () => controller.rotate(1),
                 },
                 {
-                    label: 'Flip horizontally',
+                    label: t(
+                        'filament-forms::components.file_upload.editor.actions.flip_horizontal.label',
+                    ),
                     icon: 'forms::components.file-upload.editor.actions.flip-horizontal' as const,
                     run: () => controller.flip('horizontal'),
                 },
                 {
-                    label: 'Flip vertically',
+                    label: t(
+                        'filament-forms::components.file_upload.editor.actions.flip_vertical.label',
+                    ),
                     icon: 'forms::components.file-upload.editor.actions.flip-vertical' as const,
                     run: () => controller.flip('vertical'),
                 },
@@ -250,7 +283,9 @@ function ImageActions({
 
     return (
         <Toolbar
-            aria-label="Image adjustments"
+            aria-label={t(
+                'filament-forms::components.file_upload.editor.adjustments',
+            )}
             className="fi-fo-file-upload-editor-control-panel"
             disabled={disabled}
         >
@@ -290,6 +325,7 @@ export function UploadImageEditor({
     onApply: (result: File) => void
     onCancel: () => void
 }) {
+    const t = useTranslations()
     const [source, setSource] = useState<HTMLImageElement>()
     const [rotated, setRotated] = useState<RotatedImage>()
     const [rotating, setRotating] = useState(false)
@@ -314,6 +350,14 @@ export function UploadImageEditor({
     const degrees = ((rotated?.degrees ?? 0) + (crop?.rotation ?? 0)) % 360
     const disabled = !crop || applying || rotating
     const cropOnly = !image.imageEditor
+    const cropDescription = crop
+        ? t('filament-forms::components.file_upload.editor.crop_description', {
+              width: Math.round(crop.width),
+              height: Math.round(crop.height),
+              x: Math.round(crop.x),
+              y: Math.round(crop.y),
+          })
+        : undefined
 
     useLayoutEffect(() => {
         complete.current = onApply
@@ -333,7 +377,7 @@ export function UploadImageEditor({
         setError(undefined)
         setApplying(false)
 
-        void checkImageType(file, image.editableSvgs)
+        void checkImageType(file, image.editableSvgs, t)
             .then(async () => {
                 if (controller.signal.aborted) return
                 const image = new Image()
@@ -348,6 +392,7 @@ export function UploadImageEditor({
                         0,
                         null,
                         controller.signal,
+                        t,
                     )
                     controller.signal.throwIfAborted()
                     URL.revokeObjectURL(url)
@@ -359,14 +404,18 @@ export function UploadImageEditor({
             })
             .catch(() => {
                 if (!controller.signal.aborted)
-                    setError('Unable to load this image.')
+                    setError(
+                        t(
+                            'filament-forms::components.file_upload.editor.errors.load',
+                        ),
+                    )
             })
 
         return () => {
             controller.abort()
             if (url) URL.revokeObjectURL(url)
         }
-    }, [file, image.editableSvgs])
+    }, [file, image.editableSvgs, t])
 
     useLayoutEffect(
         () => () => {
@@ -411,7 +460,7 @@ export function UploadImageEditor({
                     ? (image.imageEditorEmptyFillColor ?? 'white')
                     : null
             next.src = URL.createObjectURL(
-                await rasterizeImage(source, angle, fill, signal),
+                await rasterizeImage(source, angle, fill, signal, t),
             )
             await next.decode()
             signal.throwIfAborted()
@@ -419,7 +468,11 @@ export function UploadImageEditor({
             if (next.src) URL.revokeObjectURL(next.src)
             if (signal.aborted) return
             setRotating(false)
-            setError('Unable to rotate this image.')
+            setError(
+                t(
+                    'filament-forms::components.file_upload.editor.errors.rotate',
+                ),
+            )
             return
         }
 
@@ -462,13 +515,18 @@ export function UploadImageEditor({
                 ratio,
                 image.circleCropper,
                 signal,
+                t,
             )
         } catch (error) {
             if (signal.aborted) return
             setError(
                 error instanceof ImageExportError
-                    ? error.message
-                    : 'Unable to apply this crop. Try a smaller selection.',
+                    ? t(
+                          'filament-forms::components.file_upload.editor.errors.export',
+                      )
+                    : t(
+                          'filament-forms::components.file_upload.editor.errors.apply',
+                      ),
             )
             setApplying(false)
             return
@@ -485,24 +543,39 @@ export function UploadImageEditor({
                 current.current?.abort()
                 onCancel()
             }}
-            heading={cropOnly ? 'Crop image' : 'Edit image'}
+            heading={
+                cropOnly
+                    ? t(
+                          'filament-forms::components.file_upload.editor.heading.crop',
+                      )
+                    : t(
+                          'filament-forms::components.file_upload.editor.heading.edit',
+                      )
+            }
             afterHeader={
                 output && (
                     <span
                         className="fi-fo-file-upload-editor-output-size"
                         dir="ltr"
                     >
-                        {output.width} × {output.height} px
+                        {t(
+                            'filament-forms::components.file_upload.editor.output_size',
+                            output,
+                        )}
                     </span>
                 )
             }
             description={
                 (file.type === 'image/svg+xml'
-                    ? 'Applying this edit converts the SVG to a PNG. '
+                    ? `${t('filament-forms::components.file_upload.editor.svg_conversion')} `
                     : '') +
                 (mode === 'frame'
-                    ? 'Drag the image or use the arrow keys to position it in the frame.'
-                    : 'Drag the box or its handles, or use the arrow keys to adjust them.')
+                    ? t(
+                          'filament-forms::components.file_upload.editor.instructions.frame',
+                      )
+                    : t(
+                          'filament-forms::components.file_upload.editor.instructions.box',
+                      ))
             }
             width="2xl"
         >
@@ -520,7 +593,9 @@ export function UploadImageEditor({
                     <ImageCropper
                         key={rotated?.source.src ?? revision}
                         className="fi-fo-file-upload-editor-image-ctn"
-                        aria-label="Crop image"
+                        aria-label={t(
+                            'filament-forms::components.file_upload.editor.heading.crop',
+                        )}
                         controller={controller}
                         src={preview.src}
                         mode={mode}
@@ -546,13 +621,21 @@ export function UploadImageEditor({
                                         }}
                                         onError={() =>
                                             setError(
-                                                'Unable to load this image.',
+                                                t(
+                                                    'filament-forms::components.file_upload.editor.errors.load',
+                                                ),
                                             )
                                         }
                                     />
                                     <ImageCropperSelection
                                         className="fi-fo-file-upload-editor-selection"
-                                        aria-label="Crop selection"
+                                        aria-label={t(
+                                            'filament-forms::components.file_upload.editor.selection',
+                                        )}
+                                        aria-roledescription={t(
+                                            'filament-forms::components.file_upload.editor.selection_role',
+                                        )}
+                                        aria-valuetext={cropDescription}
                                     >
                                         <ImageCropperGrid className="fi-fo-file-upload-editor-grid" />
                                     </ImageCropperSelection>
@@ -562,14 +645,28 @@ export function UploadImageEditor({
                                                 key={position}
                                                 className="fi-fo-file-upload-editor-handle"
                                                 position={position}
+                                                aria-label={t(
+                                                    `filament-forms::components.file_upload.editor.handles.${position}`,
+                                                )}
+                                                aria-roledescription={t(
+                                                    'filament-forms::components.file_upload.editor.handle_role',
+                                                )}
+                                                aria-valuetext={cropDescription}
                                             />
                                         ))}
                                 </ImageCropperViewport>
                                 <div className="fi-fo-file-upload-editor-control-panel-group">
                                     {!cropOnly && (
                                         <CropOptions
-                                            label="Drag mode"
-                                            options={dragModes}
+                                            label={t(
+                                                'filament-forms::components.file_upload.editor.drag_mode',
+                                            )}
+                                            options={dragModes.map(
+                                                (option) => ({
+                                                    ...option,
+                                                    label: t(option.label),
+                                                }),
+                                            )}
                                             value={mode}
                                             disabled={disabled}
                                             onSelect={setSelectedMode}
@@ -577,10 +674,12 @@ export function UploadImageEditor({
                                     )}
                                     {ratios.length > 1 && (
                                         <CropOptions
-                                            label="Aspect ratio"
+                                            label={t(
+                                                'filament-forms::components.file_upload.editor.aspect_ratio',
+                                            )}
                                             options={ratios.map((value) => ({
                                                 value,
-                                                label: ratioLabel(value),
+                                                label: ratioLabel(value, t),
                                             }))}
                                             value={ratio}
                                             disabled={disabled}
@@ -594,8 +693,12 @@ export function UploadImageEditor({
                                     <div className="fi-fo-file-upload-editor-zoom">
                                         <ToolButton
                                             className="fi-fo-file-upload-editor-tool"
-                                            aria-label="Zoom out"
-                                            title="Zoom out"
+                                            aria-label={t(
+                                                'filament-forms::components.file_upload.editor.actions.zoom_out.label',
+                                            )}
+                                            title={t(
+                                                'filament-forms::components.file_upload.editor.actions.zoom_out.label',
+                                            )}
                                             disabled={disabled || zoom <= 1}
                                             onClick={() =>
                                                 controller.setZoom(zoom - 0.1)
@@ -603,11 +706,19 @@ export function UploadImageEditor({
                                         >
                                             <Icon alias="forms::components.file-upload.editor.actions.zoom-out" />
                                         </ToolButton>
-                                        <ImageCropperZoom aria-label="Zoom" />
+                                        <ImageCropperZoom
+                                            aria-label={t(
+                                                'filament-forms::components.file_upload.editor.zoom',
+                                            )}
+                                        />
                                         <ToolButton
                                             className="fi-fo-file-upload-editor-tool"
-                                            aria-label="Zoom in"
-                                            title="Zoom in"
+                                            aria-label={t(
+                                                'filament-forms::components.file_upload.editor.actions.zoom_in.label',
+                                            )}
+                                            title={t(
+                                                'filament-forms::components.file_upload.editor.actions.zoom_in.label',
+                                            )}
                                             disabled={
                                                 disabled || zoom >= maxZoom
                                             }
@@ -619,8 +730,17 @@ export function UploadImageEditor({
                                         </ToolButton>
                                         <ToolButton
                                             className="fi-fo-file-upload-editor-tool"
-                                            aria-label={`${Math.round(zoom * 100)}%, zoom to 100%`}
-                                            title="Zoom to 100%"
+                                            aria-label={t(
+                                                'filament-forms::components.file_upload.editor.actions.zoom_reset.aria_label',
+                                                {
+                                                    zoom: Math.round(
+                                                        zoom * 100,
+                                                    ),
+                                                },
+                                            )}
+                                            title={t(
+                                                'filament-forms::components.file_upload.editor.actions.zoom_reset.label',
+                                            )}
                                             disabled={disabled}
                                             onClick={() =>
                                                 controller.setZoom(1)
@@ -643,7 +763,9 @@ export function UploadImageEditor({
                                 disabled={disabled}
                             />
                             <CollapsibleTrigger className="fi-fo-file-upload-editor-tool">
-                                Precision
+                                {t(
+                                    'filament-forms::components.file_upload.editor.precision',
+                                )}
                                 <Icon alias="forms::components.file-upload.editor.actions.precision" />
                             </CollapsibleTrigger>
                         </div>
@@ -660,10 +782,9 @@ export function UploadImageEditor({
                                     (key) => (
                                         <PrecisionInput
                                             key={key}
-                                            label={
-                                                key[0].toUpperCase() +
-                                                key.slice(1)
-                                            }
+                                            label={t(
+                                                `filament-forms::components.file_upload.editor.fields.${key}`,
+                                            )}
                                             minimum={
                                                 key === 'x' || key === 'y'
                                                     ? 0
@@ -686,7 +807,9 @@ export function UploadImageEditor({
                                     ),
                                 )}
                                 <PrecisionInput
-                                    label="Rotation"
+                                    label={t(
+                                        'filament-forms::components.file_upload.editor.fields.rotation',
+                                    )}
                                     minimum={-360}
                                     value={degrees}
                                     angle
@@ -696,8 +819,20 @@ export function UploadImageEditor({
                         </CollapsiblePanel>
                     </Collapsible>
                 )}
-                {rotating && <span role="status">Rotating image…</span>}
-                {!crop && !error && <span role="status">Loading image…</span>}
+                {rotating && (
+                    <span role="status">
+                        {t(
+                            'filament-forms::components.file_upload.editor.status.rotating',
+                        )}
+                    </span>
+                )}
+                {!crop && !error && (
+                    <span role="status">
+                        {t(
+                            'filament-forms::components.file_upload.editor.status.loading',
+                        )}
+                    </span>
+                )}
                 {error && (
                     <p
                         className="fi-fo-file-upload-editor-error-message"
@@ -713,17 +848,25 @@ export function UploadImageEditor({
                         onClick={reset}
                     >
                         <Icon alias="forms::components.file-upload.editor.actions.reset" />
-                        Reset
+                        {t(
+                            'filament-forms::components.file_upload.editor.actions.reset.label',
+                        )}
                     </ToolButton>
                     <DialogClose render={<Button color="gray" />}>
-                        Cancel
+                        {t(
+                            'filament-forms::components.file_upload.editor.actions.cancel.label',
+                        )}
                     </DialogClose>
                     <Button
                         disabled={!crop || rotating}
                         onClick={apply}
-                        pendingAnnouncement="Applying changes"
+                        pendingAnnouncement={t(
+                            'filament-forms::components.file_upload.editor.status.applying',
+                        )}
                     >
-                        Apply
+                        {t(
+                            'filament-forms::components.file_upload.editor.actions.apply.label',
+                        )}
                     </Button>
                 </div>
             </div>

@@ -1,23 +1,38 @@
 use std::collections::HashSet;
 
+use laravel::str::uuid;
 use serde_json::{Map, Value, json};
 
 use super::schema::{Component, components, field_names, replace_nodes};
 use crate::expression::same;
 
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub(super) struct Form {
     pub key: String,
     pub direct: bool,
+    pub success_notification: Value,
+    pub failure_notification: Value,
     pub state: Value,
     pub names: HashSet<String>,
     pub errors: Option<Map<String, Value>>,
-    schema: Vec<Value>,
+    requires_request_id: bool,
+    pub schema: Vec<Value>,
+    pub table_selections: Map<String, Value>,
     baseline: Value,
     old: Map<String, Value>,
 }
 
 impl Form {
+    pub fn filters(props: &Value) -> Self {
+        let schema = props["filters"].as_array().expect("table filters").clone();
+        Self {
+            names: field_names(&schema),
+            schema,
+            state: props["appliedFilters"].clone(),
+            ..Self::default()
+        }
+    }
+
     pub fn from_component(component: &Component<'_>) -> Option<Self> {
         let node = component.node;
         let props = &node["props"];
@@ -28,10 +43,14 @@ impl Form {
         Some(Self {
             key: node["key"].as_str()?.to_owned(),
             direct: props["submitDirectly"] == true,
+            success_notification: props["successNotification"].clone(),
+            failure_notification: props["failureNotification"].clone(),
+            requires_request_id: props["requiresRequestId"] == true,
             state: props["state"].clone(),
             errors: None,
             names: field_names(&schema),
             schema,
+            table_selections: Map::new(),
             baseline: props["editBaseline"].clone(),
             old: Map::new(),
         })
@@ -171,27 +190,21 @@ impl Form {
         data
     }
 
-    pub fn request(&self, component: Option<&str>, method: &str, arguments: &Value) -> Value {
-        let mut request = json!({
-            "component": component.unwrap_or(&self.key), "method": method, "arguments": arguments,
-            "state": self.state, "old": self.old, "updated": self.old.keys().collect::<Vec<_>>()
-        });
+    pub fn add_changes(&self, request: &mut Value) {
+        request["old"] = json!(self.old);
+        request["updated"] = json!(self.old.keys().collect::<Vec<_>>());
+        if request["method"] == "submit" && self.requires_request_id {
+            request["arguments"]["requestId"] = Value::String(uuid().to_string());
+        }
         if !self.baseline.is_null() {
             request["editBaseline"] = self.baseline.clone();
         }
-        request
     }
 
-    pub fn apply(&mut self, method: &str, mut result: Value) {
+    pub fn apply(&mut self, method: &str, result: &mut Value) -> Map<String, Value> {
         self.old.clear();
         if method == "submit" {
-            let mut errors = result["errors"].as_object().cloned().unwrap_or_default();
-            if result["formErrors"]
-                .as_array()
-                .is_some_and(|errors| !errors.is_empty())
-            {
-                errors.insert(String::new(), result["formErrors"].take());
-            }
+            let errors = validation_errors(result);
             let submitted = result["submitted"]["state"].is_object()
                 && result["submitted"]["schema"].is_array()
                 && result["conflict"].is_null()
@@ -208,7 +221,7 @@ impl Form {
             );
             self.baseline = submitted["editBaseline"].take();
             self.names = field_names(&self.schema);
-            return;
+            return self.replaced_tables(result);
         }
         if let Value::Object(changes) = result["state"].take() {
             let mut removed = Vec::new();
@@ -239,7 +252,21 @@ impl Form {
             self.schema = schema;
         } else if result["nodes"].is_object() {
             replace_nodes(&mut self.schema, &result["nodes"]);
+        } else {
+            return Map::new();
         }
         self.names = field_names(&self.schema);
+        self.replaced_tables(result)
     }
+}
+
+pub(super) fn validation_errors(result: &Value) -> Map<String, Value> {
+    let mut errors = result["errors"].as_object().cloned().unwrap_or_default();
+    if result["formErrors"]
+        .as_array()
+        .is_some_and(|errors| !errors.is_empty())
+    {
+        errors.insert(String::new(), result["formErrors"].clone());
+    }
+    errors
 }

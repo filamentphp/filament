@@ -5,6 +5,7 @@ import (
 
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/internal/fields"
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
 )
 
@@ -139,6 +140,13 @@ func (t *Textarea) ShowsConflictValues(*filament.Context) (bool, error) {
 	return true, nil
 }
 
+// AgentDraft is internal to Filament components.
+func (t *Textarea) AgentDraft(ctx *filament.Context) (share, suggest bool, err error) {
+	readOnly, err := t.readOnly.Resolve(ctx)
+
+	return !readOnly, !readOnly, err
+}
+
 // DefaultState starts with empty text unless Default sets another value.
 func (t *Textarea) DefaultState(ctx *filament.Context) (any, error) {
 	return t.value.Resolve(ctx)
@@ -162,7 +170,7 @@ func (t *Textarea) SubmittedState(_ *filament.Context, value any) (any, error) {
 func (t *Textarea) ValidateState(ctx *filament.Context, value any, field filament.ResolvedField) (string, error) {
 	text, ok := value.(string)
 	if !ok && value != nil {
-		return field.ValidationMessage("string", "The :attribute field must be a string."), nil
+		return field.ValidationMessage("string", localization.Get(ctx, "The :attribute field must be a string.")), nil
 	}
 
 	if strings.TrimSpace(text) == "" {

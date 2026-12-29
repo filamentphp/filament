@@ -58,10 +58,17 @@ func Tables(projectResource *filament.Resource[models.Project]) *filament.Page {
 			return "Select a project to open it.", nil
 		}),
 		tables.NewTable().Key("recent").
-			Columns(tables.NewTextColumn("name").Sortable(true), newStatusColumn("status"), tables.NewTextColumn("team")).
+			Columns(
+				tables.NewTextColumn("name").Sortable(true).Searchable(true),
+				newStatusColumn("status").Toggleable(true),
+				tables.NewTextColumn("team").Toggleable(true).Searchable(true).SearchableIsIndividual(true),
+			).
+			ReorderableColumns(true).
+			SearchPlaceholder("Search projects and teams").
 			Filters([]filament.ListFilter{
 				filters.NewSelectFilter("status").Options([][2]string{{"open", "Open"}, {"closed", "Closed"}}),
 			}).
+			Sort("team_then_name").
 			DefaultSort("name").
 			Paginated(5, 10, 25).
 			DefaultPaginationPageOption(5).
@@ -93,10 +100,26 @@ func Tables(projectResource *filament.Resource[models.Project]) *filament.Page {
 
 func loadProjects(_ *filament.Context, options filament.ListOptions) (*pagination.Paginator[filament.Record], error) {
 	matches := slices.DeleteFunc(slices.Clone(projects), func(project tableProject) bool {
+		name, team := strings.ToLower(project.name), strings.ToLower(project.team)
+		for _, word := range options.SearchWords {
+			term := strings.ToLower(word)
+			if !strings.Contains(name, term) && !strings.Contains(team, term) {
+				return true
+			}
+		}
+		for _, word := range options.ColumnSearchWords["team"] {
+			if !strings.Contains(team, strings.ToLower(word)) {
+				return true
+			}
+		}
+
 		return options.Filters["status"] != nil && options.Filters["status"] != project.status
 	})
 	slices.SortFunc(matches, func(left, right tableProject) int {
 		order := cmp.Or(strings.Compare(left.name, right.name), strings.Compare(left.key, right.key))
+		if options.Sort == "team_then_name" {
+			order = cmp.Or(strings.Compare(left.team, right.team), order)
+		}
 		if options.Direction == "desc" {
 			return -order
 		}

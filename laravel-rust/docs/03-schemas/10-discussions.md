@@ -73,6 +73,48 @@ Use the same audience check everywhere you show the same discussion. To keep sep
 
 The default source key is `discussion`. Each key in a timeline must be unique, nonblank and free of colons.
 
+## Sharing a participant check
+
+Use `authorize_participant_using()` on a resource to share an audience check between its record discussions and [presence](09-presence.md). Check the supplied participant, not the signed-in user:
+
+```rust
+use filament::resources::Resource;
+
+use crate::models::{Project, User};
+
+Resource::<Project, User>::new(Project::query)
+    .authorize_participant_using(|context, participant: User| async move {
+        Ok(context.subject::<Project>()?
+            .is_some_and(|project| project.organization_id == participant.organization_id))
+    })
+    .authorize_named_participant_using("staff", |context, participant: User| async move {
+        Ok(participant.editor && context.subject::<Project>()?
+            .is_some_and(|project| project.organization_id == participant.organization_id))
+    })
+```
+
+The check applies to the same saved model and audience name on every resource and custom page in that panel. Use `for_record()` for the default audience, or add `name("staff")` to both components for the staff audience:
+
+```rust
+use filament::collaboration::Discussion;
+use filament::schemas::{Presence, Timeline};
+use filament::Schema;
+
+use crate::models::{Project, User};
+
+Schema::new((
+    Timeline::new()
+        .sources([Discussion::<User>::for_record::<Project>()
+            .name("staff")]),
+    Presence::for_record::<Project>()
+        .name("staff"),
+))
+```
+
+Register each audience on only one resource. Use `without_authorize_participant_using()` to remove the default check or `without_authorize_named_participant_using("staff")` to remove the staff check.
+
+Use `authorize_using()` on the component only when no check is registered for that audience, including when the model has no resource. Without either check, Filament hides record discussions and presence. Page discussions still require `authorize_using()`.
+
 ## Mentioning people
 
 Use `mentionable_users_using()` to return users matching the search. Filament checks their access again before saving a mention and hides names when people lose access.

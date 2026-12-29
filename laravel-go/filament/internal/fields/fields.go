@@ -6,6 +6,13 @@ import (
 	"reflect"
 )
 
+// TranslatedSetting carries a request-time default through NewProp without
+// requiring the feature packages to import private Prop implementation details.
+type TranslatedSetting struct {
+	Setting any
+	Key     string
+}
+
 // TableHeading is the label and required mark of a table column that a
 // repeater builds from one field of its item schema.
 type TableHeading struct {
@@ -22,6 +29,12 @@ var TableHeadings func(schema any) ([]TableHeading, string)
 // SetOptionKey preserves the native type of a relationship key read from model metadata.
 var SetOptionKey func(option any, value string, key any)
 
+// NewEnumOption marks constants passed to SelectOptions even if they have no methods.
+var NewEnumOption func(key any) any
+
+// IsEnumOption excludes named keys used as record IDs in NewSelectOption.
+var IsEnumOption func(option any) bool
+
 // DefaultLabelFrom changes the name used for a field's generated label.
 var DefaultLabelFrom func(field any, name string)
 
@@ -33,9 +46,17 @@ var DefaultLabelFrom func(field any, name string)
 // filament sets it.
 var AttributeOptions func(attribute any) any
 
+// DisplayOptions provides fixed attribute options or the subject field type's
+// choices to read-only entries without resolving form settings.
+var DisplayOptions func(attribute any, subject reflect.Type) any
+
 // BindOption supplies an action's default fill and save handlers from the
 // related ModelPersistence. Resolve and selected use that model's pointer type.
 var BindOption func(action, persistence, resolve, selected any)
+
+// FilterOptions identifies the request's option provider for the readable
+// model field being filtered, never a field selected by browser input.
+type FilterOptions struct{}
 
 // SelectFilterValues returns enabled keys and a context that reuses those
 // choices during comparisons. Package filters sets it when imported.
@@ -44,6 +65,10 @@ var SelectFilterValues = func(ctx context.Context, filter any) (context.Context,
 // ShareSelectFilterOptions resolves a loader shared by a list and its API
 // override only once. Package filters sets it when imported.
 var ShareSelectFilterOptions = func(ctx context.Context, source, override any) context.Context { return ctx }
+
+// PropExpression returns a copy of a setting's Expression[T], or nil for
+// callbacks and fixed values, so a component can map its results per request.
+var PropExpression func(setting any) any
 
 // MapExpressionResults replaces every result of a *filament.Expression[T],
 // including inactive branches, after decoding each result as T.

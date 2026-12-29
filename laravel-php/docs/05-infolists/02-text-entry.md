@@ -86,6 +86,8 @@ You may add other things to the badge, like an [icon](#adding-an-icon).
 
 <DynamicSetting language="php" methods="badge()" expressions="browser" />
 
+When the state is an [enum](../resources/enums#displaying-enum-values) or a list of cases, the entry uses each case's label, color and icon. Set `color()` or `icon()` to override it, or pass `false` to hide it.
+
 ## Formatting
 
 Use `formatStateUsing()` to change the displayed text without changing the entry's state. The callback receives the state and returns the text:
@@ -120,8 +122,14 @@ You may pass a custom format to any of them:
 use Filament\Infolists\Components\TextEntry;
 
 TextEntry::make('created_at')
-    ->dateTime('M j, Y H:i');
+    ->dateTime('j F Y H:i');
 ```
+
+#### Localizing dates and times
+
+Dates, times, relative text and tooltips use Laravel's locale for the current request. You may set it in middleware with `app()->setLocale('fr')`. Unsupported request locales fall back to English. A Carbon instance with its own locale keeps it.
+
+The locale translates month, weekday and AM/PM names without changing your format or time zone.
 
 #### Date formatting using Carbon macro formats
 

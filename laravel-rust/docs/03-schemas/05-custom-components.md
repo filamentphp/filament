@@ -177,6 +177,8 @@ Arguments that don't fit the type fail with a `422`. Each field is required unle
 
 A reading method may run alongside the form's other requests, so it only reads the form's state.
 
+To return props from a method such as `getBadge` for a [lazy-loaded tab badge](tabs#lazy-loading-tab-badges), build them with `Props::prop()` and return `Ok(props.into_prepared())`. The result includes the resolved `props` and any `expressions` the browser can follow.
+
 Filament reserves `filament:authorizeRealtime`, `filament:refreshSubject`, `filament:authorizeForm` and `filament:refreshForm` for [real-time updates](realtime) and [refreshing a form](../actions/overview#refreshing-a-form). It reserves `filament:presence` for [presence](presence), `filament:refresh` for [polling](polling) and `filament:load` for [lazy loading](overview#lazy-loading-a-read-only-component).
 
 ### Changing the form's state from a method
@@ -196,7 +198,63 @@ CustomComponent::new("template-picker", ())
     })
 ```
 
-A writing method runs after the hooks of the user's pending changes and renders the form again. A hidden component's methods fail with a `404`, and a disabled component's writing methods fail with a `403`.
+A writing method runs after the updated fields' hooks and renders the form again. A hidden component's methods fail with a `404`, and a disabled component's writing methods fail with a `403`.
 
 > [!WARNING]
 > The arguments and the form's state come from the browser unvalidated, so validate them and authorize the user from the request, as [authorizing users](../security/authorizing-users) explains.
+
+### Using a dropdown to update a field
+
+You may use Filament's [dropdown and loading indicator](../../../ui/docs/13-shared-controls.md#opening-a-dropdown-from-a-custom-component) in a custom renderer. For example, add this component to a form with a `team` field. Its `assign` method accepts either of the two teams offered by the menu:
+
+```rust
+use filament::schemas::CustomComponent;
+use serde::Deserialize;
+
+#[derive(Deserialize)]
+enum Team {
+    Finance,
+    Support,
+}
+
+#[derive(Deserialize)]
+struct AssignTeam {
+    team: Team,
+}
+
+CustomComponent::new("assign-team", ())
+    .key("assignment")
+    .write_method("assign", |context, arguments: AssignTeam| async move {
+        context.set("team", match arguments.team {
+            Team::Finance => "Finance",
+            Team::Support => "Support",
+        });
+
+        Ok(())
+    })
+```
+
+You may also use the same controls on [your own application pages](../../../ui/docs/13-shared-controls.md#paginating-an-application-page) without a schema.
+
+### Validating part of a form
+
+In a writing method, call `context.validate_schema("order.checkout.delivery").await?` to validate the fields inside a component without submitting the form. Choose the [component key](overview#setting-component-keys) on the server. Use `.` for the component that owns the method or `./delivery` for its child, even inside a repeater item.
+
+By default, pending `after_state_updated()` hooks on parent components and the form run after the method. Use `settle_updates(true)` to run them first so the method validates the updated draft:
+
+```rust
+use filament::forms::TextInput;
+use filament::schemas::{CustomComponent, Method};
+use serde::de::IgnoredAny;
+
+let check = Method::write(|context, _: IgnoredAny| async move {
+    context.validate_schema(".").await
+})
+.settle_updates(true);
+
+CustomComponent::new("delivery-checker", ())
+    .key("delivery")
+    .schema([TextInput::new("postcode")
+        .required(true)])
+    .methods([("check", check)])
+```

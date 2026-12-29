@@ -9,8 +9,7 @@ import (
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
 )
 
-// ActionGroupItem is an actions.Action or actions.ActionGroup, such as one in a
-// modal footer or a field's hint actions.
+// ActionGroupItem is an action or group, such as one in a modal footer or table toolbar.
 type ActionGroupItem interface {
 	baseComponent
 	footerForm(primary string) string
@@ -33,7 +32,9 @@ type modalSettings struct {
 	schema                                   Prop[*Schema]
 	hasActionForm                            bool
 	persistsForm                             bool
-	createAction                             *Action
+	saveAction                               *Action
+	viewDetails                              func(*Context, *Schema) (*Schema, error)
+	actionSubject                            *Subject
 	fillUsing                                func(*Context) (any, error)
 	footer                                   *Schema
 	extraFooterActions                       []ActionGroupItem
@@ -56,11 +57,14 @@ func NewModalBase[Self any, Button actionBuilder[Button]](self Self, newAction f
 
 // NewActionModalBase copies the action's current or default modal for customization.
 func NewActionModalBase[Self, Button any](self Self, action *ActionBase[Button]) ModalBase[Self, Button] {
-	settings := action.configuredModal()
+	return actionModalBase(self, action.configuredModal(), action.newFooter)
+}
+
+func actionModalBase[Self, Button any](self Self, settings modalSettings, build footerBuilder[Button]) ModalBase[Self, Button] {
 	// Modal setters replace other settings but update this map in place.
 	settings.options = maps.Clone(settings.options)
 
-	return ModalBase[Self, Button]{modalSettings: settings, self: self, newFooter: action.newFooter}
+	return ModalBase[Self, Button]{modalSettings: settings, self: self, newFooter: build}
 }
 
 func defaultModalSettings[Button any](build footerBuilder[Button]) modalSettings {
@@ -94,7 +98,7 @@ func (m *ModalBase[Self, Button]) FooterActions[V fixedSchemaContent](schema V) 
 	return m.self
 }
 
-// ExtraFooterActions replaces the actions between the default cancel and submit controls.
+// ExtraFooterActions replaces the actions between the default submit and cancel controls.
 func (m *ModalBase[Self, Button]) ExtraFooterActions(actions ...ActionGroupItem) Self {
 	m.extraFooterActions = slices.Clone(actions)
 
@@ -108,6 +112,21 @@ func (m *ModalBase[Self, Button]) SubmitAction[V func(Button) Button | bool](act
 	m.submitButton = footerButton(m.newFooter, "submit", action)
 
 	return m.self
+}
+
+func (m *modalSettings) primarySubmitForGrayTrigger(triggerColor *Prop[Color]) {
+	if triggerColor == nil || triggerColor.value != ColorGray {
+		return
+	}
+	build := m.submitButton
+	m.submitButton = func(label string) ActionGroupItem {
+		button := build(label)
+		if action, ok := button.(*Action); ok && action.color == nil {
+			action.Color(ColorPrimary)
+		}
+
+		return button
+	}
 }
 
 // CancelAction customizes the default cancel or close action like [ModalBase.SubmitAction].
@@ -300,7 +319,7 @@ func footerActions[Button actionBuilder[Button]](newAction func(string) Button) 
 		return func(label string) ActionGroupItem {
 			action := newAction(key)
 			base := action.actionBase()
-			base.Label(label)
+			base.Label(translated(label))
 			base.modalLabel = key
 			if key == "submit" {
 				base.Submit()
@@ -342,16 +361,16 @@ func (m *modalSettings) footerSchema() *Schema {
 	}
 	actions := make([]Component, 0, len(m.extraFooterActions)+2)
 	submit, cancel := m.defaultLabels()
-	if action := m.cancelButton(cancel); action != nil {
-		actions = append(actions, action)
-	}
-	for _, action := range m.extraFooterActions {
-		actions = append(actions, action)
-	}
 	if m.operation || m.applyForm != "" {
 		if action := m.submitButton(submit); action != nil {
 			actions = append(actions, action)
 		}
+	}
+	for _, action := range m.extraFooterActions {
+		actions = append(actions, action)
+	}
+	if action := m.cancelButton(cancel); action != nil {
+		actions = append(actions, action)
 	}
 
 	return NewSchema(actions...)
@@ -360,20 +379,18 @@ func (m *modalSettings) footerSchema() *Schema {
 func (m *modalSettings) defaultLabels() (submit, cancel string) {
 	switch {
 	case m.applyForm != "":
-		return "Submit", "Cancel"
+		return "filament-actions::modal.actions.submit.label", "filament-actions::modal.actions.cancel.label"
 	case m.operation:
-		return "Confirm", "Cancel"
+		return "filament-actions::modal.actions.confirm.label", "filament-actions::modal.actions.cancel.label"
 	default:
-		return "Confirm", "Close"
+		return "filament-actions::modal.actions.confirm.label", "filament-actions::view.single.modal.actions.close.label"
 	}
 }
 
-const confirmationDescription = "Are you sure you would like to do this?"
-
 func (m *modalSettings) textSettings(submit anyProp, cancel string, description anyProp) map[string]any {
 	return map[string]any{
-		"heading": cmp.Or(m.heading, anyProp(fixed("Details"))), "description": cmp.Or(m.description, description),
-		"submitActionLabel": cmp.Or(m.submitActionLabel, submit), "cancelActionLabel": cmp.Or(m.cancelActionLabel, anyProp(fixed(cancel))),
+		"heading": cmp.Or(m.heading, anyProp(NewProp[string](translated("filament::components/modal.details")))), "description": cmp.Or(m.description, description),
+		"submitActionLabel": cmp.Or(m.submitActionLabel, submit), "cancelActionLabel": cmp.Or(m.cancelActionLabel, anyProp(NewProp[string](translated(cancel)))),
 	}
 }
 
@@ -381,9 +398,9 @@ func (m *modalSettings) definition(ctx *Context, name string) (modalDefinition, 
 	submit, cancel := m.defaultLabels()
 	var description anyProp = fixed[*string](nil)
 	if m.operation {
-		description = fixed(confirmationDescription)
+		description = NewProp[string](translated("filament-actions::modal.confirmation"))
 	}
-	settings := m.textSettings(fixed(cmp.Or(m.defaultSubmitActionLabel, submit)), cancel, description)
+	settings := m.textSettings(NewProp[string](translated(cmp.Or(m.defaultSubmitActionLabel, submit))), cancel, description)
 	maps.Copy(settings, m.options)
 	if m.alignment != nil {
 		alignment, err := AlignmentProp(ctx, *m.alignment)

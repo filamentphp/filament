@@ -11,7 +11,7 @@ use super::{Component, ComponentSchema, Inner, Method, Schema, Surface};
 use crate::actions::{Action, ActionGroupItem};
 use crate::expression::Operand;
 use crate::props::{Prop, Props, non_empty};
-use crate::{Alignment, Context, SlideOverPosition, Width};
+use crate::{Alignment, Color, Context, SlideOverPosition, Width};
 
 /// A replacement or one-time customization passed to [`Action::modal`].
 pub trait ModalConfiguration {
@@ -96,6 +96,7 @@ pub struct Modal {
     pub(crate) surface: Surface,
     pub(crate) operation: bool,
     pub(crate) heading: Option<Prop<String>>,
+    pub(crate) default_submit_color: Option<Color>,
     description: Prop<String>,
     submit_action_label: Option<Prop<String>>,
     cancel_action_label: Option<Prop<String>>,
@@ -140,6 +141,7 @@ impl Modal {
             surface: Surface::default(),
             operation: false,
             heading: None,
+            default_submit_color: None,
             description: "".into(),
             submit_action_label: None,
             cancel_action_label: None,
@@ -214,7 +216,10 @@ impl Modal {
         mut self,
         actions: impl IntoIterator<Item = impl Into<ActionGroupItem>>,
     ) -> Self {
-        self.extra_footer_actions = actions.into_iter().map(|item| item.into().0).collect();
+        self.extra_footer_actions = actions
+            .into_iter()
+            .map(|item| item.into().into_component())
+            .collect();
         self
     }
 
@@ -283,14 +288,18 @@ impl Modal {
 
     pub(crate) fn submit_label(&self) -> &'static str {
         if self.surface.apply.is_some() {
-            "Submit"
+            "filament-actions::modal.actions.submit.label"
         } else {
-            "Confirm"
+            "filament-actions::modal.actions.confirm.label"
         }
     }
 
     fn cancel_label(&self) -> &'static str {
-        if self.has_submit() { "Cancel" } else { "Close" }
+        if self.has_submit() {
+            "filament-actions::modal.actions.cancel.label"
+        } else {
+            "filament-actions::view.single.modal.actions.close.label"
+        }
     }
 
     pub(crate) fn validate_footer(&self) -> laravel::Result<()> {
@@ -319,9 +328,21 @@ impl Modal {
         }
     }
 
+    #[cfg(feature = "database")]
+    pub(crate) fn with_default_width(&mut self, width: impl Into<Prop<Width>>) {
+        self.settings.width.get_or_insert_with(|| width.into());
+    }
+
     pub(crate) fn with_default_heading(&mut self, heading: &Prop<String>) {
         if self.heading.is_none() {
             self.heading = Some(heading.clone());
+        }
+    }
+
+    #[cfg(feature = "database")]
+    pub(crate) fn with_default_extra_footer_action(&mut self, action: Option<Component>) {
+        if self.surface.footer.is_none() && self.extra_footer_actions.is_empty() {
+            self.extra_footer_actions.extend(action);
         }
     }
 
@@ -332,17 +353,20 @@ impl Modal {
         let cancel = Action::modal_button("cancel", self.cancel_label()).close();
         let cancel = self.cancel_action.resolve("cancel", cancel);
         let submit = if self.has_submit() {
-            let submit = Action::modal_button("submit", self.submit_label()).submit();
+            let mut submit = Action::modal_button("submit", self.submit_label()).submit();
+            if let Some(color) = &self.default_submit_color {
+                submit = submit.color(color.clone());
+            }
             self.submit_action.resolve("submit", submit)
         } else {
             None
         };
         Schema::new(
-            cancel
+            submit
                 .into_iter()
                 .map(Component::from)
                 .chain(self.extra_footer_actions.iter().cloned())
-                .chain(submit.map(Component::from))
+                .chain(cancel.map(Component::from))
                 .collect::<Vec<_>>(),
         )
     }
@@ -353,7 +377,7 @@ impl Modal {
         context: &Context,
         run_label: Option<&str>,
     ) -> laravel::Result<Props> {
-        let confirmation = Prop::from("Are you sure you would like to do this?");
+        let confirmation = Prop::translated("filament-actions::modal.confirmation");
         let description = if (self.operation || run_label.is_some())
             && self.description.value().is_some_and(String::is_empty)
         {
@@ -365,19 +389,29 @@ impl Modal {
             .prop_map("description", description, context, non_empty)
             .await?;
         for (name, setting, default) in [
-            ("heading", &self.heading, run_label.unwrap_or("Details")),
+            (
+                "heading",
+                &self.heading,
+                run_label.map_or_else(
+                    || crate::localization::get("filament::components/modal.details"),
+                    str::to_owned,
+                ),
+            ),
             (
                 "submitActionLabel",
                 &self.submit_action_label,
-                run_label.unwrap_or_else(|| self.submit_label()),
+                run_label.map_or_else(
+                    || crate::localization::get(self.submit_label()),
+                    str::to_owned,
+                ),
             ),
             (
                 "cancelActionLabel",
                 &self.cancel_action_label,
                 if run_label.is_some() {
-                    "Cancel"
+                    crate::localization::get("filament-actions::modal.actions.cancel.label")
                 } else {
-                    self.cancel_label()
+                    crate::localization::get(self.cancel_label())
                 },
             ),
         ] {

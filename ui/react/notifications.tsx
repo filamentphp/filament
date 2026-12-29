@@ -22,6 +22,7 @@ import {
     toaster,
 } from './notification-queue'
 import { useInlineContent } from './rich-content'
+import { useLocalization } from './translations'
 
 const iconColors: ColorMap = {
     authored: 'color',
@@ -55,10 +56,12 @@ export function NotificationContent({
                 </span>
             )}
             <div className="fi-no-notification-main">
-                <div className="fi-no-notification-title" id={titleId}>{heading.label}</div>
+                <div className="fi-no-notification-title" id={titleId}>
+                    <bdi>{heading.label}</bdi>
+                </div>
                 {body && (
                     <div className="fi-no-notification-body">
-                        {description.label}
+                        <bdi>{description.label}</bdi>
                     </div>
                 )}
             </div>
@@ -79,6 +82,7 @@ export function Notifications({
     alignment = 'end',
     verticalAlignment = 'start',
 }: NotificationSettings & { children?: ReactNode; scope?: string }) {
+    const { t, lang, dir } = useLocalization()
     const hosted = useContext(Hosted)
     const [active, setActive] = useState(false)
     useLayoutEffect(() => {
@@ -114,8 +118,16 @@ export function Notifications({
             {children}
             {active && (
                 <ToastRegion
+                    lang={lang}
+                    dir={dir}
                     toaster={toaster}
                     expanded
+                    aria-label={t(
+                        'filament-notifications::notification.region_label',
+                    )}
+                    pendingAnnouncement={t(
+                        'filament-notifications::notification.pending_announcement',
+                    )}
                     className="fi-no-notifications"
                     data-position={alignment}
                     data-vertical={verticalAlignment}
@@ -137,7 +149,9 @@ export function Notifications({
                             >
                                 <ToastClose
                                     className="fi-no-notification-close-btn"
-                                    aria-label="Dismiss notification"
+                                    aria-label={t(
+                                        'filament-notifications::notification.actions.close.label',
+                                    )}
                                 >
                                     <Icon
                                         alias="notifications::notification.close-button"

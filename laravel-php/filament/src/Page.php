@@ -3,15 +3,22 @@
 namespace Filament;
 
 use BackedEnum;
+use Closure;
 use Filament\Actions\ActionTrigger;
+use Filament\Agents\AgentContext;
+use Filament\Agents\Concerns\HasAgent;
 use Filament\Collaboration\PresenceSession;
 use Filament\Forms\Components\Form;
 use Filament\Forms\FormState;
 use Filament\Http\UploadRequest;
 use Filament\Pages\Concerns\HasErrorNotifications;
+use Filament\Resources\Concerns\EvaluatesResourceCallbacks;
+use Filament\Resources\Pages\Page as ResourcePage;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Flex;
 use Filament\Schemas\Tree;
+use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Auth\Access\Response;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Support\Str;
 use ReflectionMethod;
@@ -19,7 +26,14 @@ use UnitEnum;
 
 class Page
 {
+    use EvaluatesResourceCallbacks;
+    use HasAgent;
     use HasErrorNotifications;
+
+    /** @var Response | (Closure(mixed ...): Response) | null */
+    protected Response | Closure | null $accessAuthorization = null;
+
+    protected ?AgentContext $agentContext = null;
 
     protected ?string $title = null;
 
@@ -43,7 +57,20 @@ class Page
 
     protected string | UnitEnum | null $navigationGroup = null;
 
-    protected bool $shouldRegisterNavigation = true;
+    /** @var string | (Closure(mixed ...): ?string) | null */
+    protected string | Closure | null $navigationParentItem = null;
+
+    /** @var string | int | (Closure(mixed ...): (string | int | null)) | null */
+    protected string | int | Closure | null $navigationBadge = null;
+
+    /** @var string | BackedEnum | (Closure(mixed ...): (string | BackedEnum | null)) | null */
+    protected string | BackedEnum | Closure | null $navigationBadgeColor = null;
+
+    /** @var string | (Closure(mixed ...): ?string) | null */
+    protected string | Closure | null $navigationBadgeTooltip = null;
+
+    /** @var bool | (Closure(mixed ...): bool) */
+    protected bool | Closure $shouldRegisterNavigation = true;
 
     /** @var list<Component | string | Htmlable> | Schema */
     protected array | Schema $content = [];
@@ -57,6 +84,66 @@ class Page
         return app(static::class, ['slug' => $slug]);
     }
 
+    public function agentContext(?AgentContext $context): static
+    {
+        $this->agentContext = $context;
+
+        return $this;
+    }
+
+    public function getAgentContext(): AgentContext
+    {
+        return $this->configureAgentContext(clone ($this->agentContext ?? AgentContext::make()));
+    }
+
+    public function configureAgentContext(AgentContext $context): AgentContext
+    {
+        return $context;
+    }
+
+    public function authorizeAccess(Response | Closure | null $authorization): static
+    {
+        $this->accessAuthorization = $authorization;
+
+        return $this;
+    }
+
+    public function getAccessAuthorizationResponse(): Response
+    {
+        if (! $this->accessAuthorization instanceof Closure) {
+            return $this->accessAuthorization ?? Response::allow();
+        }
+
+        try {
+            return $this->evaluate($this->accessAuthorization, ['page' => $this]);
+        } catch (AuthorizationException $exception) {
+            return $exception->toResponse();
+        }
+    }
+
+    final public function canAccess(): bool
+    {
+        return $this->getAccessAuthorizationResponse()->allowed();
+    }
+
+    /**
+     * @internal
+     *
+     * @return array<string, mixed>
+     */
+    final public function inspectAccess(Inspection $inspection): array
+    {
+        if (new ReflectionMethod($this, 'getAccessAuthorizationResponse')->getDeclaringClass()->getName() !== self::class) {
+            return $inspection->dynamic('getAccessAuthorizationResponse()', $this->canAccess(...));
+        }
+
+        return match (true) {
+            $this->accessAuthorization instanceof Closure => $inspection->dynamic('authorizeAccess() callback', $this->canAccess(...)),
+            $this->accessAuthorization instanceof Response => Inspection::fixed($this->accessAuthorization->allowed()),
+            default => Inspection::none(),
+        };
+    }
+
     public function title(?string $title): static
     {
         $this->title = $title;
@@ -66,7 +153,13 @@ class Page
 
     public function getTitle(): string
     {
-        return filled($this->title) ? $this->title : ucwords(str_replace('-', ' ', $this->getSlug()));
+        if (filled($this->title)) {
+            return $this->title;
+        }
+
+        $slug = $this->getSlug();
+
+        return $slug === 'dashboard' ? Localization::get('filament-panels::pages/dashboard.title') : ucwords(str_replace('-', ' ', $slug));
     }
 
     public function getSlug(): string
@@ -130,6 +223,12 @@ class Page
         return $this->headerActions;
     }
 
+    /** @return list<ActionTrigger> */
+    protected function getHeaderActionsForSchema(): array
+    {
+        return $this->getHeaderActions();
+    }
+
     public function navigationLabel(?string $label): static
     {
         $this->navigationLabel = $label;
@@ -190,7 +289,57 @@ class Page
         return filled($this->navigationGroup) ? $this->navigationGroup : null;
     }
 
-    public function registerNavigation(bool $condition = true): static
+    public function navigationParentItem(string | Closure | null $item): static
+    {
+        $this->navigationParentItem = $item;
+
+        return $this;
+    }
+
+    public function getNavigationParentItem(): ?string
+    {
+        return $this->navigationParentItem instanceof Closure ? $this->evaluate($this->navigationParentItem) : $this->navigationParentItem;
+    }
+
+    public function navigationBadge(string | int | Closure | null $badge): static
+    {
+        $this->navigationBadge = $badge;
+
+        return $this;
+    }
+
+    public function getNavigationBadge(): ?string
+    {
+        $badge = $this->navigationBadge instanceof Closure ? $this->evaluate($this->navigationBadge) : $this->navigationBadge;
+
+        return filled($badge) ? (string) $badge : null;
+    }
+
+    public function navigationBadgeColor(string | BackedEnum | Closure | null $color): static
+    {
+        $this->navigationBadgeColor = $color;
+
+        return $this;
+    }
+
+    public function getNavigationBadgeColor(): string | BackedEnum | null
+    {
+        return $this->navigationBadgeColor instanceof Closure ? $this->evaluate($this->navigationBadgeColor) : $this->navigationBadgeColor;
+    }
+
+    public function navigationBadgeTooltip(string | Closure | null $tooltip): static
+    {
+        $this->navigationBadgeTooltip = $tooltip;
+
+        return $this;
+    }
+
+    public function getNavigationBadgeTooltip(): ?string
+    {
+        return $this->navigationBadgeTooltip instanceof Closure ? $this->evaluate($this->navigationBadgeTooltip) : $this->navigationBadgeTooltip;
+    }
+
+    public function registerNavigation(bool | Closure $condition = true): static
     {
         $this->shouldRegisterNavigation = $condition;
 
@@ -199,7 +348,7 @@ class Page
 
     public function shouldRegisterNavigation(): bool
     {
-        return $this->shouldRegisterNavigation;
+        return $this->shouldRegisterNavigation instanceof Closure ? $this->evaluate($this->shouldRegisterNavigation) : $this->shouldRegisterNavigation;
     }
 
     /** @param list<Component | string | Htmlable> | Schema $components */
@@ -242,6 +391,11 @@ class Page
     {
         $content = $this->getContent();
 
+        if ($this instanceof ResourcePage && $this->getResource()->shouldProtectAgainstConflicts()) {
+            $content = clone $content;
+            $content->protectsEditorsByDefault = true;
+        }
+
         if ($this->isSimple()) {
             return [$content, null];
         }
@@ -250,7 +404,7 @@ class Page
         $key = 'header';
 
         if ($header->getComponents() === []) {
-            $header = $this->getHeaderActions();
+            $header = $this->getHeaderActionsForSchema();
             $key = 'headerActions';
 
             if ($header === []) {
@@ -283,7 +437,7 @@ class Page
         $form = $request instanceof UploadRequest ? $request->form : ($request['form'] ?? null);
 
         if (is_array($request) && $request['method'] === 'filament:presence') {
-            return ['result' => (new PresenceSession($context, $tree, $state))->handle($component, $form, $request['arguments'])];
+            return ['result' => new PresenceSession($context, $tree, $state)->handle($component, $form, $request['arguments'])];
         }
 
         if (is_array($request) && in_array($request['method'], ['filament:authorizeRealtime', 'filament:refreshSubject'], true)) {

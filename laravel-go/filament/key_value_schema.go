@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/filamentphp/filament-laravel-go/internal/fields"
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
@@ -89,10 +90,10 @@ func (k *keyValueInput) SubmittedState(_ *Context, value any) (any, error) {
 	return value, nil
 }
 
-func (k *keyValueInput) ValidateState(_ *Context, value any, field ResolvedField) (string, error) {
+func (k *keyValueInput) ValidateState(ctx *Context, value any, field ResolvedField) (string, error) {
 	switch value.(type) {
 	case []any, map[string]any:
-		return field.ValidationMessage("scalar", "The :attribute field must be text, a number, true or false."), nil
+		return field.ValidationMessage("scalar", localization.Get(ctx, "filament-forms::validation.key_value.value")), nil
 	}
 
 	return "", nil

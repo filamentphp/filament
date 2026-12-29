@@ -42,6 +42,7 @@ import { withInputAttributes } from './input-attributes'
 import { InputWrapper, inputClassName } from './input-wrapper'
 import { limitTextLength, textLengthError } from './text-length'
 import { withTooltip } from './tooltip'
+import { useTranslations } from './translations'
 
 /** The input types the server validates; an expression may work out another, which shows as text, as the server treats it. */
 const knownTypes: string[] = ['email', 'password', 'tel', 'text', 'url']
@@ -97,10 +98,13 @@ function useInputClipboard({
     copyable,
     copyMessage,
 }: Pick<TextInputProps, 'label' | 'disabled' | 'copyable' | 'copyMessage'>) {
+    const t = useTranslations()
     const inputRef = useRef<HTMLInputElement>(null)
     const { copy, feedback, pending } = useClipboard({
         disabled: disabled || !copyable,
-        copyMessage,
+        copyMessage:
+            copyMessage ||
+            t('filament-forms::components.text_input.actions.copy.message'),
     })
     const [open, setOpen] = useFeedbackTooltip(feedback)
 
@@ -113,7 +117,9 @@ function useInputClipboard({
                     <button
                         type="button"
                         className="fi-input-wrp-copy-btn"
-                        aria-label={`Copy ${lcfirstPreservingAcronyms(label)}`}
+                        aria-label={t('filament::components/copyable.label', {
+                            label: lcfirstPreservingAcronyms(label),
+                        })}
                         disabled={disabled}
                         aria-disabled={pending || undefined}
                         onPointerDown={(event) => {
@@ -185,6 +191,7 @@ export function TextInput({
     wrapper,
     ...affixes
 }: TextInputProps) {
+    const t = useTranslations()
     const datalistId = useId()
     // An expression may work out `null`, and repeated values would share a React key.
     const suggestions = Array.isArray(datalist) ? [...new Set(datalist)] : []
@@ -228,9 +235,9 @@ export function TextInput({
 
     useLayoutEffect(() => {
         inputRef.current?.setCustomValidity(
-            textLengthError(inputValue, minLength, maxLength),
+            textLengthError(t, inputValue, minLength, maxLength),
         )
-    }, [inputRef, inputValue, isRevealable, maxLength, minLength])
+    }, [t, inputRef, inputValue, isRevealable, maxLength, minLength])
 
     // A disabled input disables its toggle, and a type that changes away from a password may
     // change back, so either hides the password rather than leave it shown.
@@ -241,7 +248,9 @@ export function TextInput({
     const revealToggle = isRevealable && (
         <PasswordInputToggle
             className="fi-input-wrp-reveal-btn"
-            aria-label="Show password"
+            aria-label={t(
+                'filament-forms::components.text_input.actions.show_password.label',
+            )}
         >
             <Icon
                 alias={
@@ -415,6 +424,7 @@ function NumberInputField({
     onInputCapture: InputEventHandler<HTMLInputElement>
     wrapper: FieldWrapperSettings
 }) {
+    const t = useTranslations()
     const affixes = {
         prefix,
         suffix,
@@ -463,7 +473,10 @@ function NumberInputField({
                             {wrapper.slots?.suffixActions}
                             <NumberInputDecrement
                                 className="fi-input-wrp-step-btn"
-                                aria-label={`Decrease ${lcfirstPreservingAcronyms(label)}`}
+                                aria-label={t(
+                                    'filament-forms::components.text_input.actions.decrease.label',
+                                    { label: lcfirstPreservingAcronyms(label) },
+                                )}
                             >
                                 <Icon
                                     alias="forms::components.text-input.actions.decrement"
@@ -472,7 +485,10 @@ function NumberInputField({
                             </NumberInputDecrement>
                             <NumberInputIncrement
                                 className="fi-input-wrp-step-btn"
-                                aria-label={`Increase ${lcfirstPreservingAcronyms(label)}`}
+                                aria-label={t(
+                                    'filament-forms::components.text_input.actions.increase.label',
+                                    { label: lcfirstPreservingAcronyms(label) },
+                                )}
                             >
                                 <Icon
                                     alias="forms::components.text-input.actions.increment"

@@ -24,6 +24,7 @@ use Throwable;
 class ExportCsv implements ShouldQueue
 {
     use Batchable;
+    use Concerns\InteractsWithPivotRecordKeys;
     use Dispatchable;
     use InteractsWithQueue;
     use Queueable;
@@ -104,7 +105,13 @@ class ExportCsv implements ShouldQueue
                 $column->applyEagerLoading($query);
             }
 
-            foreach ($query->find($this->records) as $record) {
+            $qualifiedPivotKeyName = $this->getQualifiedPivotKeyName($query);
+
+            $records = $qualifiedPivotKeyName
+                ? $query->whereIn($qualifiedPivotKeyName, $this->records)->get()
+                : $query->find($this->records);
+
+            foreach ($records as $record) {
                 try {
                     $csv->insertOne(($this->exporter)($record));
 

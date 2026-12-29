@@ -70,7 +70,7 @@ fn staff_projects(projects: Resource<Project, User>) -> Resource<Project, User> 
 }
 ```
 
-`only()` limits the result, search, sorts and exact-match filter targets, including aliases. If it removes the list's default sort, the API orders by ascending primary key. Use `only([])` for keys alone or `without_only()` to remove the API restriction.
+`only()` limits the result, search, attribute sorts and exact-match filter targets, including aliases. If it removes the list's default sort, the API orders by ascending primary key. Use `only([])` for keys alone or `without_only()` to remove the API restriction.
 
 `only()` and `readable()` don't limit [named conditions](../tables/filters), which can query hidden attributes, so register them only for callers who may filter by them. Enable one with `?filter[featured]=true` or pass its form values with `?filter[cost][from]=0&filter[cost][until]=60`.
 
@@ -637,11 +637,15 @@ This example assumes the `active` route exposes `name` and `status`, allows sort
 }
 ```
 
-Pass each parameter once. Use `sort=name` for ascending order or `sort=-name` for descending order. You may sort by one attribute. Pages start at 1.
+Pass each parameter once. Use `sort=name` for ascending order or `sort=-name` for descending order. You may request one sort at a time. Pages start at 1.
+
+The API also offers [named sorts](overview#defining-a-named-sort) defined on the resource list, such as `sort=-status_then_name`. Sorts defined only on the table stay out of the API.
+
+`only()` can't tell which fields a sort query uses. If an ordering could reveal restricted values, limit the API list's choices with `sorts()` and choose a safe `default_sort()` too.
 
 Set the [pagination mode](overview#choosing-a-pagination-mode) on the resource list or the API route. With simple pagination, `meta.hasMore` replaces `meta.total`.
 
-With cursor pagination, `meta.previousCursor` and `meta.nextCursor` replace `meta.page` and `meta.total`. Pass a non-null cursor as `page[cursor]` instead of `page[number]`, keeping the same list, search term, filters, sort and page size. An invalid cursor returns `400`.
+With cursor pagination, `meta.previousCursor` and `meta.nextCursor` replace `meta.page` and `meta.total`. Pass a non-null cursor as `page[cursor]` instead of `page[number]`, keeping the same list, `searchTerm`, `columnSearches`, filters, sort and page size. An invalid cursor returns `400`.
 
 ### Searching and sorting by attribute
 
@@ -653,7 +657,33 @@ Use `searchable(false)` to override a variant's setting, or `searchable(|user: &
 
 Each word must match at least one searchable attribute. Use double quotes for a phrase, as in `searchTerm=%22New%20York%22`. `%` and `_` match literally. If you supply more than 50 terms, Filament searches for the entire trimmed string instead.
 
-Sending `searchTerm` more than once, on a record lookup or on a list without searchable attributes returns `400`. The value can't contain a null character or exceed 1,000 characters.
+### Choosing which attributes to search
+
+Use `searchable()` on the resource's `RecordList` to replace the default attributes for `searchTerm`. Use `individually_searchable()` to allow separate searches by attribute. Neither changes the [table search](../tables/overview#searching-records):
+
+```rust
+use filament::resources::RecordList;
+
+use crate::attributes::Order;
+
+fn orders<A>() -> RecordList<A> {
+    RecordList::new()
+        .searchable([Order::city])
+        .individually_searchable(["number"])
+}
+```
+
+With a readable `number` attribute, `GET /api/staff/orders?searchTerm=London&columnSearches[number]=123` matches orders whose city contains `London` and whose number contains `123`. Send each search once. An unsupported search, a search on a record lookup, a null character or more than 1,000 characters in one search returns `400`.
+
+Pass `[]` to disable a search. Use `without_searchable()` or `without_individually_searchable()` to restore the inherited settings. By default, no attribute can be searched individually.
+
+The list's `only()` and the API's `only()` limit the built-in searches. API list settings can only narrow the resource's search targets. A client may leave a searched attribute out of `fields`.
+
+Use `split_search_terms(false)` on the list to match each input as one phrase. To replace the general search, pass `search_using()` a [query callback](../tables/overview#customizing-the-search-query) on a list with searchable attributes. Use `without_search_using()` to restore the inherited or built-in query.
+
+Only search attributes the caller may access in your custom query.
+
+<DynamicSetting language="rust" methods="split_search_terms()" expressions="none" />
 
 ## Handling errors
 

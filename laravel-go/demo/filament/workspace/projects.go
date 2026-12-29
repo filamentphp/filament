@@ -50,7 +50,7 @@ func projectForm(ctx *filament.Context, projectList *filament.Resource[models.Pr
 	if parameters.Has("project") {
 		project, err = query.WhereEq("owner", auth.ID(ctx)).Find(ctx, parameters.Get("project"))
 	} else {
-		project, err = query.First(ctx)
+		project, err = query.OrderBy("id").First(ctx)
 	}
 
 	subject := filament.NewSubject[models.Project]()
@@ -66,7 +66,11 @@ func projectForm(ctx *filament.Context, projectList *filament.Resource[models.Pr
 				return err
 			}
 
-			return auth.Allow(record == nil || record.Owner == auth.ID(ctx))
+			if record == nil {
+				return projectList.AuthorizeCreate(ctx)
+			}
+
+			return auth.Allow(record.Owner == auth.ID(ctx))
 		}).Value("owner", auth.ID(ctx))
 
 	return []filament.Component{

@@ -1,7 +1,19 @@
-use filament::Page;
+use std::sync::{Arc, Mutex};
+
+use filament::actions::{Action, ActionGroup, ActionGroupItem};
+use filament::forms::{Form, Radio, Select, TextInput};
+use filament::infolists::TextEntry;
+use filament::resources::filters::SelectFilter;
 use filament::resources::{AttributeName, Record};
-use filament::tables::{Column, Table, TextColumn};
+use filament::schemas::Method;
+use filament::tables::{CheckboxColumn, Column, RecordActionsPosition, Table, TextColumn};
+use filament::{Attribute, Attributes, Color, Context, HasLabel, Page};
 use laravel::pagination::Paginator;
+use laravel::validation::Rule;
+use laravel::{Enum, OrAbort};
+use serde::de::IgnoredAny;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 
 struct StatusColumn<A> {
     column: Column<A>,
@@ -16,6 +28,214 @@ impl<A> StatusColumn<A> {
 }
 
 filament::column_builders!(StatusColumn);
+
+#[derive(Clone, Copy, Serialize, Deserialize, Enum)]
+enum ShippingStatus {
+    #[serde(rename = "pending")]
+    AwaitingPickup,
+    #[serde(rename = "sent")]
+    Shipped,
+}
+
+impl HasLabel for ShippingStatus {
+    fn label(&self) -> String {
+        match self {
+            Self::AwaitingPickup => "Awaiting pickup",
+            Self::Shipped => "Shipped",
+        }
+        .to_owned()
+    }
+
+    fn color(&self) -> Option<Color> {
+        matches!(self, Self::Shipped).then_some(Color::Success)
+    }
+
+    fn icon(&self) -> Option<String> {
+        matches!(self, Self::Shipped).then(|| "heroicon-truck".to_owned())
+    }
+
+    fn description(&self) -> Option<String> {
+        Some(
+            match self {
+                Self::AwaitingPickup => "Ready for the carrier to collect.",
+                Self::Shipped => "On its way to the customer.",
+            }
+            .to_owned(),
+        )
+    }
+}
+
+struct Order {
+    status: ShippingStatus,
+    history: Vec<ShippingStatus>,
+}
+
+#[derive(Serialize, Deserialize, Enum)]
+enum OrderAttribute {
+    Status,
+    History,
+}
+
+impl Attributes for OrderAttribute {
+    fn attribute(self) -> Attribute {
+        match self {
+            Self::Status => Attribute::field("status", |order: &Order| &order.status),
+            Self::History => Attribute::field("history", |order: &Order| &order.history)
+                .options(ShippingStatus::VARIANTS),
+        }
+    }
+}
+
+pub(super) fn enum_presentation() -> Page {
+    Page::new("enum-presentation").content((
+        Table::new()
+            .key("orders")
+            .columns([
+                TextColumn::from_attribute(OrderAttribute::Status)
+                    .badge(true)
+                    .toggleable(true)
+                    .sortable(true),
+                TextColumn::from_attribute(OrderAttribute::History),
+                TextColumn::new("reference")
+                    .state("A42")
+                    .toggleable(true)
+                    .toggled_hidden_by_default(true),
+            ])
+            .reorderable_columns(true)
+            .filters([SelectFilter::new("status").options(ShippingStatus::VARIANTS)])
+            .records(|_, options| async move {
+                let mut orders = vec![
+                    Record::new(
+                        "first".to_owned(),
+                        [
+                            ("status", json!(ShippingStatus::AwaitingPickup)),
+                            ("history", json!([ShippingStatus::AwaitingPickup])),
+                        ],
+                    ),
+                    Record::new(
+                        "second".to_owned(),
+                        [
+                            ("status", json!(ShippingStatus::Shipped)),
+                            ("history", json!(ShippingStatus::VARIANTS)),
+                        ],
+                    ),
+                ];
+                if let Some(status) = options.filters.get("status") {
+                    orders.retain(|order| order.attributes["status"] == *status);
+                }
+                Ok(orders)
+            }),
+        TextEntry::from_attribute(OrderAttribute::Status)
+            .state(json!(ShippingStatus::Shipped))
+            .badge(true),
+        TextEntry::from_attribute(OrderAttribute::History).state(json!(ShippingStatus::VARIANTS)),
+        Form::new("edit").schema((
+            Radio::new("delivery").options(ShippingStatus::VARIANTS),
+            Select::from_attribute(OrderAttribute::Status),
+        )),
+    ))
+}
+
+pub(super) fn approvals() -> Page {
+    let reports = Arc::new(Mutex::new(vec![
+        Record::new(
+            "r7".to_owned(),
+            [("name", json!("Travel")), ("approved", json!(false))],
+        ),
+        Record::new(
+            "r9".to_owned(),
+            [("name", json!("Supplies")), ("approved", json!(true))],
+        ),
+    ]));
+    let append = |suffix: &'static str| {
+        let reports = Arc::clone(&reports);
+        move |context: Context, _: bool| {
+            let reports = Arc::clone(&reports);
+            async move {
+                let record = context.subject::<Record<String>>()?.or_abort(404)?;
+                let mut reports = reports.lock().unwrap();
+                let report = reports
+                    .iter_mut()
+                    .find(|report| report.key == record.key)
+                    .unwrap();
+                let name = report.attributes["name"].as_str().unwrap();
+                report.attributes["name"] = json!(format!("{name}{suffix}"));
+                Ok(())
+            }
+        }
+    };
+    let save = Arc::clone(&reports);
+    Page::new("approvals").content([Table::new()
+        .key("reports")
+        .columns((
+            TextColumn::new("name"),
+            CheckboxColumn::new("approved")
+                .disabled(|context: Context| async move { Ok(context.column_state() == true) })
+                .rules([Rule::accepted()])
+                .before_state_updated(append(" reviewed"))
+                .update_state_using(move |context, state| {
+                    let reports = Arc::clone(&save);
+                    async move {
+                        let record = context.subject::<Record<String>>()?.or_abort(404)?;
+                        let mut reports = reports.lock().unwrap();
+                        let report = reports
+                            .iter_mut()
+                            .find(|report| report.key == record.key)
+                            .unwrap();
+                        report.attributes["approved"] = json!(state);
+                        Ok(())
+                    }
+                })
+                .after_state_updated(append(" and saved")),
+        ))
+        .records(move |_, _| {
+            let records = reports.lock().unwrap().clone();
+            async move { Ok(records) }
+        })])
+}
+
+pub(super) fn record_actions() -> Page {
+    let edit = Action::new("edit")
+        .disabled(|context: Context| async move {
+            Ok(context.subject::<Record<String>>()?.or_abort(404)?.key == "p2")
+        })
+        .schema([TextInput::new("name").required(true)])
+        .fill_form(|context: Context| async move {
+            Ok(context
+                .subject::<Record<String>>()?
+                .or_abort(404)?
+                .attributes
+                .clone())
+        })
+        .action(Method::write(|context, data: Value| async move {
+            let record = context.subject::<Record<String>>()?.or_abort(404)?;
+            Ok(format!("{}:{}", record.key, data["name"].as_str().unwrap()))
+        }));
+    let archive = Action::new("archive")
+        .hidden(|context: Context| async move {
+            Ok(context.subject::<Record<String>>()?.or_abort(404)?.key == "p2")
+        })
+        .requires_confirmation(true)
+        .action(Method::write(|context, _: IgnoredAny| async move {
+            let record = context.subject::<Record<String>>()?.or_abort(404)?;
+            Ok(record.attributes["name"].clone())
+        }));
+    Page::new("record-actions").content([Table::new()
+        .key("projects")
+        .columns([TextColumn::new("name")])
+        .records(|_, _| async {
+            Ok(vec![
+                Record::new("p.7".to_owned(), [("name", "Oak".into())]),
+                Record::new("p2".to_owned(), [("name", "Ash".into())]),
+            ])
+        })
+        .record_actions([
+            ActionGroupItem::from(edit),
+            ActionGroup::new("more").actions([archive]).into(),
+        ])
+        .record_actions_position(RecordActionsPosition::BeforeColumns)
+        .record_action("edit")])
+}
 
 pub(super) fn live_tasks() -> Page {
     Page::new("live-tasks").content([Table::new()

@@ -122,7 +122,14 @@ func (s *resolvedList) resolveCursor(ctx context.Context, source any) error {
 	if tenant, ok := ctx.Value(tenantKey{}).(*identifiedTenant); ok {
 		tenantIdentity = tenant.key
 	}
-	identity, err := json.Marshal([]any{source, newContext(ctx, nil).PanelID(), tenantIdentity, auth.ID(ctx), s.options.List, s.options.Sort, s.options.Direction, s.options.PerPage, s.options.Filters, s.searchTerm}, json.Deterministic(true))
+	if s.cursorColumn != s.options.Sort {
+		source = []any{source, s.cursorColumn}
+	}
+	identity, err := json.Marshal([]any{
+		source, newContext(ctx, nil).PanelID(), tenantIdentity, auth.ID(ctx),
+		s.options.List, s.options.Sort, s.options.Direction, s.options.PerPage,
+		s.options.Filters, s.options.Search, s.options.ColumnSearches,
+	}, json.Deterministic(true))
 	if err != nil {
 		return err
 	}
@@ -177,7 +184,7 @@ func (s *resolvedList) loadUncounted[T, R any](ctx context.Context, query *model
 		if descending {
 			operator = "<"
 		}
-		sort := s.options.Sort
+		sort := s.cursorColumn
 		if sort == "" || sort == key {
 			ranges[0] = query.Scope(func(branch *model.Builder[T]) *model.Builder[T] {
 				return branch.Where(key, operator, boundary)
@@ -253,7 +260,7 @@ func (s *resolvedList) positions[T any](models []T, key db.Field) ([]cursorPosit
 			return nil, err
 		}
 		positions[index].Key = identity
-		if sort := s.options.Sort; sort != "" && sort != key.Column {
+		if sort := s.cursorColumn; sort != "" && sort != key.Column {
 			for _, field := range db.Fields(reflect.TypeFor[T]()) {
 				if field.Column == sort {
 					encoded, err := json.Marshal(displayValue(field.Value(value)))
@@ -302,8 +309,8 @@ func uncountedModels[T any](ctx context.Context, query *model.Builder[T], key db
 	models, err := selection.loadUncounted(ctx, query, key.Column, func(bounded *model.Builder[T]) ([]T, error) {
 		if resource != nil && resource.version == nil && !checksRecords(selection.fields) {
 			columns := readColumns(key.Column, selection.fields)
-			if selection.options.Sort != "" && !slices.Contains(columns, selection.options.Sort) {
-				columns = append(columns, selection.options.Sort)
+			if sort := selection.cursorColumn; sort != "" && !slices.Contains(columns, sort) {
+				columns = append(columns, sort)
 			}
 
 			return bounded.Select(columns...).Get[T](ctx)
@@ -320,7 +327,7 @@ func uncountedModels[T any](ctx context.Context, query *model.Builder[T], key db
 	}
 	rows := make([]Record, len(models))
 	for index, record := range models {
-		rows[index], err = projectModel(ctx, record, key, selection.fields)
+		rows[index], err = selection.projectRow(ctx, record, key, selection.fields, resource)
 		if err == nil && resource != nil {
 			rows[index].ReadIdentifier, err = resource.readIdentifier(ctx, &record)
 		}

@@ -38,6 +38,100 @@ Filament checks [resource access](overview#authorizing-resource-access) before s
 
 Resources have no pages by default. If you omit `index`, Filament leaves the resource out of navigation. You can still read its records and [enable the API](api).
 
+## Using tabs to filter the records
+
+Call `Tabs()` on `NewListRecords()` to display tabs above the table. Use `List()` to select a [named list](overview#defining-named-lists), or `ModifyQueryUsing()` to narrow the query:
+
+```go
+import (
+	"context"
+	"time"
+
+	"github.com/filamentphp/filament-laravel-go"
+	"go.laravel.com/model"
+)
+
+type Project struct {
+	ID         int64
+	Name       string
+	Active     bool
+	ArchivedAt *time.Time
+}
+
+filament.NewListRecords("/").
+	Tabs(
+		filament.NewListTab("all").
+			Label("All projects"),
+		filament.NewListTab("active").
+			List("active"),
+		filament.NewListTab("archived").
+			ModifyQueryUsing(func(ctx context.Context, query *model.Builder[Project]) *model.Builder[Project] {
+				return query.WhereNotNull("archived_at")
+			}),
+	)
+```
+
+Without `List()`, a tab uses the default list. You may combine both methods to narrow a named list. Add conditions to the supplied builder.
+
+Records and counts respect resource access and tenant restrictions. Opening a row checks that it still belongs to the active tab.
+
+Filament uses the tab keys in the URL, so you can link directly to `/admin/projects?tab=active`. Unknown tab keys return a 404 response. Switching tabs returns to the first page and keeps compatible searches, filters and sorting.
+
+### Customizing a tab's label and icon
+
+Filament generates the label from the key. Use `Label()` to change it. Use `Icon()` to display an icon before the label, or `IconPosition()` to move it after the label:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filament.NewListTab("active").
+	Label("Current projects").
+	List("active").
+	Icon(filament.HeroiconOutlinedFolder).
+	IconPosition(filament.IconPositionAfter).
+	ExtraAttributes(map[string]string{"data-testid": "active-projects"})
+```
+
+<DynamicSetting language="go" methods="Label() Icon() IconPosition()" expressions="server" />
+
+Use `ExtraAttributes()` to add HTML attributes to the tab button.
+
+<DynamicSetting language="go" methods="ExtraAttributes()" expressions="none" />
+
+### Adding a count badge to a tab
+
+Call `Badge()` to count the records in a tab before applying table searches and filters. Filament loads the count separately from the table and displays zero for an empty tab.
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filament.NewListTab("active").
+	List("active").
+	Badge()
+```
+
+Each badge runs a count query, even with simple or cursor pagination. Use `BadgeWhen()` to count records conditionally, or omit `Badge()` to skip the count.
+
+<DynamicSetting language="go" methods="BadgeWhen()" expressions="none" />
+
+### Setting the default active tab
+
+Filament selects the first tab when the URL doesn't specify one. Use `DefaultActiveTab()` to select another:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filament.NewListRecords("/").
+	Tabs(
+		filament.NewListTab("all"),
+		filament.NewListTab("active").
+			List("active"),
+	).
+	DefaultActiveTab("active")
+```
+
+Call `WithoutDefaultActiveTab()` to restore the first tab as the default.
+
 ## Changing the labels and navigation
 
 The list title and navigation label default to the title-cased plural model label. Filament infers the singular label from the model name and pluralizes it for you. You may set either label independently:
@@ -89,7 +183,7 @@ filament.NewListRecords("/").
 
 To replace the entire header, including its actions, pass a schema to `Header()`. An empty header schema restores the default header. The heading remains available to screen readers.
 
-Use `Content()` to place the resource's table wherever you want it in the schema:
+Use `Content()` to place the resource's table wherever you want it in the schema. Call `GetTable()` on the page after configuring its tabs to include them in the table:
 
 ```go
 import (
@@ -98,11 +192,17 @@ import (
 )
 
 func ListProjects[T any](projects *filament.Resource[T]) *filament.Page {
-	return filament.NewListRecords("/").
-		Content(filament.NewSchema(
-			schemas.NewText("Projects assigned to your team."),
-			projects.GetTable(),
-		))
+	page := filament.NewListRecords("/").
+		Tabs(
+			filament.NewListTab("all"),
+			filament.NewListTab("active").
+				List("active"),
+		)
+
+	return page.Content(filament.NewSchema(
+		schemas.NewText("Projects assigned to your team."),
+		page.GetTable(projects),
+	))
 }
 ```
 

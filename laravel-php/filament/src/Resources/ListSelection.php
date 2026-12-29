@@ -2,6 +2,7 @@
 
 namespace Filament\Resources;
 
+use Closure;
 use Filament\Context;
 use Filament\Resources\Filters\BaseFilter;
 use Filament\Tables\Enums\PaginationMode;
@@ -19,6 +20,9 @@ use LogicException;
 /** @internal */
 class ListSelection
 {
+    /** @var non-empty-list<string> | Closure | null */
+    public array | Closure | null $sortQuery = null;
+
     /** @var array<string, array<string, true>> */
     public array $columnInputs = [];
 
@@ -26,6 +30,8 @@ class ListSelection
     public array $aggregates = [];
 
     private string $cursorScope;
+
+    public ?ListSearch $search = null;
 
     /**
      * @param  array<string, Attribute>  $attributes
@@ -54,6 +60,26 @@ class ListSelection
         public array $filterDrafts,
         public PaginationMode $paginationMode,
     ) {}
+
+    /** @return array<string, string> */
+    public function filterAttributes(): array
+    {
+        return array_map(static fn (BaseFilter $filter): string => $filter->getAttribute(), $this->filters);
+    }
+
+    /** @return array{}|array{search: ?string, columnSearches: array<string, string>} */
+    public function appliedSearch(): array
+    {
+        $columns = $this->search->columnSearches ?? [];
+
+        if ($this->search?->search === null && ! $columns) {
+            return [];
+        }
+
+        ksort($columns);
+
+        return ['search' => $this->search?->search, 'columnSearches' => $columns];
+    }
 
     /** @param Builder<Model> $query */
     public static function restrictToKeys(Builder $query, QueryBuilder $keys, PaginationMode $mode): void
@@ -93,7 +119,8 @@ class ListSelection
         $this->cursorScope = hash('sha256', serialize([
             $source, request()->route('filamentPanel'), app(Context::class, ['request' => request()])->getTenantIdentity(),
             $user === null ? null : [$user::class, $user->getAuthIdentifier()],
-            $this->sort, $this->direction, $this->perPage, $filters,
+            is_array($this->sortQuery) ? [$this->sort, $this->sortQuery[0]] : $this->sort,
+            $this->direction, $this->perPage, $filters, $this->appliedSearch(),
         ]));
 
         if ($cursor === null) {
@@ -173,12 +200,6 @@ class ListSelection
         }
 
         return self::pagination($results);
-    }
-
-    /** @return list<string> */
-    public function getSearchableAttributes(): array
-    {
-        return array_keys(array_filter($this->attributes, static fn (Attribute $attribute): bool => $attribute->isSearchable()));
     }
 
     public function recordFor(Record $record, ?string $column = null): Record

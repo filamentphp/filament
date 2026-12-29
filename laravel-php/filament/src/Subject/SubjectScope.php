@@ -2,6 +2,8 @@
 
 namespace Filament\Subject;
 
+use Filament\Resources\Resource;
+
 /** @internal */
 class SubjectScope
 {
@@ -17,5 +19,12 @@ class SubjectScope
         public ?string $type,
         public array | object | null $instance,
         public ?self $parent = null,
+        public ?Resource $resource = null,
+        public ?DisplaySubject $display = null,
     ) {}
+
+    public function getDisplaySubject(): ?DisplaySubject
+    {
+        return $this->instance instanceof DisplaySubject ? $this->instance : $this->display;
+    }
 }

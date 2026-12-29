@@ -43,6 +43,8 @@ export interface FilamentOptions {
      * alias's icon: its replacement, or else its default.
      */
     iconAliases?: Record<string, string>
+    /** Icon alias overrides by panel ID, included alongside the application's icons. */
+    panelIconAliases?: Record<string, Record<string, string>>
     /**
      * Heroicons or icons from `icons` to include in the initial bundle
      * instead of loading them when first drawn.

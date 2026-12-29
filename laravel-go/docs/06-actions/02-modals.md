@@ -25,6 +25,10 @@ actions.NewAction("leaveEditor").
 
 To edit data in a modal, give a [writing action](overview#collecting-input-before-running-an-action) a `Schema()`. For multiple forms or persistence, [define the forms on the modal](#editing-an-isolated-draft-in-a-modal) instead.
 
+## Rendering a wizard in a modal
+
+Use `Steps()` instead of `Schema()` to [split an action form into steps](../schemas/wizards#rendering-a-wizard-in-a-modal). The modal shows its submit action on the last step.
+
 ## Customizing a modal
 
 Pass a callback to `Modal()` to change the current modal without replacing its other settings. The callback runs when you configure the action:
@@ -112,10 +116,10 @@ actions.NewAction("reset-title").
 			schemas.NewText("Your other unsaved fields will remain unchanged."),
 		}).
 		FooterActions([]filament.Component{
-			actions.NewAction("keep-title").
-				Close(),
 			actions.NewAction("reset-title").
 				Submit(),
+			actions.NewAction("keep-title").
+				Close(),
 		}))
 ```
 
@@ -220,7 +224,9 @@ Target existing, editable fields only. Bindings can't create repeater items, rep
 
 ## Customizing the footer
 
-The default footer shows Cancel and Confirm for a confirmation, Cancel and Submit for a primary form, or Close for read-only content. Use `CancelActionLabel()` and `SubmitActionLabel()` to change the labels.
+The default footer shows Confirm and Cancel for a confirmation, Submit and Cancel for a primary form, or Close for read-only content. Use `SubmitActionLabel()` and `CancelActionLabel()` to change the labels.
+
+Define the primary action first. Filament reverses the row when you align it to the end, so the primary action stays at the outer edge.
 
 Use `CancelAction()` and `SubmitAction()` to customize the buttons, or pass `false` to remove one. `ExtraFooterActions()` inserts actions between them:
 

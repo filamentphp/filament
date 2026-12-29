@@ -15,6 +15,7 @@ import (
 	"sync"
 	"weak"
 
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"github.com/filamentphp/filament-laravel-go/internal/subjects"
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
 	laravel "go.laravel.com"
@@ -44,6 +45,8 @@ type Panel struct {
 	notifications            notificationSettings
 	errorNotifications       errorNotifications
 	databaseNotifications    Prop[bool]
+	agent                    *Agent
+	participantChecks        map[participantAudience]*participantAuthorization
 	viteTheme                string
 	middlewareGroup          *web.Stack
 	middleware               []web.Middleware
@@ -51,12 +54,14 @@ type Panel struct {
 	hasOpenAPI               bool
 	modifyOpenAPI            func(context.Context, map[string]any) (map[string]any, error)
 	auth                     panelAuthentication
+	multiFactor              multiFactorSettings
 	tenancy                  panelTenancy
 	login                    bool
 	profile                  bool
 	simpleProfilePage        bool
 	profilePage              func(*ProfilePage)
 	profileAction            func(*Action)
+	profileActionPage        *Page
 	emailChangeVerification  *Prop[bool]
 	emailChangePrefix        string
 	emailChangeSlug          string
@@ -83,21 +88,29 @@ type Panel struct {
 	resources                map[string]ResourceReader
 	apis                     []resourceAPI
 	dataSources              []resourceDataSource
-	groups                   []*NavigationGroup
+
+	groups                           []*NavigationGroup
+	navigationItems                  []*NavigationItem
+	topNavigation                    Prop[bool]
+	sidebarCollapsibleOnDesktop      Prop[bool]
+	sidebarFullyCollapsibleOnDesktop Prop[bool]
+	collapsibleNavigationGroups      Prop[bool]
 }
 
 // NewPanel returns a panel served at /{id}, with the app's name as its brand
 // name and one empty "Dashboard" page.
 func NewPanel(id string) *Panel {
 	return &Panel{
-		id:                      id,
-		path:                    normalizePath(id),
-		panelPages:              []*Page{NewPage("dashboard")},
-		simpleProfilePage:       true,
-		emailChangeVerification: new(fixed(false)),
-		emailChangePrefix:       "email-change-verification",
-		emailChangeSlug:         "verify",
-		revealablePasswords:     fixed(true),
+		id:                          id,
+		path:                        normalizePath(id),
+		panelPages:                  []*Page{NewPage("dashboard")},
+		simpleProfilePage:           true,
+		emailChangeVerification:     new(fixed(false)),
+		emailChangePrefix:           "email-change-verification",
+		emailChangeSlug:             "verify",
+		multiFactor:                 multiFactorSettings{prefix: "multi-factor-authentication", setupSlug: "set-up"},
+		revealablePasswords:         fixed(true),
+		collapsibleNavigationGroups: fixed(true),
 	}
 }
 
@@ -202,6 +215,34 @@ func (p *Panel) WithoutModifyOpenAPIUsing() *Panel {
 	return p
 }
 
+// TopNavigation displays navigation in the topbar instead of the sidebar on desktop.
+func (p *Panel) TopNavigation[V bool | func(*Context) (bool, error)](condition V) *Panel {
+	p.topNavigation = NewProp[bool](condition)
+
+	return p
+}
+
+// SidebarCollapsibleOnDesktop lets users collapse the desktop sidebar to icons.
+func (p *Panel) SidebarCollapsibleOnDesktop[V bool | func(*Context) (bool, error)](condition V) *Panel {
+	p.sidebarCollapsibleOnDesktop = NewProp[bool](condition)
+
+	return p
+}
+
+// SidebarFullyCollapsibleOnDesktop lets users hide the entire desktop sidebar.
+func (p *Panel) SidebarFullyCollapsibleOnDesktop[V bool | func(*Context) (bool, error)](condition V) *Panel {
+	p.sidebarFullyCollapsibleOnDesktop = NewProp[bool](condition)
+
+	return p
+}
+
+// CollapsibleNavigationGroups sets whether users can collapse sidebar groups by default.
+func (p *Panel) CollapsibleNavigationGroups[V bool | func(*Context) (bool, error)](condition V) *Panel {
+	p.collapsibleNavigationGroups = NewProp[bool](condition)
+
+	return p
+}
+
 // NavigationGroups registers groups of the panel's navigation, after those
 // of earlier calls. Registered groups follow the ungrouped pages in this
 // order, with their labels and icons, and other groups follow them in the
@@ -212,9 +253,17 @@ func (p *Panel) NavigationGroups(groups ...*NavigationGroup) *Panel {
 	return p
 }
 
+// NavigationItems adds custom links and parents alongside page items.
+// Custom items come first when their sort matches a page's.
+func (p *Panel) NavigationItems(items ...*NavigationItem) *Panel {
+	p.navigationItems = append(p.navigationItems, items...)
+
+	return p
+}
+
 // Pages replaces the panel's pages. They appear in the navigation in this
 // order unless [Page.NavigationSort] changes it, and the panel's own path
-// redirects to the first. Inside a [Plugin]'s Register, it replaces that
+// redirects to the first accessible page. Inside a [Plugin]'s Register, it replaces that
 // plugin's pages instead, which follow the panel's own.
 func (p *Panel) Pages(pages ...*Page) *Panel {
 	if p.registeringPlugin != nil {
@@ -267,6 +316,9 @@ func (p *Panel) Resource(slug string) (ResourceReader, error) {
 // slug or another panel with the same ID, so the app fails when it starts instead of on a request. The error
 // lists every problem.
 func (p *Panel) Register(app *laravel.Registrar) error {
+	if err := RegisterTranslations(app); err != nil {
+		return err
+	}
 	if !panelIDs.claim(app, p.id) {
 		return location{"panel", p.id}.problem("another panel has the same ID")
 	}
@@ -291,13 +343,27 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 		}
 		p.pages = append(p.pages, pages...)
 	}
+	if err := p.registerParticipantChecks(); err != nil {
+		return err
+	}
 
 	var screens []authScreen
 	var registerAuthRoutes func(*routing.Router, map[*Page]int64)
 	if p.profile && p.auth == nil {
 		return location{"panel", p.id}.problem("Profile requires an explicit CanAccessPanel decision")
 	}
-	if p.login || p.profile {
+	if p.multiFactor.required && (!p.HasMultiFactorAuthentication() || p.multiFactor.withoutSetup) {
+		return location{"panel", p.id}.problem("required multi-factor authentication needs a provider and a setup page")
+	}
+	if p.HasMultiFactorAuthentication() && p.auth == nil {
+		return location{"panel", p.id}.problem("MultiFactorAuthentication requires an explicit CanAccessPanel decision")
+	}
+	if p.auth != nil {
+		if err := p.auth.registerMultiFactor(app); err != nil {
+			return err
+		}
+	}
+	if p.login || p.profile || p.HasMultiFactorAuthentication() {
 		screens, registerAuthRoutes = p.auth.authScreens(cmp.Or(p.brandName, app.Config().App.Name))
 	}
 	var profileScreen authScreen
@@ -305,7 +371,8 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 	for _, screen := range screens {
 		if screen.name == "profile" {
 			profileScreen = screen
-			profile := NewAction("profile").Label(screen.page.displayTitle()).Color(ColorGray).URL(p.ProfileURL())
+			p.profileActionPage = screen.page
+			profile := NewAction("profile").Label(func(ctx *Context) (string, error) { return screen.page.localizedTitle(ctx), nil }).Color(ColorGray).URL(p.ProfileURL())
 			if p.profileAction != nil {
 				p.profileAction(profile)
 			}
@@ -316,7 +383,7 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 		}
 	}
 	if p.login {
-		logout := NewAction("logout").Label("Sign out").Color(ColorGray).URL(p.authURL("logout")).PostToURL(true)
+		logout := NewAction("logout").Label(translated("filament-panels::layout.actions.logout.label")).Color(ColorGray).URL(p.authURL("logout")).PostToURL(true)
 		if p.logoutAction != nil {
 			p.logoutAction(logout)
 		}
@@ -342,6 +409,7 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 		inspected.panels = map[string]*Panel{}
 		inspected.routes = map[*Panel]*inspectedRoutes{}
 		app.Commands(&inspectCommand{})
+		app.Jobs(processFile{})
 	}
 	routes := &inspectedRoutes{byName: map[string]*routing.Route{}}
 	inspected.panels[p.id], inspected.routes[p] = p, routes
@@ -361,7 +429,7 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 				p.auth.registerProfileRoutes(route, profileScreen, uploadLimits[profileScreen.page])
 			}
 		}
-		if len(p.pages) == 0 && !p.HasTenantRegistration() && !p.HasTenantProfile() {
+		if len(p.pages) == 0 && len(p.navigationItems) == 0 && !p.HasTenantRegistration() && !p.HasTenantProfile() {
 			route, path := p.tenantGroup(route, p.path)
 			p.schemaRoutes(route, path, routes)
 			p.dataRoutes(route, path, routes)
@@ -376,6 +444,9 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 		route, path := p.tenantRoutes(route, p.redirectToFirstPage)
 		p.schemaRoutes(route, path, routes)
 		p.dataRoutes(route, path, routes)
+		if p.hasFileActions() {
+			route.Get(strings.TrimSuffix(path, "/")+"/filament-files/download", p.downloadFile).Name(name + ".files.download")
+		}
 		if screen := p.tenancy.profile; screen != nil {
 			p.registerTenantScreen(route, path, name+".tenant.profile", screen, uploadLimits[screen.page])
 		}
@@ -383,16 +454,7 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 		for _, page := range p.pages {
 			url := pageURL(path, page)
 			pageName := p.pageRouteName(page)
-			pageRoute := route
-			if page.resource != nil {
-				pageRoute = route.Middleware(web.MiddlewareFunc(func(r *web.Request, next web.Next) *web.Response {
-					if err := page.resource.AuthorizeViewAny(p.withMemo(r, page)); err != nil {
-						return web.Fail(err)
-					}
-
-					return next(r)
-				}))
-			}
+			pageRoute := p.pageRoutes(route, page)
 
 			// Inertia renders the root view with the request this middleware
 			// passes on, so filamentVite reads the panel's assets from it.
@@ -438,6 +500,20 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 	}
 
 	return nil
+}
+
+func (p *Panel) pageRoutes(route *routing.Router, page *Page) *routing.Router {
+	if page.resource == nil && page.authorizeAccess == nil && page.fixedAccess == nil {
+		return route
+	}
+
+	return route.Middleware(web.MiddlewareFunc(func(r *web.Request, next web.Next) *web.Response {
+		if err := page.authorize(p.withMemo(r, page)); err != nil {
+			return web.Fail(err)
+		}
+
+		return next(r)
+	}))
 }
 
 // Panel actions have no component method route to handle operations or open surfaces.
@@ -560,21 +636,13 @@ type panelProps struct {
 	BrandName             string                     `json:"brandName"`
 	Notifications         notificationSettings       `json:"notifications,omitzero"`
 	DatabaseNotifications *databaseNotificationProps `json:"databaseNotifications,omitempty"`
-	Navigation            []navigationGroup          `json:"navigation"`
+	Agent                 *agentProps                `json:"agent,omitempty"`
 	Actions               []wireNode                 `json:"actions,omitempty"`
-}
 
-type navigationGroup struct {
-	Label string           `json:"label,omitempty"`
-	Icon  string           `json:"icon,omitempty"`
-	Items []navigationItem `json:"items"`
-}
-
-type navigationItem struct {
-	Label  string `json:"label"`
-	URL    string `json:"url"`
-	Icon   string `json:"icon,omitempty"`
-	Active bool   `json:"active"`
+	TopNavigation                    bool              `json:"topNavigation,omitzero"`
+	SidebarCollapsibleOnDesktop      bool              `json:"sidebarCollapsibleOnDesktop,omitzero"`
+	SidebarFullyCollapsibleOnDesktop bool              `json:"sidebarFullyCollapsibleOnDesktop,omitzero"`
+	Navigation                       []navigationGroup `json:"navigation"`
 }
 
 type pageView struct {
@@ -606,11 +674,34 @@ func (p *Panel) renderPage(r *web.Request, page *Page, view pageView) *web.Respo
 		if err != nil {
 			return web.Fail(err)
 		}
+		if !view.current.simple {
+			panel.TopNavigation, err = p.topNavigation.resolve(ctx, nil)
+			if err != nil {
+				return web.Fail(err)
+			}
+			panel.SidebarCollapsibleOnDesktop, err = p.sidebarCollapsibleOnDesktop.resolve(ctx, nil)
+			if err != nil {
+				return web.Fail(err)
+			}
+			panel.SidebarFullyCollapsibleOnDesktop, err = p.sidebarFullyCollapsibleOnDesktop.resolve(ctx, nil)
+			if err != nil {
+				return web.Fail(err)
+			}
+		}
 		if tenant, ok := ctx.Value(tenantKey{}).(*identifiedTenant); ok && tenant.panel == p {
 			panel.TenantMenu, err = p.tenancy.menuProps(newContext(ctx, nil), view.current, tenant)
 			if err != nil {
 				return web.Fail(err)
 			}
+		}
+	}
+	if view.actions == p.actions && p.profileActionPage != nil {
+		allowed, err := p.profileActionPage.CanAccess(ctx)
+		if err != nil {
+			return web.Fail(err)
+		}
+		if !allowed {
+			view.actions = p.logoutOnly
 		}
 	}
 	if view.actions != nil {
@@ -631,12 +722,19 @@ func (p *Panel) renderPage(r *web.Request, page *Page, view pageView) *web.Respo
 		if err != nil {
 			return web.Fail(err)
 		}
+		conversations, err := p.agentConversations(ctx, page)
+		if err != nil {
+			return web.Fail(err)
+		}
+		if conversations != nil {
+			panel.Agent = conversations.props()
+		}
 	}
 	if messages := append(pullNotifications(r), pending...); len(messages) > 0 {
 		inertia.Flash(r, "filamentNotifications", messages)
 	}
 
-	return inertia.Render("filament/Page", inertia.Props{"panel": panel, "page": props})
+	return inertia.Render("filament/Page", inertia.Props{"panel": panel, "page": props, "localization": inertia.Always(localization.ForRequest(ctx))})
 }
 
 func submissionFailure(r *web.Request, err error) *web.Response {
@@ -658,16 +756,13 @@ func (p *Panel) redirectToFirstPage(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	var destination string
-	if len(navigation) > 0 {
-		destination = navigation[0].Items[0].URL
-	} else {
-		// Only hidden pages can be accessible but absent from navigation.
+	destination := firstPageURL(navigation)
+	if destination == "" {
 		for _, page := range p.pages {
-			if !page.hiddenFromNavigation {
+			if page.resource != nil && page.name != "index" {
 				continue
 			}
-			allowed, err := page.canNavigate(ctx)
+			allowed, err := resourceAllowed(page.authorize(ctx))
 			if err != nil {
 				return web.Fail(err)
 			}
@@ -687,7 +782,7 @@ func (p *Panel) redirectToFirstPage(r *web.Request) *web.Response {
 		}
 	}
 	if destination == "" {
-		return web.Abort(http.StatusForbidden)
+		return localization.Abort(r.Context(), http.StatusForbidden)
 	}
 	if !strings.HasPrefix(destination, "/") && !strings.HasPrefix(destination, r.Root()+"/") {
 		return inertia.Location(destination)
@@ -696,86 +791,13 @@ func (p *Panel) redirectToFirstPage(r *web.Request) *web.Response {
 	return web.Redirect(destination)
 }
 
-func (p *Page) canNavigate(ctx context.Context) (bool, error) {
-	if p.resource == nil {
-		return true, nil
-	}
-	if p.name != "index" {
-		return false, nil
-	}
-
-	return p.resource.CanViewAny(ctx)
-}
-
-// navigation returns the panel's navigation with current active. Pages
-// without a sort count as -1, and equal sorts keep their order in [Panel.Pages].
-func (p *Panel) navigation(ctx context.Context, current *Page) ([]navigationGroup, error) {
-	path := p.requestPath(ctx)
-	pages := slices.DeleteFunc(slices.Clone(p.pages), func(page *Page) bool { return page.hiddenFromNavigation })
-	slices.SortStableFunc(pages, func(first, second *Page) int { return cmp.Compare(first.navigationSort, second.navigationSort) })
-
-	// Ungrouped pages come first, then the registered groups in their order,
-	// then the others in the order of their first page.
-	navigation := []navigationGroup{{}}
-	sorts := []int{-1}
-	for _, page := range pages {
-		allowed, err := page.canNavigate(ctx)
-		if err != nil {
-			return nil, err
-		}
-		if !allowed {
-			continue
-		}
-		active := page == current || page.resource != nil && current != nil && page.resource == current.resource
-		icon := page.navigationIcon
-		if active {
-			icon = cmp.Or(page.activeNavigationIcon, icon)
-		}
-
-		index := slices.IndexFunc(navigation, func(group navigationGroup) bool { return group.Label == page.navigationGroup })
-		if index < 0 {
-			position := slices.IndexFunc(p.groups, func(group *NavigationGroup) bool { return group.label == page.navigationGroup })
-			group := navigationGroup{Label: page.navigationGroup}
-			if position < 0 {
-				position = len(p.groups)
-			} else {
-				group.Icon = p.groups[position].icon
-			}
-
-			index = len(navigation)
-			navigation = append(navigation, group)
-			sorts = append(sorts, position)
-		}
-		navigation[index].Items = append(navigation[index].Items, navigationItem{
-			Label:  cmp.Or(page.navigationLabel, page.displayTitle()),
-			URL:    pageURL(path, page),
-			Icon:   icon,
-			Active: active,
-		})
-	}
-	order := make([]int, len(navigation))
-	for index := range order {
-		order[index] = index
-	}
-	slices.SortStableFunc(order, func(first, second int) int { return cmp.Compare(sorts[first], sorts[second]) })
-
-	sorted := make([]navigationGroup, 0, len(navigation))
-	for _, index := range order {
-		if len(navigation[index].Items) > 0 {
-			sorted = append(sorted, navigation[index])
-		}
-	}
-
-	return sorted, nil
-}
-
 type panelThemeKey struct{}
 
 // requireJSON fails a request whose body isn't JSON. A JSON body that isn't
 // an object, or an empty one, reads as an empty object.
 func requireJSON(r *web.Request) error {
 	if !r.IsJSON() {
-		return web.Errorf(http.StatusUnsupportedMediaType, "The request body must be JSON.")
+		return web.Errorf(http.StatusUnsupportedMediaType, "%s", localization.Get(r.Context(), "filament-panels::requests.errors.json_required"))
 	}
 
 	return nil
@@ -791,6 +813,8 @@ type methodRequest struct {
 	Method string `json:"method"`
 	// Arguments are the method's named arguments.
 	Arguments map[string]any `json:"arguments"`
+	// Table identifies the owning table, its applied list options and a row key or bulk selection, not handler input.
+	Table map[string]any `json:"table"`
 	// State holds the values of the form around the component, as the
 	// browser has them.
 	State        map[string]any `json:"state"`
@@ -884,14 +908,14 @@ func (r *methodRequest) Rules() validation.Rules {
 // maxBytes is a rule that a text holds at most limit bytes.
 type maxBytes int
 
-func (m maxBytes) Validate(_ context.Context, field validation.Field) error {
+func (m maxBytes) Validate(ctx context.Context, field validation.Field) error {
 	if len(field.String()) <= int(m) {
 		return nil
 	}
 
 	return &validation.Failure{
 		Rule:    "max",
-		Message: "The :attribute field must not be greater than :max bytes.",
+		Message: localization.Get(ctx, "filament-forms::validation.max_bytes"),
 		Replace: map[string]string{"max": strconv.Itoa(int(m))},
 	}
 }
@@ -914,7 +938,7 @@ func (p *Panel) callMethod(page *Page, afterSubmit web.Handler) web.Handler {
 		operations, upload := r.Header["X-Filament-Upload"]
 		keys, direct := r.Header["X-Filament-Form"]
 		if page.embedded && (upload || direct) {
-			return web.Abort(http.StatusForbidden)
+			return localization.Abort(r.Context(), http.StatusForbidden)
 		}
 		size := r.ContentLength
 		if size < 0 && r.IsJSON() {
@@ -925,7 +949,7 @@ func (p *Panel) callMethod(page *Page, afterSubmit web.Handler) web.Handler {
 			size = int64(len(data))
 		}
 		if size > maxMethodBody && r.IsJSON() && (upload || direct) {
-			return web.Fail(web.Errorf(http.StatusRequestEntityTooLarge, "The POST data is too large."))
+			return web.Fail(web.Errorf(http.StatusRequestEntityTooLarge, "%s", localization.Get(r.Context(), "filament-forms::uploads.errors.too_large")))
 		}
 
 		if upload {
@@ -941,18 +965,23 @@ func (p *Panel) callMethod(page *Page, afterSubmit web.Handler) web.Handler {
 				key := "form"
 				if direct {
 					if len(keys) != 1 {
-						return web.Abort(http.StatusNotFound)
+						return localization.Abort(r.Context(), http.StatusNotFound)
 					}
 					key, err = url.PathUnescape(keys[0])
 					if err != nil || key == "" || len(key) > maxNameBytes {
-						return web.Abort(http.StatusNotFound)
+						return localization.Abort(r.Context(), http.StatusNotFound)
 					}
 				}
 				if err := page.submitForm(p.withMemo(r, page), key, input); err != nil {
+					if page.isLogin && errors.Is(err, errPanelChallenge) {
+						return web.Redirect(p.multiFactorURL("challenge"))
+					}
 					if page.isLogin && errors.Is(err, auth.ErrTwoFactorRequired) {
 						// Resume the panel's own redirect after the application's challenge.
+						r.Session().Forget(multiFactorLoginKey)
 						r.Session().Put("url.intended", p.authURL("login"))
 					}
+
 					return submissionFailure(r, err)
 				}
 				if afterSubmit != nil {
@@ -966,6 +995,11 @@ func (p *Panel) callMethod(page *Page, afterSubmit web.Handler) web.Handler {
 
 				return web.Redirect(withQuery(r, destination))
 			}
+			// Laravel's HTML validation response flashes the original arguments,
+			// which can include a second factor or password on any account page.
+			if !r.WantsJSON() {
+				return localization.Abort(r.Context(), http.StatusNotAcceptable)
+			}
 		}
 
 		if err := requireJSON(r); err != nil {
@@ -973,7 +1007,7 @@ func (p *Panel) callMethod(page *Page, afterSubmit web.Handler) web.Handler {
 		}
 
 		if _, inertiaVisit := r.Header[http.CanonicalHeaderKey("X-Inertia")]; inertiaVisit {
-			return web.Fail(web.Errorf(http.StatusBadRequest, "Component methods must be called with JSON, not an Inertia visit."))
+			return web.Fail(web.Errorf(http.StatusBadRequest, "%s", localization.Get(r.Context(), "filament-panels::requests.errors.inertia_method")))
 		}
 
 		if size > maxMethodBody {
@@ -999,7 +1033,7 @@ func (p *Panel) callMethod(page *Page, afterSubmit web.Handler) web.Handler {
 				target, _ = arguments["request"].(map[string]any)
 			}
 			if size > maxMethodBody {
-				return web.Fail(web.Errorf(http.StatusRequestEntityTooLarge, "The POST data is too large."))
+				return web.Fail(web.Errorf(http.StatusRequestEntityTooLarge, "%s", localization.Get(r.Context(), "filament-forms::uploads.errors.too_large")))
 			}
 		}
 
@@ -1011,10 +1045,22 @@ func (p *Panel) callMethod(page *Page, afterSubmit web.Handler) web.Handler {
 		var ok bool
 		body.loadedSchemas, ok = parseLoadedSchemas(body.LoadedSchemas)
 		if !ok {
-			return web.Fail(wire.InvalidArguments("loadedSchemas", "The loaded schemas are invalid."))
+			return web.Fail(wire.InvalidArguments("loadedSchemas", localization.Get(r.Context(), "filament-schemas::validation.loaded_schemas")))
+		}
+
+		if body.Component == "filament:agent" {
+			if body.readOnly {
+				return localization.Abort(r.Context(), http.StatusForbidden)
+			}
+
+			return p.callAgent(p.withMemo(r, page), &body)
 		}
 
 		if body.Component == "filament:databaseNotifications" {
+			if afterSubmit != nil {
+				return localization.Abort(r.Context(), http.StatusNotFound)
+			}
+
 			return p.callDatabaseNotifications(p.withMemo(r, page), &body)
 		}
 
@@ -1060,11 +1106,15 @@ func (p *Panel) callMethod(page *Page, afterSubmit web.Handler) web.Handler {
 		}
 
 		if !found {
-			return web.Abort(http.StatusNotFound)
+			return localization.Abort(r.Context(), http.StatusNotFound)
 		}
 
 		notifications = pullNotifications(r)
 		response.Notifications = notifications
+
+		if afterSubmit != nil {
+			return web.JSON(response).WithHeader("Cache-Control", "no-store")
+		}
 
 		return web.JSON(response)
 	}

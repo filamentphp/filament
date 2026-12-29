@@ -247,6 +247,10 @@ impl Form {
                     (persistence.load)(context.with_state(state.snapshot()), self.schema.clone())
                         .await?
                 }
+                #[cfg(feature = "database")]
+                (true, None) if let Some(display) = context.view_display() => {
+                    display.0.read_fields(context, &tree).await?
+                }
                 _ => Value::Null,
             };
             let loaded = loaded.as_object();
@@ -272,7 +276,18 @@ impl Form {
                 if replaced.contains(path) || get_path(values, path).is_none() {
                     let from_fill = filled_items.iter().any(|parent| inside(path, parent))
                         && !input.is_some_and(|input| input.wrote(path));
-                    let value = if from_fill {
+                    // View collections supply just the row positions. Read each child
+                    // from its restricted record after its own schema has resolved.
+                    #[cfg(feature = "database")]
+                    let from_fill = from_fill
+                        && (context.view_display().is_none()
+                            || tree.at(context, index).view_item_values().is_none());
+                    let value = if self.persistence.is_some()
+                        && path.contains('.')
+                        && let Some(value) = loaded.and_then(|values| values.get(path))
+                    {
+                        Some(value.clone())
+                    } else if from_fill {
                         get_path(&filled, path).cloned()
                     } else {
                         source(&tree, index, field, path)?
@@ -706,7 +721,7 @@ impl Form {
             return Err(InvalidInput::new()
                 .with(
                     "state",
-                    "The form's protected values could not be resolved.",
+                    crate::localization::get("filament-forms::validation.form.protected_values"),
                 )
                 .into());
         }
@@ -817,7 +832,12 @@ impl Form {
                 })
             }) {
                 return Err(InvalidInput::new()
-                    .with(path, "The collection must be a list of distinct item keys.")
+                    .with(
+                        path,
+                        crate::localization::get(
+                            "filament-forms::validation.form.collection_distinct_item_keys",
+                        ),
+                    )
                     .into());
             }
         }
@@ -989,13 +1009,19 @@ fn check_items(
         () if count > max && browser => Err(InvalidInput::new()
             .with(
                 path,
-                format!("The {path} field may not have more than {max} items."),
+                crate::localization::replace(
+                    "filament-forms::validation.items.max",
+                    &[("attribute", path.to_owned()), ("max", max.to_string())],
+                ),
             )
             .into()),
         () if total > form_max && browser => Err(InvalidInput::new()
             .with(
                 "state",
-                format!("The form may not have more than {form_max} items."),
+                crate::localization::replace(
+                    "filament-forms::validation.form.max_items",
+                    &[("max", form_max.to_string())],
+                ),
             )
             .into()),
         () if count > max => Err(laravel::Error::msg(format!(
@@ -1221,7 +1247,10 @@ fn initial_value<'a>(
             });
             let Some((key, _)) = matched else {
                 return Err(InvalidInput::new()
-                    .with(path, "The record identifier is invalid.")
+                    .with(
+                        path,
+                        crate::localization::get("filament-forms::validation.invalid_identifier"),
+                    )
                     .into());
             };
             loaded.push(key);

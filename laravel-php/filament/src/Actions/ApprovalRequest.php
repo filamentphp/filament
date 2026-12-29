@@ -8,7 +8,7 @@ class ApprovalRequest
 {
     public function __construct(
         public readonly string $id,
-        private Approval $approval,
+        private readonly Approval $approval,
     ) {}
 
     /** @return array<array-key, mixed> */

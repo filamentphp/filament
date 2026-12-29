@@ -20,9 +20,11 @@ it('renders the shared panel page and only loads its selected theme', function (
     ])
         ->assertOk()
         ->assertJsonPath('component', 'filament/Page')
-        ->assertJsonPath('props.panel.navigation.1.label', 'Settings')
-        ->assertJsonPath('props.panel.navigation.1.icon', 'heroicon-o-cog-6-tooth')
-        ->assertJsonPath('props.panel.navigation.1.items.0.active', true)
+        ->assertJsonPath('props.panel.sidebarCollapsibleOnDesktop', true)
+        ->assertJsonPath('props.panel.navigation.1.collapsed', true)
+        ->assertJsonPath('props.panel.navigation.3.label', 'Settings')
+        ->assertJsonPath('props.panel.navigation.3.icon', 'heroicon-o-cog-6-tooth')
+        ->assertJsonPath('props.panel.navigation.3.items.0.active', true)
         ->assertJsonPath('props.page.schema.0.props.heading', 'Site settings');
 
     $this->get('/')->assertOk()
@@ -175,7 +177,7 @@ it('applies a product correction with a decimal price and zero stock', function 
     $this->assertDatabaseHas('products', ['name' => 'Oak desk lamp', 'price' => 89, 'stock' => 24]);
 
     $this->actingAs(User::where('email', 'admin@example.com')->sole());
-    $source = data_get($this->get('/admin/products')->assertOk()->viewData('page'), 'props.page.schema.0.schema.3.props.sources.0');
+    $source = data_get($this->get('/admin/products')->assertOk()->viewData('page'), 'props.page.schema.1.schema.3.props.sources.0');
     $correct('product.timeline', 'applyApproval', 'approval', ['id' => $source['entries'][0]['id']]);
     $this->assertDatabaseHas('products', ['name' => 'Oak desk lamp', 'price' => 0.01, 'stock' => 0]);
 });

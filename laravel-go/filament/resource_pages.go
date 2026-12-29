@@ -2,6 +2,7 @@ package filament
 
 import (
 	"cmp"
+	"context"
 	"fmt"
 	"maps"
 	"reflect"
@@ -9,6 +10,8 @@ import (
 	"slices"
 	"strings"
 
+	"go.laravel.com/auth"
+	"go.laravel.com/model"
 	"go.laravel.com/str"
 )
 
@@ -26,6 +29,58 @@ func NewResourcePage(path string) *Page {
 func NewListRecords(path string) *Page {
 	page := NewResourcePage(path)
 	page.listRecords = true
+
+	return page
+}
+
+type listTabs struct {
+	tabs             []*ListTab
+	defaultActiveTab string
+}
+
+// Tabs replaces the tabs above the list page's resource table, in display order.
+func (p *Page) Tabs(tabs ...*ListTab) *Page {
+	p.requireListRecords()
+	seen := map[string]bool{}
+	for _, tab := range tabs {
+		if tab == nil || strings.TrimSpace(tab.key) == "" || seen[tab.key] {
+			panic("filament: list tabs need unique, non-empty keys")
+		}
+		seen[tab.key] = true
+	}
+	p.tabs = slices.Clone(tabs)
+
+	return p
+}
+
+// DefaultActiveTab selects a tab by key when the URL doesn't specify one.
+func (p *Page) DefaultActiveTab(key string) *Page {
+	p.requireListRecords()
+	p.defaultActiveTab = key
+
+	return p
+}
+
+// WithoutDefaultActiveTab restores the first tab as the default.
+func (p *Page) WithoutDefaultActiveTab() *Page {
+	return p.DefaultActiveTab("")
+}
+
+// GetTable returns the resource table with this page's tabs for use in [Page.Content].
+func (p *Page) GetTable[T any](resource *Resource[T]) *Table {
+	p.requireListRecords()
+	table, err := resource.listPageTable(p.listTabs)
+	if err != nil {
+		panic(err)
+	}
+
+	return table
+}
+
+// NewCreateRecord starts a resource page with the registered create action's form.
+func NewCreateRecord(path string) *Page {
+	page := NewResourcePage(path)
+	page.createRecord = true
 
 	return page
 }
@@ -55,6 +110,13 @@ func (r *Resource[T]) Pages(pages map[string]*Page) *Resource[T] {
 
 // HasPage reports whether the resource offers a page by this name.
 func (r *Resource[T]) HasPage(name string) bool { return r.pages[name] != nil }
+
+// ProtectAgainstConflicts checks eligible forms on this resource's pages for concurrent edits by default.
+func (r *Resource[T]) ProtectAgainstConflicts(condition bool) *Resource[T] {
+	r.protectsEditors = condition
+
+	return r
+}
 
 // ModelLabel sets the singular name used to infer the plural label.
 func (r *Resource[T]) ModelLabel(label string) *Resource[T] {
@@ -120,12 +182,64 @@ func (r *Resource[T]) RegisterNavigation(condition bool) *Resource[T] {
 	return r
 }
 
+func (p *Page) requireListRecords() {
+	if !p.listRecords {
+		panic("filament: list tabs and the resource table require a NewListRecords page")
+	}
+}
+
 func (r *Resource[T]) singularLabel() string {
 	return cmp.Or(r.modelLabel, strings.ReplaceAll(str.Kebab(reflect.TypeFor[T]().Name()), "-", " "))
 }
 
+func (r *Resource[T]) titleCaseSingularLabel() string {
+	label := r.singularLabel()
+	if r.titleCaseModelLabel {
+		return str.Title(label)
+	}
+
+	return label
+}
+
 func (r *Resource[T]) pluralLabel() string {
 	return cmp.Or(r.pluralModelLabel, str.Plural(r.singularLabel()))
+}
+
+func (p *Page) authorizeResource(ctx context.Context) error {
+	if err := p.resource.AuthorizeViewAny(ctx); err != nil {
+		return err
+	}
+	if p.createRecord {
+		if auth.ID(ctx) == "" {
+			return auth.ErrUnauthenticated
+		}
+
+		return p.resource.AuthorizeCreate(ctx)
+	}
+
+	return nil
+}
+
+func (r *Resource[T]) listHeaderActions(header *Schema) *Schema {
+	if create := r.pages["create"]; create == nil || !create.createRecord || header == nil {
+		return header
+	}
+
+	header = header.snapshot()
+	for index, component := range header.components {
+		button, ok := component.(*Action)
+		if !ok || button.create == nil || button.isRegistered == nil || button.GetKey() != "create" ||
+			button.lookup.source != r || button.lookup.name != "create" {
+			continue
+		}
+		// Only this placement becomes a link. Keep the registered policy and trigger.
+		link := button.snapshot()
+		link.surfaces = nil
+		link.url = NewProp[string](func(ctx *Context) (string, error) { return r.URL().Page("create").Build(ctx) })
+		header.components[index] = link
+	}
+
+	return header
 }
 
 func (r *Resource[T]) resourcePages() ([]*Page, error) {
@@ -146,18 +260,40 @@ func (r *Resource[T]) resourcePages() ([]*Page, error) {
 		}
 		page := *declaration
 		page.name, page.resource = name, r
+		page.protectsEditors = r.protectsEditors
+		page.errorNotifications.enabled = cmp.Or(page.errorNotifications.enabled, r.errorNotifications.enabled)
+		if len(r.errorNotifications.entries) > 0 {
+			page.errorNotifications.entries = maps.Clone(r.errorNotifications.entries)
+			maps.Copy(page.errorNotifications.entries, declaration.errorNotifications.entries)
+		}
 		page.slug = strings.TrimRight(r.slug+"/"+strings.TrimLeft(page.slug, "/"), "/")
 		records := strings.Count(page.slug, "{record}")
 		if !resourcePagePath.MatchString(page.slug) || records > 1 || name == "index" && records != 0 {
 			return nil, fmt.Errorf("filament: invalid resource page path %q", page.slug)
 		}
 
-		if page.listRecords {
+		switch {
+		case page.listRecords:
 			page.title = cmp.Or(page.title, plural)
+			page.headerActions = r.listHeaderActions(page.headerActions)
 			if page.content == nil {
-				page.content = NewSchema(r.GetTable())
+				table, err := r.listPageTable(page.listTabs)
+				if err != nil {
+					return nil, err
+				}
+				page.content = NewSchema(table)
 			}
-		} else {
+		case page.createRecord:
+			page.titleKey = "filament-panels::resources/pages/create-record.title"
+			page.titleReplacements = []any{"label", r.titleCaseSingularLabel()}
+			if page.content == nil {
+				form, err := r.GetFormContentComponent()
+				if err != nil {
+					return nil, err
+				}
+				page.content = NewSchema(form)
+			}
+		default:
 			page.title = cmp.Or(page.title, str.Headline(name))
 		}
 
@@ -176,6 +312,34 @@ func (r *Resource[T]) resourcePages() ([]*Page, error) {
 	}
 
 	return pages, nil
+}
+
+func (r *Resource[T]) listPageTable(settings listTabs) (*Table, error) {
+	if len(settings.tabs) == 0 {
+		return r.GetTable(), nil
+	}
+	settings.defaultActiveTab = cmp.Or(settings.defaultActiveTab, settings.tabs[0].key)
+	var active *ListTab
+	for _, tab := range settings.tabs {
+		if r.listDefinition(tab.list) == nil {
+			return nil, fmt.Errorf("filament: tab %q names an unknown list %q on resource %q", tab.key, tab.list, r.slug)
+		}
+		if _, ok := tab.modify.(func(context.Context, *model.Builder[T]) *model.Builder[T]); tab.modify != nil && !ok {
+			return nil, fmt.Errorf("filament: query for tab %q must use the resource model for %q", tab.key, r.slug)
+		}
+		if tab.key == settings.defaultActiveTab {
+			active = tab
+		}
+	}
+	if active == nil {
+		return nil, fmt.Errorf("filament: unknown default tab %q on resource %q", settings.defaultActiveTab, r.slug)
+	}
+	table := r.GetTableForList(active.list)
+	table.listTabs = settings
+	// Only keep page overrides here. The selected list supplies the defaults at read time.
+	table.defaults = RecordList{}
+
+	return table, nil
 }
 
 func resourceRouteName(panel, slug, name string) string {

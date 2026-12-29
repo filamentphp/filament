@@ -10,12 +10,57 @@ Filament for Laravel PHP, Laravel Rust and Laravel Go send the same Inertia prop
 
 Every panel page renders the Inertia page `filament/Page` with these props:
 
-- `panel`: the panel's `id`, `path`, `brandName`, optional `actions` schema, optional `tenantMenu` and `navigation`, a list of groups. Each group has an optional `label` and its `items`, each `{ label, url, icon?, active }`.
+- `panel`: the panel's `id`, `path`, `brandName`, optional `actions` schema, optional `tenantMenu` and `agent`, and `navigation`, a list of groups. Each group has optional `key`, `label` and `icon` properties and a list of `items`.
 - `page`: the page's `title`, `heading`, optional `subheading`, `schema`, optional `schemaLayout` and `methodsUrl`.
+- `localization`: the request's `locale`, `direction` (`ltr` or `rtl`) and `translations` for browser controls. When a plural line comes from a fallback language, `pluralLocales` maps its key to that language.
+
+When you navigate to another page within a panel, including with Back and Forward, Filament announces `page.title` to screen readers and focuses the main content unless the page has already set focus. Partial reloads don't automatically focus the main content or announce the title.
 
 Components [call methods](custom-components#calling-methods-on-the-server) at `methodsUrl` and forms [sync changes](custom-fields#sending-changes-to-the-server) with the server by default.
 
 Filament renders `panel.actions` in the topbar or below a simple page. Panel actions only support URLs, not server methods, form submissions or modals. With `postToUrl: true`, a panel action such as Sign out posts to its same-origin `url` through Inertia in the current tab.
+
+### Rendering panel navigation
+
+On desktop, `panel.topNavigation` replaces the sidebar with topbar links and group menus. On smaller screens, both layouts use a drawer.
+
+`panel.sidebarCollapsibleOnDesktop` lets users collapse the sidebar to icons, while `panel.sidebarFullyCollapsibleOnDesktop` hides it completely when collapsed. The icon setting takes precedence if both are enabled. You can change the widths in your [theme](themes).
+
+Groups with a label can start `collapsed` or stay open with `collapsible: false`. Filament remembers each group's state by `key` or, if omitted, by `label`. The `active` item's link has `aria-current="page"`, and its group stays open in the expanded sidebar and mobile drawer.
+
+### Rendering navigation items
+
+Each `NavigationItem` has a `label` and an `active` flag. Use `isNavigationItemActive(item)` to include active `childItems` when highlighting a parent. Only the current link gets `aria-current="page"`.
+
+Use `TopbarItem`, `SidebarItem` or `NavigationMenuItem` from `@filament-hq/ui/react` to render an item in a custom layout. Use `item.key ?? item.url ?? item.label` as its React key.
+
+For your own renderer, show the optional `icon`, `badge`, `badgeColor` and `badgeTooltip`. A badge of `"0"` is visible. A parent can omit `url`.
+
+Only link to relative or HTTP(S) URLs. Render `custom` links as ordinary anchors with their `extraAttributes`, and use `target="_blank"` and `rel="noopener noreferrer"` when `openUrlInNewTab` is set. Use Inertia for page links.
+
+### Translating browser controls
+
+Panel pages set the document's `lang` and `dir`. In your own component, use `useTranslations()` to read a built-in label from the nearest panel or embedded schema:
+
+```tsx
+import { useTranslations } from '@filament-hq/ui/react'
+
+function PageLink({ page }: { page: number }) {
+    const t = useTranslations()
+
+    return (
+        <a href={`?page=${page}`}>
+            {t('filament::components/pagination.actions.go_to_page.label', { page })}
+        </a>
+    )
+}
+```
+
+Pass a number as `count` to select a form from a line such as `{0} No results|{1} One result|[2,*] :count results`. Filament replaces named placeholders such as `:page` with the values you pass.
+
+Translate your application's labels on the server, since the panel only sends the built-in lines its browser controls use.
+
+An embedded `<Schema>` uses the `localization` in its response and sets `lang` and `dir` on its own root. For standalone controls, wrap them in `<TranslationProvider {...localization}>` and set `lang` and `dir` on the surrounding HTML element. Without a provider, controls use English.
 
 ### Replacing the tenant menu
 
@@ -63,11 +108,37 @@ export function NotificationBell({ panel, page }: { panel: Panel; page: Page }) 
 }
 ```
 
+### Placing the assistant
+
+When the server sends `panel.agent`, Filament shows **Ask assistant** in the topbar. In a custom layout, wrap the [assistant](custom-components#replacing-the-assistant) and page content in the same `AgentScope` so the assistant can access the page's forms, tables and collaboration center:
+
+```tsx
+import { Agent, AgentScope, type Panel, type Page } from '@filament-hq/ui/react'
+import type { ReactNode } from 'react'
+
+export function Workspace({ panel, page, children }: { panel: Panel; page: Page; children: ReactNode }) {
+    return (
+        <AgentScope agent={panel.agent} methodsUrl={page.methodsUrl}>
+            {panel.agent && <Agent {...panel.agent} />}
+            {children}
+        </AgentScope>
+    )
+}
+```
+
 ### Rendering page headers
 
 Filament renders `page.headerActions` beside the heading, or below it on narrow screens. Server actions call the page's `methodsUrl` with keys such as `headerActions.export`.
 
 The `page.header` schema and its optional `page.headerLayout` replace the visible heading, subheading and header actions. Filament keeps `page.heading` as a visually hidden level-one heading. Components in this schema use keys such as `header.export`.
+
+### Rendering list page tabs
+
+On a list page, the table's `tabs` contain the available keys, labels and optional icons. `activeTab` identifies the selected tab. Pass its key as `tab` to `getRecords` and `openRecord`. Unknown keys return a 404 response.
+
+When switching tabs, request the first page with the current filters, sort and page size. Omit the previous tab's cursor. If the new list rejects a setting with a 422 response, retry without the rejected sort, page size or filter. Update `?tab=` after the request succeeds.
+
+If any tab has `hasBadge: true`, call `getTabBadges` separately. The result maps tab keys to counts as strings. Show `"0"` for an empty tab and no badge for a missing key.
 
 ### Rendering an inbox
 
@@ -77,17 +148,31 @@ The browser filters the items by assignee type and ID. **Mine** includes people 
 
 ### Rendering a collaboration center
 
-The `collaboration-center` component receives `CollaborationCenterProps` with `counts` for all four tabs and the first page of **Joined** in `items`. **Joined** and **Following** show one item per discussion, while **Unread** and **Mentions** show individual messages.
+The `collaboration-center` component receives `CollaborationCenterProps` with `counts` for the four discussion tabs and the first page of **Joined** in `items`. **Joined** and **Following** show one item per discussion, while **Unread** and **Mentions** show individual messages.
 
 Each item links to the discussion using its `url` without marking the message as read. Send a plain-text `preview` and an `occurredAt` timestamp, or `null` for both when a followed discussion has no messages.
 
-Changing tabs or pages calls `getDiscussions` with `tab` (`joined`, `following`, `unread` or `mentions`) and `page` (starting at `1`, with 25 items per page). Return the same props, limiting both counts and items to discussions the viewer can still access.
+Changing discussion tabs or pages calls `getDiscussions` with `tab` (`joined`, `following`, `unread` or `mentions`) and `page` (starting at `1`, with 25 items per page). Return the same props, limiting both counts and items to discussions the viewer can still access.
+
+When `panel.agent` is present, **Conversations** calls the assistant's `list` method separately. Selecting a conversation opens it in the assistant without prompting the agent again.
 
 ### Rendering simple pages
 
 When `page.simple` is `true`, Filament renders the schema without the topbar or page header. Both submission modes work with either layout.
 
 The `center` component centers its child schema in the available space and accepts an optional `maxWidth` from the `Width` scale. Use `simple-header` to display a `heading`, optional `logo` text and a child schema for the subheading.
+
+### Rendering multi-factor authentication
+
+Place `multi-factor-authentication` outside any `form`. Its `MultiFactorAuthenticationProps` specify the `mode` (`challenge`, `setup` or `profile`), the available `providers` (each with an `id` of `app` or `email` and an `enabled` flag), `recoverable`, `regenerableRecoveryCodes` and `revealablePasswords`.
+
+The challenge selects the first enabled provider and requests a code when email is first selected. Setup offers disabled providers only.
+
+The profile lets users turn off enabled providers and regenerate recovery codes when allowed. Set `canDisable: false` on a provider to hide its removal action when the panel would reject all remaining methods.
+
+The component calls `authenticate` at `page.methodsUrl`. Return validation errors under `password` or `code`, and send status messages as [notifications](notifications). Only return a setup key, QR image or recovery codes in `MultiFactorAuthenticationResult`, never in Inertia page props or form state.
+
+After verification, the component follows a same-origin `redirectUrl` or reloads the page. Return `recoveryCodes` only when issuing or regenerating them. The component shows them once and waits for the user to save them and choose **Continue**.
 
 ### Rendering a form's submit action
 
@@ -210,11 +295,64 @@ Components due together share a request within their page, form or mounted modal
 
 Filament loads a deferred component or child schema when it comes into view. A [lazy entry](custom-entries#loading-entry-state-lazily) shows its label while it waits. When one entry in a group comes into view, Filament loads the group's mounted entries in the same page, form or modal together (up to 500 entries per group).
 
+## Rendering a wizard
+
+Configure a wizard in [Laravel PHP](../../laravel-php/docs/03-schemas/12-wizards.md), [Laravel Rust](../../laravel-rust/docs/03-schemas/12-wizards.md) or [Laravel Go](../../laravel-go/docs/03-schemas/12-wizards.md). Inactive steps keep their fields mounted, but deferred content waits until the step opens.
+
+Moving between steps focuses the autofocus field or the step itself. If the selected key disappears, Filament selects the same position or the last remaining step.
+
+Validation reveals and focuses the first new error, even inside repeaters and modals. **Next** prefers the current step but opens another step if the hook rejects a field there instead.
+
+A writing method's `validatedPaths` lists the field paths whose errors it replaces. Errors elsewhere remain visible when you return to their steps, unless the schema removes those fields.
+
+### Navigating from a custom component
+
+Call `useWizard()` inside a wizard to read the zero-based index of its current visible step or move to another step by its absolute key. Like the step headers, `goToStep()` only moves forward if the wizard allows skipping.
+
+```tsx
+import { Button, useWizard } from '@filament-hq/ui/react'
+
+function EditOrder() {
+    const { getCurrentStepIndex, goToStep } = useWizard()
+
+    if (getCurrentStepIndex() === 0) return null
+
+    return (
+        <Button type="button" onClick={() => goToStep('order.checkout.order')}>
+            Edit order
+        </Button>
+    )
+}
+```
+
 ## Rendering a timeline
 
 `TimelineProps.sources` contains one `TimelineSourcePage` per visible source. Each page supplies a `key`, renderer `type`, source `props`, `entries` and a `nextCursor` or `null`. An entry's `id` is unique within its source. The `text` renderer displays `entry.data.text` as plain text.
 
+For sources that can change records or permissions between pages, set `props.scope` to a stable string identifying the current scope. When the scope changes during pagination, the timeline drops previous results and requests the first page again.
+
+The timeline sorts entries by `occurredAt` (newest first), then source key and entry ID. To link to an entry on a page, use a URL fragment such as `#timeline=timeline&source=projects&entry=opened` with the absolute component key, source key and entry ID. The mounted timeline requests the entry from its source and focuses it only if the server returns it.
+
+### Restoring previous values
+
 The `history` renderer shows the source, requester, actor, group, reason and changed fields. When the server omits both `before` and `after`, the renderer shows only that the field changed. A single omitted side is unavailable, while `null` and an empty string are distinct values.
+
+When `entry.data.canRecover` is `true`, **Restore previous values** calls the history source's `previewRecovery` method with `{ scope, id }`. Return a `HistoryRecoveryPreview` with a `token` and the fields the viewer may restore. Mark a field as `conflict` to require a choice between its saved and previous values.
+
+Confirmation calls `recover` with `{ scope, id, token, restore }`. `restore` lists the field names to restore, including all fields without conflicts, never replacement values. Return `null` after restoring the values or a refreshed preview to clear the choices and require another confirmation.
+
+### Requesting approval for a recovery
+
+For a direct restore, omit `approval` from the preview. Set it to `request` to ask for approval instead. Return `{ requested: true }` from `recover` to refresh the timeline without reporting a restore.
+
+Send each request in the same `history` source with the approval UUID as `entry.id` and `ApprovalTimelineEntryData` as `entry.data`. Set `recoveryOf` to the original history entry ID. Decisions use the history source's `decide` method with `{ scope, id, decision, explanation }`, where `id` is the approval UUID.
+
+Both `canRun` and `canApply` open the recovery dialog. `previewRecovery` and `recover` take the original history entry ID as `id` and the approval UUID as `approvalId`:
+
+- For a requester running an approved recovery, send `input` on the entry and `approval: 'run'` in the preview. The dialog restores exactly the approved fields without offering conflict choices. Return HTTP `409` if the requester needs fresh approval.
+- For a reviewer applying the recovery, send `fields` on the entry and `approval: 'apply'` in the preview. The reviewer may resolve conflicts and include an optional `explanation` with `recover`, but can't enter replacement values.
+
+### Reviewing action approvals
 
 The `approvals` renderer reads `ApprovalTimelineEntryData`. For actions the requester runs, `input` lists the visible values and `canDecide` allows a decision. When `canRun` is true, `confirmation` supplies the action's heading, description, button labels and color.
 
@@ -223,10 +361,6 @@ The renderer records a decision with the source's `decide` method and `{ id, dec
 When the reviewer applies changes, send `fields` instead, leave `input` empty and count unreadable changes in `hiddenFields` without sending their values. Each visible field includes its `original`, `current` and `suggested` values. `canDecide` allows rejection or a request for changes. `canApply` opens the timeline's `applyApproval` surface with `{ id }`. Submitting the `approval` form adds the optional `explanation` to the mount arguments.
 
 After approval, `reviewed` holds the value the reviewer applied, including `null` if they cleared the field. When it differs from `suggested`, the timeline shows the originally requested value beneath the applied change.
-
-For sources that can change records or permissions between pages, set `props.scope` to a stable string identifying the current scope. When the scope changes during pagination, the timeline drops previous results and requests the first page again.
-
-The timeline sorts entries by `occurredAt` (newest first), then source key and entry ID. To link to an entry on a page, use a URL fragment such as `#timeline=timeline&source=projects&entry=opened` with the absolute component key, source key and entry ID. The mounted timeline requests the entry from its source and focuses it only if the server returns it.
 
 ## Rendering schemas
 
@@ -276,12 +410,15 @@ export function Directory({ directory }: { directory: EmbeddedSchema }) {
             schema={directory.schema}
             layout={directory.schemaLayout}
             methodsUrl={directory.methodsUrl}
+            localization={directory.localization}
         />
     )
 }
 ```
 
-Each copy keeps its own table state and field values. Edits stay local, even for `live` fields. Give each copy a stable React `key` when rendering a list. Fetch the schema again when reopening it.
+Each copy keeps its own field values, even for `live` fields. Copies of the same table share [column arrangements](custom-columns#managing-columns) saved in the session. Disable column persistence to keep them independent.
+
+Give each copy a stable React `key` when rendering a list. Fetch the schema again when reopening it.
 
 Use [`useComponentMethod().call()`](custom-components#calling-methods-on-the-server) in a custom renderer just as on a panel page. A searchable select sends its own form's current values with the search. Embedded schemas support reads only, so omit submit buttons, uploads and actions that change data.
 
@@ -316,6 +453,8 @@ export function ProjectBrowser({
     return <Schema schema={schema} methods={methods} />
 }
 ```
+
+For a table bound to a searchable list, set `searchable: true` and `searchPlaceholder: 'Search projects'` in its props. Set `individuallySearchable: true` on each column with its own search. Use `searchDebounce` in milliseconds or `searchOnBlur: true` to control when the table sends `search` and `columnSearches` to the data source.
 
 Place selects in a `form` and give them their absolute key, such as `assignment.project` inside the form keyed `assignment`. A `table` shows each value as text. Use `readData()` for any other read, such as one record for an infolist. It throws a `MethodError` with the status when the source rejects the request:
 

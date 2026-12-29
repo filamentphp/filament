@@ -46,9 +46,9 @@ type Serializer<I> = dyn Fn(&I) -> laravel::Result<Data> + Send + Sync;
 // The stored participant identity, and the actor record history attributes the user's writes to.
 type Participant<A> = fn(&A) -> laravel::Result<(String, Option<Actor>)>;
 
-const REQUEST_APPROVAL: &str = "Request approval before running this action.";
-const UNAVAILABLE: &str = "This approval is no longer available.";
-const SELF_REVIEW: &str = "Someone else needs to review your request.";
+const REQUEST_APPROVAL: &str = "filament-actions::approval.errors.required";
+const UNAVAILABLE: &str = "filament-actions::approval.errors.unavailable";
+const SELF_REVIEW: &str = "filament-actions::approval.errors.self_review";
 
 // Only these conflicts carry a public reason for refusing an API action.
 #[derive(Debug)]
@@ -56,7 +56,7 @@ pub(super) struct ApprovalConflict(&'static str);
 
 impl fmt::Display for ApprovalConflict {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(self.0)
+        formatter.write_str(&crate::localization::get(self.0))
     }
 }
 
@@ -280,6 +280,7 @@ impl<A, M> Approval<A, M> {
             participant,
             owner,
             records,
+            recovery: false,
         }
     }
 }
@@ -444,7 +445,7 @@ impl<'a, A: Sync, M: Send + Sync + 'static> ApprovalRequest<'a, A, M> {
             execute: Box::new(move |explanation| {
                 Box::pin(async move {
                     self.review()
-                        .decide(reviewer, &self.id, decision, explanation.as_deref())
+                        .decide(reviewer, &self.id, decision, explanation.as_deref(), None)
                         .await
                 })
             }),
@@ -573,6 +574,7 @@ pub(crate) struct ApprovalConfig {
 pub(super) struct Required<A, M> {
     approval: Approval<A, M>,
     participant: Participant<A>,
+    pub(super) participant_name: super::approvals::ParticipantName,
     serialize: Option<Instance>,
     // Runs the approved snapshot from a timeline, with the registered definition.
     runner: Option<Instance>,
@@ -883,6 +885,9 @@ pub(super) fn set_approval<A: Authenticatable + Model, M: 'static>(
     let rules = Arc::new(Required {
         approval,
         participant: participant::<A>,
+        participant_name: |context, identity| {
+            Box::pin(super::approvals::participant_name::<A>(context, identity))
+        },
         serialize,
         runner,
     });
@@ -1421,7 +1426,9 @@ async fn check_round<A: Sync, M: Send + Sync>(
     snapshot: Option<&Snapshot>,
 ) -> laravel::Result<()> {
     if review.approval.applied_by_reviewer {
-        return Err(conflict("The action conflicts with its current state."));
+        return Err(conflict(
+            "filament-actions::approval.errors.action_conflict",
+        ));
     }
     let rounds = review.rounds()?;
     let target = rounds
@@ -1517,7 +1524,9 @@ pub(super) async fn run_approved<A: Sync, M: Model, T, R: 'static>(
     outcome: impl Fn(&R) -> &'static str,
 ) -> laravel::Result<R> {
     if review.approval.applied_by_reviewer {
-        return Err(conflict("The action conflicts with its current state."));
+        return Err(conflict(
+            "filament-actions::approval.errors.action_conflict",
+        ));
     }
     let rounds = review.rounds()?;
     let requester = review.participant(user)?;
@@ -1811,6 +1820,7 @@ pub(super) struct Review<'r, A, M> {
     participant: Participant<A>,
     owner: Option<&'r dyn Owner<A>>,
     records: Option<&'r dyn Records<A, M>>,
+    pub(super) recovery: bool,
 }
 
 impl<'r, A, M> Review<'r, A, M> {
@@ -1827,6 +1837,9 @@ impl<'r, A, M> Review<'r, A, M> {
 
     pub(super) fn rounds(&self) -> laravel::Result<Rounds> {
         let name = match (&self.approval.action, &self.approval.name) {
+            (Some(action), _) if self.recovery => {
+                format!("recovery:{}:{action}", self.approval.applied_by_reviewer)
+            }
             (Some(action), _) if self.approval.applied_by_reviewer => format!("edit:{action}"),
             (Some(action), _) => format!("action:{action}"),
             (None, Some(name)) if !name.trim().is_empty() => format!("review:{name}"),
@@ -1963,24 +1976,34 @@ impl<A: Sync, M: Send + Sync> Review<'_, A, M> {
             .await
     }
 
-    async fn decide(
+    pub(super) async fn decide(
         &self,
         user: &A,
         id: &str,
         decision: &str,
         explanation: Option<&str>,
+        locked: Option<M>,
     ) -> laravel::Result<()> {
         let rounds = self.rounds()?;
         let reviewer = self.participant(user)?;
-        let row = rounds.row(id).await?.or_abort(404)?;
+        let row = rounds.row(id, locked.is_some()).await?.or_abort(404)?;
         // A request needs someone other than the requester to decide it, even when they could do both.
         if row.requester == reviewer {
-            return Access::deny(SELF_REVIEW).authorize();
+            return Access::deny(crate::localization::get(SELF_REVIEW)).authorize();
         }
         if self.approval.applied_by_reviewer && decision == "approved" {
             return Err(laravel::abort(409));
         }
-        let (snapshot, records) = self.resolve_round(user, &row).await?;
+        let (snapshot, records) = if let Some(record) = locked {
+            let snapshot: Snapshot = serde_json::from_str(&row.snapshot)?;
+            let records = vec![(snapshot.target.clone(), Some(record))];
+            if self.target(&snapshot, &records)? != row.target {
+                return Err(laravel::abort(404));
+            }
+            (snapshot, records)
+        } else {
+            self.resolve_round(user, &row).await?
+        };
         self.authorize_decision(user, &snapshot, &records).await?;
         rounds
             .decide(&reviewer, id, decision, explanation, None)
@@ -2007,7 +2030,7 @@ impl<A: Sync, M: Send + Sync> Review<'_, A, M> {
         id: &str,
     ) -> laravel::Result<(Row, Snapshot, Vec<(Option<String>, Option<M>)>)> {
         let rounds = self.rounds()?;
-        let row = rounds.row(id).await?.or_abort(404)?;
+        let row = rounds.row(id, false).await?.or_abort(404)?;
         let (snapshot, records) = self.resolve_round(user, &row).await?;
         if row.requester != self.participant(user)? || row.origin != rounds.panel {
             self.authorize_view(user, &snapshot, &records).await?;
@@ -2213,7 +2236,7 @@ fn participant<A: Authenticatable + Model>(user: &A) -> laravel::Result<(String,
     Ok((encode(&(A::META.table, id))?, Actor::try_user(user)))
 }
 
-fn participant_id(identity: &str) -> laravel::Result<String> {
+pub(super) fn participant_id(identity: &str) -> laravel::Result<String> {
     let (_, id): (IgnoredAny, Value) = serde_json::from_str(identity)?;
     match id {
         Value::String(id) => Ok(id),
@@ -2248,6 +2271,10 @@ pub(super) struct Snapshot {
     pub(super) original: Option<Data>,
     #[serde(rename = "readIdentifier")]
     pub(super) read_identifier: Option<String>,
+    #[serde(rename = "recoveryOf", skip_serializing_if = "Option::is_none")]
+    pub(super) recovery_of: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) fingerprint: Option<String>,
 }
 
 impl Snapshot {
@@ -2259,6 +2286,8 @@ impl Snapshot {
             input,
             original: None,
             read_identifier: None,
+            recovery_of: None,
+            fingerprint: None,
         }
     }
 
@@ -2269,11 +2298,8 @@ impl Snapshot {
     pub(super) fn single(target: String, input: Data, read_identifier: Option<String>) -> Self {
         Self {
             target: Some(target),
-            targets: None,
-            database: None,
-            input,
-            original: None,
             read_identifier,
+            ..Self::recordless(input)
         }
     }
 
@@ -2296,9 +2322,7 @@ impl Snapshot {
                     .map(|(key, (_, identifier))| (key.clone(), identifier.clone()))
                     .collect(),
             ),
-            input,
-            original: None,
-            read_identifier: None,
+            ..Self::recordless(input)
         })
     }
 }
@@ -2395,7 +2419,11 @@ impl Rounds {
     }
 
     // The requester's newest request for the record that hasn't been replaced or used.
-    async fn open_for(&self, requester: &str, target: &str) -> laravel::Result<Option<String>> {
+    pub(super) async fn open_for(
+        &self,
+        requester: &str,
+        target: &str,
+    ) -> laravel::Result<Option<String>> {
         self.originating_rounds()
             .filter(
                 col("target").eq(target)
@@ -2409,15 +2437,19 @@ impl Rounds {
             .await
     }
 
-    pub(super) async fn row(&self, id: &str) -> laravel::Result<Option<Row>> {
-        self.rounds().filter(col("id").eq(id)).first::<Row>().await
+    pub(super) async fn row(&self, id: &str, lock: bool) -> laravel::Result<Option<Row>> {
+        let mut query = self.rounds().filter(col("id").eq(id));
+        if lock {
+            query = query.lock_for_update();
+        }
+        query.first::<Row>().await
     }
 
     pub(super) async fn snapshot(&self, id: &str) -> laravel::Result<Snapshot> {
         Ok(serde_json::from_str(&self.get(id, false).await?.snapshot)?)
     }
 
-    async fn request(
+    pub(super) async fn request(
         &self,
         requester: &str,
         snapshot: &Snapshot,
@@ -2461,7 +2493,7 @@ impl Rounds {
                 if changed != 1 {
                     return Err(laravel::abort_with(
                         409,
-                        "This request can no longer be revised.",
+                        crate::localization::get("filament-actions::approval.errors.cannot_revise"),
                     ));
                 }
             }
@@ -2499,7 +2531,7 @@ impl Rounds {
         if changed != 1 {
             return Err(laravel::abort_with(
                 409,
-                "This request is no longer awaiting review.",
+                crate::localization::get("filament-actions::approval.errors.not_awaiting_review"),
             ));
         }
         Ok(())
@@ -2517,13 +2549,13 @@ impl Rounds {
             return Err(laravel::abort(403));
         }
         if round.superseded_at.is_some() {
-            return Err(conflict("A newer request replaced this approval."));
+            return Err(conflict("filament-actions::approval.errors.superseded"));
         }
         let pending = match round.decision.as_deref() {
             Some("approved") => None,
-            Some("rejected") => Some("The reviewer rejected this request."),
-            Some("changesRequested") => Some("The reviewer requested changes."),
-            _ => Some("This request is awaiting approval."),
+            Some("rejected") => Some("filament-actions::approval.errors.rejected"),
+            Some("changesRequested") => Some("filament-actions::approval.errors.changes_requested"),
+            _ => Some("filament-actions::approval.errors.pending"),
         };
         if let Some(message) = pending {
             return Err(conflict(message));
@@ -2531,7 +2563,7 @@ impl Rounds {
         if let Some(snapshot) = snapshot
             && round.snapshot != encode(snapshot)?
         {
-            return Err(conflict("The request has changed. Request approval again."));
+            return Err(conflict("filament-actions::approval.errors.changed"));
         }
         Ok(round.target)
     }
@@ -2544,7 +2576,7 @@ impl Rounds {
         Ok(())
     }
 
-    async fn reserve(&self, requester: &str, id: &str) -> laravel::Result<()> {
+    pub(super) async fn reserve(&self, requester: &str, id: &str) -> laravel::Result<()> {
         let changed = self
             .originating_rounds()
             .filter(
@@ -2628,9 +2660,11 @@ impl ApprovalBinding {
                 if context.arguments().contains_key("approvalId")
                     || direct.resolve(&context).await?
                 {
-                    Ok(default.to_owned())
+                    Ok(crate::localization::get(default))
                 } else {
-                    Ok("Request approval".to_owned())
+                    Ok(crate::localization::get(
+                        "filament-actions::approval.actions.request.label",
+                    ))
                 }
             }
         })
@@ -2674,6 +2708,12 @@ impl ApprovalBinding {
                     .await?
                 {
                     return Ok(true);
+                }
+                if context.record_action.is_some() {
+                    let record = resource.resolve(&user, &key.to_string()).await?;
+                    if record.__connection().name() != subject.__connection().name() {
+                        return Err(laravel::abort(404));
+                    }
                 }
                 // Submitting again replaces the requester's open request, so an earlier approval
                 // stops being current.
@@ -2838,7 +2878,9 @@ impl ApprovalBinding {
                 }
                 Notification::new()
                     .id("filament:approval-requested")
-                    .title("Approval requested")
+                    .title(crate::localization::get(
+                        "filament-actions::approval.notifications.requested.title",
+                    ))
                     .success()
                     .send(context.request())?;
                 // The action hasn't run, so close the modal without its success feedback or redirect.

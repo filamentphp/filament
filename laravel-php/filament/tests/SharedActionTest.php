@@ -96,6 +96,7 @@ class ResolvePanelUser
 
 class RenameProject
 {
+    /** @param array<string, mixed> $data */
     public function __invoke(Project $project, array $data, Factory $validator, User $user): Project
     {
         if (! $user->editor) {
@@ -120,6 +121,10 @@ class RenameProject
 
 class EchoInput
 {
+    /**
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
     public function __invoke(Project $record, array $data): array
     {
         return $data;
@@ -144,6 +149,7 @@ class ArchiveProject
 
 class SyncCatalogue
 {
+    /** @param array<string, mixed> $data */
     public function __invoke(array $data, User $user): int
     {
         return $user->organization + ($data['offset'] ?? 0);
@@ -152,6 +158,7 @@ class SyncCatalogue
 
 class CompareMembers
 {
+    /** @return list<mixed> */
     public function __invoke(Member $record, Organization $organization, Member $user): array
     {
         return [$record->getKey(), $organization->getKey(), $user->getKey()];
@@ -396,7 +403,7 @@ it('keeps HTTP input and outcomes independent of UI hooks and never repeats an u
             throw ValidationException::withMessages(['title' => 'Choose another name.']);
         }
     });
-    $fail = static fn () => throw new LogicException('Unexpected UI hook.');
+    $fail = static fn (): never => throw new LogicException('Unexpected UI hook.');
     $action = Action::make('rename')->action(RenameProject::class)->before($fail)->after($fail)
         ->successRedirectUrl('/private')
         ->api(static fn (ActionApi $api) => $api
@@ -477,7 +484,7 @@ it('runs against a fresh scoped record independently of reads and UI hooks', fun
     $panel->register();
     $this->get('/studio/projects/rename')->assertNotFound();
 
-    $fail = static fn () => throw new LogicException('UI ran.');
+    $fail = static fn (): never => throw new LogicException('UI ran.');
     $rename = $panel->getResource('projects')->getAction($this->case['name'])->before($fail)->after($fail)->authorize($fail);
     expect(fn () => $rename->run(42, ['name' => 'Guest']))->toThrow(AuthenticationException::class);
     $this->actingAs($this->editor);

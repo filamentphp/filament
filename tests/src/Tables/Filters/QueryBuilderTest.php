@@ -1,5 +1,6 @@
 <?php
 
+use Carbon\Carbon;
 use Filament\Actions\Testing\TestAction;
 use Filament\Forms\Components\DateTimePicker;
 use Filament\Forms\Components\Select;
@@ -1731,6 +1732,39 @@ describe('complex rules', function () use ($applyQueryBuilderFilter): void {
             ]))
             ->assertCanSeeTableRecords($matchingPosts)
             ->assertCanNotSeeTableRecords($nonMatchingPosts);
+    });
+
+    it('removes a rule without applying or discarding pending changes to another rule', function () use ($applyQueryBuilderFilter): void {
+        $publishedPost = Post::factory()->create(['is_published' => true, 'rating' => 6]);
+        $draftPost = Post::factory()->create(['is_published' => false, 'rating' => 9]);
+        $lowRatedPost = Post::factory()->create(['is_published' => true, 'rating' => 2]);
+
+        livewire(PostsQueryBuilderTable::class)
+            ->tap($applyQueryBuilderFilter([
+                'published-rule' => [
+                    'type' => 'is_published',
+                    'data' => [
+                        'operator' => 'isTrue',
+                        'settings' => [],
+                    ],
+                ],
+                'rating-rule' => [
+                    'type' => 'rating',
+                    'data' => [
+                        'operator' => 'isMin',
+                        'settings' => ['number' => 5],
+                    ],
+                ],
+            ]))
+            ->set('tableDeferredFilters.query_builder.rules.rating-rule.data.settings.number', 8)
+            ->assertCanSeeTableRecords([$publishedPost])
+            ->assertCanNotSeeTableRecords([$draftPost, $lowRatedPost])
+            ->removeTableFilter('query_builder', 'published-rule')
+            ->assertCanSeeTableRecords([$publishedPost, $draftPost])
+            ->assertCanNotSeeTableRecords([$lowRatedPost])
+            ->call('applyTableFilters')
+            ->assertCanSeeTableRecords([$draftPost])
+            ->assertCanNotSeeTableRecords([$publishedPost, $lowRatedPost]);
     });
 
     it('can filter records using OR block rules', function () use ($applyQueryBuilderFilter): void {
@@ -4639,6 +4673,38 @@ describe('absolute and relative date filtering', function () use ($applyQueryBui
             ->assertCanSeeTableRecords($matchingPosts)
             ->assertCanNotSeeTableRecords($oldPosts->merge($futurePosts));
     });
+
+    it('does not skip a shorter month when resolving relative dates', function (string $today, string $operator, array $settings, string $matchingDate, string $otherDate) use ($applyQueryBuilderFilter): void {
+        $this->travelTo(Carbon::parse("{$today} 12:00:00"));
+
+        $matchingPost = Post::factory()->create(['created_at' => "{$matchingDate} 12:00:00"]);
+        $otherPost = Post::factory()->create(['created_at' => "{$otherDate} 12:00:00"]);
+
+        livewire(PostsQueryBuilderTable::class)
+            ->assertCanSeeTableRecords([$matchingPost, $otherPost])
+            ->tap($applyQueryBuilderFilter([
+                [
+                    'type' => 'created_at',
+                    'data' => [
+                        'operator' => $operator,
+                        'settings' => [
+                            'mode' => 'relative',
+                            ...$settings,
+                        ],
+                    ],
+                ],
+            ]))
+            ->assertCanSeeTableRecords([$matchingPost])
+            ->assertCanNotSeeTableRecords([$otherPost]);
+    })->with([
+        'past month' => ['2026-03-31', 'isAfter', ['preset' => 'past_month'], '2026-02-28', '2026-02-27'],
+        'past quarter' => ['2026-05-31', 'isAfter', ['preset' => 'past_quarter'], '2026-02-28', '2026-02-27'],
+        'past 6 months' => ['2026-08-31', 'isAfter', ['preset' => 'past_6_months'], '2026-02-28', '2026-02-27'],
+        'past year' => ['2028-02-29', 'isAfter', ['preset' => 'past_year'], '2027-02-28', '2027-02-27'],
+        'next month' => ['2026-01-31', 'isBefore', ['preset' => 'next_month'], '2026-02-28', '2026-03-01'],
+        'custom past months' => ['2026-04-30', 'isAfter', ['preset' => 'custom', 'relative_value' => 2, 'relative_unit' => 'month', 'tense' => 'past'], '2026-02-28', '2026-02-27'],
+        'custom future quarter' => ['2026-11-30', 'isBefore', ['preset' => 'custom', 'relative_value' => 1, 'relative_unit' => 'quarter', 'tense' => 'future'], '2027-02-28', '2027-03-01'],
+    ]);
 
     it('can filter records using `relative` date constraint with relationship', function () use ($applyQueryBuilderFilter): void {
         $recentAuthor = User::factory()->create(['email_verified_at' => now()->subDays(5)]);

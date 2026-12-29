@@ -5,19 +5,21 @@ namespace Filament\Resources\Filters;
 use BackedEnum;
 use Closure;
 use Filament\Contracts\HasAttribute;
-use Filament\Contracts\HasLabel;
+use Filament\EnumPresentation;
 use Filament\Forms\SelectOption;
 use Filament\Resources\Concerns\EvaluatesResourceCallbacks;
 use Illuminate\Contracts\Support\Arrayable;
+use Illuminate\Database\Eloquent\Model;
 use LogicException;
+use ReflectionMethod;
 use UnitEnum;
 
 class SelectFilter extends TextFilter
 {
     use EvaluatesResourceCallbacks;
 
-    /** @var array<int | string, string> | Closure */
-    protected array | Closure $options = [];
+    /** @var array<array-key, string | UnitEnum | SelectOption> | class-string<UnitEnum> | Closure | null */
+    protected array | string | Closure | null $options = null;
 
     public static function fromAttribute(HasAttribute $case): static
     {
@@ -26,7 +28,7 @@ class SelectFilter extends TextFilter
 
         // An options callback or expression takes form context, which filtering a list doesn't have.
         if (is_array($options)) {
-            $labels = [];
+            $choices = [];
 
             foreach ($options as $value => $option) {
                 if ($option instanceof SelectOption) {
@@ -39,19 +41,40 @@ class SelectFilter extends TextFilter
                     }
 
                     if (! $option->isDisabled()) {
-                        $labels[$key] = $option->getLabel();
+                        $choices[$key] = $option;
                     }
+                } elseif ($option instanceof UnitEnum) {
+                    $choices[$option instanceof BackedEnum ? $option->value : $option->name] = $option;
                 } elseif (is_string($option)) {
-                    $labels[$value] = $option;
+                    $choices[$value] = $option;
                 } else {
                     return $filter;
                 }
             }
 
-            return $filter->options($labels);
+            $filter->options = $choices;
+
+            return $filter;
         }
 
         return is_string($options) ? $filter->options($options) : $filter;
+    }
+
+    /** @internal */
+    public function forSelection(?Model $model, bool $resolveOptions): static
+    {
+        if ($resolveOptions && $this->options instanceof Closure) {
+            $filter = clone $this;
+            $filter->options = $this->resolveOptions();
+
+            return $filter;
+        }
+
+        if ($model !== null && $this->options === null && is_string($options = $this->attributeCase?->getAttribute()->getOptions($model))) {
+            return (clone $this)->options($options);
+        }
+
+        return $this;
     }
 
     /** @param array<int | string, string> | Arrayable<array-key, string> | class-string<UnitEnum> | Closure | null $options */
@@ -65,7 +88,40 @@ class SelectFilter extends TextFilter
     /** @return array<int | string, string> */
     public function getOptions(): array
     {
-        return $this->options instanceof Closure ? $this->normalizeOptions($this->evaluate($this->options)) : $this->options;
+        $options = $this->resolveOptions();
+
+        $labels = [];
+
+        foreach (is_string($options) ? $options::cases() : $options as $value => $option) {
+            if ($option instanceof UnitEnum) {
+                $labels[$option instanceof BackedEnum ? $option->value : $option->name] = EnumPresentation::label($option);
+            } else {
+                $labels[$value] = $option instanceof SelectOption ? $option->getLabel() : $option;
+            }
+        }
+
+        return $labels;
+    }
+
+    /**
+     * @internal
+     *
+     * @return array<array-key, string | UnitEnum | SelectOption> | class-string<UnitEnum>
+     */
+    public function getFormOptions(): array | string
+    {
+        // A custom getter may restrict which options the user can see.
+        if (new ReflectionMethod($this, 'getOptions')->getDeclaringClass()->name !== self::class) {
+            return $this->getOptions();
+        }
+
+        return $this->resolveOptions();
+    }
+
+    /** @return array<array-key, string | UnitEnum | SelectOption> | class-string<UnitEnum> */
+    private function resolveOptions(): array | string
+    {
+        return $this->options instanceof Closure ? $this->normalizeOptions($this->evaluate($this->options)) : ($this->options ?? []);
     }
 
     /**
@@ -83,7 +139,7 @@ class SelectFilter extends TextFilter
 
         // A route can inherit a loader but still have its own comparison.
         $options = null;
-        $load = function () use ($loader, &$options): array {
+        $load = function () use ($loader, &$options): array | string {
             return $options ??= $this->normalizeOptions($this->evaluate($loader));
         };
         $source = clone $this;
@@ -93,21 +149,15 @@ class SelectFilter extends TextFilter
         return [$source, $filter];
     }
 
-    /** @return array<int | string, string> */
-    private function normalizeOptions(mixed $options): array
+    /** @return array<int | string, string> | class-string<UnitEnum> */
+    private function normalizeOptions(mixed $options): array | string
     {
         if ($options === null) {
             return [];
         }
 
         if (is_string($options) && enum_exists($options)) {
-            $labels = [];
-
-            foreach ($options::cases() as $case) {
-                $labels[$case instanceof BackedEnum ? $case->value : $case->name] = ($case instanceof HasLabel ? $case->getLabel() : null) ?? $case->name;
-            }
-
-            return $labels;
+            return $options;
         }
 
         if ($options instanceof Arrayable) {

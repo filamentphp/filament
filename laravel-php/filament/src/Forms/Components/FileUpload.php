@@ -6,6 +6,7 @@ use Closure;
 use Filament\Context;
 use Filament\Expression;
 use Filament\Forms\Rules\FileUploadValue;
+use Filament\Localization;
 use Filament\Upload;
 use Illuminate\Http\File;
 use Illuminate\Support\Facades\Validator;
@@ -821,9 +822,11 @@ class FileUpload extends Field
             'downloadable' => $this->evaluateBoolean($this->isDownloadable, $context, 'downloadable'),
             'panelLayout' => $this->getPanelLayout($context),
             'avatar' => $this->isAvatar(),
-            'placeholder' => $this->evaluateText($this->placeholder, $context, 'placeholder') ?? ($this->isMultiple($context) ? 'Choose files' : 'Choose file'),
-            'uploadingMessage' => $this->evaluateText($this->uploadingMessage, $context, 'uploadingMessage') ?? 'Uploading file...',
-            'uploadFailedMessage' => $this->evaluateText($this->uploadFailedMessage, $context, 'uploadFailedMessage') ?? 'Upload failed.',
+            'placeholder' => $this->evaluateText($this->placeholder, $context, 'placeholder') ?? ($this->isMultiple($context)
+                ? Localization::get('filament-forms::components.file_upload.multiple_placeholder')
+                : Localization::get('filament-forms::components.file_upload.placeholder')),
+            'uploadingMessage' => $this->evaluateText($this->uploadingMessage, $context, 'uploadingMessage') ?? Localization::get('filament-forms::components.file_upload.uploading_message'),
+            'uploadFailedMessage' => $this->evaluateText($this->uploadFailedMessage, $context, 'uploadFailedMessage') ?? Localization::get('filament-forms::components.file_upload.upload_failed_message'),
             'image' => $image === [] ? null : $image,
         ];
     }

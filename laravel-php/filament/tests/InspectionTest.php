@@ -3,7 +3,9 @@
 namespace Filament\Tests\Inspection;
 
 use Filament\Actions\Action;
+use Filament\Actions\ActionGroup;
 use Filament\Actions\Approval;
+use Filament\Actions\BulkAction;
 use Filament\Actions\DeleteAction;
 use Filament\Attribute as FilamentAttribute;
 use Filament\Contracts\HasAttribute;
@@ -18,6 +20,8 @@ use Filament\Realtime;
 use Filament\Resources\Api;
 use Filament\Resources\Attribute;
 use Filament\Resources\DataSource;
+use Filament\Resources\Pages\ListRecords;
+use Filament\Resources\Pages\ListTab;
 use Filament\Resources\RecordList;
 use Filament\Resources\Resource;
 use Filament\Schema;
@@ -80,6 +84,10 @@ function registerStaff(int $rateLimit = 5, bool $renameApi = true): Panel
         ])
         ->table(Table::make()->columns([TextColumn::make('name')]))
         ->lists(['active' => RecordList::make()->only(['name'])])
+        ->pages(['index' => ListRecords::route('/')->tabs([
+            'all' => ListTab::make(),
+            'active' => ListTab::make()->list('active')->badge(),
+        ])])
         ->readIdentifierUsing(static fn (Project $record): string => (string) $record->getAttribute('name'))
         ->authorizeDeleteUsing(static fn (): bool => true)
         ->api(static fn (Api $api) => $api->lists(['active']))
@@ -137,7 +145,10 @@ function matches(mixed $expected, mixed $actual): bool
     return $expected === $actual;
 }
 
-/** @param array<string, mixed> $expected */
+/**
+ * @param  array<string, mixed>  $expected
+ * @param  array<string, mixed>  $facts
+ */
 function assertFacts(array $expected, array $facts): void
 {
     foreach ($expected as $path => $value) {
@@ -150,6 +161,24 @@ beforeEach(function (): void {
     DB::table('projects')->insert(['id' => 1, 'name' => 'Elm', 'budget' => 10]);
     FilamentHistory::observe(Project::class, Tracking::make()->fields(['name'])->withoutValues(['budget']));
     app(Realtime::class)->observe(Project::class);
+});
+
+it('resolves page restrictions independently of menu visibility when listing placements', function (): void {
+    $projects = Resource::make(Project::class)->table(Table::make()->columns([TextColumn::make('name')]));
+    $panel = Panel::make('staff')->resources([$projects])->pages([
+        Page::make('reports')->registerNavigation(false)->content([$projects->getTable()]),
+        Page::make('private')->authorizeAccess(static fn (GenericUser $user): Response => $user->manager ? Response::allow() : Response::deny())->content([$projects->getTable()]),
+    ]);
+    $panel->register();
+
+    assertFacts([
+        'interfaces.ui.pageAccess.private.state' => 'dynamic',
+        'resources.projects.reads.list.ui.pages' => ['reports', 'private'],
+    ], $panel->inspect()->toArray());
+    assertFacts([
+        'interfaces.ui.pageAccess.private.resolved' => false,
+        'resources.projects.reads.list.ui.pages' => ['reports'],
+    ], $panel->inspect()->as(new GenericUser(['id' => 2, 'manager' => false]))->toArray());
 });
 
 it('omits the API interface when no routes are exposed', function (): void {
@@ -171,6 +200,31 @@ it('shows which interfaces expose each read and action without reading or writin
     assertFacts(fixture()['facts'], $facts);
     expect(DB::getQueryLog())->toBe([])
         ->and(DB::table('projects')->count())->toBe(1);
+});
+
+it('inspects grouped bulk placements separately from the registered handler', function (): void {
+    $projects = Resource::make(Project::class)
+        ->readIdentifierUsing(static fn (Project $record): string => (string) $record->getAttribute('name'))
+        ->table(Table::make()->columns([TextColumn::make('name')])
+            ->emptyState(ActionGroup::make('other')->actions([BulkAction::make('archive')]))
+            ->toolbarActions(ActionGroup::make('bulk')->actions([
+                BulkAction::make('archive')->key('quickArchive')->requiresConfirmation(),
+                BulkAction::make('rename'),
+            ])))
+        ->actions([
+            Action::make('archive')->requiresReadIdentifier()->action(ArchiveProject::class),
+            Action::make('rename')->requiresConfirmation()->action(RenameProject::class),
+        ]);
+    $panel = Panel::make('staff')->resources([$projects])->pages([
+        Page::make('overview')->content([$projects->getTable(), $projects->getAction('rename')]),
+    ]);
+    $panel->register();
+    $actions = $panel->inspect()->toArray()['resources']['projects']['actions'];
+
+    expect($actions['archive']['ui']['pages'])->toBe(['overview'])
+        ->and($actions['archive']['ui']['confirmation'])->toBe(Inspection::fixed('dialog'))
+        ->and($actions['archive']['ui']['readIdentifier'])->toBe(Inspection::fixed('required'))
+        ->and($actions['rename']['ui']['confirmation']['state'])->toBe('unknown');
 });
 
 it('resolves dynamic settings for a caller and form state', function (): void {

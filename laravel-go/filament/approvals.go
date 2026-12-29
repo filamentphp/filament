@@ -18,6 +18,7 @@ import (
 
 	"github.com/filamentphp/filament-laravel-go/internal/history"
 	"github.com/filamentphp/filament-laravel-go/internal/keys"
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"go.laravel.com/auth"
 	"go.laravel.com/db"
 	"go.laravel.com/str"
@@ -30,6 +31,7 @@ const approvalsPageSize = 20
 // decide them and requesters run them.
 type Approvals[T any] struct {
 	resource *Resource[T]
+	recovery *recovery
 }
 
 // ApprovalsForRecord lists the requests of the resource's approval-required
@@ -78,9 +80,29 @@ func (a *Approvals[T]) Page(ctx *Context, cursor, focus *string) (*TimelinePage,
 	if err != nil || record == nil {
 		return nil, err
 	}
+	page, err := a.page(ctx, record, key, target, cursor, focus)
+	if err != nil {
+		return nil, err
+	}
+	panel, tenant, err := recordScope(ctx)
+	if err != nil {
+		return nil, err
+	}
+	scope, err := json.Marshal([]string{panel, tenant, a.resource.resourceSlug(), key, auth.ID(ctx)})
+	if err != nil {
+		return nil, err
+	}
+	digest := sha256.Sum256(scope)
+	page.Props = map[string]any{"scope": hex.EncodeToString(digest[:])}
+
+	return page, nil
+}
+
+func (a *Approvals[T]) page(ctx *Context, record *T, key, target string, cursor, focus *string) (*TimelinePage, error) {
 	var before *approvalCursor
 	if cursor != nil {
-		if before, err = decodeApprovalCursor(*cursor); err != nil {
+		var err error
+		if before, err = decodeApprovalCursor(ctx, *cursor); err != nil {
 			return nil, err
 		}
 	}
@@ -135,16 +157,6 @@ func (a *Approvals[T]) Page(ctx *Context, cursor, focus *string) (*TimelinePage,
 			before = &approvalCursor{RequestedAt: end.RequestedAt, ID: end.ID}
 		}
 	}
-	panel, tenant, err := recordScope(ctx)
-	if err != nil {
-		return nil, err
-	}
-	scope, err := json.Marshal([]string{panel, tenant, a.resource.resourceSlug(), key, auth.ID(ctx)})
-	if err != nil {
-		return nil, err
-	}
-	digest := sha256.Sum256(scope)
-	page.Props = map[string]any{"scope": hex.EncodeToString(digest[:])}
 
 	return page, nil
 }
@@ -169,30 +181,45 @@ func (a *Approvals[T]) rounds(ctx *Context, actions []approvalAction, target str
 	return rows[:min(len(rows), approvalsPageSize+1)], nil
 }
 
-func (a *Approvals[T]) entry(ctx *Context, record *T, key string, row approvalTimelineRow) (*TimelineEntry, error) {
-	approval, round := row.action.approval, row.round
+type approvalAccess struct {
+	ownRequest, canDecide bool
+}
+
+// The timeline has already found the record and checked that the viewer may see it.
+func (b *boundApproval) access(ctx context.Context, round approvalRound, snapshot approvalSnapshot, records []approvalRecord) (*approvalAccess, error) {
 	requester, err := isRequester(ctx, round)
 	if err != nil {
 		return nil, err
 	}
+	if requester && round.Origin == approvalOrigin(ctx) {
+		return &approvalAccess{ownRequest: true}, nil
+	}
+	canDecide, err := approvalAllows(func() error { return b.authorizeReview(ctx, snapshot, records) })
+	if err != nil {
+		return nil, err
+	}
+	if !canDecide {
+		if visible, err := approvalAllows(func() error { return b.authorizeView(ctx, snapshot, records) }); err != nil || !visible {
+			return nil, err
+		}
+	}
+
+	return &approvalAccess{canDecide: canDecide && !requester}, nil
+}
+
+func (a *Approvals[T]) entry(ctx *Context, record *T, key string, row approvalTimelineRow) (*TimelineEntry, error) {
+	approval, round := row.action.approval, row.round
 	snapshot, err := decodeApprovalSnapshot(round)
 	if err != nil {
 		return nil, err
 	}
-	// The timeline has already found the record and checked that the viewer may see it.
+	if a.recovery != nil && !a.recovery.retains(snapshot) {
+		return nil, nil
+	}
 	records := []approvalRecord{{key: key, record: record}}
-	ownRequest := requester && round.Origin == approvalOrigin(ctx)
-	canDecide := false
-	if !ownRequest {
-		canDecide, err = approvalAllows(func() error { return approval.authorizeReview(ctx, snapshot, records) })
-		if err != nil {
-			return nil, err
-		}
-		if !canDecide {
-			if visible, err := approvalAllows(func() error { return approval.authorizeView(ctx, snapshot, records) }); err != nil || !visible {
-				return nil, err
-			}
-		}
+	access, err := approval.access(ctx, round, snapshot, records)
+	if err != nil || access == nil {
+		return nil, err
 	}
 	var reviewable map[string]any
 	if !approval.definition.appliedByReviewer {
@@ -220,8 +247,15 @@ func (a *Approvals[T]) entry(ctx *Context, record *T, key string, row approvalTi
 	status := cmp.Or(round.Decision, new("pending"))
 	superseded := round.SupersededAt != nil
 	canRun := false
-	if !approval.definition.appliedByReviewer && *status == "approved" && !superseded && round.Outcome == nil && ownRequest {
+	if !approval.definition.appliedByReviewer && *status == "approved" && !superseded && round.Outcome == nil && access.ownRequest {
 		if canRun, err = approvalAllows(func() error {
+			if a.recovery != nil {
+				if !a.recovery.writable {
+					return auth.Allow(false)
+				}
+
+				return a.recovery.authorizeRequest(ctx, snapshot.Input)
+			}
 			if err := row.action.template.reviewGuard(here); err != nil {
 				return err
 			}
@@ -236,7 +270,7 @@ func (a *Approvals[T]) entry(ctx *Context, record *T, key string, row approvalTi
 		decidedAt = new(approvalTimestamp(*round.DecidedAt))
 	}
 
-	canDecide = canDecide && !requester && *status == "pending" && !superseded
+	canDecide := access.canDecide && *status == "pending" && !superseded
 	entry := &TimelineEntry{ID: round.ID, OccurredAt: approvalTimestamp(round.RequestedAt), Data: map[string]any{
 		"action":      label,
 		"requester":   participantName(ctx, &round.Requester),
@@ -250,6 +284,9 @@ func (a *Approvals[T]) entry(ctx *Context, record *T, key string, row approvalTi
 		"canDecide":   canDecide,
 		"canRun":      canRun,
 	}}
+	if a.recovery != nil {
+		entry.Data["recoveryOf"] = snapshot.RecoveryOf
+	}
 	if canRun {
 		entry.Data["confirmation"], err = row.action.template.approvalConfirmation(here, label)
 	}
@@ -265,9 +302,9 @@ func (a *Approvals[T]) entry(ctx *Context, record *T, key string, row approvalTi
 func (a *Action) approvalConfirmation(ctx *Context, label any) (map[string]any, error) {
 	modal := a.modalWithHeading(fixed(label))
 	if modal.defaultSubmitActionLabel != "" {
-		label = modal.defaultSubmitActionLabel
+		label = localization.Get(ctx, modal.defaultSubmitActionLabel)
 	}
-	settings := modal.textSettings(fixed(label), "Cancel", fixed(confirmationDescription))
+	settings := modal.textSettings(fixed(label), "filament-actions::modal.actions.cancel.label", NewProp[string](translated("filament-actions::modal.confirmation")))
 	if a.color != nil {
 		color, err := ColorProp(ctx, *a.color, "action")
 		if err != nil {
@@ -286,40 +323,46 @@ type approvalDecisionArguments struct {
 	Explanation any    `json:"explanation,omitempty"`
 }
 
-func approvalExplanation(value any) (*string, error) {
+func approvalExplanation(ctx context.Context, value any) (*string, error) {
 	if value == nil {
 		return nil, nil
 	}
 	text, ok := value.(string)
 	if !ok {
-		return nil, web.Errorf(http.StatusUnprocessableEntity, "Invalid explanation.")
+		return nil, web.Errorf(http.StatusUnprocessableEntity, "%s", localization.Get(ctx, "filament-actions::approval.validation.invalid_explanation"))
 	}
 	text = strings.TrimSpace(text)
 	if text == "" {
 		return nil, nil
 	}
 	if utf8.RuneCountInString(text) > 2000 {
-		return nil, web.Errorf(http.StatusUnprocessableEntity, "The explanation may not exceed 2000 characters.")
+		return nil, web.Errorf(http.StatusUnprocessableEntity, "%s", localization.Get(ctx, "filament-actions::approval.validation.explanation_max"))
 	}
 
 	return &text, nil
 }
 
 func (a *Approvals[T]) decide(ctx *Context, arguments approvalDecisionArguments) (any, error) {
-	if !slices.Contains([]string{"approve", "reject", "requestChanges"}, arguments.Decision) {
-		return nil, web.Errorf(http.StatusUnprocessableEntity, "Invalid decision.")
+	decision, explanation, err := arguments.resolve(ctx)
+	if err != nil {
+		return nil, err
 	}
 	_, request, _, err := a.find(ctx, arguments.ID)
 	if err != nil {
 		return nil, err
 	}
-	explanation, err := approvalExplanation(arguments.Explanation)
-	if err != nil {
-		return nil, err
-	}
-	decision := map[string]string{"approve": "approved", "reject": "rejected", "requestChanges": "changesRequested"}[arguments.Decision]
 
 	return nil, request.decide(ctx, decision, explanation)
+}
+
+func (a approvalDecisionArguments) resolve(ctx context.Context) (string, *string, error) {
+	decision := map[string]string{"approve": "approved", "reject": "rejected", "requestChanges": "changesRequested"}[a.Decision]
+	if decision == "" {
+		return "", nil, web.Errorf(http.StatusUnprocessableEntity, "%s", localization.Get(ctx, "filament-actions::approval.validation.invalid_decision"))
+	}
+	explanation, err := approvalExplanation(ctx, a.Explanation)
+
+	return decision, explanation, err
 }
 
 func (a *Approvals[T]) run(ctx *Context, arguments struct {
@@ -331,14 +374,14 @@ func (a *Approvals[T]) run(ctx *Context, arguments struct {
 		return nil, err
 	}
 	if action.run == nil || action.approval.definition.appliedByReviewer {
-		return nil, web.Errorf(http.StatusNotFound, "Not found")
+		return nil, web.Errorf(http.StatusNotFound, "%s", localization.Get(ctx, "filament::errors.not_found"))
 	}
 	if err := action.template.reviewGuard(recordContext(ctx, target.record.(*T))); err != nil {
 		return nil, err
 	}
 	if err := action.run(ctx, target.key, request); errors.Is(err, ErrActionFailed) {
 		// The decision stays approved. The timeline shows the failed outcome.
-		message := "The action did not complete."
+		message := localization.Get(ctx, "filament-actions::action.errors.failure")
 		if failure, ok := errors.AsType[resourceActionFailure](err); ok && failure.Error() != "" {
 			message = failure.Error()
 		}
@@ -391,7 +434,7 @@ func sendApprovedRunNotification(ctx *Context, template *Action) error {
 
 func (a *Approvals[T]) find(ctx *Context, id string) (approvalAction, *ApprovalRequest, approvalRecord, error) {
 	if !approvalIDPattern.MatchString(id) {
-		return approvalAction{}, nil, approvalRecord{}, web.Errorf(http.StatusUnprocessableEntity, "Invalid approval ID.")
+		return approvalAction{}, nil, approvalRecord{}, web.Errorf(http.StatusUnprocessableEntity, "%s", localization.Get(ctx, "filament-actions::approval.validation.invalid_id"))
 	}
 	record, key, target, err := a.subject(ctx)
 	if err != nil {
@@ -406,7 +449,7 @@ func (a *Approvals[T]) find(ctx *Context, id string) (approvalAction, *ApprovalR
 		}
 	}
 
-	return approvalAction{}, nil, approvalRecord{}, web.Errorf(http.StatusNotFound, "Not found")
+	return approvalAction{}, nil, approvalRecord{}, web.Errorf(http.StatusNotFound, "%s", localization.Get(ctx, "filament::errors.not_found"))
 }
 
 // subject returns the timeline's record, its key and the shared identity its
@@ -445,6 +488,9 @@ func (a *Approvals[T]) subject(ctx *Context) (*T, string, string, error) {
 
 // actions returns the resource's approval-required record actions.
 func (a *Approvals[T]) actions() []approvalAction {
+	if a.recovery != nil {
+		return []approvalAction{{template: a.recovery.action.template, approval: a.recovery.approval}}
+	}
 	var actions []approvalAction
 	for _, name := range slices.Sorted(maps.Keys(a.resource.actionRegistry)) {
 		registered := a.resource.actionRegistry[name]
@@ -469,8 +515,8 @@ func approvalAllows(check func() error) (bool, error) {
 	return err == nil, err
 }
 
-func decodeApprovalCursor(cursor string) (*approvalCursor, error) {
-	invalid := web.Errorf(http.StatusUnprocessableEntity, "Invalid cursor.")
+func decodeApprovalCursor(ctx context.Context, cursor string) (*approvalCursor, error) {
+	invalid := web.Errorf(http.StatusUnprocessableEntity, "%s", localization.Get(ctx, "filament-panels::resources/validation.invalid_cursor"))
 	raw, err := base64.StdEncoding.DecodeString(cursor)
 	if err != nil {
 		return nil, invalid

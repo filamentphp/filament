@@ -16,6 +16,7 @@ use Filament\Schemas\Columns;
 use Illuminate\Contracts\Support\Arrayable;
 use Illuminate\Contracts\Support\Htmlable;
 use LogicException;
+use ReflectionMethod;
 use stdClass;
 use UnitEnum;
 
@@ -28,6 +29,8 @@ class Radio extends Field
     }
 
     protected const bool CAN_CONTAIN_CHILDREN = false;
+
+    private const string BOOLEAN_LABELS = 'filament-forms::components.radio.boolean';
 
     protected bool $isBoolean = false;
 
@@ -77,7 +80,7 @@ class Radio extends Field
     {
         $this->isBoolean = true;
 
-        return $this->setOptions([1 => $trueLabel ?? 'Yes', 0 => $falseLabel ?? 'No']);
+        return $this->setOptions(array_filter([1 => $trueLabel, 0 => $falseLabel], is_string(...)));
     }
 
     /** @return list<SelectOptionData> */
@@ -147,6 +150,12 @@ class Radio extends Field
     /** @return array<array-key, string | array{html: string, plain: string}> */
     public function getDescriptions(Context $context): array
     {
+        return $this->getConfiguredDescriptions($context) ?: array_column($this->normalizeOptions($this->evaluateOptions($context)), 'description', 'value');
+    }
+
+    /** @return array<array-key, string | array{html: string, plain: string}> */
+    private function getConfiguredDescriptions(Context $context): array
+    {
         $descriptions = $this->descriptions;
 
         if ($descriptions instanceof Expression) {
@@ -175,7 +184,7 @@ class Radio extends Field
             $result[$value] = $this->normalizeOptionText($description);
         }
 
-        if ($result === [] && $context !== null && ($enum = $this->getEnum($context)) !== null && is_a($enum, HasDescription::class, allow_string: true)) {
+        if ($result === [] && $context !== null && $this->enum !== null && ($enum = $this->getEnum($context)) !== null && is_a($enum, HasDescription::class, allow_string: true)) {
             foreach ($enum::cases() as $case) {
                 if (filled($description = $case->getDescription())) {
                     $result[static::getEnumCaseValue($case)] = $this->normalizeOptionText($description);
@@ -310,7 +319,10 @@ class Radio extends Field
         return [
             ...parent::getProps($context),
             'options' => $this->getOptions($context),
-            'descriptions' => (object) $this->getDescriptions($context),
+            // Inferred descriptions travel with their options, so a browser expression can replace both together.
+            'descriptions' => (object) (new ReflectionMethod($this, 'getDescriptions')->getDeclaringClass()->name === self::class
+                ? $this->getConfiguredDescriptions($context)
+                : $this->getDescriptions($context)),
             'inline' => $this->isInline($context),
             'cards' => $this->hasCards($context),
             ...(($columns = $this->getColumns()) === [] ? [] : ['columns' => $columns]),

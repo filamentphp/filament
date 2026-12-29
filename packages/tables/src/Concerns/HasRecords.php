@@ -91,6 +91,12 @@ trait HasRecords
     {
         $query = $this->getTable()->getQuery();
 
+        if ($this->getTable()->hasPivotRecordKeys()) {
+            // Without an explicit selection, the pivot table's `id` would replace the key of the related record.
+            $this->getTable()->selectPivotDataInQuery($query);
+            $query->addSelect("{$this->getQualifiedTablePivotKeyName()} as filament_pivot_key");
+        }
+
         $this->applyFiltersToTableQuery($query);
         $this->applySearchToTableQuery($query);
 
@@ -99,6 +105,10 @@ trait HasRecords
         }
 
         $this->applySortingToTableQuery($query);
+
+        if ($this->getTable()->hasPivotRecordKeys() && $this->getTable()->hasDefaultKeySort()) {
+            $this->applyPivotRecordKeySortToTableQuery($query);
+        }
 
         return $query;
     }
@@ -344,22 +354,32 @@ trait HasRecords
         return $relationship->qualifyPivotColumn(app($relationship->getPivotClass())->getKeyName());
     }
 
+    protected function applyPivotRecordKeySortToTableQuery(Builder $query): Builder
+    {
+        $qualifiedKeyName = $this->getQualifiedTablePivotKeyName();
+        $orders = $query->getQuery()->orders ?? [];
+        $orderColumns = array_column($orders, 'column');
+
+        if (
+            in_array($qualifiedKeyName, $orderColumns, true) ||
+            in_array('filament_pivot_key', $orderColumns, true)
+        ) {
+            return $query;
+        }
+
+        // Duplicates share the key of their related record, so only the pivot key keeps them in a consistent order across pages.
+        return $query->orderBy($qualifiedKeyName, Arr::last($orders)['direction'] ?? 'asc');
+    }
+
     protected function applyPivotRecordKeyToTableQuery(Builder $query): Builder
     {
         $qualifiedKeyName = $this->getQualifiedTablePivotKeyName();
         $query->addSelect("{$qualifiedKeyName} as filament_pivot_key");
 
         $isCursorPaginated = $this->getTable()->getPaginationMode() === PaginationMode::Cursor;
-        $orders = $query->getQuery()->orders ?? [];
-        $orderColumns = array_column($orders, 'column');
 
-        // Duplicates share the key of their related record, so only the pivot key keeps them in a consistent order across pages.
-        if (
-            ($isCursorPaginated || $this->getTable()->hasDefaultKeySort()) &&
-            (! in_array($qualifiedKeyName, $orderColumns, true)) &&
-            (! in_array('filament_pivot_key', $orderColumns, true))
-        ) {
-            $query->orderBy($qualifiedKeyName, Arr::last($orders)['direction'] ?? 'asc');
+        if ($isCursorPaginated || $this->getTable()->hasDefaultKeySort()) {
+            $this->applyPivotRecordKeySortToTableQuery($query);
         }
 
         if ($isCursorPaginated) {

@@ -52,10 +52,12 @@ var associationMigration = db.Migration{Name: "2026_12_21_000000_create_choice_t
 	}
 	for _, name := range []string{"choice_users", "choice_tags"} {
 		if err := schema.Create(ctx, name, func(table *schema.Blueprint) {
-			table.ID()
+			id := table.ID()
 			table.String("name")
 			table.Boolean("allowed")
 			if name == "choice_users" {
+				// PostgreSQL doesn't advance the sequence for the fixture's explicit IDs 1–3.
+				id.StartingValue(4)
 				table.String("email")
 			} else {
 				table.Boolean("active")
@@ -164,23 +166,19 @@ func TestRelationshipSelectCreatesFillsAndEditsOnlyEligibleOptionsWithoutSavingT
 			return action.AuthorizeUsing(func(*filament.Context) error { return auth.Allow(value != "1") }), nil
 		})
 	client := newPage(t, forms.NewForm("form").Persistence(choicePolicy()).Schema([]filament.Component{author}))
-	for _, user := range cases.Users {
-		if err := model.Create(client.Context(), &choiceUser{Name: user["name"].(string)}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	client.PostJSON(methodsURL, optionRequest("author_id", "", cases.OptionForm.Create)).AssertOK().AssertJSONPath("state.author_id", "4")
-	client.PostJSON(methodsURL, optionRequest("author_id", "4", "")).AssertOK().AssertJSONPath("result.schema.0.props.state.name", cases.OptionForm.Create)
-	client.PostJSON(methodsURL, optionRequest("author_id", "4", cases.OptionForm.Edit)).AssertOK()
-	for _, key := range []string{"1", "3", "04", "99"} {
+	cases.seed(t, client)
+	created := createdOptionKey(t, client.PostJSON(methodsURL, optionRequest("author_id", "", cases.OptionForm.Create)), "author_id")
+	client.PostJSON(methodsURL, optionRequest("author_id", created, "")).AssertOK().AssertJSONPath("result.schema.0.props.state.name", cases.OptionForm.Create)
+	client.PostJSON(methodsURL, optionRequest("author_id", created, cases.OptionForm.Edit)).AssertOK()
+	for _, key := range []string{"1", "3", "0" + created, "99"} {
 		client.PostJSON(methodsURL, optionRequest("author_id", key, "")).AssertNotFound()
 		client.PostJSON(methodsURL, optionRequest("author_id", key, "Changed")).AssertNotFound()
 	}
 	for _, name := range []string{"Denied", "Disabled", "Filtered"} {
 		client.PostJSON(methodsURL, optionRequest("author_id", "", name)).AssertForbidden()
-		client.PostJSON(methodsURL, optionRequest("author_id", "4", name)).AssertForbidden()
+		client.PostJSON(methodsURL, optionRequest("author_id", created, name)).AssertForbidden()
 	}
-	client.AssertDatabaseHas("choice_users", db.Values{"id": 4, "name": cases.OptionForm.Edit, "email": ""}).
+	client.AssertDatabaseHas("choice_users", db.Values{"id": created, "name": cases.OptionForm.Edit, "email": ""}).
 		AssertDatabaseHas("choice_users", db.Values{"id": 1, "name": "Ada"}).
 		AssertDatabaseCount("choice_users", 4).AssertDatabaseCount("choice_posts", 0)
 }

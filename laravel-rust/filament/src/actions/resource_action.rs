@@ -1,13 +1,14 @@
-use std::any::{Any, TypeId};
+use std::any::TypeId;
 use std::sync::Arc;
 
 use laravel::OrAbort;
 use laravel::auth::{Access, Authenticatable};
 use laravel::model::Model;
 
-use super::Action;
 use super::approval::ApprovalBinding;
 use super::handle::RecordBinding;
+use super::view_action::ViewForm;
+use super::{Action, HandlerKind, ResourceAbility};
 use crate::context::ActionStop;
 use crate::forms::BoxFuture;
 use crate::props::Prop;
@@ -19,10 +20,15 @@ type Policy<M, A> = for<'a> fn(&'a Resource<M, A>, &'a A, Option<&'a M>) -> BoxF
 
 #[derive(Clone, Debug)]
 pub(super) struct Prebuilt {
+    pub(super) resource: Arc<()>,
     authorized: Prop<Access>,
     subject: Option<Subject>,
+    refresh_subject: bool,
+    pub(super) view: Option<ViewForm>,
+    pub(super) form_subject: Option<Subject>,
     pub(super) modal: Option<Modal>,
     pub(super) heading: Option<Prop<String>>,
+    pub(super) primary_submit_for_gray_trigger: bool,
     pub(super) redirect: Option<Prop<Option<String>>>,
     failure: &'static str,
 }
@@ -30,31 +36,82 @@ pub(super) struct Prebuilt {
 impl Prebuilt {
     // The resource is still being built when a placement goes into one of its pages.
     // Resolve the exact registered instance, not another resource for the same model.
+    pub(super) fn resolver<M: Model, A: Authenticatable>(
+        definition: &Arc<Action>,
+        resource: &Resource<M, A>,
+    ) -> impl Fn(&Context) -> laravel::Result<Arc<Resource<M, A>>> + Clone + use<M, A> {
+        let identity = Arc::clone(&resource.identity);
+        let registered = Arc::clone(definition);
+        move |context: &Context| {
+            let owner = context.resource_by_identity::<M, A>(&identity)?;
+            owner
+                .actions
+                .contains(&registered)
+                .then_some(owner)
+                .or_abort(404)
+        }
+    }
+
+    async fn resolve_subject<M: Model, A: Authenticatable>(
+        owner: &Resource<M, A>,
+        context: &Context,
+        refresh_subject: bool,
+    ) -> laravel::Result<Option<M>> {
+        let key = if refresh_subject && context.subject_type().is_some() {
+            if context.subject_type() != Some(TypeId::of::<M>()) {
+                return Ok(None);
+            }
+            context
+                .subject::<M>()?
+                .map(|model| M::META.key.get(&model).clone())
+        } else {
+            page_key(owner, context)
+        };
+        let Some(key) = key else {
+            return Ok(None);
+        };
+        let Some(user) = context.request().user::<A>().await? else {
+            return Ok(None);
+        };
+        if !owner.can_view_any(&user).await? {
+            return Ok(None);
+        }
+        let fresh = owner.scoped(&user, Some(&key))?.find(key).await?;
+        if context.entry_scope.record_actions
+            && let Some(previous) = context.subject::<M>()?
+            && let Some(record) = &fresh
+            && previous.__connection().name() != record.__connection().name()
+        {
+            return Ok(None);
+        }
+        Ok(fresh)
+    }
+
     pub(super) fn bind<M: Model, A: Authenticatable>(
         definition: &Arc<Action>,
         resource: &Resource<M, A>,
-        method: Method,
+        method: impl Into<Option<Method>>,
         policy: Policy<M, A>,
         failure: &'static str,
     ) -> laravel::Result<(Action, Self)> {
         resource.actions.require(definition)?;
-        let identity = Arc::clone(&resource.identity);
-        let registered = Arc::clone(definition);
-        let resolve = move |context: &Context| {
-            context
-                .panel
-                .resources
-                .iter()
-                .find_map(|entry| {
-                    let owner: Arc<dyn Any + Send + Sync> = entry.definition.clone();
-                    let owner = owner.downcast::<Resource<M, A>>().ok()?;
-                    (Arc::ptr_eq(&owner.identity, &identity) && owner.actions.contains(&registered))
-                        .then_some(owner)
-                })
-                .or_abort(404)
-        };
-        let mut action = definition.bind(method, |_| true);
+        let resolve = Self::resolver(definition, resource);
+        let method = method.into();
         let locked = definition.requires_record_lock;
+        let existing = locked || method.is_none();
+        let refresh_subject = method.is_none()
+            || definition.is_edit()
+            || matches!(
+                definition.handler_kind,
+                Some(
+                    HandlerKind::BuiltIn(_, ResourceAbility::Relationship)
+                        | HandlerKind::Using(ResourceAbility::Relationship)
+                )
+            );
+        let mut action = match method {
+            Some(method) => definition.bind(method, |_| true),
+            None => definition.registered_placement(),
+        };
         // The lock binding runs the approved write, so only a locked action can require approval.
         if let Some(required) = definition.approval::<A, M>()? {
             if !locked {
@@ -65,26 +122,17 @@ impl Prebuilt {
             let binding = ApprovalBinding::new(Arc::clone(definition), resolve.clone(), required);
             action = action.with_approvals(binding);
         }
-        let mut subject = None;
-        if locked {
+        let subject = existing.then(|| {
             let source = resolve.clone();
-            subject = Some(Subject::of::<M>().optional_resolve_using(move |context| {
-                let owner = source(&context);
-                async move {
-                    let owner = owner?;
-                    let Some(key) = page_key(&owner, &context) else {
-                        return Ok(None);
-                    };
-                    let Some(user) = context.request().user::<A>().await? else {
-                        return Ok(None);
-                    };
-                    if !owner.can_view_any(&user).await? {
-                        return Ok(None);
+            Subject::of::<M>()
+                .for_resource(&resource.identity)
+                .optional_resolve_using(move |context| {
+                    let owner = source(&context);
+                    async move {
+                        Self::resolve_subject(owner?.as_ref(), &context, refresh_subject).await
                     }
-                    owner.scoped(&user, Some(&key))?.find(key).await
-                }
-            }));
-        }
+                })
+        });
         let source = resolve.clone();
         let authorized = Prop::from(move |context: Context| {
             let owner = source(&context);
@@ -97,14 +145,15 @@ impl Prebuilt {
                 if !access.allowed() {
                     return Ok(access);
                 }
-                let record = if locked {
+                let record = if existing {
                     if context.subject_type() != Some(TypeId::of::<M>()) {
                         return Ok(Access::deny_with_status(404));
                     }
                     let Some(record) = context.subject::<M>()? else {
                         // Let a repeated submit reach the missing-record outcome, never the handler.
                         return Ok(Access::from(
-                            context.request().method() == "POST"
+                            !refresh_subject
+                                && context.request().method() == "POST"
                                 && page_key(&owner, &context).is_some(),
                         ));
                     };
@@ -122,10 +171,15 @@ impl Prebuilt {
             action.record = Some(binding);
         }
         let defaults = Self {
+            resource: Arc::clone(&resource.identity),
             authorized,
             subject,
+            refresh_subject,
+            view: None,
+            form_subject: None,
             modal: None,
             heading: None,
+            primary_submit_for_gray_trigger: false,
             redirect: None,
             failure,
         };
@@ -152,10 +206,12 @@ impl Prebuilt {
                 }
             }
         })));
-        component
-            .action_node()
-            .default_subject
-            .clone_from(&self.subject);
+        let node = component.action_node();
+        if self.refresh_subject {
+            node.scoped_subject.clone_from(&self.subject);
+        } else {
+            node.default_subject.clone_from(&self.subject);
+        }
         if !component.surfaces.has_modal()
             && confirmation.is_some_and(|required| required.value() != Some(&false))
             && let Some(modal) = &self.modal
@@ -190,7 +246,7 @@ impl Prebuilt {
                         if !error.status().is_client_error() && !error.is::<ActionStop>() =>
                     {
                         laravel::report(error);
-                        Err(ActionStop::Failure(failure.to_owned()).into())
+                        Err(ActionStop::Failure(crate::localization::get(failure)).into())
                     }
                     result => result,
                 }

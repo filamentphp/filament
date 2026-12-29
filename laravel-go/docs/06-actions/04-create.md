@@ -37,7 +37,11 @@ func Projects() (*filament.Resource[models.Project], error) {
 }
 ```
 
-To use different fields for this action, pass a fixed schema to `Schema()` on the action. You may put dynamic fields inside a section. To prefill the form, use `FillForm(map[string]any{"name": "New project"})` on the definition.
+To use different fields for this action, pass a fixed schema to `Schema()` on the action. You may put dynamic fields inside a section.
+
+Use `Steps()` instead of `Schema()` to [split the form into steps](../schemas/wizards#using-a-wizard-to-create-a-record).
+
+Use `FillForm(map[string]any{"name": "New project"})` on the definition to prefill the form before wizard callbacks run. The browser applies [expressions that read the opening form](modals#initializing-from-the-current-owner-draft) only when the modal opens.
 
 Filament checks resource access and the resource's `AuthorizeCreateUsing()` callback when opening the modal and again on submit. Without a callback, signed-in users with resource access can create records.
 
@@ -289,6 +293,8 @@ actions.NewCreateAction().
 
 ## Displaying the form on a page
 
-To display the form directly on a page, add `button.GetForm()` to the page's content after looking up the action.
+Register a [create page](../resources/creating-records) and run the action receipt migration to open the form from the list page instead of in a modal. Configure the page's form, hooks, notification and redirect on the registered create action, not the list header button.
+
+To display the form directly on another page, add `button.GetForm()` to the page's content after looking up the action.
 
 To create a record without a page, call `RunCreate()` on the definition you passed to `Actions()` or on a button returned by `actions.Lookup()`, such as `button.RunCreate(ctx, projects, map[string]any{"name": "Atlas"})`.

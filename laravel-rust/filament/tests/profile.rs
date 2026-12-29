@@ -15,7 +15,7 @@ use filament::forms::{Form, TextInput};
 use filament::persistence::ModelPersistence;
 use filament::schemas::Text;
 use filament::{Context, HasTenants, Panel, Realtime, Subject};
-use laravel::auth::{Authenticatable, RememberToken, VerificationEmail};
+use laravel::auth::{Access, Authenticatable, RememberToken, VerificationEmail};
 use laravel::hash::PasswordHash;
 use laravel::http::{Next, Request, Response, middleware};
 use laravel::model::{Users, create, model, update};
@@ -200,6 +200,97 @@ async fn methods(app: &Application, login: &TestResponse, panel: &str) -> String
 
 fn input(email: &str) -> Value {
     json!({"name":"Jo", "timezone":"Asia/Tokyo", "email":email, "current_password":"old password"})
+}
+
+#[laravel::test]
+async fn profile_page_access_is_rechecked_before_saving_and_showing_the_action() {
+    let app = user::configure([])
+        .with_env("BCRYPT_ROUNDS", "4")
+        .with_migrations(migrations())
+        .with_providers(|providers| {
+            providers.add(
+                Panel::new("account")
+                    .can_access_panel::<User>(true)
+                    .profile((User::name, User::email, User::email_verified_at))
+                    .profile_page(|page| {
+                        page.authorize_access(|context: Context| async move {
+                            let user = context.request().user::<User>().await?.unwrap();
+                            Ok(if user.membership == "blocked" {
+                                Access::deny_as_not_found()
+                            } else {
+                                Access::allow()
+                            })
+                        })
+                    }),
+            );
+        })
+        .create();
+    let mut user = member(&app, "Asha", "asha@example.com").await;
+    app.get("/account/dashboard")
+        .acting_as(&user)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .equals("panel.actions.0.key", "profile");
+    let url = app
+        .get("/account/profile")
+        .acting_as(&user)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .prop("page.methodsUrl")
+        .unwrap()
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    user.membership = "blocked".to_owned();
+    app.get("/account/dashboard")
+        .acting_as(&user)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .missing("panel.actions");
+    app.get("/account/profile")
+        .acting_as(&user)
+        .await
+        .assert_not_found();
+    app.post(url)
+        .acting_as(&user)
+        .header("X-Filament-Form", "form")
+        .json(input(&user.email))
+        .await
+        .assert_not_found();
+    assert_eq!(saved(&app).await.name, "Asha");
+}
+
+#[laravel::test]
+async fn login_page_access_applies_to_get_and_submit_and_can_be_reset() {
+    let app = user::configure([])
+        .with_providers(|providers| {
+            providers.add(
+                Panel::new("staff")
+                    .login::<User>()
+                    .can_access_panel(true)
+                    .login_page(|page| page.authorize_access(Access::deny_with_status(451))),
+            );
+            providers.add(
+                Panel::new("team")
+                    .login::<User>()
+                    .can_access_panel(true)
+                    .login_page(|page| {
+                        page.authorize_access(Access::deny_as_not_found())
+                            .without_authorize_access()
+                    }),
+            );
+        })
+        .create();
+    app.get("/staff/login").await.assert_status(451);
+    app.post("/staff/login")
+        .json(json!({"email":"asha@example.com","password":"password"}))
+        .await
+        .assert_status(451);
+    app.get("/team/login").await.assert_ok();
 }
 
 #[laravel::test]

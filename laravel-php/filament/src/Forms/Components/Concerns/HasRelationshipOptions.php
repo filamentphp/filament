@@ -8,6 +8,7 @@ use Filament\Context;
 use Filament\Expression;
 use Filament\Forms\SelectOption;
 use Filament\Forms\SelectOptionPage;
+use Filament\Localization;
 use Filament\Persistence\Association;
 use Filament\Persistence\ModelPersistence;
 use Illuminate\Auth\Access\Response;
@@ -16,6 +17,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
 use Illuminate\Database\Eloquent\Relations\MorphToMany;
 use Illuminate\Database\Query\Builder as QueryBuilder;
@@ -114,7 +116,10 @@ trait HasRelationshipOptions
 
     public function canUseOption(Context $context, Model $record): bool
     {
-        $decision = $this->evaluate($this->authorizeOptionUsing ?? throw new LogicException('A relationship select requires authorizeOptionUsing().'), $context, ['record' => $record]);
+        $decision = $this->evaluate($this->authorizeOptionUsing ?? throw new LogicException('A relationship select requires authorizeOptionUsing().'), $context, [
+            'ownerRecord' => $context->getSubject(),
+            'record' => $record,
+        ]);
 
         return $decision instanceof Response ? $decision->allowed() : $decision === true;
     }
@@ -165,7 +170,7 @@ trait HasRelationshipOptions
     }
 
     /** @return list<string> | null */
-    public function getSearchColumns(): ?array
+    public function getSearchColumns(?Context $context = null): ?array
     {
         return $this->searchColumns;
     }
@@ -225,16 +230,8 @@ trait HasRelationshipOptions
     /** @return BelongsTo<Model, Model> | BelongsToMany<Model, Model> */
     public function getOptionRelationship(Context $context, Model $parent): BelongsTo | BelongsToMany
     {
-        $name = $this->getRelationshipName($context) ?? $this->getName();
-        $method = method_exists($parent, $name) ? new ReflectionMethod($parent, $name) : null;
-        $type = $method?->getReturnType();
         $expected = $this->isMultiple($context) ? BelongsToMany::class : BelongsTo::class;
-
-        if ($method === null || ! $method->isPublic() || $method->isStatic() || $method->getNumberOfRequiredParameters() !== 0
-            || ! $type instanceof ReflectionNamedType || ! is_a($type->getName(), $expected, true)) {
-            throw new LogicException("The relationship [{$name}] must declare a [{$expected}] return type.");
-        }
-
+        $name = $this->checkedRelationshipName($context, $parent, $expected);
         $relationship = $parent->{$name}();
 
         if (! $relationship instanceof $expected || $relationship instanceof MorphTo || $relationship instanceof MorphToMany) {
@@ -244,11 +241,27 @@ trait HasRelationshipOptions
         return $relationship;
     }
 
+    /** @param class-string $expected */
+    protected function checkedRelationshipName(Context $context, Model $parent, string $expected): string
+    {
+        $name = $this->getRelationshipName($context) ?? $this->getName();
+        $method = method_exists($parent, $name) ? new ReflectionMethod($parent, $name) : null;
+        $type = $method?->getReturnType();
+
+        if ($method === null || ! $method->isPublic() || $method->isStatic() || $method->getNumberOfRequiredParameters() !== 0
+            || ! $type instanceof ReflectionNamedType || ! is_a($type->getName(), $expected, true)) {
+            throw new LogicException("The relationship [{$name}] must declare a [{$expected}] return type.");
+        }
+
+        return $name;
+    }
+
     /**
-     * @param  BelongsTo<Model, Model> | BelongsToMany<Model, Model>  $relationship
+     * @param  BelongsTo<Model, Model> | BelongsToMany<Model, Model> | HasMany<Model, Model>  $relationship
+     * @param  Builder<Model> | null  $exclude
      * @return Builder<Model>
      */
-    protected function getRelationshipOptionsQuery(Context $context, BelongsTo | BelongsToMany $relationship, ?string $search = null, bool $forLookup = false): Builder
+    protected function getRelationshipOptionsQuery(Context $context, BelongsTo | BelongsToMany | HasMany $relationship, ?string $search = null, bool $forLookup = false, ?Builder $exclude = null): Builder
     {
         $parent = $relationship->getParent();
         $related = $relationship->getRelated();
@@ -256,12 +269,24 @@ trait HasRelationshipOptions
         // Remove only the parent constraint added by Eloquent. Nested relationship queries must keep their constraints.
         $base = $scope->getQuery();
         $constraint = array_shift($base->wheres);
-        $column = $relationship instanceof BelongsTo ? $relationship->getQualifiedOwnerKeyName() : $relationship->getQualifiedForeignPivotKeyName();
+        $column = match (true) {
+            $relationship instanceof BelongsTo => $relationship->getQualifiedOwnerKeyName(),
+            $relationship instanceof HasMany => $relationship->getQualifiedForeignKeyName(),
+            default => $relationship->getQualifiedForeignPivotKeyName(),
+        };
 
         if (! is_array($constraint) || ($constraint['column'] ?? null) !== $column || ! in_array($constraint['type'], ['Basic', 'Null'], true)) {
             throw new LogicException('Unable to isolate the relationship constraint.');
         }
         $base->setBindings(array_slice($base->getRawBindings()['where'], $constraint['type'] === 'Null' ? 0 : 1), 'where');
+
+        if ($relationship instanceof HasMany) {
+            $notNull = array_shift($base->wheres);
+
+            if (! is_array($notNull) || ($notNull['column'] ?? null) !== $column || ($notNull['type'] ?? null) !== 'NotNull') {
+                throw new LogicException('Unable to isolate the has-many constraint.');
+            }
+        }
 
         if ($relationship instanceof BelongsToMany) {
             $base->joins = array_slice($base->joins ?? [], 1);
@@ -328,7 +353,7 @@ trait HasRelationshipOptions
             $query->getQuery()->setBindings($union->getRawBindings()['unionOrder'], 'order');
         }
 
-        $key = $related->getQualifiedKeyName();
+        $key = $query->qualifyColumn($related->getKeyName());
 
         if ($this->shouldIgnoreRelationshipRecord && $parent->exists && $parent::class === $related::class) {
             $scope->whereKeyNot($parent->getKey());
@@ -339,22 +364,33 @@ trait HasRelationshipOptions
             $scope->reorder();
             $scope->getQuery()->limit = null;
             $scope->getQuery()->offset = null;
-            $query->withGlobalScope('filament_options', static fn (Builder $query) => $query->whereIn($key, $scope->select($key)));
+            $query->withGlobalScope('filament_options', static fn (Builder $query) => $query->whereIn($key, $scope->select($related->getQualifiedKeyName())));
+        }
+
+        if ($exclude !== null) {
+            $query->withGlobalScope('filament_unlinked', static fn (Builder $query) => $query->whereNotIn($key, $exclude->reorder()->select($related->getQualifiedKeyName())));
         }
 
         $bounded = $query->getQuery()->limit !== null || $query->getQuery()->offset !== null;
+
         if (! $forLookup || $bounded) {
             if ($query->getQuery()->orders === null && ($title = $this->getRelationshipTitleAttribute($context)) !== null) {
                 $query->orderBy($query->qualifyColumn($title));
             }
-            $query->orderBy($relationship instanceof BelongsTo ? $relationship->getQualifiedOwnerKeyName() : $relationship->getQualifiedRelatedKeyName());
+            $query->orderBy(match (true) {
+                $relationship instanceof BelongsTo => $query->qualifyColumn($relationship->getOwnerKeyName()),
+                $relationship instanceof HasMany => $key,
+                default => $query->qualifyColumn($relationship->getRelatedKeyName()),
+            });
         }
 
         // Page, search and look up keys within the same ordered window. MySQL requires a derived table for a limited subquery in `IN`.
         if ($bounded) {
             $window = (clone $query)->toBase();
+
             if ($window->columns === null) {
-                $window->select($key);
+                // PostgreSQL requires the ordered columns in a `DISTINCT` projection.
+                $window->select($window->distinct ? $query->qualifyColumn('*') : $key);
             }
             $query->getQuery()->limit = null;
             $query->getQuery()->offset = null;
@@ -363,6 +399,19 @@ trait HasRelationshipOptions
         }
 
         return $query;
+    }
+
+    /**
+     * @param  BelongsTo<Model, Model> | BelongsToMany<Model, Model> | null  $relationship
+     * @return array{Builder<Model>, string, string, integerKey?: bool}
+     */
+    protected function optionSource(Context $context, ?string $search, bool $forLookup, BelongsTo | BelongsToMany | null $relationship = null): array
+    {
+        $relationship ??= $this->getOptionRelationship($context, $this->optionParent($context));
+        $query = $this->getRelationshipOptionsQuery($context, $relationship, $search, $forLookup);
+        $key = $relationship instanceof BelongsTo ? $relationship->getOwnerKeyName() : $relationship->getRelatedKeyName();
+
+        return [$query, $key, $query->qualifyColumn($key)];
     }
 
     /** Pages count only authorized options, so a later page rechecks the records before it. */
@@ -374,17 +423,13 @@ trait HasRelationshipOptions
             return SelectOptionPage::make([], hasMore: false);
         }
 
-        $relationship = $this->getOptionRelationship($context, $this->optionParent($context));
-        $query = $this->getRelationshipOptionsQuery($context, $relationship, $search);
-        $key = $relationship instanceof BelongsTo ? $relationship->getOwnerKeyName() : $relationship->getRelatedKeyName();
+        [$query, $key] = $this->optionSource($context, $search, false);
 
         if ($search !== null) {
-            $columns = $this->getSearchColumns() ?? [$this->getRelationshipTitleAttribute($context) ?? $key];
+            $columns = array_map($query->qualifyColumn(...), $this->getSearchColumns($context) ?? [$this->getRelationshipTitleAttribute($context) ?? $key]);
             $insensitive = $this->isSearchForcedCaseInsensitive($context) ?? true;
             $query->withGlobalScope('filament_search', static fn (Builder $query) => $query->where(static function (Builder $query) use ($columns, $search, $insensitive): void {
                 foreach ($columns as $column) {
-                    $column = $query->qualifyColumn($column);
-
                     if ($insensitive) {
                         $query->orWhereLike($column, '%' . $search . '%');
                     } else {
@@ -437,12 +482,26 @@ trait HasRelationshipOptions
      */
     protected function relationshipOptions(Context $context, array $values, BelongsTo | BelongsToMany | null $relationship = null): array
     {
-        $relationship ??= $this->getOptionRelationship($context, $this->optionParent($context));
-        $query = $this->getRelationshipOptionsQuery($context, $relationship, forLookup: true);
-        $key = $relationship instanceof BelongsTo ? $relationship->getOwnerKeyName() : $relationship->getRelatedKeyName();
-        $qualified = $query->qualifyColumn($key);
+        return array_map(static fn (array $choice): SelectOption => $choice[0], $this->selectedOptions($context, $values, $relationship));
+    }
 
-        if ($key === $query->getModel()->getKeyName() && $query->getModel()->getKeyType() === 'int') {
+    /**
+     * @param  array<array-key, mixed>  $values
+     * @param  BelongsTo<Model, Model> | BelongsToMany<Model, Model> | null  $relationship
+     * @return list<array{SelectOption, Model}>
+     */
+    protected function selectedOptions(Context $context, array $values, BelongsTo | BelongsToMany | null $relationship = null, bool $lock = false): array
+    {
+        $source = $this->optionSource($context, null, true, $relationship);
+        [$query, $key, $qualified] = $source;
+
+        if ($lock) {
+            $query->lockForUpdate();
+        }
+
+        $integerKey = $source['integerKey'] ?? ($key === $query->getModel()->getKeyName() && $query->getModel()->getKeyType() === 'int');
+
+        if ($integerKey) {
             $values = array_filter($values, static fn (mixed $value): bool => is_string($value) && (string) (int) $value === $value);
         }
         $query->withGlobalScope('filament_selected', static fn (Builder $query) => $query->whereIn($qualified, $values));
@@ -464,7 +523,7 @@ trait HasRelationshipOptions
             $seen[$text] = true;
 
             if ($this->canUseOption($context, $record)) {
-                $options[] = SelectOption::make($value, $this->getOptionLabelFromRecord($context, $record));
+                $options[] = [SelectOption::make($value, $this->getOptionLabelFromRecord($context, $record)), $record];
             }
         }
 
@@ -519,7 +578,16 @@ trait HasRelationshipOptions
 
     public function getAuthorizedOptionKeys(Context $context, BelongsTo | BelongsToMany $relationship, mixed $value, string $path): array
     {
-        $invalid = static fn (): ValidationException => ValidationException::withMessages([$path => 'The selected option is invalid.']);
+        return array_column($this->authorizedOptions($context, $value, $path, $relationship), 0);
+    }
+
+    /**
+     * @param  BelongsTo<Model, Model> | BelongsToMany<Model, Model> | null  $relationship
+     * @return list<array{int | string, Model}>
+     */
+    protected function authorizedOptions(Context $context, mixed $value, string $path, BelongsTo | BelongsToMany | null $relationship = null, bool $lock = false): array
+    {
+        $invalid = static fn (): ValidationException => ValidationException::withMessages([$path => Localization::get('filament-forms::validation.select.invalid_option')]);
         $multiple = $this->isMultiple($context);
 
         if ($value === null || ($multiple && $value === [])) {
@@ -541,16 +609,16 @@ trait HasRelationshipOptions
             $keys[$item] = (string) $item;
         }
 
-        $options = $this->relationshipOptions($context, array_values($keys), $relationship);
-        $enabled = $this->getEnabledLabels(static::flattenOptions($this->applyOptionDisabling($context, $this->normalizeOptions($options))));
+        $options = $this->selectedOptions($context, array_values($keys), $relationship, $lock);
+        $enabled = $this->getEnabledLabels(static::flattenOptions($this->applyOptionDisabling($context, $this->normalizeOptions(array_column($options, 0)))));
         $canonical = [];
 
-        foreach ($options as $option) {
+        foreach ($options as [$option, $record]) {
             $key = $option->getValue();
             $key = $key instanceof BackedEnum ? $key->value : $key;
 
             if ((is_int($key) || is_string($key)) && isset($enabled[$key])) {
-                $canonical[$key] = $key;
+                $canonical[$key] = [$key, $record];
             }
         }
 
@@ -558,6 +626,6 @@ trait HasRelationshipOptions
             throw $invalid();
         }
 
-        return array_map(static fn (string $key): int | string => $canonical[$key], array_values($keys));
+        return array_map(static fn (string $key): array => $canonical[$key], array_values($keys));
     }
 }

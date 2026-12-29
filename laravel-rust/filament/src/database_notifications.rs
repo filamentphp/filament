@@ -309,7 +309,7 @@ impl<'a> Mailbox<'a> {
             let binding = match bindings.entry(stored.location) {
                 Entry::Occupied(entry) => entry.into_mut(),
                 Entry::Vacant(entry) => {
-                    let binding = accessible(entry.key().bind(self.context).await)?;
+                    let binding = entry.key().bind(self.context).await?;
                     entry.insert(binding)
                 }
             };

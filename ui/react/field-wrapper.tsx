@@ -23,6 +23,7 @@ import { useFieldPresence } from './presence'
 import { TableCellErrors } from './repeatable-table'
 import { textColors } from './text'
 import { withTooltip } from './tooltip'
+import { useTranslations } from './translations'
 
 /** The field settings a standalone control, such as `TextInput`, passes on to its wrapper. */
 export type FieldWrapperSettings = Partial<
@@ -125,16 +126,22 @@ export function FieldWrapper({
     rootProps,
     children,
 }: FieldWrapperProps) {
+    const t = useTranslations()
     const fallbackId = useId()
     const labelId = `${fallbackId}-label`
 
-    // Only on mount, and only while nothing else has focus, so a field that
-    // appears later, such as in a new repeater item, doesn't take it from the
-    // control the user is using.
+    // A step holds focus while its deferred fields load. Never take it from another control.
     useEffect(() => {
+        if (!autofocus || !field.id) return
         const active = document.activeElement
-        if (autofocus && field.id && (!active || active === document.body)) {
-            document.getElementById(field.id)?.focus()
+        const control = document.getElementById(field.id)
+        if (
+            !active ||
+            active === document.body ||
+            (active.matches('[data-fi-schema-panel]') &&
+                active.contains(control))
+        ) {
+            control?.focus()
         }
     }, [])
 
@@ -143,6 +150,7 @@ export function FieldWrapper({
     const root = withInputAttributes(extraFieldWrapperAttributes, {
         ...rootProps,
         ...presence.attributes,
+        'data-fi-autofocus': autofocus ? field.id : undefined,
         'data-fi-error-for': errors.length ? name : undefined,
         className: [
             'fi-fo-field',
@@ -167,7 +175,10 @@ export function FieldWrapper({
                         {(announceRequired ??
                             (group ||
                                 (markedAsRequired === true && !required))) && (
-                            <span className="fi-sr-only"> (required)</span>
+                            <span className="fi-sr-only">
+                                {' '}
+                                {t('filament::components/required-mark.label')}
+                            </span>
                         )}
                     </>
                 )}

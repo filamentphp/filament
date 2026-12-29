@@ -612,7 +612,7 @@ func (f *formField) render(ctx *Context) (wireNode, error) {
 	}
 
 	for name, setting := range map[string]Prop[string]{"label": f.label, "helperText": f.helperText} {
-		if expr := setting.exprAt(where.container); expr != nil {
+		if expr := setting.localized(ctx).exprAt(where.container); expr != nil {
 			exprs = withExpr(exprs, name, expr)
 		}
 	}

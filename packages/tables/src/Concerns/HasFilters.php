@@ -65,10 +65,15 @@ trait HasFilters
     protected function handleTableFilterUpdates(): void
     {
         if ($this->getTable()->persistsFiltersInSession()) {
-            if (($this->tableFilters !== null) && $this->hasInvalidTableFilterEncoding($this->tableFilters)) {
+            $hasDeferredFilters = $this->getTable()->hasDeferredFilters();
+
+            if (
+                $this->hasInvalidTableFilterEncoding($this->tableFilters ?? []) ||
+                ($hasDeferredFilters && $this->hasInvalidTableFilterEncoding($this->tableDeferredFilters ?? []))
+            ) {
                 $this->tableFilters = null;
 
-                if ($this->getTable()->hasDeferredFilters()) {
+                if ($hasDeferredFilters) {
                     $this->tableDeferredFilters = null;
                 }
             }
@@ -109,22 +114,34 @@ trait HasFilters
     {
         $filter = $this->getTable()->getFilter($filterName);
         $filterResetState = $filter->getResetState();
+        $hasDeferredFilters = $this->getTable()->hasDeferredFilters();
 
         $filterFormGroup = $this->getTableFiltersForm()->getComponentByStatePath($filterName);
 
         if (($filter instanceof QueryBuilder) && blank($field)) {
             $filterFormGroup->getChildSchema()->fill();
+
+            if ($hasDeferredFilters) {
+                Arr::set($this->tableFilters, $filterName, $filter->getFormState());
+            }
         } elseif ($filter instanceof QueryBuilder) {
             $ruleBuilder = $filterFormGroup?->getChildSchema()->getComponent(fn (Component $component): bool => $component instanceof RuleBuilder);
 
             $ruleBuilderRawState = $ruleBuilder?->getRawState() ?? [];
             unset($ruleBuilderRawState[$field]);
             $ruleBuilder?->rawState($ruleBuilderRawState);
-        } else {
-            $filterFields = $filterFormGroup?->getChildSchema()->getFlatFields() ?? [];
 
-            if (filled($field) && array_key_exists($field, $filterFields)) {
-                $filterFields = [$field => $filterFields[$field]];
+            if ($hasDeferredFilters) {
+                Arr::forget($this->tableFilters, "{$filterName}.rules.{$field}");
+            }
+        } else {
+            $filterSchema = $filterFormGroup?->getChildSchema();
+
+            // The indicator describes the applied state, so the field it targets may be hidden by the current form state.
+            if (filled($field) && ($fieldToReset = $filterSchema?->getFlatFields(withHidden: true)[$field] ?? null)) {
+                $filterFields = [$field => $fieldToReset];
+            } else {
+                $filterFields = $filterSchema?->getFlatFields() ?? [];
             }
 
             foreach ($filterFields as $fieldName => $field) {
@@ -135,16 +152,15 @@ trait HasFilters
                     is_bool($state) => $field->hasNullableBooleanState() ? null : false,
                     default => null,
                 });
+
+                if ($hasDeferredFilters) {
+                    $statePath = (string) str($field->getStatePath())->after('tableDeferredFilters.');
+                    Arr::set($this->tableFilters, $statePath, Arr::get($this->tableDeferredFilters, $statePath));
+                }
             }
         }
 
         if ($isRemovingAllFilters) {
-            return;
-        }
-
-        if ($this->getTable()->hasDeferredFilters()) {
-            $this->applyTableFilters();
-
             return;
         }
 
@@ -167,12 +183,6 @@ trait HasFilters
 
         $this->resetTableSearch();
         $this->resetTableColumnSearches();
-
-        if ($this->getTable()->hasDeferredFilters()) {
-            $this->applyTableFilters();
-
-            return;
-        }
 
         $this->handleTableFilterUpdates();
     }

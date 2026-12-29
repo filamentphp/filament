@@ -57,6 +57,8 @@ Panel::new("admin")
 
 ## Embedding a schema outside a panel
 
+If your application doesn't register a panel, use `with_services(filament::register_translations)` to load Filament's [translations](../panels/localization).
+
 Call `register()` on a named schema in your application's web routes. This registers `GET` and `POST` at `/_schemas/directory`. Add your own middleware to restrict access:
 
 ```rust
@@ -74,6 +76,7 @@ fn cities(context: &Context) -> Vec<&'static str> {
 }
 
 Application::configure()
+    .with_services(filament::register_translations)
     .with_routing(|routing, _| {
         routing.web(|route| {
             route.middleware(Authenticate).group(|route| {

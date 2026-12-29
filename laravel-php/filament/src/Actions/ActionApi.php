@@ -7,6 +7,7 @@ use Closure;
 use Filament\Context;
 use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Form;
+use Filament\Localization;
 use Filament\Schema;
 use Filament\Subject\SubjectScope;
 use Illuminate\Database\Eloquent\Model;
@@ -189,7 +190,7 @@ class ActionApi
 
         foreach ($input as $name => $value) {
             if (! isset($this->input[$name])) {
-                throw ValidationException::withMessages(['' => 'Unexpected action input.']);
+                throw ValidationException::withMessages(['' => Localization::get('filament-actions::action.validation.unexpected_input')]);
             }
 
             $mapped[$this->input[$name]] = $value;

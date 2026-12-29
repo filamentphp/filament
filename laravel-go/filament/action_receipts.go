@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"go.laravel.com/db"
 	"go.laravel.com/schema"
 	"go.laravel.com/str"
@@ -20,7 +21,8 @@ import (
 
 const receiptsTable = "filament_action_receipts"
 
-// ActionReceiptsMigration is optional. Keep claims permanently, including unknown outcomes.
+// ActionReceiptsMigration is required for create pages and retryable actions.
+// Keep claims permanently, including unknown outcomes.
 func ActionReceiptsMigration() db.Migration {
 	return db.Migration{Name: "2026_12_21_000000_create_filament_action_receipts", Run: func(ctx context.Context) error {
 		return schema.Create(ctx, receiptsTable, func(table *schema.Blueprint) {
@@ -71,9 +73,9 @@ func validRequestID(id string) bool {
 	return id != "." && id != ".." && requestIDPattern.MatchString(id)
 }
 
-func receiptKey(scope any, requestID string) (string, error) {
+func receiptKey(ctx context.Context, scope any, requestID string) (string, error) {
 	if !validRequestID(requestID) {
-		return "", web.Errorf(http.StatusUnprocessableEntity, "Invalid request ID.")
+		return "", web.Errorf(http.StatusUnprocessableEntity, "%s", localization.Get(ctx, "filament-actions::action.validation.invalid_request_id"))
 	}
 
 	return receiptHash(scope, requestID)
@@ -180,7 +182,7 @@ func claimReceipt(ctx context.Context, key string, identity receiptIdentity, inp
 		return storedReceipt{}, false, err
 	}
 	if row.Fingerprint != fingerprint {
-		return storedReceipt{}, false, web.Errorf(http.StatusConflict, "This request ID belongs to a different action or input.")
+		return storedReceipt{}, false, web.Errorf(http.StatusConflict, "%s", localization.Get(ctx, "filament-actions::action.errors.request_id_conflict"))
 	}
 
 	return row, false, nil

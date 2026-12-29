@@ -17,6 +17,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/filamentphp/filament-laravel-go/internal/keys"
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"go.laravel.com/web"
 )
 
@@ -28,25 +29,38 @@ const (
 
 var (
 	dataAttributeName       = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]*(?:\.[a-zA-Z_][a-zA-Z0-9_]*)?$`)
-	dataInputs              = []string{"key", "list", "attributes", "filters", "sort", "direction", "page", "perPage", "cursor", "options", "optionLabels"}
+	dataInputs              = []string{"key", "list", "attributes", "filters", "search", "columnSearches", "sort", "direction", "page", "perPage", "cursor", "options", "optionLabels"}
 	errNotFound       error = &web.Error{Status: http.StatusNotFound}
 )
 
 // dataRequest is a validated POST body for a data source.
 type dataRequest struct {
-	key          string
-	lookup       bool
-	list         string
-	attributes   []string
-	filters      map[string]any
-	sort         string
-	direction    string
-	page         int
-	perPage      int
-	cursor       string
-	options      bool
-	search       *string
-	optionLabels []string
+	key            string
+	lookup         bool
+	list           string
+	attributes     []string
+	filters        map[string]any
+	search         *string
+	columnSearches map[string]string
+	sort           string
+	direction      string
+	page           int
+	perPage        int
+	cursor         string
+	options        bool
+	optionSearch   *string
+	optionLabels   []string
+}
+
+func (d dataRequest) listOptions() ListOptions {
+	if d.options || d.optionLabels != nil {
+		return ListOptions{List: d.list, Page: d.page}
+	}
+
+	return ListOptions{
+		List: d.list, Filters: d.filters, Search: d.search, ColumnSearches: d.columnSearches,
+		Sort: d.sort, Direction: d.direction, Page: d.page, PerPage: d.perPage, Cursor: d.cursor,
+	}
 }
 
 // serveData answers a data request with the read's result, or the input it rejects.
@@ -60,7 +74,7 @@ func serveData(r *web.Request, read func(dataRequest) (any, error)) *web.Respons
 		return web.JSON(struct {
 			Message   string `json:"message"`
 			Parameter string `json:"parameter"`
-		}{"Invalid data request.", string(field)}).WithStatus(http.StatusUnprocessableEntity)
+		}{localization.Get(r.Context(), "filament-panels::resources/validation.invalid_data_request"), string(field)}).WithStatus(http.StatusUnprocessableEntity)
 	}
 	if err != nil {
 		return web.Fail(err)
@@ -108,12 +122,12 @@ func parseDataRequest(r *web.Request) (dataRequest, error) {
 		if request.key, ok = dataKeyInput(body["key"]); !ok {
 			return request, InvalidSelection("key")
 		}
-		if name := present("list", "filters", "sort", "direction", "page", "perPage", "cursor"); name != "" {
+		if name := present("list", "filters", "search", "columnSearches", "sort", "direction", "page", "perPage", "cursor"); name != "" {
 			return request, InvalidSelection(name)
 		}
 	}
 	if request.options || labels {
-		if name := present("attributes", "filters", "sort", "direction", "page", "perPage", "cursor"); name != "" {
+		if name := present("attributes", "filters", "search", "columnSearches", "sort", "direction", "page", "perPage", "cursor"); name != "" {
 			return request, InvalidSelection(name)
 		}
 	}
@@ -133,6 +147,18 @@ func parseDataRequest(r *web.Request) (dataRequest, error) {
 	}
 	if input := value("filters"); input != nil {
 		if request.filters, err = dataFilters(input); err != nil {
+			return request, err
+		}
+	}
+	if input, ok := body["search"]; ok && !unmarshalData(input, &request.search) {
+		return request, InvalidSelection("search")
+	}
+	if input, ok := body["columnSearches"]; ok {
+		var values any
+		if !unmarshalData(input, &values) {
+			return request, InvalidSelection("columnSearches")
+		}
+		if request.columnSearches, err = columnSearches(values); err != nil {
 			return request, err
 		}
 	}
@@ -180,7 +206,7 @@ func parseDataRequest(r *web.Request) (dataRequest, error) {
 			if !unmarshalData(input, &search) || utf8.RuneCountInString(search) > maxDataText {
 				return request, InvalidSelection("options.search")
 			}
-			request.search = &search
+			request.optionSearch = &search
 		}
 		if input := options["page"]; input != nil && input.Kind() != 'n' {
 			if request.page, err = dataPositive(input, "options.page"); err != nil {

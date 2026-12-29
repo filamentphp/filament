@@ -1,9 +1,11 @@
 package filament
 
 import (
+	"context"
 	"encoding/json"
 	"reflect"
 	"slices"
+	"strings"
 
 	"github.com/filamentphp/filament-laravel-go/internal/fields"
 	"github.com/filamentphp/filament-laravel-go/internal/keys"
@@ -14,16 +16,33 @@ func init() {
 		choice := option.(*SelectOption)
 		choice.Value, choice.key = value, key
 	}
+	fields.NewEnumOption = func(key any) any {
+		choice := SelectOption{Value: keys.String(reflect.ValueOf(key)), key: key, enum: true}
+		switch key.(type) {
+		case HasLabel, HasLabelContext:
+		default:
+			choice.Label = keys.FallbackLabel(key)
+		}
+
+		return choice
+	}
+	fields.IsEnumOption = func(option any) bool {
+		choice := option.(SelectOption)
+
+		return choice.enum && choice.Key() == choice.key
+	}
 }
 
 // SelectOption is a choice shared by attributes and form fields.
 type SelectOption struct {
-	Value    string
-	Label    string
-	Disabled bool
-	Options  []SelectOption
-	key      any
-	rich     *optionLabel
+	Value       string
+	Label       string
+	Description string
+	Disabled    bool
+	Options     []SelectOption
+	key         any
+	enum        bool
+	rich        *optionLabel
 }
 
 type optionLabel struct {
@@ -62,6 +81,33 @@ func (o SelectOption) Key() any {
 	return o.Value
 }
 
+// Resolve returns a copy with the enum's label and description for this request.
+func (o SelectOption) Resolve(ctx context.Context) SelectOption {
+	if o.key == nil {
+		return o
+	}
+	key := o.Key()
+	if o.Label == "" && o.rich == nil {
+		switch key.(type) {
+		case HasLabelContext, HasLabel:
+			o.Label = keys.Label(ctx, key)
+		}
+	}
+	if o.Description == "" {
+		switch key := key.(type) {
+		case HasDescriptionContext:
+			o.Description = key.DescriptionContext(ctx)
+		case HasDescription:
+			o.Description = key.Description()
+		}
+		if strings.TrimSpace(o.Description) == "" {
+			o.Description = ""
+		}
+	}
+
+	return o
+}
+
 // MarshalJSON sends an option as `{"value", "label"}`, with `"disabled":
 // true` when it is, and a group as `{"label", "options"}`.
 func (o SelectOption) MarshalJSON() ([]byte, error) {
@@ -69,17 +115,18 @@ func (o SelectOption) MarshalJSON() ([]byte, error) {
 		return json.Marshal(selectOptionGroupJSON{Label: o.Label, Options: o.Options})
 	}
 
-	return json.Marshal(selectOptionJSON{Value: o.Value, Label: o.WireLabel(), Disabled: o.Disabled})
+	return json.Marshal(selectOptionJSON{Value: o.Value, Label: o.WireLabel(), Description: o.Description, Disabled: o.Disabled})
 }
 
 // UnmarshalJSON restores labels when an options expression returns a group
 // or a list of options. Never take the plain text from the encoded label.
 func (o *SelectOption) UnmarshalJSON(data []byte) error {
 	var option struct {
-		Value    string          `json:"value"`
-		Label    json.RawMessage `json:"label"`
-		Disabled bool            `json:"disabled"`
-		Options  []SelectOption  `json:"options"`
+		Value       string          `json:"value"`
+		Label       json.RawMessage `json:"label"`
+		Description string          `json:"description"`
+		Disabled    bool            `json:"disabled"`
+		Options     []SelectOption  `json:"options"`
 	}
 	if err := json.Unmarshal(data, &option); err != nil {
 		return err
@@ -96,7 +143,7 @@ func (o *SelectOption) UnmarshalJSON(data []byte) error {
 			return err
 		}
 	}
-	o.Disabled, o.Options = option.Disabled, option.Options
+	o.Disabled, o.Options, o.Description = option.Disabled, option.Options, option.Description
 
 	return nil
 }
@@ -111,9 +158,10 @@ func (o SelectOption) WireLabel() any {
 }
 
 type selectOptionJSON struct {
-	Value    string `json:"value"`
-	Label    any    `json:"label"`
-	Disabled bool   `json:"disabled,omitzero"`
+	Value       string `json:"value"`
+	Label       any    `json:"label"`
+	Description string `json:"description,omitzero"`
+	Disabled    bool   `json:"disabled,omitzero"`
 }
 
 type selectOptionGroupJSON struct {
@@ -150,4 +198,33 @@ func cloneSelectOptions(options []SelectOption) []SelectOption {
 	}
 
 	return cloned
+}
+
+// Detached repeater templates have no application scope for translations.
+func needsOptionContext(option SelectOption) bool {
+	switch option.key.(type) {
+	case HasLabelContext, HasDescriptionContext:
+		return true
+	}
+
+	return slices.ContainsFunc(option.Options, needsOptionContext)
+}
+
+func (n *expressionNode) needsOptionContext() bool {
+	options, _ := n.value.([]SelectOption)
+
+	return slices.ContainsFunc(options, needsOptionContext) || slices.ContainsFunc(n.args, (*expressionNode).needsOptionContext) ||
+		slices.ContainsFunc(n.cases, func(branch expressionCase) bool { return branch.then.needsOptionContext() })
+}
+
+func resolveSelectOptions(ctx context.Context, options []SelectOption) []SelectOption {
+	options = cloneSelectOptions(options)
+	for index, option := range options {
+		options[index] = option.Resolve(ctx)
+		for child, choice := range option.Options {
+			option.Options[child] = choice.Resolve(ctx)
+		}
+	}
+
+	return options
 }

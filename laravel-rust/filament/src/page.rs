@@ -8,9 +8,12 @@ use serde::Serialize;
 use serde_json::{Map, Value, json};
 
 use crate::actions::ActionGroupItem;
+#[cfg(feature = "agents")]
+use crate::agents::{Agent, AgentContext, Registration, ResolveSource};
 use crate::context::ActionStop;
 use crate::error_notifications::{ErrorNotification, ErrorNotifications};
 use crate::forms::BoxFuture;
+use crate::navigation::{Badge, BadgeSetting, setting};
 use crate::panel::MethodRequest;
 use crate::props::Prop;
 #[cfg(feature = "database")]
@@ -21,39 +24,47 @@ use crate::schemas::{
     Component, Dispatch, Flex, Inner, InvalidArguments, MethodMode, Node, SchemaLayout,
 };
 use crate::tree::{self, Mode, Tree};
-use crate::{Context, Schema};
+use crate::{Color, Context, Schema};
 
-pub(crate) type AuthorizePage = for<'a> fn(&'a Context, &'a str) -> BoxFuture<'a, Access>;
+pub(crate) type AuthorizePage = for<'a> fn(&'a Context, &'a str, bool) -> BoxFuture<'a, Access>;
 
 #[derive(Clone, Debug)]
 pub(crate) struct ResourcePage {
     pub(crate) slug: String,
     pub(crate) name: String,
+    pub(crate) creating: bool,
+    pub(crate) protects_editors: bool,
     pub(crate) authorize: AuthorizePage,
+    #[cfg(feature = "agents")]
+    pub(crate) agent_source: ResolveSource,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) enum PageTitle {
+    Fixed(String),
+    Translated(&'static str, Vec<(&'static str, String)>),
 }
 
 /// A page of a panel, served at the panel's path followed by its slug, such as `/admin/settings`.
 #[derive(Clone, Debug)]
-#[cfg_attr(
-    feature = "database",
-    expect(
-        clippy::struct_excessive_bools,
-        reason = "content, layout, login handling and navigation are independent"
-    )
-)]
 pub struct Page {
     slug: String,
+    pub(crate) access_authorization: Option<Prop<Access>>,
     pub(crate) resource: Option<ResourcePage>,
     #[cfg(feature = "database")]
     pub(crate) route_kind: Option<Kind>,
     #[cfg(feature = "database")]
     pub(crate) has_content: bool,
     header: Option<Box<Schema>>,
-    header_actions: Vec<Component>,
+    pub(crate) header_actions: Vec<ActionGroupItem>,
     header_key: Option<&'static str>,
-    is_simple: bool,
+    pub(crate) is_simple: bool,
     pub(crate) is_login: bool,
-    title: Option<String>,
+    #[cfg(feature = "agents")]
+    pub(crate) agent: Registration,
+    #[cfg(feature = "agents")]
+    pub(crate) agent_context: Option<Arc<AgentContext>>,
+    title: Option<PageTitle>,
     heading: Option<String>,
     subheading: Option<String>,
     navigation_label: Option<String>,
@@ -61,7 +72,9 @@ pub struct Page {
     active_navigation_icon: Option<String>,
     navigation_sort: Option<i32>,
     navigation_group: Option<String>,
-    registers_navigation: bool,
+    pub(crate) navigation_parent_item: Prop<String>,
+    pub(crate) navigation_badge: Badge,
+    pub(crate) registers_navigation: Prop<bool>,
     pub(crate) schema: Schema,
     pub(crate) error_notifications: ErrorNotifications,
 }
@@ -73,6 +86,7 @@ impl Page {
     pub fn new(slug: impl Into<String>) -> Self {
         Self {
             slug: slug.into(),
+            access_authorization: None,
             resource: None,
             #[cfg(feature = "database")]
             route_kind: None,
@@ -83,6 +97,10 @@ impl Page {
             header_key: None,
             is_simple: false,
             is_login: false,
+            #[cfg(feature = "agents")]
+            agent: Registration::Inherit,
+            #[cfg(feature = "agents")]
+            agent_context: None,
             title: None,
             heading: None,
             subheading: None,
@@ -91,7 +109,9 @@ impl Page {
             active_navigation_icon: None,
             navigation_sort: None,
             navigation_group: None,
-            registers_navigation: true,
+            navigation_parent_item: "".into(),
+            navigation_badge: Badge::default(),
+            registers_navigation: true.into(),
             schema: Schema::default(),
             error_notifications: ErrorNotifications::default(),
         }
@@ -103,15 +123,102 @@ impl Page {
     pub fn simple(slug: impl Into<String>) -> Self {
         Self {
             is_simple: true,
-            registers_navigation: false,
+            registers_navigation: false.into(),
             ..Self::new(slug)
         }
+    }
+
+    /// Restricts visits, component requests and navigation, in addition to resource access.
+    #[must_use]
+    pub fn authorize_access(mut self, decision: impl Into<Prop<Access>>) -> Self {
+        self.access_authorization = Some(decision.into());
+        self
+    }
+
+    /// Removes the page's own restriction without changing resource access.
+    #[must_use]
+    pub fn without_authorize_access(mut self) -> Self {
+        self.access_authorization = None;
+        self
+    }
+
+    /// Returns the full decision, including any denial message or HTTP status.
+    ///
+    /// # Errors
+    /// Returns a failure to evaluate the resource or page authorization.
+    pub async fn access_authorization_response(
+        &self,
+        context: &Context,
+    ) -> laravel::Result<Access> {
+        if let Some(resource) = &self.resource {
+            let access = (resource.authorize)(context, &resource.slug, resource.creating).await?;
+            if !access.allowed() {
+                return Ok(access);
+            }
+        }
+        match &self.access_authorization {
+            Some(decision) => decision.resolve(context).await,
+            None => Ok(Access::allow()),
+        }
+    }
+
+    /// Whether the current user can visit this page, independently of navigation visibility.
+    ///
+    /// # Errors
+    /// Returns a failure to evaluate the resource or page authorization.
+    pub async fn can_access(&self, context: &Context) -> laravel::Result<bool> {
+        Ok(self.access_authorization_response(context).await?.allowed())
+    }
+
+    /// Overrides the resource or panel agent for this page.
+    #[cfg(feature = "agents")]
+    #[must_use]
+    pub fn agent(mut self, agent: Agent<impl laravel::ai::Agent<Output = String> + Clone>) -> Self {
+        self.agent = Registration::Page(agent.register());
+        self
+    }
+
+    /// Disables new conversations, context sharing and access to conversations that used this page.
+    #[cfg(feature = "agents")]
+    #[must_use]
+    pub fn without_agent(mut self) -> Self {
+        self.agent = Registration::Disabled;
+        self
+    }
+
+    /// Restores the resource or panel default.
+    #[cfg(feature = "agents")]
+    #[must_use]
+    pub fn inherit_agent(mut self) -> Self {
+        self.agent = Registration::Inherit;
+        self
+    }
+
+    /// Offers these sources for explicit selection in private conversations.
+    #[cfg(feature = "agents")]
+    #[must_use]
+    pub fn agent_context(mut self, context: AgentContext) -> Self {
+        self.agent_context = Some(Arc::new(context));
+        self
+    }
+
+    /// Removes this page's context choices.
+    #[cfg(feature = "agents")]
+    #[must_use]
+    pub fn without_agent_context(mut self) -> Self {
+        self.agent_context = None;
+        self
     }
 
     /// Sets the page's title, which is also its heading and navigation label unless they're set.
     #[must_use]
     pub fn title(mut self, title: impl Into<String>) -> Self {
-        self.title = filled(title.into());
+        self.title = filled(title.into()).map(PageTitle::Fixed);
+        self
+    }
+
+    pub(crate) fn translated_title(mut self, key: &'static str) -> Self {
+        self.title = Some(PageTitle::Translated(key, Vec::new()));
         self
     }
 
@@ -196,7 +303,7 @@ impl Page {
         mut self,
         actions: impl IntoIterator<Item = impl Into<ActionGroupItem>>,
     ) -> Self {
-        self.header_actions = actions.into_iter().map(|action| action.into().0).collect();
+        self.header_actions = actions.into_iter().map(Into::into).collect();
         self
     }
 
@@ -250,11 +357,67 @@ impl Page {
         self
     }
 
+    /// Nests the page under the given key, label or page slug in the same group.
+    #[must_use]
+    pub fn navigation_parent_item(mut self, parent: impl Into<Prop<String>>) -> Self {
+        self.navigation_parent_item = setting(parent);
+        self
+    }
+
+    /// Restores the page as a top-level item.
+    #[must_use]
+    pub fn without_navigation_parent_item(mut self) -> Self {
+        self.navigation_parent_item = "".into();
+        self
+    }
+
+    /// Shows text beside the page's link. Blank text hides the badge.
+    #[must_use]
+    pub fn navigation_badge(mut self, badge: impl Into<Prop<String>>) -> Self {
+        self.navigation_badge.text = Some(setting(badge));
+        self
+    }
+
+    /// Removes the page's badge.
+    #[must_use]
+    pub fn without_navigation_badge(mut self) -> Self {
+        self.navigation_badge.text = None;
+        self
+    }
+
+    /// Sets the color of the page's badge.
+    #[must_use]
+    pub fn navigation_badge_color(mut self, color: impl Into<Prop<Color>>) -> Self {
+        self.navigation_badge.color = Some(color.into_setting());
+        self
+    }
+
+    /// Restores the default badge color.
+    #[must_use]
+    pub fn without_navigation_badge_color(mut self) -> Self {
+        self.navigation_badge.color = None;
+        self
+    }
+
+    /// Sets the tooltip on the page's badge.
+    #[must_use]
+    pub fn navigation_badge_tooltip(mut self, tooltip: impl Into<Prop<String>>) -> Self {
+        self.navigation_badge.tooltip = Some(tooltip.into_setting());
+        self
+    }
+
+    /// Removes the page's badge tooltip.
+    #[must_use]
+    pub fn without_navigation_badge_tooltip(mut self) -> Self {
+        self.navigation_badge.tooltip = None;
+        self
+    }
+
     /// Whether the page appears in the panel's navigation. Only simple pages are left out by
     /// default. A page left out is still served at its URL.
     #[must_use]
-    pub fn register_navigation(mut self, condition: bool) -> Self {
-        self.registers_navigation = condition;
+    pub fn register_navigation(mut self, condition: impl Into<Prop<bool>>) -> Self {
+        self.registers_navigation = setting(condition);
         self
     }
 
@@ -286,7 +449,12 @@ impl Page {
             } else if !self.header_actions.is_empty() {
                 Some((
                     "headerActions",
-                    Schema::new(std::mem::take(&mut self.header_actions)),
+                    Schema::new(
+                        self.header_actions
+                            .drain(..)
+                            .map(ActionGroupItem::into_component)
+                            .collect::<Vec<_>>(),
+                    ),
                 ))
             } else {
                 None
@@ -300,25 +468,20 @@ impl Page {
         Arc::new(self)
     }
 
-    pub(crate) async fn access(&self, context: &Context) -> laravel::Result<Access> {
-        match &self.resource {
-            Some(resource) => (resource.authorize)(context, &resource.slug).await,
-            None => Ok(Access::allow()),
-        }
-    }
-
     #[cfg(feature = "database")]
     pub(crate) fn on_resource(
         mut self,
         resource: ResourcePage,
         defaults: &Self,
-        title: String,
+        title: PageTitle,
     ) -> Self {
         format!("{}/{}", resource.slug, self.slug.trim_start_matches('/'))
             .trim_end_matches('/')
             .clone_into(&mut self.slug);
         self.title.get_or_insert(title);
-        self.registers_navigation &= resource.name == "index" && defaults.registers_navigation;
+        if resource.name != "index" || defaults.registers_navigation.value() == Some(&false) {
+            self.registers_navigation = false.into();
+        }
         self.navigation_label
             .get_or_insert_with(|| defaults.navigation_label_text());
         if self.navigation_icon.is_none() {
@@ -331,6 +494,12 @@ impl Page {
             .navigation_group
             .or_else(|| defaults.navigation_group.clone());
         self.navigation_sort = self.navigation_sort.or(defaults.navigation_sort);
+        self.error_notifications
+            .inherit(&defaults.error_notifications);
+        #[cfg(feature = "agents")]
+        if matches!(self.agent, Registration::Inherit) {
+            self.agent.clone_from(&defaults.agent);
+        }
         self.resource = Some(resource);
         self
     }
@@ -339,8 +508,30 @@ impl Page {
         &self.slug
     }
 
+    fn page_title(&self) -> PageTitle {
+        self.title.clone().unwrap_or_else(|| {
+            if self.slug == "dashboard" {
+                PageTitle::Translated("filament-panels::pages/dashboard.title", Vec::new())
+            } else {
+                PageTitle::Fixed(headline(&self.slug))
+            }
+        })
+    }
+
     pub(crate) fn title_text(&self) -> String {
-        self.title.clone().unwrap_or_else(|| headline(&self.slug))
+        match self.page_title() {
+            PageTitle::Fixed(title) => title,
+            PageTitle::Translated(key, replacements) => {
+                crate::localization::replace(key, &replacements)
+            }
+        }
+    }
+
+    pub(crate) fn title_prop(&self) -> Prop<String> {
+        match self.page_title() {
+            PageTitle::Fixed(title) => Prop::fixed(title),
+            PageTitle::Translated(key, replacements) => Prop::translated_with(key, replacements),
+        }
     }
 
     pub(crate) fn navigation_label_text(&self) -> String {
@@ -362,10 +553,6 @@ impl Page {
 
     pub(crate) fn navigation_group_label(&self) -> Option<&str> {
         self.navigation_group.as_deref()
-    }
-
-    pub(crate) fn registers_navigation(&self) -> bool {
-        self.registers_navigation
     }
 
     pub(crate) async fn tree(&self, context: &Context) -> laravel::Result<Tree> {
@@ -414,7 +601,11 @@ impl Page {
     /// which a request or a partial render couldn't tell apart. Components that only a
     /// `schema()` callback returns aren't checked.
     pub(crate) async fn problems(&self, filesystems: &Filesystems) -> laravel::Result<Vec<String>> {
-        let tree = tree::resolve(&self.schema, &[], &[], Mode::Static).await?;
+        let protects_editors = self
+            .resource
+            .as_ref()
+            .is_some_and(|page| page.protects_editors);
+        let tree = tree::resolve(&self.schema, &[], &[], Mode::Static(protects_editors)).await?;
         tree.validate_refresh_targets(None, None)?;
         Self::tree_problems(&tree, Some(filesystems)).await
     }
@@ -434,7 +625,7 @@ impl Page {
                     problems.push(": a form needs a key".to_owned());
                 }
 
-                for problem in form.problems(key).await? {
+                for problem in form.problems(key, tree.protects_editors).await? {
                     problems.push(format!(", form \"{key}\", {problem}"));
                 }
             }
@@ -628,9 +819,12 @@ impl Page {
     pub(crate) async fn call(
         &self,
         context: &Context,
-        request: MethodRequest,
+        mut request: MethodRequest,
         dispatch: Dispatch<'_>,
     ) -> laravel::Result<Option<Value>> {
+        let mut scoped = context.clone();
+        scoped.record_action = request.take_record_action()?;
+        let context = &scoped;
         let tree = self.tree(context).await?;
         if matches!(
             request.method.as_str(),
@@ -689,8 +883,10 @@ impl Page {
             if let Some(stop) = stop {
                 stop.write_to(&mut response);
             } else {
-                ActionStop::Unknown("Check the result before continuing.".to_owned())
-                    .write_to(&mut response);
+                ActionStop::Unknown(crate::localization::get(
+                    "filament-actions::action.errors.unknown",
+                ))
+                .write_to(&mut response);
             }
             *depth
         } else {
@@ -805,7 +1001,9 @@ impl Page {
         }
 
         dispatch.check(method.mode)?;
-        let mut called = tree.at(context, index);
+        let mut called = tree
+            .method_context(context, empty, index, request.table)
+            .await?;
         if method.mode.writes() {
             called = called.writing();
         }

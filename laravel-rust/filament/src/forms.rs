@@ -877,7 +877,7 @@ pub(crate) use form::disabled_component;
 #[cfg(feature = "database")]
 pub(crate) use form::submitted_anyway;
 pub use form::{DEFAULT_FORM_MAX_ITEMS_FOR_PROCESSING, Form, MAX_HOOKED_CHANGES};
-pub(crate) use form::{RESOLVE_LIMIT, within, written_items};
+pub(crate) use form::{RESOLVE_LIMIT, WritingForm, within, written_items};
 pub use hidden::Hidden;
 #[cfg(feature = "database")]
 pub(crate) use item_actions::ItemPermissions;
@@ -896,6 +896,8 @@ pub use rule_shortcut::RuleShortcut;
 pub use rule_shortcut::{DatabaseRuleSettings, ModifyQuery, ModifyRule};
 #[cfg(feature = "database")]
 pub use select::Association;
+#[cfg(feature = "database")]
+pub(crate) use select::RecordSelect;
 pub use select::{
     Select, SelectActionCustomizer, SelectDefault, SelectOption, SelectOptionLabel,
     SelectOptionPage, SelectOptions, SelectSearch,

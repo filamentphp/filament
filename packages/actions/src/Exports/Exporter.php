@@ -70,6 +70,9 @@ abstract class Exporter
         $data = [];
 
         foreach (array_keys($this->columnMap) as $column) {
+            // The state is cached by the record's key, which is the same for duplicates in a many-to-many relationship.
+            $columns[$column]->clearCachedState();
+
             $data[] = $columns[$column]->getFormattedState();
         }
 

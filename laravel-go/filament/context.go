@@ -36,6 +36,8 @@ type Context struct {
 	mount             map[string]any
 	parentData        *FormState
 	itemState         func(path string, validate bool) (map[string]any, error)
+	recordAction      *recordActionTarget
+	validateSchema    func(key string) error
 	actionReplacement *actionReplacement
 	actionFeedback    *actionOutcome
 	actionFields      []Component
@@ -142,6 +144,19 @@ func (c *Context) AncestorDrafts() []map[string]any {
 // preserving the request, subject and relative paths without sharing writes.
 func (c *Context) Clone() *Context { return newContext(c, c.State) }
 
+// ValidateSchema applies field conversions, defaults and protections to the
+// draft and checks the fields inside a component without submitting the form.
+// Choose the key on the server: an absolute component key, "." for the
+// writing method's owner, or "./delivery" for its child, even in a repeater
+// item. Return the error from the method to send field errors to the browser.
+func (c *Context) ValidateSchema(key string) error {
+	if c.validateSchema == nil {
+		return errors.New("filament: validating a schema requires a writing method inside a form")
+	}
+
+	return c.validateSchema(key)
+}
+
 // ItemKey returns the key in item schema, subject, guard, upload and action callbacks
 // or inside a display item. Check ItemIndex to distinguish an empty map key
 // from no item.
@@ -220,8 +235,11 @@ type where struct {
 	hidden     bool
 	disabled   bool
 	entryScope entryScope
+	// A view action projects entry values without replacing the callback's model.
+	displayValues map[string]any
 	// entryState is local to an entry's render, including its prop callbacks.
-	entryState any
+	entryState  any
+	columnState any
 	// loadedState is a lazy-loaded state group's value for the entry rendered.
 	loadedState *loadedEntryState
 	// Only the hidden field's own `ValidateState()` can inspect its uploads.

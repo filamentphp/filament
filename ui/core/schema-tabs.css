@@ -1,0 +1,66 @@
+.fi-sc-tabs {
+    @apply gap-fi-schema flex min-w-0 flex-col;
+
+    &.fi-contained {
+        @apply rounded-fi-surface bg-fi-surface p-fi-section;
+
+        outline: var(--fi-border-width) solid var(--fi-surface-ring-color);
+        box-shadow: var(--fi-surface-shadow);
+    }
+
+    & > .fi-tabs {
+        @apply relative mx-0 flex items-center gap-1 self-start;
+
+        & .fi-tabs-item-label-hidden > .fi-tabs-item-label {
+            @apply sr-only;
+        }
+
+        & [data-overflow] {
+            @apply invisible absolute start-0 top-0 w-max;
+        }
+
+        & > [data-tabs-overflow-trigger] {
+            @apply px-0;
+
+            width: var(--fi-control-min-height);
+
+            & > .fi-icon {
+                @apply ms-0;
+            }
+        }
+
+        &[data-overflow-menu] {
+            @apply overflow-hidden;
+
+            & > .fi-sc-tabs-tablist {
+                @apply overflow-x-auto;
+            }
+        }
+    }
+
+    & > .fi-sc-tabs-tab {
+        @apply min-w-0 grow;
+
+        &:focus-visible {
+            outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
+            outline-offset: var(--fi-focus-halo-width);
+        }
+    }
+
+    &.fi-vertical {
+        @apply flex-row;
+
+        & > .fi-tabs {
+            @apply max-w-2/5 shrink-0;
+
+            & > .fi-sc-tabs-tablist {
+                @apply flex-col;
+
+                & > .fi-tabs-item {
+                    @apply justify-start text-start whitespace-normal;
+                    overflow-wrap: anywhere;
+                }
+            }
+        }
+    }
+}

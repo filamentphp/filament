@@ -6,8 +6,10 @@ import (
 	"strings"
 	"testing"
 
+	"go.laravel.com/auth"
 	"go.laravel.com/db"
 	"go.laravel.com/laraveltest"
+	"go.laravel.com/web"
 	"go.laravel.com/webtest"
 
 	"github.com/filamentphp/filament-laravel-go"
@@ -65,6 +67,7 @@ func TestCollaborationCenterFindsDiscussionsWithoutNotificationsAndRechecksAcces
 func TestCollaborationCenterUsesEachOriginalTimelineAndChecksEachOriginOnce(t *testing.T) {
 	checks := 0
 	visible := true
+	var access error
 	discussion := collaboration.ForRecord[panelUser]().Name("dispatch").AuthorizeUsing(func(*filament.Context, *panelUser) error {
 		checks++
 
@@ -78,7 +81,9 @@ func TestCollaborationCenterUsesEachOriginalTimelineAndChecksEachOriginOnce(t *t
 	}
 	projects := filament.NewResource[tenantProject]().Slug("projects").Pages(map[string]*filament.Page{
 		"archive": filament.NewResourcePage("/archived/history").Title("Archive"),
-		"history": filament.NewResourcePage("/{record}/history").Title("History").Content([]filament.Component{
+		"history": filament.NewResourcePage("/{record}/history").Title("History").AuthorizeAccess(func(*filament.Context) error {
+			return access
+		}).Content([]filament.Component{
 			timeline("activity").Hidden(func(*filament.Context) (bool, error) { return !visible, nil }),
 		}),
 	})
@@ -119,6 +124,11 @@ func TestCollaborationCenterUsesEachOriginalTimelineAndChecksEachOriginOnce(t *t
 			return strings.HasSuffix(link, "/admin/orders#timeline=updates&source=dispatch&entry="+first)
 		})
 	center(alice, "joined", 1).AssertJSONCount("result.items", 1).AssertJSONPath("result.items.0.title", "History #42 · dispatch")
+	access = auth.DenyWithStatus(451)
+	center(bob, "unread", 1).AssertJSONPath("result.counts.unread", 25).AssertJSONPath("result.items.0.preview", "Update")
+	access = web.Errorf(422, "Policy failed")
+	bob.PostJSON("/admin/center", call("work", "getDiscussions", map[string]any{"tab": "unread", "page": 1}, nil)).AssertStatus(422)
+	access = nil
 	visible = false
 	center(bob, "unread", 1).AssertJSONPath("result.counts.unread", 25).AssertJSONPath("result.items.0.preview", "Update")
 	center(alice, "joined", 1).AssertJSONPath("result.items.0.title", "Orders · Record discussion · dispatch")

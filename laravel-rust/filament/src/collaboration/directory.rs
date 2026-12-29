@@ -21,7 +21,7 @@ struct Origin {
     source: String,
 }
 
-fn directory(context: &Context) -> laravel::Result<String> {
+pub(crate) fn directory(context: &Context) -> laravel::Result<String> {
     let tenant = context.request().extension::<Verified>();
     Ok(digest(serde_json::to_vec(&(
         &context.panel.id,
@@ -79,7 +79,7 @@ async fn destinations(context: &Context) -> laravel::Result<Destinations> {
     let mut destinations = Destinations::new();
     for (id, scope, location) in origins {
         let origin: Origin = serde_json::from_str(&location)?;
-        let Some(binding) = accessible(origin.location.bind(context).await)? else {
+        let Some(binding) = origin.location.bind(context).await? else {
             continue;
         };
         let Some(source) = binding.source(&origin.source) else {

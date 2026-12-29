@@ -89,6 +89,10 @@ func staffPanel(rateLimit int, renameAPI bool) *filament.Panel {
 		}).
 		Table(tables.NewTable().Columns(tables.NewTextColumn("name"))).
 		Lists(map[string]*filament.RecordList{"active": filament.NewRecordList().Only("name")}).
+		Pages(map[string]*filament.Page{"index": filament.NewListRecords("/").Tabs(
+			filament.NewListTab("all"),
+			filament.NewListTab("active").List("active").Badge(),
+		)}).
 		ReadIdentifierUsing(func(_ context.Context, record *project) (string, error) { return record.Name, nil }).
 		AuthorizeDeleteUsing(func(context.Context, *project) error { return nil }).
 		API(func(api *filament.API) { api.Lists("active") }).
@@ -226,6 +230,66 @@ func TestInspectionOmitsAPIWhenNoRoutesAreExposed(t *testing.T) {
 	assertFacts(t, map[string]any{"interfaces.api": nil}, facts)
 }
 
+func TestInspectionResolvesPageAccessBeforeListingReadActionAndUnknownPlacements(t *testing.T) {
+	checks := 0
+	manager := func(ctx *filament.Context) error {
+		checks++
+		return auth.Allow(auth.User[projectAccess](ctx).Manager)
+	}
+	projects := filament.NewResource[project]().Table(tables.NewTable().Columns(tables.NewTextColumn("name"))).
+		Pages(map[string]*filament.Page{"view": filament.NewResourcePage("/{record}").AuthorizeAccess(manager)})
+	projects.Actions(actions.NewAction("rename").Handler(renameInspectedProject))
+	rename, err := actions.Lookup(projects, "rename")
+	if err != nil {
+		t.Fatal(err)
+	}
+	panel := filament.NewPanel("staff").Resources(projects).Pages(
+		filament.NewPage("reports").RegisterNavigation(false).Content(filament.NewSchema(projects.GetTable())),
+		filament.NewPage("private").AuthorizeAccess(manager).NavigationBadge(func(*filament.Context) (int, error) {
+			t.Error("inspection resolved a badge")
+			return 0, nil
+		}).Content(filament.NewSchema(rename, projects.GetTable())),
+		filament.NewPage("unknown").AuthorizeAccess(auth.DenyAsNotFound()).Content(filament.NewSchema(
+			schemas.NewSection("Details").Schema(func(*filament.Context) ([]filament.Component, error) { return nil, nil }),
+		)),
+	)
+	ctx := newClient(t, panel).Context()
+	facts, err := panel.Inspect().Facts(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if checks != 0 {
+		t.Fatalf("got %d access checks during static inspection, want none", checks)
+	}
+	assertFacts(t, map[string]any{
+		"interfaces.ui.pageAccess.reports.state":       "none",
+		"interfaces.ui.pageAccess.private.state":       "dynamic",
+		"interfaces.ui.pageAccess.unknown":             map[string]any{"state": "fixed", "value": false},
+		"resources.projects.reads.list.ui.pages.state": "unknown",
+		"resources.projects.reads.record.ui.pages":     []any{"projects/{record}"},
+	}, facts)
+	facts, err = panel.Inspect().As(&projectAccess{Tenant: 2}).Facts(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertFacts(t, map[string]any{
+		"interfaces.ui.pageAccess.private.resolved": false,
+		"resources.projects.reads.list.ui.pages":    []any{"reports"},
+		"resources.projects.reads.record.ui":        nil,
+		"resources.projects.actions.rename.ui":      nil,
+	}, facts)
+	facts, err = panel.Inspect().As(&projectAccess{Tenant: 1, Manager: true}).Facts(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertFacts(t, map[string]any{
+		"interfaces.ui.pageAccess.private.resolved":  true,
+		"resources.projects.reads.list.ui.pages":     []any{"reports", "private"},
+		"resources.projects.reads.record.ui.pages":   []any{"projects/{record}"},
+		"resources.projects.actions.rename.ui.pages": []any{"private"},
+	}, facts)
+}
+
 func TestInspectionShowsWhichInterfacesExposeEachReadAndActionWithoutReadingOrWritingRecords(t *testing.T) {
 	fixture := inspectionExample(t)
 	panel := staffPanel(5, true)
@@ -312,6 +376,39 @@ func TestInspectionListsAChangeInExposureAndAChangeToARestriction(t *testing.T) 
 			}
 		}
 	}
+}
+
+func TestInspectionReportsBulkPlacementsOnTheirOwningResourceAndFlagsDifferentSafeguards(t *testing.T) {
+	archive := actions.NewAction("archive").Hidden(true).RateLimit(rate.PerMinute(1)).
+		RecordHandler(func(_ context.Context, record *project) (int64, error) { return record.ID, nil })
+	table := tables.NewTable().Columns(tables.NewTextColumn("name")).
+		ToolbarActions(actions.NewActionGroup("bulk").Actions([]filament.Component{
+			actions.NewBulkAction(archive).RequiresConfirmation(true),
+		}))
+	projects := filament.NewResource[project]().Table(table).Actions(archive)
+	catalogue := filament.NewResource[project]().Slug("catalogue").Table(table).Actions(archive)
+	single, err := actions.Lookup(catalogue, "archive")
+	if err != nil {
+		t.Fatal(err)
+	}
+	panel := filament.NewPanel("staff").Resources(projects, catalogue).Pages(
+		filament.NewPage("overview").Content(filament.NewSchema(projects.GetTable())),
+		filament.NewPage("browse").Content(filament.NewSchema(catalogue.GetTable(), single)),
+	)
+	facts, err := panel.Inspect().Facts(newClient(t, panel).Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertFacts(t, map[string]any{
+		"resources.projects.actions.archive.ui.pages":               []any{"overview"},
+		"resources.projects.actions.archive.ui.hidden.state":        "none",
+		"resources.projects.actions.archive.ui.rateLimit.state":     "none",
+		"resources.projects.actions.archive.ui.confirmation.value":  "dialog",
+		"resources.catalogue.actions.archive.ui.pages":              []any{"browse"},
+		"resources.catalogue.actions.archive.ui.hidden.state":       "unknown",
+		"resources.catalogue.actions.archive.ui.rateLimit.state":    "unknown",
+		"resources.catalogue.actions.archive.ui.confirmation.state": "unknown",
+	}, facts)
 }
 
 func TestInspectionReportsACallbackSchemaAsUnknownPlacement(t *testing.T) {
@@ -471,8 +568,9 @@ func TestInspectionReportsAPIListCallbacksWithoutRunningThem(t *testing.T) {
 	projects := filament.NewResource[project]().
 		Attributes([]filament.ResourceAttribute{filament.NewAttribute("name")}).
 		List(filament.NewRecordList().DefaultSort(func(context.Context) (string, error) { panic("DefaultSort ran") })).
-		Lists(map[string]*filament.RecordList{"active": filament.NewRecordList().
-			DefaultSortDirection(func(context.Context) (db.Direction, error) { panic("DefaultSortDirection ran") }),
+		Lists(map[string]*filament.RecordList{
+			"active": filament.NewRecordList().
+				DefaultSortDirection(func(context.Context) (db.Direction, error) { panic("DefaultSortDirection ran") }),
 		}).
 		API(func(api *filament.API) {
 			api.Lists("active").

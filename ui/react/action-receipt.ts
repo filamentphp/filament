@@ -1,4 +1,5 @@
 import type { MethodResponse } from '../core/contract'
+import { translate, type Translate } from '../core/translations'
 import type { useComponentMethod } from './component-methods'
 import type { FormWriteOptions } from './form'
 import { unconfirmed, unknownOutcome } from './method-error'
@@ -6,20 +7,24 @@ import { unconfirmed, unknownOutcome } from './method-error'
 // Keep the submission blocked without presenting confirmed completion as an error.
 export const recovered = Symbol('recovered')
 
+export function actionRequestId() {
+    return Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
+        byte.toString(16).padStart(2, '0'),
+    ).join('')
+}
+
 export async function writeAction(
     methods: ReturnType<typeof useComponentMethod>,
     method: string,
     args: Record<string, unknown>,
     options: FormWriteOptions & { signal: AbortSignal; retryable?: true },
+    t: Translate = translate,
 ): Promise<MethodResponse> {
     if (!options.retryable) return methods.write(method, args, options)
 
     const { signal } = options
     const modal = method === 'applySurface'
-    const requestId = Array.from(
-        crypto.getRandomValues(new Uint8Array(16)),
-        (byte) => byte.toString(16).padStart(2, '0'),
-    ).join('')
+    const requestId = actionRequestId()
     const input = modal
         ? { ...args, mount: { ...(args.mount as object), requestId } }
         : { ...args, requestId }
@@ -28,7 +33,8 @@ export async function writeAction(
         response = await methods.write(method, input, options)
     } catch (error) {
         if (signal.aborted || !unconfirmed(error)) throw error
-        response = modal ? { result: unknownOutcome } : unknownOutcome
+        const outcome = unknownOutcome(t)
+        response = modal ? { result: outcome } : outcome
     }
 
     const feedback = (
@@ -49,22 +55,23 @@ export async function writeAction(
     let message: string
     switch (receipt.outcome) {
         case 'accepted': {
-            const accepted = {result: null, outcome: 'accepted', requestId} as const
+            const accepted = {
+                result: null,
+                outcome: 'accepted',
+                requestId,
+            } as const
             return modal ? { ...response, result: accepted } : accepted
         }
         case 'success':
-            message =
-                'The action completed. Reload the page to see the changes.'
+            message = t('filament-actions::receipt.success')
             break
         case 'partialSuccess':
-            message =
-                'The action completed in part. Check the result before continuing.'
+            message = t('filament-actions::receipt.partial_success')
             break
         case 'failure':
         case 'halt':
         case 'cancel':
-            message =
-                'The action did not complete. Reload the page before trying again.'
+            message = t('filament-actions::receipt.failure')
             break
         default:
             return response

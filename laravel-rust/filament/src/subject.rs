@@ -8,6 +8,8 @@ use serde_json::{Map, Value};
 
 use crate::Context;
 use crate::forms::CallbackFuture;
+#[cfg(feature = "database")]
+use crate::infolists::DisplaySubject;
 use crate::tree::lock;
 
 pub(crate) type Instance = Arc<dyn Any + Send + Sync>;
@@ -25,6 +27,7 @@ impl Subject {
         Self(Arc::new(Configuration {
             subject_type: Some(TypeId::of::<M>()),
             resolver_type: None,
+            resource: None,
             dynamic: false,
             resolve: None,
         }))
@@ -37,6 +40,7 @@ impl Subject {
         Self(Arc::new(Configuration {
             subject_type: None,
             resolver_type: None,
+            resource: None,
             dynamic: false,
             resolve: None,
         }))
@@ -98,6 +102,16 @@ impl Subject {
         self
     }
 
+    #[cfg(feature = "database")]
+    pub(crate) fn for_resource(mut self, identity: &Arc<()>) -> Self {
+        Arc::make_mut(&mut self.0).resource = Some(Arc::clone(identity));
+        self
+    }
+
+    pub(crate) fn already_scoped(&self, scope: &Scope) -> bool {
+        matches!((&self.0.resource, &scope.resource), (Some(resource), Some(source)) if Arc::ptr_eq(resource, source))
+    }
+
     pub(crate) async fn context(
         &self,
         context: &Context,
@@ -153,9 +167,26 @@ impl Subject {
             Some(resolve) => resolve(context.clone()).await?,
             None => None,
         };
+        // A view uses its native model for callbacks, but fields and entries must load
+        // their values through the display reader, never directly from that model.
+        #[cfg(feature = "database")]
+        let (subject_type, instance, display) = match instance {
+            Some(instance)
+                if let Some(display) = instance.downcast_ref::<DisplaySubject>()
+                    && let Some((kind, record)) = display.0.view_record() =>
+            {
+                (
+                    kind,
+                    Some(record),
+                    instance.downcast::<DisplaySubject>().ok(),
+                )
+            }
+            instance => (subject_type, instance, None),
+        };
         let scope = scope.unwrap_or_else(|| {
             Arc::new(Scope {
                 subject_type,
+                resource: self.0.resource.clone(),
                 instance: Mutex::default(),
                 parent: context.subject.clone(),
             })
@@ -164,6 +195,10 @@ impl Subject {
         {
             let mut current = lock(&scope.instance);
             current.value = instance;
+            #[cfg(feature = "database")]
+            {
+                current.display = display;
+            }
             current.resolution += 1;
         }
 
@@ -182,20 +217,25 @@ impl Subject {
 
         Ok(context.with_subject(Some(scope)))
     }
-}
 
-impl From<Value> for Subject {
-    fn from(value: Value) -> Self {
+    pub(crate) fn instance<M: Send + Sync + 'static>(value: M) -> Self {
         let instance: Instance = Arc::new(value);
         Self(Arc::new(Configuration {
-            subject_type: Some(TypeId::of::<Value>()),
-            resolver_type: Some(TypeId::of::<Value>()),
+            subject_type: Some(TypeId::of::<M>()),
+            resolver_type: Some(TypeId::of::<M>()),
+            resource: None,
             dynamic: false,
             resolve: Some(Arc::new(move |_| {
                 let instance = Arc::clone(&instance);
                 Box::pin(async move { Ok(Some(instance)) })
             })),
         }))
+    }
+}
+
+impl From<Value> for Subject {
+    fn from(value: Value) -> Self {
+        Self::instance(value)
     }
 }
 
@@ -212,12 +252,14 @@ impl fmt::Debug for Subject {
 struct Configuration {
     subject_type: Option<TypeId>,
     resolver_type: Option<TypeId>,
+    resource: Option<Arc<()>>,
     dynamic: bool,
     resolve: Option<Resolver>,
 }
 
 pub(crate) struct Scope {
     subject_type: TypeId,
+    resource: Option<Arc<()>>,
     instance: Mutex<InstanceState>,
     parent: Option<Arc<Scope>>,
 }
@@ -234,6 +276,10 @@ impl fmt::Debug for Scope {
 #[derive(Clone, Default)]
 struct InstanceState {
     value: Option<Instance>,
+    #[cfg(feature = "database")]
+    display: Option<Arc<DisplaySubject>>,
+    #[cfg(feature = "database")]
+    view_item: Option<Arc<Value>>,
     // Resolver refreshes keep the scope; only explicit subject replacement changes its revision.
     revision: u64,
     resolution: u64,
@@ -264,6 +310,30 @@ pub(crate) type Replacement = Arc<Pending>;
 
 impl Context {
     #[cfg(feature = "database")]
+    pub(crate) fn view_display(&self) -> Option<Arc<DisplaySubject>> {
+        lock(&self.subject.as_ref()?.instance).display.clone()
+    }
+
+    #[cfg(feature = "database")]
+    pub(crate) fn view_item_values(&self) -> Option<Arc<Value>> {
+        lock(&self.subject.as_ref()?.instance).view_item.clone()
+    }
+
+    #[cfg(feature = "database")]
+    pub(crate) fn view_item(&self, record: Instance, values: Arc<Value>) -> Arc<Scope> {
+        Arc::new(Scope {
+            subject_type: record.as_ref().type_id(),
+            resource: None,
+            instance: Mutex::new(InstanceState {
+                value: Some(record),
+                view_item: Some(values),
+                ..InstanceState::default()
+            }),
+            parent: self.subject.clone(),
+        })
+    }
+
+    #[cfg(feature = "database")]
     pub(crate) fn for_record<M: Send + Sync + 'static>(&self, instance: Option<M>) -> Self {
         self.for_instance(
             TypeId::of::<M>(),
@@ -277,6 +347,7 @@ impl Context {
     pub(crate) fn with_fresh_record<M: Send + Sync + 'static>(mut self, model: M) -> Self {
         self.subject = Some(Arc::new(Scope {
             subject_type: TypeId::of::<M>(),
+            resource: None,
             instance: Mutex::new(InstanceState {
                 value: Some(Arc::new(model)),
                 ..InstanceState::default()
@@ -289,6 +360,7 @@ impl Context {
     pub(crate) fn for_instance(&self, subject_type: TypeId, value: Option<Instance>) -> Self {
         self.with_subject(Some(Arc::new(Scope {
             subject_type,
+            resource: None,
             instance: Mutex::new(InstanceState {
                 value,
                 ..InstanceState::default()
@@ -317,6 +389,18 @@ impl Context {
         self.subject
             .as_ref()
             .is_some_and(|scope| lock(&scope.instance).value.is_some())
+    }
+
+    #[cfg(feature = "database")]
+    pub(crate) fn allows_form_column(&self, column: &str) -> bool {
+        // The resource's attributes govern its root, not an owned relationship.
+        self.form_columns
+            .as_ref()
+            .is_none_or(|columns| columns.contains(column))
+            || self
+                .subject
+                .as_ref()
+                .is_some_and(|scope| scope.parent.is_some())
     }
 
     /// The nearest resolved instance, or `None` when none is bound. Asking

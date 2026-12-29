@@ -1,5 +1,7 @@
 //! Panel-local, scoped reads and actions on Laravel models.
 
+#[cfg(feature = "agents")]
+mod agent;
 #[cfg(feature = "database")]
 mod api;
 #[cfg(feature = "database")]
@@ -20,11 +22,12 @@ mod reads;
 mod record_list;
 #[cfg(feature = "database")]
 mod record_selection;
+pub(crate) mod search;
 
 use std::fmt;
 #[cfg(feature = "database")]
 use std::{
-    any::TypeId,
+    any::{Any, TypeId},
     collections::{BTreeMap, BTreeSet},
     future::IntoFuture,
     marker::PhantomData,
@@ -51,6 +54,10 @@ use serde_json::{Map, Value};
 #[cfg(feature = "database")]
 use crate::actions::{Action, Actions, Placement, RegisteredAction};
 #[cfg(feature = "database")]
+use crate::collaboration::audience::Policy;
+#[cfg(feature = "agents")]
+use crate::collaboration::audience::{Target, record_target};
+#[cfg(feature = "database")]
 use crate::forms::BoxFuture;
 #[cfg(feature = "database")]
 use crate::models::{TenantOwnership, TenantScope};
@@ -62,6 +69,8 @@ use crate::panel::tenancy::Verified;
 use crate::panel::{Public, Settings};
 #[cfg(feature = "database")]
 use crate::realtime::{ListSubscription, Realtime};
+#[cfg(feature = "database")]
+use crate::schemas::presence::Participants;
 #[cfg(feature = "database")]
 use crate::subject::Instance;
 #[cfg(feature = "database")]
@@ -92,11 +101,15 @@ pub(crate) use pagination::{CursorScope, Pagination};
 #[cfg(feature = "database")]
 pub(crate) use reads::DefaultList;
 #[cfg(feature = "database")]
-pub(crate) use record_list::ListSource;
-#[cfg(feature = "database")]
 pub use record_list::Paginate;
 pub use record_list::{IntoDefaultSort, RecordList};
-pub(crate) use record_list::{ListLayers, ResolvedList};
+pub(crate) use record_list::{ListLayers, ResolvedList, Sort};
+#[cfg(feature = "database")]
+pub(crate) use record_list::{ListQuery, ListSource};
+#[cfg(feature = "database")]
+pub(crate) use record_selection::{
+    Destinations, Selectable, SelectionValues, Targets, selection_limit,
+};
 #[cfg(feature = "database")]
 pub use record_selection::{RecordSelection, SelectRecords};
 
@@ -246,11 +259,14 @@ pub struct Resource<M: Model, A> {
     tenant_registration: OnceLock<Option<Weak<Self>>>,
     scopes: Vec<Scope<M, A>>,
     form: Schema,
+    infolist: Schema,
     create: Option<AuthorizeResource<A>>,
     placements: BTreeMap<String, Placement<Self>>,
     view_any: Option<AuthorizeResource<A>>,
     view: Option<AuthorizeRecord<M, A>>,
+    edit: Option<AuthorizeRecord<M, A>>,
     delete: Option<AuthorizeRecord<M, A>>,
+    participants: BTreeMap<Option<String>, Arc<dyn Participants>>,
     attributes: Option<Attributes<A>>,
     relationships: Option<Rule<A, display::Relationships<M>>>,
     table: Option<(Arc<Table<A>>, ConfigureTable<A>)>,
@@ -283,11 +299,14 @@ impl<M: Model, A> Resource<M, A> {
             tenant_registration: OnceLock::new(),
             scopes: Vec::new(),
             form: Schema::default(),
+            infolist: Schema::default(),
             create: None,
             placements: BTreeMap::new(),
             view_any: None,
             view: None,
+            edit: None,
             delete: None,
+            participants: BTreeMap::new(),
             attributes: None,
             relationships: None,
             table: None,
@@ -372,6 +391,25 @@ impl<M: Model, A> Resource<M, A> {
         self.form.clone()
     }
 
+    /// Sets the read-only schema used instead of the form when viewing a record.
+    #[must_use]
+    pub fn infolist(mut self, schema: impl Into<Schema>) -> Self {
+        self.infolist = schema.into();
+        self
+    }
+
+    /// Returns the resource's infolist, empty by default.
+    #[must_use]
+    pub fn get_infolist(&self) -> Schema {
+        self.infolist.clone()
+    }
+
+    /// Restores the form as the default when viewing a record.
+    #[must_use]
+    pub fn without_infolist(self) -> Self {
+        self.infolist(Schema::default())
+    }
+
     /// Checks the create policy in addition to resource access.
     #[must_use]
     pub fn authorize_create_using<Marker: 'static>(
@@ -422,6 +460,67 @@ impl<M: Model, A> Resource<M, A> {
         self.view = Some(Box::new(move |access, model| {
             Box::pin(authorize.check(Some(access), model))
         }));
+        self
+    }
+
+    /// Checks the unnamed record audience for this model across the panel.
+    #[must_use]
+    pub fn authorize_participant_using<User, F, Fut, Decision>(self, authorize: F) -> Self
+    where
+        User: Model + Authenticatable<Id = <User as Model>::Key>,
+        F: Fn(Context, User) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = laravel::Result<Decision>> + Send + 'static,
+        Decision: Into<Access>,
+    {
+        self.participant_check(None, authorize)
+    }
+
+    /// Checks a named record audience for this model across the panel.
+    #[must_use]
+    pub fn authorize_named_participant_using<User, F, Fut, Decision>(
+        self,
+        name: impl Into<String>,
+        authorize: F,
+    ) -> Self
+    where
+        User: Model + Authenticatable<Id = <User as Model>::Key>,
+        F: Fn(Context, User) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = laravel::Result<Decision>> + Send + 'static,
+        Decision: Into<Access>,
+    {
+        self.participant_check(Some(name.into()), authorize)
+    }
+
+    /// Removes this resource's check for the unnamed audience.
+    #[must_use]
+    pub fn without_authorize_participant_using(mut self) -> Self {
+        self.participants.remove(&None);
+        self
+    }
+
+    /// Removes this resource's check for one named audience.
+    #[must_use]
+    pub fn without_authorize_named_participant_using(mut self, name: impl Into<String>) -> Self {
+        self.participants.remove(&Some(name.into()));
+        self
+    }
+
+    fn participant_check<User, F, Fut, Decision>(
+        mut self,
+        name: Option<String>,
+        authorize: F,
+    ) -> Self
+    where
+        User: Model + Authenticatable<Id = <User as Model>::Key>,
+        F: Fn(Context, User) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = laravel::Result<Decision>> + Send + 'static,
+        Decision: Into<Access>,
+    {
+        let policy: Policy<User> = Arc::new(move |context, participant| {
+            let decision = authorize(context, participant);
+            Box::pin(async move { decision.await.map(Into::into) })
+        });
+        self.participants.insert(name, Arc::new(policy));
         self
     }
 
@@ -489,6 +588,54 @@ impl<M: Model, A> Resource<M, A> {
     /// Returns the original denial or policy error.
     pub async fn authorize_view(&self, access: &A, record: &M) -> laravel::Result<()> {
         self.view_authorization_response(access, record)
+            .await?
+            .authorize()
+    }
+
+    /// Checks the update policy when opening an edit form and again before saving.
+    #[must_use]
+    pub fn authorize_edit_using<Marker: 'static>(
+        mut self,
+        authorize: impl for<'a> Ability<A, &'a M, Marker> + 'static,
+    ) -> Self {
+        self.edit = Some(Box::new(move |access, model| {
+            Box::pin(authorize.check(Some(access), model))
+        }));
+        self
+    }
+
+    /// Returns the update decision, allowing edits if no policy was configured.
+    ///
+    /// # Errors
+    /// Returns the policy's error if it failed to decide.
+    pub async fn edit_authorization_response(
+        &self,
+        access: &A,
+        record: &M,
+    ) -> laravel::Result<Access> {
+        match &self.edit {
+            Some(authorize) => authorize(access, record).await,
+            None => Ok(Access::allow()),
+        }
+    }
+
+    /// Whether the update policy allows this caller to edit the record.
+    ///
+    /// # Errors
+    /// Returns the policy's error if it failed to decide.
+    pub async fn can_edit(&self, access: &A, record: &M) -> laravel::Result<bool> {
+        Ok(self
+            .edit_authorization_response(access, record)
+            .await?
+            .allowed())
+    }
+
+    /// Enforces the update policy independently of resource access.
+    ///
+    /// # Errors
+    /// Returns the original denial or policy error.
+    pub async fn authorize_edit(&self, access: &A, record: &M) -> laravel::Result<()> {
+        self.edit_authorization_response(access, record)
             .await?
             .authorize()
     }
@@ -711,16 +858,86 @@ impl<M: Model, A> Resource<M, A> {
         )
     }
 
-    pub(crate) fn readable_names(&self, access: &A, model: &M) -> laravel::Result<Vec<String>>
+    pub(crate) async fn history_attributes(
+        &self,
+        access: &A,
+        model: &M,
+    ) -> laravel::Result<crate::history::HistoryAttributes>
     where
         M: Serialize,
     {
         let fields = Attributes::record_fields(self.readable_attributes(), access, None)?;
-        Ok(project(model, &fields)?
-            .attributes
+        let mut values = project(model, &fields)?.attributes;
+        SelectedField::hide_denied(&fields, model, &mut values).await?;
+        Ok(fields
             .into_iter()
-            .map(|(name, _)| name)
+            .filter_map(|field| {
+                let name = field.column.field;
+                Some((name, (values.remove(name)?, field.case)))
+            })
             .collect())
+    }
+
+    // A form declares its own columns. Only explicit resource attributes limit them,
+    // not the columns selected for the list page.
+    pub(crate) async fn form_columns(
+        &self,
+        access: &A,
+        model: &M,
+    ) -> laravel::Result<BTreeSet<&'static str>>
+    where
+        M: Serialize,
+    {
+        let fields = if let Some(attributes) = &self.attributes {
+            Attributes::record_fields((Some(attributes), None), access, None)?
+        } else {
+            M::META
+                .columns
+                .iter()
+                .map(|column| SelectedField::new(column.field.into()))
+                .collect::<laravel::Result<_>>()?
+        };
+        let published = serde_json::to_value(model.__without_relations())?;
+        let denied = SelectedField::denied(&fields, Some(model)).await?;
+        let mut columns = BTreeSet::new();
+        for field in fields {
+            let column = field.column;
+            if !denied.contains(column.field)
+                && let Some(value) = published.get(column.field)
+                && attribute_value((column.value)(model)).is_ok_and(|native| native == *value)
+            {
+                columns.insert(column.name);
+            }
+        }
+        Ok(columns)
+    }
+
+    pub(crate) async fn edit_heading(&self, access: &A, model: &M) -> laravel::Result<String>
+    where
+        M: Serialize,
+        A: 'static,
+    {
+        let heading = |label| {
+            crate::localization::replace(
+                "filament-actions::edit.single.modal.heading",
+                &[("label", label)],
+            )
+        };
+        if let Some(title) = self.record_title_attribute {
+            let column = SelectedField::<M>::new(title)?.column;
+            if self
+                .form_columns(access, model)
+                .await?
+                .contains(column.name)
+            {
+                match attribute_value((column.value)(model))? {
+                    Value::String(title) if !title.trim().is_empty() => return Ok(heading(title)),
+                    Value::Number(title) => return Ok(heading(title.to_string())),
+                    _ => (),
+                }
+            }
+        }
+        Ok(heading(self.title_case_label()))
     }
 
     pub(crate) async fn review_values(
@@ -949,21 +1166,28 @@ impl<M: Model, A> Resource<M, A> {
                     query
                 };
                 let model = query.find_or_fail(key).await?;
-                if !check {
-                    return run(model).await;
-                }
-                let Some((identifier, payload)) =
-                    read.identifier.zip(self.read_binding(access, &model)?)
-                else {
-                    return Err(laravel::Error::new(409, crate::actions::StaleRecord));
-                };
-                let encrypter = Encrypter::from_config(&laravel::config().app)?;
-                if !hmac::verify(encrypter.key(), [payload], identifier) {
-                    return Err(laravel::Error::new(409, crate::actions::StaleRecord));
+                if check {
+                    self.check_read_identifier(access, &model, read.identifier)?;
                 }
                 run(model).await
             })
             .await
+    }
+
+    pub(crate) fn check_read_identifier(
+        &self,
+        access: &A,
+        model: &M,
+        identifier: Option<&str>,
+    ) -> laravel::Result<()> {
+        let Some((identifier, payload)) = identifier.zip(self.read_binding(access, model)?) else {
+            return Err(laravel::Error::new(409, crate::actions::StaleRecord));
+        };
+        let encrypter = Encrypter::from_config(&laravel::config().app)?;
+        if !hmac::verify(encrypter.key(), [payload], identifier) {
+            return Err(laravel::Error::new(409, crate::actions::StaleRecord));
+        }
+        Ok(())
     }
 
     pub(crate) fn tenant_resource(&self) -> Option<&Weak<Self>> {
@@ -1065,6 +1289,13 @@ pub(crate) struct RecordCheck<'a> {
 }
 
 #[cfg(feature = "database")]
+pub(crate) enum ActionRecord<M: Model> {
+    Key(M::Key),
+    /// Scoped and locked by the caller in the same transaction.
+    Locked(M, Option<String>),
+}
+
+#[cfg(feature = "database")]
 impl<M: Model, A> fmt::Debug for Resource<M, A> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
@@ -1084,6 +1315,22 @@ impl Context {
     pub fn resource<M: Model, A: 'static>(&self, slug: &str) -> laravel::Result<&Resource<M, A>> {
         self.panel.resource(slug)
     }
+
+    // Placements may be built before the resource receives its final slug.
+    pub(crate) fn resource_by_identity<M: Model, A: 'static>(
+        &self,
+        identity: &Arc<()>,
+    ) -> laravel::Result<Arc<Resource<M, A>>> {
+        self.panel
+            .resources
+            .iter()
+            .find_map(|entry| {
+                let owner: Arc<dyn Any + Send + Sync> = entry.definition.clone();
+                let owner = owner.downcast::<Resource<M, A>>().ok()?;
+                Arc::ptr_eq(&owner.identity, identity).then_some(owner)
+            })
+            .or_abort(404)
+    }
 }
 
 /// A resource stored alongside other models and access types in a [`Panel`](crate::Panel).
@@ -1098,6 +1345,10 @@ pub struct RegisteredResource<Tenant = Public> {
 #[derive(Clone, Debug)]
 pub(crate) struct Registration {
     pub(crate) slug: String,
+    pub(crate) model: TypeId,
+    #[cfg(feature = "agents")]
+    pub(crate) record_target: Target,
+    pub(crate) participants: BTreeMap<Option<String>, Arc<dyn Participants>>,
     pub(crate) register_list: fn(&Realtime, &Settings, &str),
     pub(crate) pages: Vec<Arc<Page>>,
     pub(crate) panels: pages::Panels,
@@ -1121,6 +1372,10 @@ impl<T> RegisteredResource<T> {
         Self {
             registration: Registration {
                 slug: resource.slug.clone(),
+                model: TypeId::of::<M>(),
+                #[cfg(feature = "agents")]
+                record_target: record_target::<M>,
+                participants: resource.participants.clone(),
                 register_list: |realtime, panel, slug| {
                     let resource = panel.resource::<M, A>(slug).expect("registered resource");
                     let column = if resource.tenant_resource().is_some() {

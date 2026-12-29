@@ -21,7 +21,7 @@ use crate::{Attribute, Context};
 
 pub use entry::Entry;
 #[cfg(feature = "database")]
-pub(crate) use entry::{DisplaySubject, ReadDisplay};
+pub(crate) use entry::{DisplaySubject, OptionFilter, ReadDisplay, RelatedProjection};
 pub(crate) use entry::{LazyLoadedState, LoadedState};
 pub use key_value_entry::KeyValueEntry;
 pub use repeatable_entry::{RepeatableEntry, RepeatableState};
@@ -146,11 +146,16 @@ macro_rules! presentation_builders {
 use presentation_builders;
 
 #[derive(Clone, Debug, Default)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "the schema's inherited settings are independent"
+)]
 pub(crate) struct EntryScope {
     pub(crate) from_state: bool,
     pub(crate) subject_path: Option<Arc<str>>,
     pub(crate) inline_label: bool,
     pub(crate) display_only: bool,
+    pub(crate) record_actions: bool,
     /// Collection paths and limits only while rendering a form's item template.
     pub(crate) local_items: Option<Arc<BTreeMap<String, usize>>>,
 }
@@ -298,6 +303,10 @@ fn subject_value<T>(
     path: &str,
     read: impl FnOnce(&Value) -> laravel::Result<T>,
 ) -> laravel::Result<T> {
+    #[cfg(feature = "database")]
+    if let Some(values) = context.view_item_values() {
+        return read(lookup(&values, path));
+    }
     if context.subject_type() == Some(TypeId::of::<Value>())
         && let Some(subject) = context.subject::<Value>()?
     {

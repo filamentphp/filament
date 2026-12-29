@@ -12,6 +12,7 @@ import (
 	"go.laravel.com/str"
 
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
 )
 
@@ -40,7 +41,7 @@ type discussionItem struct {
 func DiscussionPage(ctx *filament.Context, tab string, page int) (map[string]any, error) {
 	counts := map[string]int{"joined": 0, "following": 0, "unread": 0, "mentions": 0}
 	if _, valid := counts[tab]; !valid || page < 1 || page > 1_000_000 {
-		return nil, wire.InvalidArguments("arguments", "Invalid discussion tab or page.")
+		return nil, wire.InvalidArguments("arguments", localization.Get(ctx, "filament-schemas::components.discussion.validation.page"))
 	}
 	props := map[string]any{"counts": counts, "items": []discussionItem{}}
 	if auth.ID(ctx) == "" {

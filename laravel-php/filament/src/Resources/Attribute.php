@@ -6,6 +6,8 @@ use Closure;
 use Filament\Concerns\HasAttributeCase;
 use Filament\Context;
 use Filament\Contracts\HasAttribute;
+use Filament\Tables\Columns\Column;
+use Filament\Tables\Table;
 use LogicException;
 
 class Attribute
@@ -70,10 +72,10 @@ class Attribute
         return $this;
     }
 
-    public function isSortable(): bool
+    public function isSortable(?Column $column = null, ?Table $table = null): bool
     {
         return $this->isSortable instanceof Closure
-            ? $this->evaluate($this->isSortable) === true
+            ? $this->evaluate($this->isSortable, ['column' => $column, 'table' => $table]) === true
             : $this->isSortable;
     }
 

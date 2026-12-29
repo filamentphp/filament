@@ -238,6 +238,8 @@ The same field access applies to the requester and anyone else who can view the 
 
 ## Reviewing requests in a timeline
 
+[Recovery requests](../schemas/record-history#restoring-previous-values) appear only in the record history with recovery enabled. Reviewers need access to both the history and the request. When applying a recovery, they choose between saved and previous values instead of entering replacements.
+
 Add `actions.ApprovalsForRecord()` to a [timeline](../schemas/timeline) whose [subject](../forms/subjects) is the record to show the approval requests for that record's actions:
 
 ```go
@@ -436,6 +438,8 @@ For [retryable actions](overview#retrying-an-action-safely), use `refund.Attempt
 If two different request IDs compete for the same approval, only one can run. The other may have a `failure` receipt even if the approved action succeeded.
 
 [Record history](../schemas/record-history) attributes the run's writes to the requester, with the source `approval` and the request ID as the group, unless you run it inside your own `history.NewChange()`. Outside a panel request, Filament looks for the requester through the panels the resource is registered on, and records no actor when none of them knows the user.
+
+[Restoring previous values](../schemas/record-history#restoring-previous-values) uses the `recovery` source and the original history entry ID instead.
 
 ## Approving an action on selected records
 

@@ -25,7 +25,7 @@ const openAPIPath = "/openapi.json"
 var openAPIParameter = regexp.MustCompile(`\{([^}:]+)(?::[^}]+)?\}`)
 
 func openAPIResponse(r *web.Request, next web.Next) *web.Response {
-	return apiResponse(next(r), "application/json").WithHeader("Cache-Control", "private, no-store")
+	return apiResponse(r.Context(), next(r), "application/json").WithHeader("Cache-Control", "private, no-store")
 }
 
 func (p *Panel) openAPIDocument(r *web.Request) *web.Response {
@@ -112,7 +112,7 @@ func (r *Resource[T]) openAPIOperation(ctx context.Context, api API, endpoint ap
 	var selection *resolvedList
 	var err error
 	if endpoint.operation == "show" {
-		attributes, _, err = r.fields(ctx, intersectAllowed(api.only, api.recordOnly))
+		attributes, _, err = r.fields(ctx, intersectAllowed(api.only, api.recordOnly), nil)
 		if err != nil {
 			return nil, err
 		}
@@ -128,18 +128,27 @@ func (r *Resource[T]) openAPIOperation(ctx context.Context, api API, endpoint ap
 
 	properties := map[string]any{}
 	var names, sorts []string
+	if selection != nil {
+		for _, name := range selection.namedSorts {
+			if isJSONAPIMember(name) {
+				sorts = append(sorts, name, "-"+name)
+			}
+		}
+	}
 	ordered := slices.SortedFunc(maps.Keys(attributes), func(left, right string) int {
 		return cmp.Compare(attributes[left].order, attributes[right].order)
 	})
 	for _, name := range ordered {
 		field := attributes[name]
 		if selection != nil && isJSONAPIMember(name) {
-			allowed, err := selection.definition.canSort(ctx, field.attribute)
-			if err != nil {
-				return nil, err
-			}
-			if allowed {
-				sorts = append(sorts, name, "-"+name)
+			if _, custom := selection.sortable[name]; !custom {
+				allowed, err := selection.definition.canSort(ctx, field.attribute)
+				if err != nil {
+					return nil, err
+				}
+				if allowed {
+					sorts = append(sorts, name, "-"+name)
+				}
 			}
 		}
 		if !isJSONAPIAttribute(name) {
@@ -164,7 +173,7 @@ func (r *Resource[T]) openAPIOperation(ctx context.Context, api API, endpoint ap
 
 // openAPIRecordProperties describes the attributes the record route returns.
 func (r *Resource[T]) openAPIRecordProperties(ctx context.Context, api API) (map[string]any, error) {
-	attributes, _, err := r.fields(ctx, intersectAllowed(api.only, api.recordOnly))
+	attributes, _, err := r.fields(ctx, intersectAllowed(api.only, api.recordOnly), nil)
 	if err != nil {
 		return nil, err
 	}
@@ -408,12 +417,12 @@ func openAPIParameters(ctx context.Context, path, slug string, names, sorts []st
 
 			continue
 		}
-		filterContext := ctx
+		filterContext := selection.filterContext(ctx, filter)
 		comparison := filter
 		var selected []string
 		if restricted, ok := filter.(restrictedFilter); ok {
 			filter = restricted.ListFilter
-			filterContext = fields.ShareSelectFilterOptions(ctx, filter, restricted.override)
+			filterContext = fields.ShareSelectFilterOptions(filterContext, filter, restricted.override)
 			var err error
 			filterContext, selected, err = fields.SelectFilterValues(filterContext, restricted.override)
 			if err != nil {
@@ -445,12 +454,13 @@ func openAPIParameters(ctx context.Context, path, slug string, names, sorts []st
 		}
 		query("filter["+filter.Name()+"]", schema)
 	}
-	searchable, err := selection.searchableAttributes(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if len(searchable) > 0 {
+	if selection.search.enabled {
 		query("searchTerm", map[string]any{"type": "string", "maxLength": maxSearchTermLength})
+	}
+	for _, name := range slices.Sorted(maps.Keys(selection.search.individual)) {
+		if isJSONAPIMember(name) {
+			query("columnSearches["+name+"]", map[string]any{"type": "string", "maxLength": maxSearchTermLength})
+		}
 	}
 	if len(sorts) > 0 {
 		schema := map[string]any{"type": "string", "enum": sorts}

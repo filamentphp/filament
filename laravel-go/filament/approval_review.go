@@ -12,6 +12,7 @@ import (
 
 	"github.com/filamentphp/filament-laravel-go/internal/history"
 	"github.com/filamentphp/filament-laravel-go/internal/keys"
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"go.laravel.com/auth"
 	"go.laravel.com/db"
 	"go.laravel.com/str"
@@ -19,12 +20,12 @@ import (
 	"go.laravel.com/web"
 )
 
-func (b *boundApproval) directRun(target, identifier *string) (*approvedRun, error) {
+func (b *boundApproval) directRun(ctx context.Context, target, identifier *string) (*approvedRun, error) {
 	if b.definition.authorizeDirectRun.call == nil {
-		return nil, errApprovalRequired()
+		return nil, errApprovalRequired(ctx)
 	}
 	if b.definition.appliedByReviewer && identifier != nil {
-		return nil, errApprovalUnavailable()
+		return nil, errApprovalUnavailable(ctx)
 	}
 
 	return &approvedRun{approval: b, direct: true, snapshot: approvalSnapshot{Target: target, ReadIdentifier: identifier}}, nil
@@ -81,7 +82,7 @@ func (b *boundApproval) captureChanges(ctx context.Context, record any, snapshot
 	for name, value := range snapshot.Input {
 		original, known := snapshot.Original[name]
 		if !known {
-			return errApprovalUnavailable()
+			return errApprovalUnavailable(ctx)
 		}
 		if looselyEqual(value, original, slices.Contains(b.definition.numericFields, name)) {
 			delete(snapshot.Input, name)
@@ -89,7 +90,7 @@ func (b *boundApproval) captureChanges(ctx context.Context, record any, snapshot
 	}
 	if len(snapshot.Input) == 0 {
 		var invalid validation.Errors
-		invalid.Add(names[0], "Change at least one value.")
+		invalid.Add(names[0], localization.Get(ctx, "filament-actions::approval.validation.no_changes"))
 
 		return &web.InputError{Fields: invalid}
 	}
@@ -171,16 +172,6 @@ func (h *recordHandler[T, Input, Result]) bindReviewer(resource *Resource[T], ap
 		form.submittedByAction = true
 
 		return []Component{form}, nil
-	}
-	methods.apply = func(ctx *Context, record any, data map[string]any) (any, error) {
-		method := NewWriteMethod(func(ctx *Context, input Input) (any, error) {
-			typed := record.(*T)
-			key := resource.key.Value(reflect.ValueOf(typed).Elem()).Interface()
-
-			return pageHandlerResult(h.binding(resource).invoke(ctx.Context, key, "", func(ctx context.Context) (Result, error) { return h.invoke(ctx, typed, input) }))
-		})
-
-		return method.call(ctx, data)
 	}
 }
 
@@ -264,7 +255,11 @@ func (a *Approvals[T]) reviewFields(ctx *Context, record *T, row approvalTimelin
 	hidden := len(snapshot.Input) - len(fields)
 	data["fields"], data["hiddenFields"], data["canApply"] = fields, hidden, false
 	if canDecide && hidden == 0 && len(readable) == len(names) {
-		data["canApply"], err = approvalAllows(func() error { return action.template.reviewGuard(recordContext(ctx, record)) })
+		if a.recovery != nil {
+			data["canApply"] = a.recovery.writable
+		} else {
+			data["canApply"], err = approvalAllows(func() error { return action.template.reviewGuard(recordContext(ctx, record)) })
+		}
 	}
 
 	return err
@@ -289,7 +284,7 @@ func (a *Action) reviewGuard(ctx *Context) error {
 func (a *Approvals[T]) Surfaces() map[string]Surface {
 	modal := &Modal{}
 	modal.ModalBase = NewModalBase(modal, NewAction)
-	modal.Heading("Review changes").SubmitActionLabel("Approve and apply").Lazy(true).
+	modal.Heading(translated("filament-actions::approval.modal.heading")).SubmitActionLabel(translated("filament-actions::approval.modal.actions.apply.label")).Lazy(true).
 		ApplyUsing("approval", func(*Context, map[string]any, any) (any, error) { return nil, nil }).Schema(a.applyForm)
 
 	return map[string]Surface{"applyApproval": modal}
@@ -309,7 +304,7 @@ func (a *Approvals[T]) applyForm(ctx *Context) ([]Component, error) {
 		return nil, err
 	}
 	if !bound.definition.appliedByReviewer || row.Decision != nil || row.SupersededAt != nil || snapshot.Target == nil || *snapshot.Target != key || len(snapshot.Input) == 0 {
-		return nil, errApprovalUnavailable()
+		return nil, errApprovalUnavailable(ctx)
 	}
 	record := records[0].record.(*T)
 	if err := action.template.reviewGuard(recordContext(ctx, record)); err != nil {
@@ -328,12 +323,12 @@ func (a *Approvals[T]) applyForm(ctx *Context) ([]Component, error) {
 	// Compare only requested changes with what the requester saw.
 	for name, value := range snapshot.Input {
 		if !slices.Contains(names, name) {
-			return nil, errApprovalUnavailable()
+			return nil, errApprovalUnavailable(ctx)
 		}
 		baseline[name], draft[name] = snapshot.Original[name], value
 	}
 	form.openedFrom = &[2]map[string]any{baseline, draft}
-	explanation, err := approvalExplanation(arguments["explanation"])
+	explanation, err := approvalExplanation(ctx, arguments["explanation"])
 	if err != nil {
 		return nil, err
 	}
@@ -406,13 +401,13 @@ func (a *Approvals[T]) applyForm(ctx *Context) ([]Component, error) {
 			return err
 		}
 		if errors.Is(failure, ErrActionFailed) {
-			return NewNotification().Title("The action did not complete.").Danger().Send(ctx.Request())
+			return NewNotification().Title(localization.Get(ctx, "filament-actions::action.errors.failure")).Danger().Send(ctx.Request())
 		}
 		if failure != nil {
 			return failure
 		}
 
-		return NewNotification().Title("Changes applied").Success().Send(ctx.Request())
+		return NewNotification().Title(localization.Get(ctx, "filament-actions::approval.notifications.applied.title")).Success().Send(ctx.Request())
 	})
 
 	return []Component{form}, nil

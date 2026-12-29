@@ -8,12 +8,25 @@ import { hasIcon, Icon } from './icon'
 import { withAttributes } from './input-attributes'
 import { useInlineContent } from './rich-content'
 import { textColors } from './text'
+import { useTranslations } from './translations'
 
 const statuses = {
-    danger: { label: 'Error:', icon: 'schema::components.callout.danger' },
-    info: { label: 'Note:', icon: 'schema::components.callout.info' },
-    success: { label: 'Success:', icon: 'schema::components.callout.success' },
-    warning: { label: 'Warning:', icon: 'schema::components.callout.warning' },
+    danger: {
+        label: 'filament-schemas::components.callout.danger',
+        icon: 'schema::components.callout.danger',
+    },
+    info: {
+        label: 'filament-schemas::components.callout.info',
+        icon: 'schema::components.callout.info',
+    },
+    success: {
+        label: 'filament-schemas::components.callout.success',
+        icon: 'schema::components.callout.success',
+    },
+    warning: {
+        label: 'filament-schemas::components.callout.warning',
+        icon: 'schema::components.callout.warning',
+    },
 } as const
 
 const calloutColors: ColorMap = {
@@ -40,6 +53,7 @@ export function Callout({
     extraAttributes,
     slots,
 }: CalloutProps & { slots?: { footer?: ReactNode; controls?: ReactNode } }) {
+    const t = useTranslations()
     const title = useInlineContent(heading)
     const message = useInlineContent(description)
     const hasHeading = !!title.plain.trim()
@@ -49,7 +63,7 @@ export function Callout({
         : 'h2'
     const variant = status ? ownValue(statuses, status) : undefined
     const label = variant && (
-        <span className="fi-sr-only">{variant.label} </span>
+        <span className="fi-sr-only">{t(variant.label)} </span>
     )
     const tint = color && color !== 'gray' ? color : null
     const background = useColor(tint, calloutColors)

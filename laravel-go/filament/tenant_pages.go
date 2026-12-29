@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"strings"
 
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"go.laravel.com/auth"
 	"go.laravel.com/inertia"
 	"go.laravel.com/routing"
@@ -21,6 +22,7 @@ type TenantFormPage[T any] struct {
 	Name        *TextInput
 	Persistence *ModelPersistence[T]
 	label       string
+	labelKey    string
 	authorize   func(*Context) error
 	redirectURL Prop[string]
 }
@@ -35,6 +37,7 @@ type tenantScreen struct {
 	model     reflect.Type
 	page      *Page
 	label     string
+	labelKey  string
 	authorize func(*Context) error
 	redirect  func(*web.Request) *web.Response
 }
@@ -45,7 +48,7 @@ type tenantSave struct{ record any }
 
 // Label sets the menu text and default title.
 func (t *TenantFormPage[T]) Label(label string) *TenantFormPage[T] {
-	t.label = label
+	t.label, t.labelKey = label, ""
 	return t
 }
 
@@ -103,8 +106,8 @@ func (p *Panel) AuthorizeTenantUpdateUsing[T, U any](policy func(*T) auth.Abilit
 
 // TenantRegistration replaces the registration page with a freshly configured one.
 func (p *Panel) TenantRegistration[T any](configure func(*RegisterTenant[T])) *Panel {
-	registration := RegisterTenant[T]{newTenantFormPage[T](p, "new", "Register tenant")}
-	registration.Form.SubmitActionLabel("Register")
+	registration := RegisterTenant[T]{newTenantFormPage[T](p, "new", "register-tenant")}
+	registration.Form.SubmitActionLabel(translated("filament-panels::pages/tenancy/register-tenant.form.actions.register.label"))
 	configure(&registration)
 	p.tenancy.registration = registration.screen(p, true)
 
@@ -131,13 +134,13 @@ func (p *Panel) TenantRegistrationURL() string {
 
 // TenantProfile replaces the tenant profile page, independently of the user's profile.
 func (p *Panel) TenantProfile[T any](configure func(*EditTenantProfile[T])) *Panel {
-	profile := EditTenantProfile[T]{newTenantFormPage[T](p, "profile", "Tenant profile")}
+	profile := EditTenantProfile[T]{newTenantFormPage[T](p, "profile", "edit-tenant-profile")}
 	profile.page.simple = false
 	profile.Section = NewSection("").Schema(NewSchema(profile.Form))
 	profile.Content(NewSchema(profile.Section))
-	profile.Form.SubmitActionLabel("Save changes").SubmitAction(func(action *Action) *Action { return action.KeyBindings("mod+s") })
+	profile.Form.SubmitActionLabel(translated("filament-panels::pages/tenancy/edit-tenant-profile.form.actions.save.label")).SubmitAction(func(action *Action) *Action { return action.KeyBindings("mod+s") })
 	profile.Persistence.AfterSave(func(ctx *Context) error {
-		return NewNotification().Title("Saved").Success().Send(ctx.Request())
+		return NewNotification().Title(localization.Get(ctx, "filament-panels::pages/tenancy/edit-tenant-profile.notifications.saved.title")).Success().Send(ctx.Request())
 	})
 	configure(&profile)
 	p.tenancy.profile = profile.screen(p, false)
@@ -168,17 +171,21 @@ func (p *Panel) TenantURL(ctx context.Context, tenant any) (string, error) {
 	return p.routeURL(ctx, "filament."+p.id+".tenant", urls.Params{}, tenant, nil, false)
 }
 
-func newTenantFormPage[T any](panel *Panel, slug, label string) TenantFormPage[T] {
-	name := NewTextInput("name").Required(true).MaxLength(255).Autofocus(true)
+func newTenantFormPage[T any](panel *Panel, slug, screen string) TenantFormPage[T] {
+	prefix := "filament-panels::pages/tenancy/" + screen
+	name := NewTextInput("name").Label(translated(prefix + ".form.name.label")).Required(true).MaxLength(255).Autofocus(true)
 
 	return TenantFormPage[T]{
 		AuthFormPage: panel.newAuthFormPage("", slug, "", name),
-		Name:         name, label: label, Persistence: NewModelPersistence[T](),
+		Name:         name, labelKey: prefix + ".label", Persistence: NewModelPersistence[T](),
 	}
 }
 
 func (t *TenantFormPage[T]) screen(panel *Panel, registration bool) *tenantScreen {
 	t.page.title = cmp.Or(t.page.title, t.label)
+	if t.page.title == "" {
+		t.page.titleKey = t.labelKey
+	}
 	if !registration {
 		t.Form.Subject(NewSubject[T]().ResolveUsing(func(ctx *Context) (*T, error) { return Tenant[T](ctx), nil }))
 	}
@@ -222,10 +229,13 @@ func (t *TenantFormPage[T]) screen(panel *Panel, registration bool) *tenantScree
 	}
 	t.Form.Persistence(t.Persistence)
 
-	screen := &tenantScreen{model: reflect.TypeFor[T](), page: t.page, label: t.label}
+	screen := &tenantScreen{model: reflect.TypeFor[T](), page: t.page, label: t.label, labelKey: t.labelKey}
 	screen.authorize = func(ctx *Context) error {
 		if _, ok := panel.auth.currentUser(ctx).(HasTenants[T]); !ok {
 			return auth.DenyAsNotFound()
+		}
+		if err := t.page.AccessAuthorization(ctx); err != nil {
+			return err
 		}
 		policy := panel.tenancy.createPolicy
 		if !registration {
@@ -267,6 +277,14 @@ func (t *TenantFormPage[T]) screen(panel *Panel, registration bool) *tenantScree
 	}
 
 	return screen
+}
+
+func (t *tenantScreen) localizedLabel(ctx *Context) string {
+	if t.labelKey != "" {
+		return localization.Get(ctx, t.labelKey)
+	}
+
+	return t.label
 }
 
 func (p *Panel) registerTenantScreen(route *routing.Router, path, name string, screen *tenantScreen, limit int64) {

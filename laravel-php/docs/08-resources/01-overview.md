@@ -35,7 +35,7 @@ This example lists every project in the model's query for users who can access t
 
 To share an operation such as renaming a project between a modal and an import, define it in [`getActions()`](../actions/overview#sharing-an-action-across-interfaces).
 
-To let users [create records](../actions/create), define the resource form in `configureForm()` and register `CreateAction` in `getActions()`.
+To let users [create](../actions/create) and [edit](../actions/edit) records, define the resource form in `configureForm()` and register `CreateAction` and `EditAction` in `getActions()`.
 
 ## Registering a resource on a panel
 
@@ -58,6 +58,36 @@ Filament resolves resource classes through Laravel's container. Each call to `re
 To add a navigation item and display the resource's table, [register a list page](listing-records). You may omit pages entirely with `pages([])`. To expose records and shared actions over HTTP, [enable the resource API](api).
 
 Signed-in users with access to the panel and resource can [embed the default table](../schemas/embedding) even without a list page or API. To opt out, call `embeddable(false)` on the table.
+
+## Configuring error notifications
+
+Use the [page error notification methods](../panels/overview#configuring-a-pages-error-notifications) on a resource to override the panel's defaults for its pages. A page may still override `errorNotifications()` or the notification for an individual status code:
+
+```php
+use App\Models\Project;
+use Filament\Resources\Resource;
+
+Resource::make(Project::class)
+    ->errorNotifications()
+    ->registerErrorNotification('Project not found', statusCode: 404)
+    ->hiddenErrorNotification(403);
+```
+
+On a resource class, you may also register notifications in `setUpErrorNotifications()`.
+
+## Protecting editors against conflicts
+
+Use `protectAgainstConflicts()` to check for [concurrent edits](../forms/persistence#resolving-concurrent-edits) by default on the resource's pages, including in modals. This applies to forms editing existing records with `ModelPersistence` and [manual editors](../forms/subjects#protecting-manual-edits) with a subject resolver, a subject key and both fill and submit callbacks:
+
+```php
+use App\Models\Project;
+use Filament\Resources\Resource;
+
+Resource::make(Project::class)
+    ->protectAgainstConflicts();
+```
+
+Direct submissions don't inherit protection. An explicit `protectAgainstConflicts(false)` or `protectAgainstConflicts()` on a form overrides the resource.
 
 ## Authorizing resource access
 
@@ -92,7 +122,7 @@ If you alias the model table in `getEloquentQuery()`, include its primary key in
 
 After finding a project in the resource query, `find()` also checks the policy's `view()` method. A denial returns `null`, just like a missing project.
 
-This check doesn't filter lists or authorize writes. Restrict the [resource query](#restricting-records) to hide records from both lookups and lists.
+The [edit action](../actions/edit) also requires view access. This check doesn't grant update or delete access. Restrict the [resource query](#restricting-records) to hide records from both lookups and lists.
 
 To add a restriction on `ProjectResource`, override `getViewAuthorizationResponse()`. Keep any denial returned by the parent:
 
@@ -114,6 +144,20 @@ public function getViewAuthorizationResponse(Model $record): Response
 
 For a model already in scope, `canView($record)` returns a boolean. `authorizeView($record)` throws Laravel's `AuthorizationException` on denial, preserving the message and status. Neither method checks resource access or runs the resource query.
 
+### Checking edit access
+
+For a record already in scope, `canEdit($record)` checks the model policy's `update()` method. A missing policy or method allows updates unless `Gate::before()` denies them. Use `authorizeEdit($record)` to throw on denial or `getEditAuthorizationResponse($record)` to inspect the decision.
+
+Use `authorizeEditUsing()` to restrict editing further. The callback can't override a policy denial.
+
+```php
+use App\Models\Project;
+use Filament\Resources\Resource;
+
+Resource::make(Project::class)
+    ->authorizeEditUsing(static fn (Project $record): bool => $record->getAttribute('status') !== 'archived');
+```
+
 ### Checking delete access
 
 For a record already in scope, `canDelete($record)` checks the model policy's `delete()` method. A missing policy or method allows deletion unless `Gate::before()` denies it. Use `authorizeDelete($record)` to throw on denial or `getDeleteAuthorizationResponse($record)` to inspect the decision.
@@ -127,6 +171,41 @@ use Filament\Resources\Resource;
 Resource::make(Project::class)
     ->authorizeDeleteUsing(static fn (Project $record): bool => $record->getAttribute('status') === 'draft');
 ```
+
+### Checking restore and force delete access
+
+For models that use `SoftDeletes`, define `restore()` and `forceDelete()` separately on the model policy. As with `delete()`, a missing policy method allows the operation unless `Gate::before()` or a resource check denies it.
+
+Use `authorizeRestoreUsing()` and `authorizeForceDeleteUsing()` to restrict access further:
+
+```php
+use App\Models\Project;
+use App\Models\User;
+use Filament\Resources\Resource;
+
+Resource::make(Project::class)
+    ->authorizeRestoreUsing(static fn (User $user): bool => $user->can('manageProjects'))
+    ->authorizeForceDeleteUsing(static fn (User $user): bool => $user->can('administerProjects'));
+```
+
+For a record already in scope, call `canRestore()` or `canForceDelete()` with the record. Use `authorizeRestore()` or `authorizeForceDelete()` to throw on denial, or `getRestoreAuthorizationResponse()` or `getForceDeleteAuthorizationResponse()` to inspect the decision.
+
+### Opening deleted records
+
+By default, Eloquent excludes deleted records from queries, searches and relationships. To offer [restore and force delete actions](../actions/delete#handling-soft-deletes) on a record page, remove `SoftDeletingScope` from the record route query only:
+
+```php
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\SoftDeletingScope;
+
+public function getRecordRouteBindingEloquentQuery(): Builder
+{
+    return parent::getRecordRouteBindingEloquentQuery()
+        ->withoutGlobalScope(SoftDeletingScope::class);
+}
+```
+
+`resolveRecordRouteBinding()` returns a deleted record only if the user can view it and may either restore or permanently delete it. Use the [trashed filter](../tables/filters#filtering-soft-deletable-records) to include deleted records in a list.
 
 ## Restricting attributes
 
@@ -201,11 +280,33 @@ For free-form filters on numeric columns, tables and the API check the value aga
 
 You may also pass a collection of labels keyed by value or an enum class to `options()`. To load options when a caller uses the filter, a table displays it or Filament generates an OpenAPI document, pass a callback such as `static fn () => Status::pluck('name', 'id')` for a `Status` model.
 
-Callers can sort by any `sortable()` attribute. Use `sorts(['name'])` to limit those choices, `sorts([])` to offer none or `sorts(null)` to restore the inherited choices.
+Callers can sort by any `sortable()` attribute or named sort. Use `sorts(['name'])` to limit those choices, `sorts([])` to offer none or `sorts(null)` to restore the inherited choices.
 
-`defaultSort()` may use any readable column. Ties use the primary key in the same direction. Use `defaultSort(null, 'desc')` for descending key order or `defaultSort(null)` for ascending key order.
+`defaultSort()` may use any readable column or named sort. Ties use the primary key in the same direction. Use `defaultSort(null, 'desc')` for descending key order or `defaultSort(null)` for ascending key order.
 
 `options()` and both arguments to `defaultSort()` accept callbacks that can request the current `$user` and container services. The column callback may also request `$direction`.
+
+### Defining a named sort
+
+Use `sort()` to give an ordering a name. For example, you may sort projects by status and then by name without adding an attribute to the resource:
+
+```php
+use Filament\Resources\RecordList;
+use Illuminate\Database\Eloquent\Builder;
+
+public function configureList(RecordList $list): RecordList
+{
+    return $list
+        ->sort('status_then_name', query: static fn (Builder $query, string $direction) => $query
+            ->orderBy('status', $direction)
+            ->orderBy('name', $direction))
+        ->defaultSort('status_then_name', 'desc');
+}
+```
+
+Only change the ordering of the filtered query. Offer the sort only to callers who may infer the values it uses.
+
+Cursor pagination supports a single database column plus the primary key. It excludes named sorts, custom queries and multi-column sorts and rejects them as defaults.
 
 ## Setting the page size
 
@@ -331,6 +432,8 @@ Pass `app('filament.panels.admin')` to `projectNames()` after [checking access](
 
 `find()` returns a `Record` containing the model's `key` and readable `attributes`, or `null` for a missing or unavailable record. Omit `only` to receive all readable attributes.
 
-By default, `paginate()` returns a Laravel length-aware paginator of records, starting on page 1. Omit `list` to use the default list. Filament throws `InvalidArgumentException` for unavailable lists, filters, sorts, page sizes and cursors.
+By default, `paginate()` returns a Laravel length-aware paginator of records, starting on page 1. Omit `list` to use the default list. Filament throws `InvalidArgumentException` for unavailable lists, filters, searches, sorts, page sizes and cursors.
 
 With simple pagination, use `$page->hasMorePages()` instead of `$page->total()`. With cursor pagination, pass `$page->nextCursor()?->encode()` or `$page->previousCursor()?->encode()` as `cursor:` instead of `page:`. A `null` cursor means there's no page in that direction.
+
+To apply the [searches configured on the list](api#choosing-which-attributes-to-search), pass `search` and `columnSearches`, for example `$orders->paginate(search: 'London', columnSearches: ['number' => '123'])`.

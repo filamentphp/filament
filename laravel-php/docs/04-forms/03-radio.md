@@ -80,7 +80,7 @@ Radio::make('status')
     ->options(Status::class);
 ```
 
-To offer only some cases, pass a list of them to `options()`. Add `enum(Status::class)` to use the enum's descriptions with that list.
+To offer only some cases, pass a list of them to `options()`. Each case keeps its [label and description](../resources/enums#defining-an-enum). Use `descriptions()` to supply your own descriptions instead.
 
 ## Displaying options as cards
 

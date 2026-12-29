@@ -15,6 +15,8 @@ use serde_json::{Map, Value};
 
 use super::PersistentForm;
 use super::edit::{EditSnapshot, StructureConflict, item, singular_path};
+#[cfg(feature = "agents")]
+use crate::collaboration::audience::record_target;
 use crate::context::PersistenceMode;
 use crate::forms::{
     Association, CallbackFuture, FormState, ItemPermissions, RESOLVE_LIMIT, get_path, join,
@@ -25,6 +27,7 @@ use crate::infolists::EntryScope;
 use crate::models::TenantOwnership;
 use crate::props::Prop;
 use crate::schemas::{Component, Inner};
+use crate::subject::Instance;
 use crate::tree::{self, Children, Mode, Tree};
 use crate::{Context, Schema, Subject};
 
@@ -45,8 +48,9 @@ type Check = Arc<dyn Fn() -> laravel::Result<()> + Send + Sync>;
 type AfterWrite = Arc<dyn Fn(Context, Map<String, Value>) -> CallbackFuture<()> + Send + Sync>;
 type MutateData =
     Arc<dyn Fn(Context, Map<String, Value>) -> CallbackFuture<Map<String, Value>> + Send + Sync>;
-pub(crate) type MutateCreate<M> =
-    Arc<dyn Fn(Context, CreateData<M>) -> CallbackFuture<CreateData<M>> + Send + Sync>;
+type MutateAction<M> =
+    Arc<dyn Fn(Context, SaveData<M>) -> CallbackFuture<SaveData<M>> + Send + Sync>;
+type LockQuery<M> = Arc<dyn Fn(Context) -> CallbackFuture<Builder<M>> + Send + Sync>;
 type ModifyQuery<M> = Arc<dyn Fn(Builder<M>) -> Builder<M> + Send + Sync>;
 type ModifyRecords<M> = Arc<dyn Fn(Vec<M>) -> Vec<M> + Send + Sync>;
 
@@ -216,13 +220,13 @@ pub enum Operation {
     Delete,
 }
 
-/// Validated form values and typed model attributes added by a create action.
-pub struct CreateData<M: Model> {
+/// Validated form values and typed model attributes added by a create or edit action.
+pub struct SaveData<M: Model> {
     values: Map<String, Value>,
     attributes: Vec<Arc<dyn Attribute<M>>>,
 }
 
-impl<M: Model> CreateData<M> {
+impl<M: Model> SaveData<M> {
     /// Adds a server-controlled column, including one not present in the form.
     ///
     /// # Errors
@@ -243,7 +247,7 @@ impl<M: Model> CreateData<M> {
     }
 }
 
-impl<M: Model> std::ops::Deref for CreateData<M> {
+impl<M: Model> std::ops::Deref for SaveData<M> {
     type Target = Map<String, Value>;
 
     fn deref(&self) -> &Self::Target {
@@ -251,15 +255,15 @@ impl<M: Model> std::ops::Deref for CreateData<M> {
     }
 }
 
-impl<M: Model> std::ops::DerefMut for CreateData<M> {
+impl<M: Model> std::ops::DerefMut for SaveData<M> {
     fn deref_mut(&mut self) -> &mut Self::Target {
         &mut self.values
     }
 }
 
-impl<M: Model> fmt::Debug for CreateData<M> {
+impl<M: Model> fmt::Debug for SaveData<M> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.debug_struct("CreateData").finish_non_exhaustive()
+        formatter.debug_struct("SaveData").finish_non_exhaustive()
     }
 }
 
@@ -273,10 +277,12 @@ pub struct ModelPersistence<M: Model> {
     attributes: Vec<Arc<dyn Attribute<M>>>,
     associations: Vec<Link<M>>,
     related: Vec<Related<M>>,
-    save: Option<Save<M>>,
+    pub(crate) save: Option<Save<M>>,
+    pub(crate) lock_query: Option<LockQuery<M>>,
     before_commit: Option<AfterSave>,
     pub(crate) create: Option<Create<M>>,
-    pub(crate) mutate_create: Option<MutateCreate<M>>,
+    pub(crate) mutate_action: Option<MutateAction<M>>,
+    pub(crate) before_write: Option<AfterSave>,
     pub(crate) after_write: Option<AfterRootWrite<M>>,
     after_save: Option<AfterSave>,
     after_create: Option<AfterWrite>,
@@ -313,7 +319,9 @@ impl<M: Model> ModelPersistence<M> {
             save: None,
             create: None,
             before_commit: None,
-            mutate_create: None,
+            lock_query: None,
+            mutate_action: None,
+            before_write: None,
             after_write: None,
             after_save: None,
             after_create: None,
@@ -665,7 +673,12 @@ impl<M: Model> ModelPersistence<M> {
                                 .ne(submitted.iter())
                             {
                                 return Err(InvalidInput::new()
-                                    .with(&mapping.values_path, "The items cannot be reordered.")
+                                    .with(
+                                        &mapping.values_path,
+                                        crate::localization::get(
+                                            "filament-forms::validation.cannot_reorder",
+                                        ),
+                                    )
                                     .into());
                             }
                         }
@@ -708,7 +721,12 @@ impl<M: Model> ModelPersistence<M> {
                                     let key = record_key::<N>(&value)?;
                                     if !retained.insert(key.clone()) {
                                         return Err(InvalidInput::new()
-                                            .with("_record", "A record may only appear once.")
+                                            .with(
+                                                "_record",
+                                                crate::localization::get(
+                                                    "filament-forms::validation.duplicate_record",
+                                                ),
+                                            )
                                             .into());
                                     }
                                     let record =
@@ -1095,8 +1113,11 @@ impl<M: Model> ModelPersistence<M> {
 
     async fn lock(&self, context: Context) -> laravel::Result<()> {
         let record = context.subject::<M>()?.expect("edit subject");
-        let fresh = context
-            .new_query::<M>()?
+        let query = match &self.lock_query {
+            Some(query) => query(context.clone()).await?,
+            None => context.new_query::<M>()?,
+        };
+        let fresh = query
             .lock_for_update()
             .find_or_fail(M::META.key.get(&record).clone())
             .await?;
@@ -1135,6 +1156,8 @@ impl<M: Model> ModelPersistence<M> {
         PersistentForm {
             subject: Subject::of::<M>(),
             model: TypeId::of::<M>(),
+            #[cfg(feature = "agents")]
+            record_target: record_target::<M>,
             connection: M::META.connection,
             lock: Arc::new(move |context| {
                 let mapping = Arc::clone(&lock);
@@ -1455,55 +1478,53 @@ impl<M: Model> ModelPersistence<M> {
                 authorize_record::<M>(mapping.authorize.as_ref(), context.clone(), operation)
                     .await?;
             let mut mapping = (*mapping).clone();
-            let (values, context) = if let Some(mutate) = &mapping.mutate_create
-                && matches!(operation, Operation::Create)
-            {
-                let data = mutate(
-                    context,
-                    CreateData {
-                        values,
-                        attributes: Vec::new(),
-                    },
-                )
-                .await?;
-                mapping.attributes.extend(data.attributes);
-                let context = mapping.record_context(&parent.with_state(data.values.clone()), None);
-                (data.values, context)
-            } else {
-                (values, context)
-            };
             let mutate = match operation {
                 Operation::Create => &mapping.mutate_data_before_create,
                 _ => &mapping.mutate_data_before_save,
             };
-            let (values, context) = match mutate {
-                Some(mutate) => {
-                    let mut checked = Vec::new();
-                    if let (Some(edit), Some(plan)) = (&context.edit, mapping.plans.first()) {
-                        let container = plan.container.join(".");
-                        for entry in &plan.entries {
-                            if entry.relationship.is_some()
-                                && edit.changed_relationship(&join(&container, &entry.path))
-                            {
-                                checked.push((
-                                    &entry.path,
-                                    get_path(&values, &entry.path).map(EditSnapshot::selectors),
-                                ));
-                            }
+            let (values, context) = if mapping.mutate_action.is_some() || mutate.is_some() {
+                let mut checked = Vec::new();
+                if let (Some(edit), Some(plan)) = (&context.edit, mapping.plans.first()) {
+                    let container = plan.container.join(".");
+                    for entry in &plan.entries {
+                        if entry.relationship.is_some()
+                            && edit.changed_relationship(&join(&container, &entry.path))
+                        {
+                            checked.push((
+                                &entry.path,
+                                get_path(&values, &entry.path).map(EditSnapshot::selectors),
+                            ));
                         }
                     }
-                    let values = mutate(context, values).await?;
-                    for (path, selectors) in checked {
-                        if get_path(&values, path).map(EditSnapshot::selectors) != selectors {
-                            return Err(StructureConflict.into());
-                        }
-                    }
-                    let context =
-                        mapping.record_context(&parent.with_state(values.clone()), record.clone());
-                    (values, context)
                 }
-                None => (values, context),
+                let values = if let Some(mutate) = &mapping.mutate_action {
+                    let data = mutate(
+                        context,
+                        SaveData {
+                            values,
+                            attributes: Vec::new(),
+                        },
+                    )
+                    .await?;
+                    mapping.attributes.extend(data.attributes);
+                    data.values
+                } else {
+                    mutate.as_ref().expect("configured mutation")(context, values).await?
+                };
+                for (path, selectors) in checked {
+                    if get_path(&values, path).map(EditSnapshot::selectors) != selectors {
+                        return Err(StructureConflict.into());
+                    }
+                }
+                let context =
+                    mapping.record_context(&parent.with_state(values.clone()), record.clone());
+                (values, context)
+            } else {
+                (values, context)
             };
+            if let Some(before) = &mapping.before_write {
+                before(context.clone()).await?;
+            }
 
             let schema_context = if mapping.plans.is_empty() {
                 let source = mapping
@@ -1792,7 +1813,10 @@ impl<M: Model> ModelPersistence<M> {
                 && !permissions.can_delete_item(&context).await?
             {
                 return Err(InvalidInput::new()
-                    .with(&path, "The items cannot be deleted.")
+                    .with(
+                        &path,
+                        crate::localization::get("filament-forms::validation.cannot_delete"),
+                    )
                     .into());
             }
             let mut mapping = (*mapping).clone();
@@ -1969,6 +1993,11 @@ impl<M: Model> ModelPersistence<M> {
 
         let mut mapping = self.clone();
         for entry in plan.entries {
+            if let Some(attribute) = &entry.attribute
+                && !context.allows_form_column(attribute.name())
+            {
+                continue;
+            }
             if let Some((relationship, schema, children)) = entry.relationship {
                 let factory = relationship
                     .factory
@@ -2677,6 +2706,10 @@ impl ColumnBinding {
         self.2
     }
 
+    pub(crate) fn belongs_to<M: Model>(&self) -> bool {
+        self.0.is::<AttributeFactory<M>>()
+    }
+
     pub(crate) fn read(&self, context: &Context) -> laravel::Result<Option<Value>> {
         (self.1)(context)
     }
@@ -2696,6 +2729,7 @@ type LoadItems =
 pub(crate) struct RelationshipSubject {
     factory: Box<dyn Any + Send + Sync>,
     load_items: Box<LoadItems>,
+    pub(crate) view_items: Box<dyn Fn(Context) -> CallbackFuture<Vec<Instance>> + Send + Sync>,
     pub(crate) subject: Subject,
     /// The relationship's name, such as `metadata`, which a singular relationship's layout
     /// nests its state under unless it sets its own `state_path()`.
@@ -2715,6 +2749,8 @@ impl RelationshipSubject {
             .authorize
             .get_or_insert_with(|| Arc::new(|_, _| Box::pin(async { Ok(()) })));
         let reading = Arc::new(persistence.clone());
+        let name = relationship_name(relation.__relation().name());
+        let view_items = Self::view_loader(Arc::clone(&reading), relation, name, collection);
         let subject = Subject::of::<N>().optional_resolve_using(move |context: Context| {
             let reading = Arc::clone(&reading);
             async move {
@@ -2783,9 +2819,9 @@ impl RelationshipSubject {
                 .expect("one relationship")
         });
         let load = Arc::clone(&factory);
-        let name = relationship_name(relation.__relation().name());
         Self {
             factory: Box::new(factory),
+            view_items,
             load_items: Box::new(move |context, path, schema| {
                 let related = load(path, schema, Vec::new(), None, "");
                 Box::pin(async move {
@@ -2806,6 +2842,52 @@ impl RelationshipSubject {
             subject,
             name,
         }
+    }
+
+    // Use the same scoped, ordered query as persistence, without sending record selectors.
+    fn view_loader<M: Model, N: Model>(
+        reading: Arc<ModelPersistence<N>>,
+        relation: impl Fn(&M) -> Builder<N> + Copy + Send + Sync + 'static,
+        name: &'static str,
+        collection: bool,
+    ) -> Box<dyn Fn(Context) -> CallbackFuture<Vec<Instance>> + Send + Sync> {
+        Box::new(move |context| {
+            let reading = Arc::clone(&reading);
+            Box::pin(async move {
+                let Some(parent) = context.subject::<M>()? else {
+                    return Ok(Vec::new());
+                };
+                let native = relation.__relation();
+                if !collection
+                    || native.holds_one()
+                    || native.parent_setter().is_some()
+                    || native.join_table().is_some()
+                    || M::META.connection != N::META.connection
+                {
+                    return Err(laravel::Error::msg(
+                        "a repeater requires an owned collection relationship on the parent connection",
+                    ));
+                }
+                let records = reading
+                    .loaded(&context, &*parent, relation, name, true)
+                    .await?;
+                let authorize = reading
+                    .authorize
+                    .as_ref()
+                    .expect("child read authorization");
+                let mut items = Vec::with_capacity(records.len());
+                for record in records {
+                    let record: Instance = Arc::new(record);
+                    authorize(
+                        context.for_instance(TypeId::of::<N>(), Some(Arc::clone(&record))),
+                        Operation::Read,
+                    )
+                    .await?;
+                    items.push(record);
+                }
+                Ok(items)
+            })
+        })
     }
 
     /// Loads just the missing collection from the owner already resolved for this item.
@@ -2866,7 +2948,7 @@ impl<M: Model, T: Serialize + DeserializeOwned + IntoExpr + Clone + Send + Sync 
             .map_err(|_| {
                 InvalidInput::new().with(
                     self.path.as_deref().unwrap_or(self.column.name()),
-                    "The value has an invalid type.",
+                    crate::localization::get("filament-forms::validation.invalid_type"),
                 )
             })?;
         Ok(match write {
@@ -2898,17 +2980,21 @@ async fn authorize_record<M: Model>(
     Ok(ownership)
 }
 
-fn check_record_connection<M: Model>(record: &M) -> laravel::Result<()> {
-    if let Some(connection) = record.__connection().name() {
-        let matches = match M::META.connection {
+pub(crate) fn uses_model_connection<M: Model>(record: &M) -> bool {
+    record
+        .__connection()
+        .name()
+        .is_none_or(|connection| match M::META.connection {
             Some(expected) => connection == expected,
             None => connection == db::manager().default_connection_name(),
-        };
-        if !matches {
-            return Err(laravel::Error::msg(
-                "a persisted record must use its model's configured database connection",
-            ));
-        }
+        })
+}
+
+fn check_record_connection<M: Model>(record: &M) -> laravel::Result<()> {
+    if !uses_model_connection(record) {
+        return Err(laravel::Error::msg(
+            "a persisted record must use its model's configured database connection",
+        ));
     }
     Ok(())
 }
@@ -2953,7 +3039,10 @@ fn record_key<M: Model>(value: &Value) -> laravel::Result<M::Key> {
         .or_else(|error| value.as_str().map_or(Err(error), serde_json::from_str))
         .map_err(|_| {
             InvalidInput::new()
-                .with("_record", "The record identifier is invalid.")
+                .with(
+                    "_record",
+                    crate::localization::get("filament-forms::validation.invalid_identifier"),
+                )
                 .into()
         })
 }

@@ -36,7 +36,7 @@ This example allows every caller to read every project in the model's query. Wit
 
 If you [define record attributes](attributes#using-attributes-on-a-resource) in a cloneable enum, import `laravel::Enum` and call `.attributes(ProjectAttribute::VARIANTS)` to use every variant in declaration order.
 
-The resource uses each variant's [view decision](attributes#restricting-access-to-an-attribute) and `sortable()` setting. The API also uses `searchable()` for [list searches](api#searching-and-sorting-by-attribute), and `description()` and fixed options in [OpenAPI](api#describing-an-attribute).
+The resource uses each variant's [view decision](attributes#restricting-access-to-an-attribute), `sortable()` setting and `searchable()` setting for [list searches](api#searching-and-sorting-by-attribute). The API also uses `description()` and fixed options in [OpenAPI](api#describing-an-attribute).
 
 ## Inferring attributes from a table
 
@@ -88,6 +88,36 @@ For a [tenant panel](../panels/tenancy#scoping-resource-reads), use `Panel<User,
 
 Register the same `Arc` you pass to `for_subject()` on the tenant panel. Use a separate resource instance for a panel without tenancy unless the resource uses `scope_to_tenant(false)`.
 
+## Configuring error notifications
+
+Use the [page error notification methods](../panels/overview#configuring-a-pages-error-notifications) on a resource to override the panel's defaults for its pages. A page may still override `error_notifications()` or the notification for an individual status code:
+
+```rust
+use filament::resources::Resource;
+
+use crate::models::{Project, User};
+
+Resource::<_, User>::new(Project::query)
+    .error_notifications(true)
+    .register_error_notification_for(404, "Project not found", "")
+    .hidden_error_notification(403)
+```
+
+## Protecting editors against conflicts
+
+Use `protect_against_conflicts(true)` to check for [concurrent edits](../forms/persistence#resolving-concurrent-edits) by default on the resource's pages, including in modals. This applies to forms editing existing records with `ModelPersistence` and [manual editors](../forms/subjects#protecting-manual-edits) with a subject resolver, a subject key and both fill and submit callbacks:
+
+```rust
+use filament::resources::Resource;
+
+use crate::models::{Project, User};
+
+Resource::<_, User>::new(Project::query)
+    .protect_against_conflicts(true)
+```
+
+Direct submissions don't inherit protection. An explicit `protect_against_conflicts(false)` or `protect_against_conflicts(true)` on a form overrides the resource.
+
 ## Authorizing resource access
 
 Direct calls to a resource don't run panel middleware or check `can_access_panel()`. Check the caller's access before reading records outside the panel.
@@ -126,13 +156,30 @@ Each call to `modify_query_using()` adds a restriction. Add conditions to the su
 
 Use `authorize_record_using()` to check a record after `find()` loads it. A denial returns `None`.
 
-This check doesn't filter lists or authorize writes. Put restrictions that apply to both reads in `modify_query_using()`.
+The edit action also requires view access, but view access doesn't grant permission to update or delete records. This check doesn't filter lists. Put restrictions that apply to both reads in `modify_query_using()`.
 
 For a loaded model, use `can_view(&user, &project).await?`, `authorize_view(&user, &project).await?` or `view_authorization_response(&user, &project).await?` on the resource. These methods check the record policy independently of resource access and query restrictions.
 
+### Checking edit access
+
+Use `authorize_edit_using()` to restrict the [edit action](../actions/edit). Without an update policy, anyone who can view a record through the resource query can edit it.
+
+```rust
+use filament::resources::Resource;
+
+use crate::models::{Project, User};
+
+Resource::new(Project::query)
+    .authorize_edit_using(|user: &User, project: &Project| {
+        user.editor && project.status != "archived"
+    })
+```
+
+For a loaded model, use `can_edit(&user, &project).await?`, `authorize_edit(&user, &project).await?` or `edit_authorization_response(&user, &project).await?` to check, enforce or inspect the update policy independently of resource access and visibility.
+
 ### Checking delete access
 
-Use `authorize_delete_using()` to restrict the [delete action](../actions/delete). Without a delete policy, anyone with resource access can delete a record in the resource query. `authorize_record_using()` only controls reads.
+Use `authorize_delete_using()` to restrict the [delete action](../actions/delete). Without a delete policy, anyone with resource access can delete a record in the resource query.
 
 ```rust
 use filament::resources::Resource;
@@ -184,21 +231,49 @@ Pass an array for filters of one type or a tuple to mix them, as above. Use the 
 
 By default, both filters use the attribute of the same name. Passing a model column instead of a string to `new()` or `attribute()` also tells Filament how to interpret the filter value. For example, on PostgreSQL, `TextFilter::new(Invoice::organization_id)` binds a UUID instead of text if `organization_id` is a UUID.
 
+To use [an enum's labels and descriptions](enums#using-an-enum-for-options), pass its variants to `options()`, such as `.options(ShippingStatus::VARIANTS)`.
+
 For a typed `SelectFilter`, option keys must deserialize to the column's type. Use `TextFilter` for exact boolean matches. Typed numeric and boolean columns accept text from filter controls, while text columns preserve codes such as `"010"`.
 
 Use `attribute()` to target another attribute. Here, callers can filter by `cost` when the resource makes `budget` readable. Use `without_attribute()` to restore the attribute and type inferred by `new()`.
 
 After `paginate()`, request a declared filter by name, such as `.filter(Project::status, "open")` or `.filter("status", "open")`. For a filter with a different name, use that name, such as `.filter("cost", 100)`. Records must match every supplied filter. To filter by primary key, declare it as a readable attribute too.
 
-Callers can sort by any `sortable(true)` attribute. Use `sorts()` to limit those choices, `sorts([])` to offer none or `without_sorts()` to restore the inherited choices.
+Callers can sort by any `sortable(true)` attribute or named sort. Use `sorts()` to limit those choices, `sorts([])` to offer none or `without_sorts()` to restore the inherited choices.
 
-`default_sort()` may use any readable field. It replaces the previous or inherited sort and starts in ascending order. Ties use the primary key in the same direction.
+`default_sort()` may use any readable field or named sort. It replaces the previous or inherited sort and starts in ascending order. Ties use the primary key in the same direction.
 
 Call `default_sort_direction(Direction::Desc)` after `default_sort()` for descending order. On its own, `default_sort_direction()` orders by primary key instead of inheriting a sort field. Use `without_default_sort()` to restore ascending primary key order.
 
 `options()`, `default_sort()` and `default_sort_direction()` also accept callbacks receiving the caller. Returning `None` from a `default_sort()` callback orders by primary key alone, without requiring a key attribute.
 
 For example, with the [verified membership](#reading-records-with-a-verified-membership) below, use `.default_sort(|membership: &Membership| membership.manager.then_some(Project::budget))` on a list where managers can read the budget.
+
+### Defining a named sort
+
+Use `sort_query()` to give an ordering a name. For example, you may sort projects by status and then by name without adding an attribute to the resource:
+
+```rust
+use filament::resources::RecordList;
+use laravel::db::{Builder, Direction};
+
+use crate::models::Project;
+
+fn project_list<A>() -> RecordList<A> {
+    RecordList::new()
+        .sort_query("status_then_name", |_, query: Builder<Project>, direction| {
+            query
+                .order_by(Project::status.expr().order(direction))
+                .order_by(Project::name.expr().order(direction))
+        })
+        .default_sort("status_then_name")
+        .default_sort_direction(Direction::Desc)
+}
+```
+
+The callback receives the caller, the query after searches and filters, and the direction. Only change the ordering and offer the sort only to callers who may infer the values it uses.
+
+Cursor pagination supports a single database column plus the primary key. It excludes named sorts, custom queries and multi-column sorts and rejects them as defaults.
 
 ## Setting the page size
 
@@ -313,7 +388,9 @@ async fn read_projects(
 
 `paginate()` returns a `RecordPage` starting at the beginning of the list. Use `page.items()` for the records and `page.has_more_pages()` to check for a next page. Only counted pages return `Some(total)` from `page.total()`.
 
-With cursor pagination, `page.current_page()` returns `None`. Pass a value from `page.next_cursor()` or `page.previous_cursor()` to `projects.paginate(&user).cursor(cursor).await?` with the same list, filters, sort and page size. Omit `cursor()` to start again.
+With cursor pagination, `page.current_page()` returns `None`. Pass a value from `page.next_cursor()` or `page.previous_cursor()` to `projects.paginate(&user).cursor(cursor).await?` with the same list, global and individual searches, filters, sort and page size. Omit `cursor()` to start again.
+
+To apply the [searches configured on the list](api#choosing-which-attributes-to-search), use `search()` and `column_search()`, for example `orders.paginate(&user).search("London").column_search("number", "123").await?`. `column_search()` also accepts a model column.
 
 On a read/write split, `paginate()` uses the model connection's read routing. To read from the writer for both operations, use Laravel's `use_write_connection_when_reading(true)` on the connection for that scope. A builder's `use_write_connection()` doesn't carry over to pagination.
 

@@ -11,8 +11,6 @@ import (
 	"go.laravel.com/auth"
 )
 
-const staleRecordMessage = "Refresh the record and review your changes before continuing."
-
 // ErrStaleRecord signals that the caller must review a fresh record before continuing.
 var ErrStaleRecord = errors.New("filament: missing or stale read identifier")
 

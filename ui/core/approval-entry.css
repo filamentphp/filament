@@ -76,7 +76,11 @@
 .fi-sc-approval-entry dd,
 .fi-sc-approval-requested-values > div {
     & > span[aria-hidden] {
-        @apply text-fi-muted inline-block rtl:rotate-180;
+        @apply text-fi-muted inline-block;
+
+        &:dir(rtl) {
+            transform: scaleX(-1);
+        }
     }
 
     & > .fi-sr-only {

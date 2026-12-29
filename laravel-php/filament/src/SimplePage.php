@@ -2,7 +2,10 @@
 
 namespace Filament;
 
+use Closure;
+
 class SimplePage extends Page
 {
-    protected bool $shouldRegisterNavigation = false;
+    /** @var bool | (Closure(mixed ...): bool) */
+    protected bool | Closure $shouldRegisterNavigation = false;
 }

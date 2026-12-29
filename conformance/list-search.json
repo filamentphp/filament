@@ -1,0 +1,65 @@
+[
+    {
+        "arguments": { "search": "  oAk open  " },
+        "keys": ["1", "5"],
+        "total": 3
+    },
+    {
+        "arguments": {
+            "search": "oak open",
+            "sort": "name",
+            "direction": "desc",
+            "page": 2
+        },
+        "keys": ["1"],
+        "total": 3
+    },
+    {
+        "arguments": {
+            "search": "open",
+            "columnSearches": { "name": "a" },
+            "sort": "status_then_name",
+            "direction": "desc",
+            "page": 2
+        },
+        "keys": ["1", "6"],
+        "total": 4
+    },
+    { "arguments": { "search": "\"oak open\"" }, "keys": [], "total": 0 },
+    {
+        "arguments": { "search": "Fir", "filters": { "status": "open" } },
+        "keys": [],
+        "total": 0
+    },
+    {
+        "arguments": { "search": "open", "columnSearches": { "name": "ash" } },
+        "keys": ["6"],
+        "total": 1
+    },
+    {
+        "arguments": { "columnSearches": { "name": "open" } },
+        "keys": [],
+        "total": 0
+    },
+    { "arguments": { "search": "60" }, "keys": ["1"], "total": 1 },
+    {
+        "arguments": { "search": "0", "columnSearches": { "name": "Fir" } },
+        "keys": ["4"],
+        "total": 1
+    },
+    { "arguments": { "search": "%" }, "keys": [], "total": 0 },
+    {
+        "arguments": { "columnSearches": { "name": "_" } },
+        "keys": [],
+        "total": 0
+    },
+    {
+        "arguments": { "columnSearches": { "status": "open" } },
+        "errorField": "arguments.columnSearches.status"
+    },
+    {
+        "arguments": { "columnSearches": { "name": "o\u0000ak" } },
+        "errorField": "arguments.columnSearches.name"
+    },
+    { "arguments": { "search": 7 }, "errorField": "arguments.search" }
+]

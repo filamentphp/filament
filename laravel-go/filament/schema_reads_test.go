@@ -152,14 +152,12 @@ func TestResourceTablesLoadOnlyRequestedColumnsAndRelationshipsForThePage(t *tes
 	cases := schemaReadCases(t)
 	for _, test := range cases.Pages {
 		t.Run(fmt.Sprintf("size=%d/organization=%t/tasks=%t", test.Size, test.Organization, test.Tasks), func(t *testing.T) {
-			columns := []filament.Column{tables.NewTextColumn("name")}
-			if test.Organization {
-				columns = append(columns, tables.NewTextColumn("organization.name"))
-			}
-			if test.Tasks {
-				columns = append(columns, tables.NewTextColumn("tasks_count").Counts("tasks"))
-			}
-			projects := displayProjects().Table(tables.NewTable().Columns(columns...).Paginated(test.Size))
+			projects := displayProjects().Table(tables.NewTable().Columns(
+				tables.NewTextColumn("name").Toggleable(true).Sortable(true).Searchable(true).SearchableIsIndividual(true),
+				tables.NewTextColumn("organization.name").Toggleable(true).ToggledHiddenByDefault(!test.Organization),
+				tables.NewTextColumn("tasks_count").Counts("tasks").Toggleable(true).ToggledHiddenByDefault(!test.Tasks),
+				tables.NewTextColumn("budget").Toggleable(true).ToggledHiddenByDefault(true),
+			).Paginated(test.Size))
 			var queries []string
 			client := cases.client(t, &queries, projects, projects.GetTable())
 			response := client.Get(editPage).AssertOK().AssertDontSee("@example.com").AssertPropCount("page.schema.0.props.records", test.Size)
@@ -176,9 +174,81 @@ func TestResourceTablesLoadOnlyRequestedColumnsAndRelationshipsForThePage(t *tes
 			if strings.Contains(queries[1], "organization_id") != test.Organization || strings.Contains(queries[1], "display_tasks") != test.Tasks || strings.Contains(queries[1], "budget") || test.Organization && strings.Contains(queries[2], "email") {
 				t.Fatalf("unexpected selected columns: %v", queries)
 			}
+			client.PostJSON(editPage, call("projects", "getRecords", map[string]any{
+				"columnManager": map[string]any{"reordered": false, "columns": []map[string]any{{"name": "name", "visible": false}}},
+				"search":        "A", "columnSearches": map[string]string{"name": "sh"}, "sort": "name",
+			}, nil)).AssertOK().AssertJSONPath("result.search", "A").AssertJSONPath("result.columnSearches.name", "sh").
+				AssertJSONPath("result.sort", "name").AssertJSONPath("result.sorts.0.name", "name").
+				AssertJSONPath("result.total", 1).AssertJSONPath("result.records.0.key", "2")
+			if displayScans["Oak"]+displayScans["Ash"] != test.Size {
+				t.Fatalf("searching and sorting by a hidden column loaded its values: %v", displayScans)
+			}
 			page, err := projects.Paginate(client.Context())
-			if err != nil || len(page.Items()[0].Attributes) != 1 {
-				t.Fatalf("expected only the name in direct reads, got %v, %v", page, err)
+			if err != nil || len(page.Items()[0].Attributes) != 2 || page.Items()[0].Attributes["budget"] != int64(60) || page.Items()[0].Attributes["name"] != displayName("Oak") {
+				t.Fatalf("expected both bound attributes in direct reads, got %v, %v", page, err)
+			}
+		})
+	}
+}
+
+func TestResourceTableHiddenColumnsSupplyRequestedValuesWithoutResolvingTheirOwnInputs(t *testing.T) {
+	reads := 0
+	projects := displayProjects().Table(tables.NewTable().Columns(
+		tables.NewTextColumn("summary").Requires("organization.name", "tasks_count").State(func(_ *filament.Context, record filament.Record) (any, error) {
+			return fmt.Sprintf("%v: %v", record.Attributes["organization.name"], record.Attributes["tasks_count"]), nil
+		}),
+		tables.NewTextColumn("organization.name").Toggleable(true).ToggledHiddenByDefault(true),
+		tables.NewTextColumn("tasks_count").Counts("tasks").Toggleable(true).ToggledHiddenByDefault(true).Requires(func(*filament.Context) ([]string, error) {
+			reads++
+
+			return []string{"budget"}, nil
+		}),
+	))
+	var queries []string
+	client := schemaReadCases(t).client(t, &queries, projects, projects.GetTable())
+	client.Get(editPage).AssertOK().AssertPropCount("page.schema.0.props.columns", 1).
+		AssertProp("page.schema.0.props.records.0.cells.0.props.state", "North: 2")
+	if reads != 0 || strings.Contains(strings.Join(queries, " "), "budget") {
+		t.Fatalf("resolved hidden inputs: %d reads, %v", reads, queries)
+	}
+	client.PostJSON(editPage, call("projects", "getRecords", map[string]any{"columnManager": map[string]any{
+		"reordered": false, "columns": []map[string]any{{"name": "tasks_count", "visible": true}},
+	}}, nil)).AssertOK().AssertJSONCount("result.columns", 2)
+	if reads != 1 {
+		t.Fatalf("got %d input reads, want one after showing the column", reads)
+	}
+}
+
+func TestResourceTableHiddenBindingsRemainAvailableOnlyToAuthorizedCalculationsAndRowLinks(t *testing.T) {
+	for _, test := range []struct{ declared, allowed bool }{{true, true}, {false, true}, {true, false}} {
+		t.Run(fmt.Sprintf("declared=%t/allowed=%t", test.declared, test.allowed), func(t *testing.T) {
+			funded := tables.NewTextColumn("funded").State(func(_ *filament.Context, record filament.Record) (any, error) {
+				return record.Attributes["budget"] == int64(60), nil
+			})
+			if test.declared {
+				funded.Requires("name")
+			}
+			projects := displayProjects().Attributes([]filament.ResourceAttribute{
+				filament.NewAttribute("name"), filament.NewAttribute("budget").Readable(test.allowed),
+			}).Table(tables.NewTable().Columns(
+				tables.NewTextColumn("name"), funded,
+				tables.NewTextColumn("budget").Toggleable(true).ToggledHiddenByDefault(true),
+			).ReorderableColumns(true).RecordURL(func(_ *filament.Context, record filament.Record) (string, error) {
+				return fmt.Sprintf("/projects/%v?funded=%t", record.Key, record.Attributes["budget"] == int64(60)), nil
+			}))
+			var queries []string
+			client := schemaReadCases(t).client(t, &queries, projects, projects.GetTable())
+			client.Get(editPage).AssertOK().AssertPropCount("page.schema.0.props.columns", 2).
+				AssertProp("page.schema.0.props.records.0.cells.1.props.state", test.allowed)
+			if len(queries) != 2 || strings.Contains(queries[1], "budget") != test.allowed {
+				t.Fatalf("unexpected reads: %v", queries)
+			}
+			client.PostJSON(editPage, call("projects", "openRecord", map[string]any{"key": "1"}, nil)).AssertOK().
+				AssertJSONPath("result", fmt.Sprintf("/projects/1?funded=%t", test.allowed))
+			if !test.allowed {
+				client.PostJSON(editPage, call("projects", "getRecords", map[string]any{"columnManager": map[string]any{
+					"reordered": true, "columns": []map[string]any{{"name": "budget", "visible": true}},
+				}}, nil)).AssertOK().AssertDontSee("budget").AssertJSONCount("result.columns", 2)
 			}
 		})
 	}

@@ -3,6 +3,7 @@
 namespace Filament\Collaboration;
 
 use Closure;
+use Filament\Localization;
 use Filament\Notifications\DatabaseNotifications;
 use Filament\Notifications\Notification;
 use Illuminate\Contracts\Auth\Authenticatable;
@@ -232,8 +233,8 @@ class Conversation
         $url = $this->url($componentKey) . '&entry=' . $id;
 
         return Notification::make()
-            ->title('New discussion message')
-            ->body(new HtmlString('<a href="' . e($url) . '">View message</a>'));
+            ->title(Localization::get('filament-panels::collaboration.notifications.message.title'))
+            ->body(new HtmlString('<a href="' . e($url) . '">' . e(Localization::get('filament-panels::collaboration.notifications.message.actions.view.label')) . '</a>'));
     }
 
     public function url(string $componentKey): string

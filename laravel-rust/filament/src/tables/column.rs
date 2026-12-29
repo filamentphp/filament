@@ -8,22 +8,34 @@ use std::sync::Arc;
 use laravel::str::Str;
 #[cfg(feature = "database")]
 use laravel::time::Timestamp;
+#[cfg(feature = "database")]
+use laravel::{db::Builder, model::Model};
 use serde::Serialize;
 use serde_json::{Map, Value};
 
-use crate::forms::CallbackFuture;
+use super::editable_column::EditableColumn;
+use super::search::ColumnSearch;
+use super::text_column::TextSettings;
+use crate::expression::blank;
+use crate::forms::{CallbackFuture, SelectOption};
+use crate::has_label::{TextStyle, option_for};
 use crate::props::{Prop, browser_number, default_label};
 #[cfg(feature = "database")]
 use crate::resources::Aggregate;
-use crate::resources::{AttributeName, IntoRequirements, Record, Rule};
+use crate::resources::{AttributeName, IntoAttributeNames, IntoRequirements, Record, Rule, Sort};
 use crate::schemas::Node;
 use crate::{Attribute, Attributes, Context};
 
 type Compute = Box<dyn Fn(Context, Record<String>) -> CallbackFuture<Value> + Send + Sync>;
 type Transform = Box<dyn Fn(Context, Value) -> CallbackFuture<Value> + Send + Sync>;
 
+enum State {
+    Fixed(Value),
+    Using(Compute),
+}
+
 /// A fixed cell value or a calculation on a projected record. `Kind` is inferred.
-pub struct ColumnState<Kind>(Compute, PhantomData<fn() -> Kind>);
+pub struct ColumnState<Kind>(State, PhantomData<fn() -> Kind>);
 
 impl<Kind> fmt::Debug for ColumnState<Kind> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -35,14 +47,7 @@ impl<Kind> fmt::Debug for ColumnState<Kind> {
 
 impl<T: Into<Value>> From<T> for ColumnState<()> {
     fn from(value: T) -> Self {
-        let value = value.into();
-        Self(
-            Box::new(move |_, _| {
-                let value = value.clone();
-                Box::pin(async move { Ok(value) })
-            }),
-            PhantomData,
-        )
+        Self(State::Fixed(value.into()), PhantomData)
     }
 }
 
@@ -53,17 +58,47 @@ where
 {
     fn from(compute: F) -> Self {
         Self(
-            Box::new(move |context, record| Box::pin(compute(context, record))),
+            State::Using(Box::new(move |context, record| {
+                Box::pin(compute(context, record))
+            })),
             PhantomData,
         )
     }
 }
 
+/// A condition or an ordered list of model fields. `Kind` is inferred.
+pub trait IntoSortable<A, Kind> {
+    #[doc(hidden)]
+    fn into_sortable(self) -> (Rule<A, bool>, Option<Vec<AttributeName>>);
+}
+
+impl<A, T: Into<Rule<A, bool>>> IntoSortable<A, ()> for T {
+    fn into_sortable(self) -> (Rule<A, bool>, Option<Vec<AttributeName>>) {
+        (self.into(), None)
+    }
+}
+
+impl<A, T: IntoAttributeNames<'static, Kind>, Kind> IntoSortable<A, (Kind,)> for T {
+    fn into_sortable(self) -> (Rule<A, bool>, Option<Vec<AttributeName>>) {
+        let fields = self.into_attribute_names();
+        assert!(
+            !fields.is_empty()
+                && fields
+                    .iter()
+                    .all(|field| !field.name.trim().is_empty() && !field.name.contains('.')),
+            "expected one or more sort fields on the model"
+        );
+        (true.into(), Some(fields))
+    }
+}
+
 /// A data binding and a cell renderer. Use [`super::TextColumn`] for plain text.
 pub struct Column<A = Context> {
-    pub(super) cell: Cell,
-    pub(super) sortable: Option<Arc<Rule<A, bool>>>,
-    pub(super) attribute_case: Option<Arc<Attribute>>,
+    pub(crate) cell: Cell,
+    pub(crate) sortable: Option<Arc<Rule<A, bool>>>,
+    pub(crate) sort: Option<Arc<Sort<A>>>,
+    pub(super) search: Option<ColumnSearch<A>>,
+    pub(super) split_individual_search_terms: Option<Arc<Rule<A, bool>>>,
 }
 
 impl<A> Column<A> {
@@ -85,15 +120,22 @@ impl<A> Column<A> {
                 name,
                 kind,
                 label: label.into(),
+                toggleable: false.into(),
+                toggled_hidden_by_default: false.into(),
                 state: None,
                 requirements: None,
                 #[cfg(feature = "database")]
                 aggregate: None,
                 format: None,
                 props: None,
+                text: None,
+                editable: None,
+                attribute_case: None,
             },
             sortable: None,
-            attribute_case: None,
+            sort: None,
+            search: None,
+            split_individual_search_terms: None,
         }
     }
 
@@ -105,7 +147,10 @@ impl<A> Column<A> {
     /// Panics for a blank type or label.
     #[must_use]
     pub fn custom_from_attribute(case: impl Attributes, kind: impl Into<String>) -> Self {
-        let attribute = case.attribute();
+        Self::with_attribute(case.attribute(), kind)
+    }
+
+    pub(super) fn with_attribute(attribute: Attribute, kind: impl Into<String>) -> Self {
         let mut column = Self::custom(attribute.column_name(), kind);
         if let Some(label) = &attribute.label {
             column = column.label(label.clone());
@@ -114,7 +159,7 @@ impl<A> Column<A> {
         if attribute.sortable.value() == Some(&true) {
             column = column.sortable(true);
         }
-        column.attribute_case = Some(Arc::new(attribute));
+        column.cell.attribute_case = Some(Arc::new(attribute));
         column
     }
 
@@ -122,7 +167,7 @@ impl<A> Column<A> {
     /// `None` for a column built with a name.
     #[must_use]
     pub fn attribute_case(&self) -> Option<&Attribute> {
-        self.attribute_case.as_deref()
+        self.cell.attribute_case.as_deref()
     }
 
     /// Overrides the heading inferred from the name.
@@ -132,10 +177,37 @@ impl<A> Column<A> {
         self
     }
 
-    /// Allows sorting by the bound attribute, subject to the list's restrictions.
+    /// Allows users to show or hide the column. Resets its default to visible.
     #[must_use]
-    pub fn sortable(mut self, condition: impl Into<Rule<A, bool>>) -> Self {
-        self.sortable = Some(Arc::new(condition.into()));
+    pub fn toggleable(mut self, condition: impl Into<Prop<bool>>) -> Self {
+        self.cell.toggleable = condition.into();
+        self.toggled_hidden_by_default(false)
+    }
+
+    /// Hides a toggleable column until the user chooses to show it.
+    #[must_use]
+    pub fn toggled_hidden_by_default(mut self, condition: impl Into<Prop<bool>>) -> Self {
+        self.cell.toggled_hidden_by_default = condition.into();
+        self
+    }
+
+    /// Allows sorting by the bound attribute or an ordered list of fields. Replaces any query.
+    #[must_use]
+    pub fn sortable<Kind>(mut self, condition: impl IntoSortable<A, Kind>) -> Self {
+        let (condition, fields) = condition.into_sortable();
+        self.sortable = Some(Arc::new(condition));
+        self.sort = fields.map(|fields| Arc::new(Sort::Fields(fields)));
+        self
+    }
+
+    /// Orders the filtered model query when the column is selected, keeping its condition.
+    #[cfg(feature = "database")]
+    #[must_use]
+    pub fn sortable_query<M: Model>(
+        mut self,
+        order: impl Fn(&A, Builder<M>, super::Direction) -> Builder<M> + Send + Sync + 'static,
+    ) -> Self {
+        self.sort = Some(Arc::new(Sort::by_query(order)));
         self
     }
 
@@ -208,17 +280,50 @@ impl<A> fmt::Debug for Column<A> {
 
 pub(crate) struct Cell {
     pub name: AttributeName,
+    pub(super) attribute_case: Option<Arc<Attribute>>,
+    pub(super) text: Option<Box<TextSettings>>,
+    pub(super) editable: Option<Box<EditableColumn>>,
+    pub(super) toggleable: Prop<bool>,
+    pub(super) toggled_hidden_by_default: Prop<bool>,
     pub requirements: Option<Prop<Vec<AttributeName>>>,
     #[cfg(feature = "database")]
     pub aggregate: Option<Aggregate>,
-    kind: String,
-    label: Prop<String>,
-    state: Option<Compute>,
-    format: Option<Transform>,
+    pub(super) kind: String,
+    pub(super) label: Prop<String>,
+    state: Option<State>,
+    pub format: Option<Transform>,
     props: Option<Transform>,
 }
 
 impl Cell {
+    pub(crate) fn is_editable(&self) -> bool {
+        self.editable.is_some()
+    }
+
+    pub(crate) async fn can_view_column(&self) -> laravel::Result<bool> {
+        match &self.attribute_case {
+            Some(attribute) => Ok(attribute
+                .view_authorization_response(None::<&()>)
+                .await?
+                .allowed()),
+            None => Ok(true),
+        }
+    }
+
+    pub(super) async fn can_read(
+        &self,
+        context: &Context,
+        record: &Record<String>,
+    ) -> laravel::Result<bool> {
+        if self.bound() && !record.attributes.contains_key(self.name.name) {
+            return Ok(false);
+        }
+        match &self.attribute_case {
+            Some(attribute) => Ok(attribute.view_access(context).await?.allowed()),
+            None => Ok(true),
+        }
+    }
+
     pub fn bound(&self) -> bool {
         #[cfg(feature = "database")]
         if self.related() {
@@ -233,6 +338,11 @@ impl Cell {
     }
 
     #[cfg(feature = "database")]
+    pub fn needs_bound_attributes(&self) -> bool {
+        matches!(self.state, Some(State::Using(_)))
+    }
+
+    #[cfg(feature = "database")]
     pub(super) fn set_aggregate(&mut self, aggregate: Aggregate) {
         self.state = None;
         self.aggregate = Some(aggregate);
@@ -242,30 +352,94 @@ impl Cell {
         self.label.resolve(context).await
     }
 
+    pub(super) fn enum_options(&self) -> &[SelectOption] {
+        self.attribute_case
+            .as_deref()
+            .filter(|_| self.kind == "text-column")
+            .and_then(Attribute::enum_options)
+            .unwrap_or_default()
+    }
+
     pub async fn render(
         &self,
         context: &Context,
         record: &Record<String>,
         inputs: Option<&[AttributeName]>,
         visible: Option<&BTreeSet<&str>>,
+        options: &[SelectOption],
     ) -> laravel::Result<Node> {
-        let mut state = if let Some(compute) = &self.state {
-            let mut record = record.clone();
-            if let Some(visible) = visible {
-                record.attributes.retain(|name, _| {
-                    visible.contains(name.as_str())
-                        || inputs
-                            .is_some_and(|inputs| inputs.iter().any(|input| input.name == name))
-                });
+        let state = match &self.state {
+            Some(State::Fixed(value)) => value.clone(),
+            Some(State::Using(compute)) => {
+                let mut record = record.clone();
+                if let Some(visible) = visible {
+                    record.attributes.retain(|name, _| {
+                        visible.contains(name.as_str())
+                            || inputs
+                                .is_some_and(|inputs| inputs.iter().any(|input| input.name == name))
+                    });
+                }
+                compute(context.clone(), record).await?
             }
-            compute(context.clone(), record).await?
-        } else {
-            record
+            None => record
                 .attributes
                 .get(self.name.name)
                 .cloned()
-                .unwrap_or_default()
+                .unwrap_or_default(),
         };
+        let badge = match self.text.as_ref().and_then(|text| text.badge.as_ref()) {
+            Some(condition) if condition.is_local() => condition.resolve(context).await?,
+            Some(condition) => condition.resolve(&column_context(context, &state)).await?,
+            None => false,
+        };
+        let mut props = if self.kind == "text-column"
+            && let Value::Array(values) = state
+        {
+            let mut items = Vec::with_capacity(values.len());
+            for value in values.into_iter().filter(|value| !blank(value)) {
+                items.push(Value::Object(self.item(context, value, options).await?));
+            }
+            Map::from_iter([
+                ("state".to_owned(), Value::Null),
+                ("items".to_owned(), Value::Array(items)),
+            ])
+        } else {
+            self.item(context, state, options).await?
+        };
+        if badge {
+            props.insert("badge".to_owned(), Value::Bool(true));
+        }
+        Ok(Node {
+            kind: self.kind.clone(),
+            props,
+            ..Node::default()
+        })
+    }
+
+    async fn item(
+        &self,
+        context: &Context,
+        mut state: Value,
+        options: &[SelectOption],
+    ) -> laravel::Result<Map<String, Value>> {
+        let option = option_for(options, &state);
+        let (color, icon) = if self.text.is_some() || option.is_some() {
+            let default = TextStyle::default();
+            let style = self.text.as_ref().map_or(&default, |text| &text.style);
+            let color = style.color(option);
+            let icon = style.icon(option);
+            let scoped =
+                (!color.is_local() || !icon.is_local()).then(|| column_context(context, &state));
+            let context = scoped.as_ref().unwrap_or(context);
+            (color.resolve(context).await?, icon.resolve(context).await?)
+        } else {
+            (None, None)
+        };
+        if self.format.is_none()
+            && let Some(option) = option
+        {
+            state = Value::String(option.label().into_owned());
+        }
         #[cfg(feature = "database")]
         if self.kind == "text-column"
             && self.bound()
@@ -279,7 +453,7 @@ impl Cell {
             state = Value::String(timestamp.strftime("%Y-%m-%d %H:%M:%S").to_string());
         }
         if let Some(format) = &self.format {
-            state = format(context.clone(), state).await?;
+            state = format(column_context(context, &state), state).await?;
         }
         if state.is_array() || state.is_object() {
             return Err(laravel::Error::msg(
@@ -295,19 +469,36 @@ impl Cell {
             Map::new()
         };
         props.insert("state".to_owned(), browser_number(state));
-        Ok(Node {
-            kind: self.kind.clone(),
-            props,
-            ..Node::default()
-        })
+        if let Some(color) = color {
+            props.insert("color".to_owned(), serde_json::to_value(color)?);
+        }
+        if let Some(icon) = icon {
+            props.insert("icon".to_owned(), Value::String(icon));
+        }
+        Ok(props)
     }
+}
+
+fn column_context(context: &Context, state: &Value) -> Context {
+    let mut context = context.clone();
+    context.column_state = Some(Arc::new(state.clone()));
+    context
 }
 
 /// Adds the shared column setters and conversion to a custom `Column` wrapper.
 #[macro_export]
 macro_rules! column_builders {
     ($type:ident) => {
-        $crate::column_aggregate_builders!($type);
+        $crate::column_builders!(@methods $type);
+
+        impl<A> From<$type<A>> for $crate::tables::Column<A> {
+            fn from(column: $type<A>) -> Self {
+                column.column
+            }
+        }
+    };
+    (@methods $type:ident) => {
+        $crate::column_database_builders!($type);
         impl<A> $type<A> {
             /// Selects extra readable fields for this calculation only.
             #[must_use]
@@ -340,13 +531,71 @@ macro_rules! column_builders {
                 self
             }
 
-            /// Allows sorting by the bound attribute.
+            /// Allows users to show or hide the column. Resets its default to visible.
             #[must_use]
-            pub fn sortable(
+            pub fn toggleable(mut self, condition: impl Into<$crate::props::Prop<bool>>) -> Self {
+                self.column = self.column.toggleable(condition);
+                self
+            }
+
+            /// Hides a toggleable column until the user chooses to show it.
+            #[must_use]
+            pub fn toggled_hidden_by_default(
+                mut self,
+                condition: impl Into<$crate::props::Prop<bool>>,
+            ) -> Self {
+                self.column = self.column.toggled_hidden_by_default(condition);
+                self
+            }
+
+            /// Allows sorting by the bound attribute or an ordered list of fields.
+            #[must_use]
+            pub fn sortable<Kind>(
+                mut self,
+                condition: impl $crate::tables::IntoSortable<A, Kind>,
+            ) -> Self {
+                self.column = self.column.sortable(condition);
+                self
+            }
+
+            /// Enables search or chooses alternative fields to match.
+            #[must_use]
+            pub fn searchable<Kind>(
+                mut self,
+                condition: impl $crate::tables::IntoSearchable<A, Kind>,
+            ) -> Self {
+                self.column = self.column.searchable(condition);
+                self
+            }
+
+            /// Adds an individual search input for this column.
+            #[must_use]
+            pub fn searchable_is_individual(mut self, condition: bool) -> Self {
+                self.column = self.column.searchable_is_individual(condition);
+                self
+            }
+
+            /// Includes this column in global searches.
+            #[must_use]
+            pub fn searchable_is_global(mut self, condition: bool) -> Self {
+                self.column = self.column.searchable_is_global(condition);
+                self
+            }
+
+            /// Overrides word splitting for this column's individual search only.
+            #[must_use]
+            pub fn split_individual_search_terms(
                 mut self,
                 condition: impl Into<$crate::resources::Rule<A, bool>>,
             ) -> Self {
-                self.column = self.column.sortable(condition);
+                self.column = self.column.split_individual_search_terms(condition);
+                self
+            }
+
+            /// Restores the table's word splitting setting.
+            #[must_use]
+            pub fn without_split_individual_search_terms(mut self) -> Self {
+                self.column = self.column.without_split_individual_search_terms();
                 self
             }
 
@@ -379,12 +628,6 @@ macro_rules! column_builders {
             {
                 self.column = self.column.format_state_using(format);
                 self
-            }
-        }
-
-        impl<A> From<$type<A>> for $crate::tables::Column<A> {
-            fn from(column: $type<A>) -> Self {
-                column.column
             }
         }
     };

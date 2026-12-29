@@ -6,6 +6,7 @@
 #![allow(dead_code, reason = "each test file uses some of these helpers")]
 
 use std::env;
+use std::fmt::Write as _;
 use std::sync::{Arc, Mutex};
 
 use filament::forms::{Form, SelectOption};
@@ -13,7 +14,9 @@ use filament::{Context, Page, Panel};
 use laravel::Application;
 use laravel::foundation::ApplicationBuilder;
 use laravel::http::middleware::{ConvertEmptyStringsToNull, TrimStrings};
+use laravel::http::{Next, Request, Response, middleware};
 use laravel::inertia::{self, RootPage};
+use laravel::lang;
 use laravel::testing::{MakesHttpRequests, TestResponse};
 use laravel::view::Html;
 use serde_json::{Value, json};
@@ -69,6 +72,14 @@ pub fn without_test_transaction(
 /// An app that serves `panels`. Its first request boots it.
 pub fn app(panels: impl IntoIterator<Item = Panel> + 'static) -> Application {
     configure(panels).create()
+}
+
+#[middleware]
+pub async fn request_locale(request: Request, next: Next) -> laravel::Result<Response> {
+    if let Some(locale) = request.header("X-Locale") {
+        lang::set_locale(locale);
+    }
+    Ok(next.run(request).await)
 }
 
 /// The view data that a first visit's root view received.
@@ -170,6 +181,14 @@ pub fn update(name: &str, state: &Value) -> Value {
 )]
 pub fn call(component: &str, method: &str, arguments: Value, state: Value) -> Value {
     json!({ "component": component, "method": method, "arguments": arguments, "state": state })
+}
+
+pub fn record_action_component(table: &str, key: &str, action: &str) -> String {
+    let mut component = format!("{table}.recordActions-");
+    for byte in key.bytes() {
+        write!(component, "{byte:02x}").unwrap();
+    }
+    format!("{component}.{action}")
 }
 
 /// Assertions on the response of a form's `submit` method.

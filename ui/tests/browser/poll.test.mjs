@@ -2,23 +2,13 @@ import { test } from 'node:test'
 import { expect } from 'playwright/test'
 
 import { modalButton } from './fixtures/repeater.mjs'
-import { schemaPage } from './schema-page.mjs'
+import { refreshResponse, schemaPage } from './schema-page.mjs'
 
 const total = (content, key = 'total', pollingInterval = 50) => ({
     type: 'text',
     key,
     props: { content },
     pollingInterval,
-})
-
-const refreshResponse = (request, render) => ({
-    result: request.arguments?.components
-        ? request.arguments.components.map((component) => ({
-              component,
-              status: 200,
-              result: render(component),
-          }))
-        : render(request.component),
 })
 
 async function pauseClock(page) {
@@ -905,7 +895,7 @@ for (const status of [200, 503]) {
     })
 }
 
-test('a table inside a polled section keeps its page and draft filters', async (context) => {
+test('a table inside a polled section keeps its searches, page and draft filters', async (context) => {
     const row = (name) => ({
         key: name,
         cells: [{ type: 'text-column', props: { state: name } }],
@@ -914,7 +904,17 @@ test('a table inside a polled section keeps its page and draft filters', async (
         type: 'table',
         key: 'overview.projects',
         props: {
-            columns: [{ name: 'name', label: 'Name', sortable: false }],
+            searchable: true,
+            search: 'Initial',
+            searchDebounce: 0,
+            columns: [
+                {
+                    name: 'name',
+                    label: 'Name',
+                    sortable: false,
+                    individuallySearchable: true,
+                },
+            ],
             records: [row('Page 1')],
             filters: [
                 {
@@ -954,10 +954,22 @@ test('a table inside a polled section keeps its page and draft filters', async (
                       result: {
                           ...table.props,
                           page: selection.page,
+                          search: selection.search,
+                          columnSearches: selection.columnSearches,
                           records: [row(`Page ${selection.page}`)],
                       },
                   },
     )
+    const search = page.getByRole('searchbox', { name: 'Search', exact: true })
+    await search.clear()
+    await expect(page.getByText('Search: Initial')).toHaveCount(0)
+    const cleared = polls
+    await expect.poll(() => polls).toBeGreaterThan(cleared + 1)
+    await expect(search).toHaveValue('')
+    await search.fill('Page')
+    await expect(page.getByText('Search: Page')).toBeVisible()
+    await page.getByRole('searchbox', { name: 'Search Name' }).fill('ag')
+    await expect(page.getByText('Name: ag')).toBeVisible()
     await page.getByRole('button', { name: 'Next' }).click()
     await expect(page.getByText('Page 2')).toBeVisible()
     await page.getByRole('button', { name: 'Filters', exact: true }).click()
@@ -980,6 +992,10 @@ test('a table inside a polled section keeps its page and draft filters', async (
         else return route.fallback()
     })
     await expect.poll(() => pending.length).toBe(1)
+    expect(pending[0].request().postDataJSON().arguments).toMatchObject({
+        search: 'Page',
+        columnSearches: { name: 'ag' },
+    })
     const started = polls
     await expect.poll(() => polls).toBeGreaterThan(started + 1)
     expect(pending).toHaveLength(1)

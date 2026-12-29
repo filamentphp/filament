@@ -14,6 +14,7 @@ import (
 
 	"github.com/filamentphp/filament-laravel-go/internal/history"
 	"github.com/filamentphp/filament-laravel-go/internal/keys"
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
 	"go.laravel.com/auth"
 	"go.laravel.com/db"
@@ -44,6 +45,8 @@ type ModelPersistence[T any] struct {
 	associations  []persistedAssociation
 	related       []persistedRelation[T]
 	create        func(*Context, *T, db.Values) error
+	update        func(*Context, *T) error
+	editResource  *Resource[T]
 	save          func(*Context) (*T, error)
 	beforeCommit  func(*Context, *T) error
 	afterSave     func(*Context) error
@@ -287,7 +290,7 @@ func hasMany[T, R any](path, relationship string, mapping *ModelPersistence[R], 
 			if guards.canDeleteItem != nil {
 				canDelete = func(itemContext *Context) error {
 					if allowed, err := guards.canDeleteItem(itemContext); !allowed || err != nil {
-						return cmp.Or(err, wire.InvalidArguments(mapping.source.where.path, "The items cannot be deleted."))
+						return cmp.Or(err, wire.InvalidArguments(mapping.source.where.path, localization.Get(itemContext, "filament-forms::validation.cannot_delete")))
 					}
 
 					return nil
@@ -302,7 +305,7 @@ func hasMany[T, R any](path, relationship string, mapping *ModelPersistence[R], 
 					var submitted []string
 					for _, item := range items {
 						values, _ := item.(map[string]any)
-						if selector, err := persistenceSelector[R](values["_record"]); values["_record"] != nil && err == nil && loaded[selectorKey(selector)] != nil {
+						if selector, err := persistenceSelector[R](ctx, values["_record"]); values["_record"] != nil && err == nil && loaded[selectorKey(selector)] != nil {
 							submitted = append(submitted, selectorKey(selector))
 						}
 					}
@@ -313,7 +316,7 @@ func hasMany[T, R any](path, relationship string, mapping *ModelPersistence[R], 
 						}
 					}
 					if !slices.Equal(submitted, saved) {
-						return wire.InvalidArguments(mapping.source.where.path, "The items cannot be reordered.")
+						return wire.InvalidArguments(mapping.source.where.path, localization.Get(ctx, "filament-forms::validation.cannot_reorder"))
 					}
 				}
 			}
@@ -329,7 +332,7 @@ func hasMany[T, R any](path, relationship string, mapping *ModelPersistence[R], 
 				delete(values, "_record")
 				var record *R
 				if selected != nil {
-					selector, err := persistenceSelector[R](selected)
+					selector, err := persistenceSelector[R](ctx, selected)
 					if err != nil {
 						return err
 					}
@@ -339,7 +342,7 @@ func hasMany[T, R any](path, relationship string, mapping *ModelPersistence[R], 
 						return persistenceNotFound[R]()
 					}
 					if retained[key] {
-						return wire.InvalidArguments("_record", "A record may only appear once.")
+						return wire.InvalidArguments("_record", localization.Get(ctx, "filament-forms::validation.duplicate_record"))
 					}
 					retained[key] = true
 					// Adopted additions participate in validation and ordering,
@@ -532,7 +535,7 @@ func (p *ModelPersistence[T]) form() *persistentForm {
 		return p.authorizeRecord(recordContext(rootPersistenceContext(ctx), saved), PersistenceOperationRead)
 	}
 
-	return &persistentForm{
+	form := &persistentForm{
 		subject:       NewSubject[T](),
 		check:         p.check,
 		authorizeRead: authorizeRead,
@@ -541,11 +544,18 @@ func (p *ModelPersistence[T]) form() *persistentForm {
 		},
 		lock: func(ctx *Context) error {
 			record := ctx.subjectInstance().(*T)
-			query, err := ctx.NewQuery[T]()
-			if err != nil {
-				return err
+			key := model.Keys([]T{*record})[0]
+			var fresh T
+			var err error
+			if p.editResource != nil {
+				fresh, err = p.editResource.findModel(ctx, key, true)
+			} else {
+				query, queryError := ctx.NewQuery[T]()
+				if queryError != nil {
+					return queryError
+				}
+				fresh, err = query.LockForUpdate().Find(ctx, key)
 			}
-			fresh, err := query.LockForUpdate().Find(ctx, model.Keys([]T{*record})[0])
 			if err != nil {
 				return err
 			}
@@ -624,6 +634,14 @@ func (p *ModelPersistence[T]) form() *persistentForm {
 			return nil
 		},
 	}
+	if p.editResource != nil {
+		form.canRead = p.editResource.canReadFormAttribute
+		form.load = func(ctx *Context) (map[string]any, error) {
+			return p.load(rootPersistenceContext(ctx), ctx.subjectInstance().(*T))
+		}
+	}
+
+	return form
 }
 
 // panelSave attributes the writes of a form save to the panel's signed-in user. An application's change takes precedence.
@@ -758,17 +776,8 @@ func (p *ModelPersistence[T]) write(parent *Context, record *T, values *FormStat
 			return nil, err
 		}
 		if edit := editing(ctx); edit != nil && record != nil {
-			base := strings.Join(ctx.where.container, ".")
-			for _, path := range edit.changedChildren {
-				if base != "" && !strings.HasPrefix(path, base+".") {
-					continue
-				}
-				relative := strings.TrimPrefix(path, base+".")
-				before, existed := getPath(values, relative)
-				after, present := getPath(data, relative)
-				if existed != present || !sameEditSelectors(before, after, "_record") || !sameEditSelectors(after, before, "_record") {
-					return nil, errEditStructure
-				}
+			if err := edit.checkMutation(strings.Join(ctx.where.container, "."), values, data); err != nil {
+				return nil, err
 			}
 		}
 		values = NewFormState(data)
@@ -863,7 +872,7 @@ func (p *ModelPersistence[T]) write(parent *Context, record *T, values *FormStat
 				}
 				destination := reflect.New(field.Value(reflect.ValueOf(&target).Elem()).Type())
 				if value == nil && destination.Elem().Kind() != reflect.Pointer {
-					return nil, wire.InvalidArguments(attribute.path, "The value has an invalid type.")
+					return nil, wire.InvalidArguments(attribute.path, localization.Get(ctx, "filament-forms::validation.invalid_type"))
 				}
 				if serverOnly && value != nil && reflect.TypeOf(value).AssignableTo(destination.Elem().Type()) {
 					destination.Elem().Set(reflect.ValueOf(value))
@@ -873,11 +882,11 @@ func (p *ModelPersistence[T]) write(parent *Context, record *T, values *FormStat
 						return nil, err
 					}
 					if err := json.Unmarshal(raw, destination.Interface()); err != nil {
-						return nil, wire.InvalidArguments(attribute.path, "The value has an invalid type.")
+						return nil, wire.InvalidArguments(attribute.path, localization.Get(ctx, "filament-forms::validation.invalid_type"))
 					}
 				}
 				updates[attribute.column] = destination.Elem().Interface()
-				if record == nil {
+				if record == nil || p.update != nil {
 					field.Value(reflect.ValueOf(&target).Elem()).Set(destination.Elem())
 				}
 			}
@@ -903,12 +912,17 @@ func (p *ModelPersistence[T]) write(parent *Context, record *T, values *FormStat
 				if p.create != nil && ownership.linksAfterInsert() {
 					return nil, fmt.Errorf("filament: CreateUsing doesn't support the %s tenant ownership relationship on %s, which links records after insertion", ownership.name, reflect.TypeFor[T]())
 				}
-				if err := ownership.associate(&target); err != nil {
+				if err := ownership.associate(ctx, &target); err != nil {
 					return nil, err
 				}
 				maps.Copy(updates, ownership.ownedValues(&target))
 			}
 			err = create(ctx, &target, updates)
+		} else if p.update != nil {
+			err = p.update(ctx, &target)
+			if err == nil && persistenceKey(&target) != persistenceKey(record) {
+				return nil, ErrActionFailed
+			}
 		} else {
 			// tenantquery:allow model.Update: authorizeRecord locks the scoped row and ownership is checked again after model hooks.
 			err = model.Update(ctx, &target, updates)
@@ -1172,6 +1186,8 @@ type persistentForm struct {
 	identity      func(*Context) (string, error)
 	lock          func(*Context) error
 	read          func(*Context) error
+	canRead       func(*Context, string) (bool, error)
+	load          func(*Context) (map[string]any, error)
 	save          func(*Context, []Component, bool) error
 }
 
@@ -1194,6 +1210,7 @@ type relationshipSetting struct {
 	err            error
 	parent         reflect.Type
 	name           string
+	viewRows       func(*Context) ([]any, error)
 	capture        func(*Context, *editSnapshot, string, string) error
 	checkMembers   func(*Context, string) error
 	build          func(string, []Component, [][]Component, []any, *Context, bool, bool, collectionGuards) any
@@ -1312,7 +1329,7 @@ func newRelationship[Parent, Related any](name string, persistence *ModelPersist
 			if selected == nil {
 				return nil, nil
 			}
-			selector, err := persistenceSelector[Related](selected)
+			selector, err := persistenceSelector[Related](ctx, selected)
 			if err != nil {
 				return nil, err
 			}
@@ -1353,6 +1370,32 @@ func newRelationship[Parent, Related any](name string, persistence *ModelPersist
 		parent:  reflect.TypeFor[Parent](),
 		subject: subject,
 		name:    name,
+	}
+	// A display-only collection needs the same scoped records and read
+	// decisions, but no persistence mapping, write checks or record selectors.
+	setting.viewRows = func(ctx *Context) ([]any, error) {
+		if err := ownedRelationship[Parent, Related](name, "has_many"); err != nil {
+			return nil, err
+		}
+		parent, err := ctx.Subject[Parent]()
+		if err != nil || parent == nil {
+			return nil, err
+		}
+		local := *policy
+		local.orderColumn = setting.orderColumn
+		records, err := local.loadedRecords(ctx, parent, name, true)
+		if err != nil {
+			return nil, err
+		}
+		rows := make([]any, len(records))
+		for index := range records {
+			if err := local.authorizeRecord(recordContext(ctx, &records[index]), PersistenceOperationRead); err != nil {
+				return nil, err
+			}
+			rows[index] = &records[index]
+		}
+
+		return rows, nil
 	}
 	setting.capture = func(ctx *Context, snapshot *editSnapshot, path, relative string) error {
 		parent, _ := ctx.subjectInstance().(*Parent)
@@ -1677,7 +1720,16 @@ func persistenceContainer(path string) []string {
 	return strings.Split(path, ".")
 }
 
-func (t *tree) persistenceFieldValue(ctx context.Context, index int, state *FormState) (any, bool, error) {
+func (f *fieldSettings) persistenceColumn(association *Association) string {
+	if association != nil {
+		// A select may use a different state path than its foreign key.
+		return association.ForeignKey
+	}
+
+	return cmp.Or(f.attribute, f.name)
+}
+
+func (t *tree) persistenceFieldValue(ctx context.Context, index int, state *FormState, persistence *persistentForm) (any, bool, error) {
 	here := t.contextFor(ctx, index, state)
 	entry := &t.entries[index]
 	field := entry.field
@@ -1712,13 +1764,22 @@ func (t *tree) persistenceFieldValue(ctx context.Context, index int, state *Form
 	if record == nil {
 		return nil, false, nil
 	}
-	if association := associationOf(field.Field); association != nil {
+	association := associationOf(field.Field)
+	column := field.persistenceColumn(association)
+	if persistence != nil && persistence.canRead != nil && column != "" {
+		root := newContext(ctx, state)
+		if entry.owner == root.subject {
+			if allowed, err := persistence.canRead(root, column); err != nil || !allowed {
+				return nil, false, err
+			}
+		}
+	}
+	if association != nil {
 		here.subject = entry.owner
-		value, err := association.load(here)
+		value, err := association.load(here, t.editRelativePath(index))
 
 		return value, true, err
 	}
-	column := cmp.Or(field.attribute, field.name)
 	for _, attribute := range db.Fields(entry.owner.subjectType) {
 		if attribute.Column == column {
 			value, err := normalize(attribute.Value(reflect.ValueOf(record).Elem()).Interface())
@@ -1837,14 +1898,25 @@ func (p *ModelPersistence[T]) configured(ctx *Context, record *T, values *FormSt
 				settings := field.base()
 				path = join(container, settings.name)
 				relationship = settings.relationship
-				if association := associationOf(field); association != nil {
+				association := associationOf(field)
+				column := settings.persistenceColumn(association)
+				if p.editResource != nil && relationship == nil && column != "" {
+					allowed, err := p.editResource.canReadFormAttribute(ctx, column)
+					if err != nil {
+						return err
+					}
+					if !allowed {
+						continue
+					}
+				}
+				if association != nil {
 					absolute := join(base, path)
 					here := at(scoped, where{container: levels, path: absolute, entryScope: scoped.where.entryScope}, state)
 					if source != nil {
 						here = source
 					}
 					if loading && record != nil {
-						value, err := association.load(recordContext(here, record))
+						value, err := association.load(recordContext(here, record), path)
 						if err != nil {
 							return err
 						}
@@ -1856,7 +1928,7 @@ func (p *ModelPersistence[T]) configured(ctx *Context, record *T, values *FormSt
 						local.associations = append(local.associations, persistedAssociation{association, path, here})
 					}
 				} else if relationship == nil {
-					attribute := persistenceAttribute{path: path, column: cmp.Or(settings.attribute, settings.name)}
+					attribute := persistenceAttribute{path: path, column: column}
 					if p.deleting || p.reconstruct {
 						fieldContainer := base
 						if container != "" {
@@ -2253,7 +2325,7 @@ func ownedRelationship[T, R any](name, kind string) error {
 	return fmt.Errorf("filament: %s.%s is not an owned %s relationship of %s", reflect.TypeFor[T](), name, kind, reflect.TypeFor[R]())
 }
 
-func persistenceSelector[T any](value any) (any, error) {
+func persistenceSelector[T any](ctx context.Context, value any) (any, error) {
 	key, err := model.KeyField(reflect.TypeFor[T]())
 	if err != nil {
 		return nil, err
@@ -2266,7 +2338,7 @@ func persistenceSelector[T any](value any) (any, error) {
 	if err := json.Unmarshal(raw, selector.Interface()); err != nil {
 		text, ok := value.(string)
 		if !ok || json.Unmarshal([]byte(text), selector.Interface()) != nil {
-			return nil, wire.InvalidArguments("_record", "The record identifier is invalid.")
+			return nil, wire.InvalidArguments("_record", localization.Get(ctx, "filament-forms::validation.invalid_identifier"))
 		}
 	}
 

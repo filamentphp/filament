@@ -23,6 +23,107 @@ Filament checks [resource access](overview#authorizing-resource-access) before s
 
 If you omit `index`, Filament leaves the resource out of navigation. Resources have no pages by default. You can still read their records and [enable the API](api).
 
+## Using tabs to filter the records
+
+Override `getTabs()` on a `ListRecords` page to display tabs above the table. Use `list()` to select a [named list](overview#defining-named-lists), or `modifyQueryUsing()` to narrow the query:
+
+```php
+use Filament\Resources\Pages\ListRecords;
+use Filament\Resources\Pages\ListTab;
+use Illuminate\Database\Eloquent\Builder;
+
+class ListProjects extends ListRecords
+{
+    public function getTabs(): array
+    {
+        return [
+            'all' => ListTab::make('All projects'),
+            'active' => ListTab::make()
+                ->list('active'),
+            'archived' => ListTab::make()
+                ->modifyQueryUsing(static fn (Builder $query) => $query->whereNotNull('archived_at')),
+        ];
+    }
+}
+```
+
+Register `ListProjects::route('/')` in `getPages()`. Without `list()`, a tab uses the default list. You may combine both methods to narrow a named list. Add conditions to the supplied builder.
+
+Records and counts respect resource access and tenant restrictions. Opening a row checks that it still belongs to the active tab.
+
+Filament uses the array keys in the URL, so you can link directly to `/admin/projects?tab=active`. Unknown tab keys return a 404 response. Switching tabs returns to the first page and keeps compatible searches, filters and sorting.
+
+### Customizing a tab's label and icon
+
+Filament generates the label from the key. Pass a label to `make()` or `label()` to change it. Use `icon()` to display an icon before the label, or `iconPosition()` to move it after the label:
+
+```php
+use Filament\Heroicon;
+use Filament\IconPosition;
+use Filament\Resources\Pages\ListTab;
+
+ListTab::make('Current projects')
+    ->list('active')
+    ->icon(Heroicon::OutlinedFolder)
+    ->iconPosition(IconPosition::After)
+    ->extraAttributes(['data-testid' => 'active-projects']);
+```
+
+<DynamicSetting language="php" methods="label() icon() iconPosition()" expressions="server" />
+
+Use `extraAttributes()` to add HTML attributes to the tab button.
+
+<DynamicSetting language="php" methods="extraAttributes()" expressions="none" />
+
+### Adding a count badge to a tab
+
+Call `badge()` to count the records in a tab before applying table searches and filters. Filament loads the count separately from the table and displays zero for an empty tab.
+
+```php
+use Filament\Resources\Pages\ListTab;
+
+ListTab::make()
+    ->list('active')
+    ->badge();
+```
+
+Each badge runs a count query, even with simple or cursor pagination. Omit `badge()` or pass `false` to skip the count.
+
+<DynamicSetting language="php" methods="badge()" expressions="none" />
+
+### Setting the default active tab
+
+Filament selects the first tab when the URL doesn't specify one. Override `getDefaultActiveTab()` to select another:
+
+```php
+use Filament\Resources\Pages\ListRecords;
+
+class ListProjects extends ListRecords
+{
+    // ...
+
+    public function getDefaultActiveTab(): string | int | null
+    {
+        return 'active';
+    }
+}
+```
+
+On a page instance, use `tabs()` and `defaultActiveTab()`:
+
+```php
+use Filament\Resources\Pages\ListRecords;
+use Filament\Resources\Pages\ListTab;
+
+ListRecords::route('/')
+    ->tabs([
+        'all' => ListTab::make(),
+        'active' => ListTab::make()
+            ->list('active'),
+    ])
+    ->defaultActiveTab('active');
+```
+
 ## Changing the labels and navigation
 
 The page title and navigation label default to the title-cased plural model label. Filament infers the singular label from the model name and pluralizes it for you. You may set either label independently:
@@ -83,7 +184,7 @@ class ListProjects extends ListRecords
     {
         return $schema->components([
             Text::make('Projects assigned to your team.'),
-            $this->getResource()->getTable(),
+            $this->getTable(),
         ]);
     }
 }

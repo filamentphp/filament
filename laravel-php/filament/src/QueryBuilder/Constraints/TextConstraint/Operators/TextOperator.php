@@ -3,6 +3,7 @@
 namespace Filament\QueryBuilder\Constraints\TextConstraint\Operators;
 
 use Filament\Forms\Components\TextInput;
+use Filament\Localization;
 use Filament\QueryBuilder\Constraints\Operators\Operator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Query\Grammars\PostgresGrammar;
@@ -18,12 +19,19 @@ abstract class TextOperator extends Operator
 
     protected function setUp(): void
     {
-        $this->form([TextInput::make('text')->required()->trim()]);
+        $this->form([TextInput::make('text')->label(static fn (): string => Localization::get('filament-query-builder::query-builder.operators.text.form.text.label'))->required()->trim()]);
     }
 
     protected function getDefaultSummary(): string
     {
-        return parent::getDefaultSummary() . ' ' . $this->getText();
+        if ($this->translationKey === null) {
+            return parent::getDefaultSummary() . ' ' . $this->getText();
+        }
+
+        return Localization::get($this->translationKey . ($this->isInverse() ? '.summary.inverse' : '.summary.direct'), [
+            'attribute' => $this->getConstraint()->getAttributeLabel(),
+            'text' => $this->getText(),
+        ]);
     }
 
     public function validatedSettings(array $input): array
@@ -32,15 +40,15 @@ abstract class TextOperator extends Operator
         $text = $settings['text'] ?? null;
 
         if (! is_string($text) || blank($text)) {
-            throw ValidationException::withMessages(['text' => 'Enter search text.']);
+            throw ValidationException::withMessages(['text' => Localization::get('filament-query-builder::validation.text.required')]);
         }
 
         if (str_contains($text, "\0") || (is_string($input['text'] ?? null) && str_contains($input['text'], "\0"))) {
-            throw ValidationException::withMessages(['text' => 'Enter search text without null bytes.']);
+            throw ValidationException::withMessages(['text' => Localization::get('filament-query-builder::validation.text.null_bytes')]);
         }
 
         if (strlen(static::pattern($text)) > 50_000) {
-            throw ValidationException::withMessages(['text' => 'The search pattern must not exceed 50,000 bytes.']);
+            throw ValidationException::withMessages(['text' => Localization::get('filament-query-builder::validation.text.pattern_too_long')]);
         }
 
         return $settings;

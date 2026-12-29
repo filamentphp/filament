@@ -162,14 +162,14 @@ function readAliasTable(file) {
  * Index trusted sources at build time. Runtime keys never become import paths.
  * `ui` is Filament's UI directory, whose alias table and Heroicon packs decide
  * the icons in the initial bundle: each alias's icon, which is its replacement
- * in `aliases` or else its default, and each of `bundled`. Packages add
+ * in `aliases` or else its default, plus `panelAliases` and `bundled`. Packages add
  * aliases and their defaults with `filamentIconAliases`.
  */
 export function iconModules(
     root,
     packages,
     options = {},
-    { aliases = {}, bundled = [], ui = '' } = {},
+    { aliases = {}, panelAliases = {}, bundled = [], ui = '' } = {},
 ) {
     const directories = new Set()
     const modules = new Map()
@@ -300,16 +300,27 @@ export function iconModules(
     }
     for (const name of bundled) bundle(name, '`bundledIcons`')
 
-    const iconReplacements = {}
-    for (const [alias, name] of Object.entries(aliases ?? {})) {
-        if (!table.has(alias)) {
-            throw new Error(
-                `Filament has no icon alias "${alias}" in \`iconAliases\`.`,
-            )
+    function replacements(aliases, setting) {
+        const icons = {}
+        for (const [alias, name] of Object.entries(aliases ?? {})) {
+            if (!table.has(alias)) {
+                throw new Error(
+                    `Filament has no icon alias "${alias}" in \`${setting}\`.`,
+                )
+            }
+            bundle(name, `\`${setting}['${alias}']\``)
+            icons[alias] = name
         }
-        bundle(name, `\`iconAliases['${alias}']\``)
-        iconReplacements[alias] = name
+        return icons
     }
+
+    const iconReplacements = replacements(aliases, 'iconAliases')
+    const panelIconReplacements = Object.entries(panelAliases).map(
+        ([panel, aliases]) => [
+            panel,
+            replacements(aliases, `panelIconAliases['${panel}']`),
+        ],
+    )
     for (const [alias, name] of table) {
         if (!Object.hasOwn(iconReplacements, alias)) {
             bundle(name, `the default for "${alias}"`)
@@ -322,6 +333,7 @@ export function iconModules(
         index: [
             `export const customIcons = [${packs.join(', ')}]`,
             `export const iconReplacements = ${JSON.stringify(iconReplacements)}`,
+            `export const panelIconReplacements = ${JSON.stringify(panelIconReplacements)}`,
             `export const packageIconAliases = ${JSON.stringify(packageIconAliases)}`,
             `export const bundledIcons = ${JSON.stringify(bundledIcons)}`,
         ].join('\n'),

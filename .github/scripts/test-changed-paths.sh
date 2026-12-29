@@ -33,6 +33,9 @@ check() {
 check 'teams=true laravel_php=true laravel_go=false laravel_rust=false' laravel-php/filament/src/Forms/Components/Repeater.php
 check 'teams=true laravel_go=true laravel_php=false laravel_rust=false' laravel-go/filament/forms/repeater.go
 check 'teams=true laravel_rust=true laravel_php=false laravel_go=false' laravel-rust/filament/src/forms/repeater.rs
+check 'laravel_php=true examples_only=false' bin/sync-neo-translations.php
+check 'laravel_php=true laravel_go=true examples_only=false' laravel-go/filament/internal/localization/lang/ar.json
+check 'laravel_php=true laravel_rust=true examples_only=false' laravel-rust/filament/src/browser.json
 check 'teams=true laravel_php=true laravel_go=true laravel_rust=true ui=true' ui/react/local-items.ts
 check 'teams=false docs=true examples_only=true neo_databases=["sqlite"]' laravel-go/docs/04-forms/04-repeater.md
 check 'teams=true examples_only=false laravel_go=true laravel_php=true' laravel-go/docs/04-forms/04-repeater.md laravel-php/filament/src/Forms/LocalItems.php

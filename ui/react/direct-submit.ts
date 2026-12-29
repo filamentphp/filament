@@ -58,21 +58,23 @@ export function revealInvalidControl(event: InvalidEvent<HTMLFormElement>) {
     ))
         return
 
+    // Prefer an invalid control in the open panel. A later error must not switch it away.
+    const invalid = formElements(
+        form,
+        'input:invalid, select:invalid, textarea:invalid',
+    )
+    const first =
+        [...invalid].find(
+            (control) => !control.closest('[data-fi-schema-panel][hidden]'),
+        ) ?? invalid[0]
+    if (field !== first) {
+        event.preventDefault()
+        return
+    }
     const reveals: Promise<void>[] = []
     field.dispatchEvent(
         new CustomEvent('filament:reveal', { bubbles: true, detail: reveals }),
     )
-    // Don't let a later invalid control take focus while the first one opens.
-    if (
-        field !==
-        Element.prototype.querySelector.call(
-            form,
-            'input:invalid, select:invalid, textarea:invalid',
-        )
-    ) {
-        event.preventDefault()
-        return
-    }
     if (!reveals.length) return
     event.preventDefault()
     const focused = field.ownerDocument.activeElement
@@ -81,6 +83,7 @@ export function revealInvalidControl(event: InvalidEvent<HTMLFormElement>) {
             field.isConnected &&
             field.form === form &&
             field.matches(':invalid') &&
+            !field.closest('[data-fi-schema-panel][hidden]') &&
             field.ownerDocument.activeElement === focused
         )
             field.reportValidity()

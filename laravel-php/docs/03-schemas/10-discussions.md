@@ -63,6 +63,26 @@ Use the same audience check everywhere you show the same discussion. To keep sep
 
 The name also sets the timeline source key, which defaults to `discussion`. Use unique, nonblank keys without colons.
 
+## Sharing a participant check
+
+Use `authorizeParticipantUsing()` on a resource to share a participant check between its record discussions and [presence](09-presence.md):
+
+```php
+use App\Models\Project;
+use App\Models\User;
+use Filament\Resources\Resource;
+
+Resource::make(Project::class)
+    ->authorizeParticipantUsing(static fn (User $participant, Project $subject): bool => $participant->can('view', $subject))
+    ->authorizeParticipantUsing(static fn (User $participant, Project $subject): bool => $participant->can('edit', $subject), name: 'staff');
+```
+
+The check applies to the same model and audience name on every resource and custom page in that panel. Use `Discussion::forRecord()` and `Presence::forRecord()` for the default audience, or add `->name('staff')` to both for the staff audience.
+
+Register each audience on only one resource. Models with the same morph alias share the check, even across database connections. Pass `null` to `authorizeParticipantUsing()` to remove a check.
+
+Use `authorizeUsing()` on the component only when no check is registered for that audience, including when the model has no resource. Without either check, Filament hides record discussions and presence. Page discussions still require `authorizeUsing()`.
+
 ## Mentioning people
 
 Use `mentionableUsersUsing()` to return users matching the search. Filament checks their access again before saving a mention and hides names when people lose access.

@@ -111,7 +111,9 @@ test('`Text` uses semantic palettes with readable light and dark colors and keep
             dark,
         )
         const standalone = page.getByText('Standalone success', { exact: true })
-        const schemaBadge = page.getByText('success badge', { exact: true })
+        const schemaBadge = page.locator('.fi-badge', {
+            hasText: 'success badge',
+        })
         for (const property of ['background-color', 'color', 'outline-color']) {
             await expect(schemaBadge).toHaveCSS(
                 property,
@@ -212,27 +214,22 @@ test('`Text` follows content, styling and visibility expressions without a reque
     const colorOf = (locator) =>
         locator.evaluate((element) => getComputedStyle(element).color)
 
-    await expect(
-        page.getByText('Not published yet', { exact: true }),
-    ).toBeVisible()
-    await expect(
-        page.getByText('Not published yet', { exact: true }),
-    ).toHaveJSProperty('tagName', 'P')
-    await expect(
-        page.getByText('Not published yet', { exact: true }),
-    ).toHaveCSS('font-size', '12px')
-    await expect(
-        page.getByText('Not published yet', { exact: true }),
-    ).toHaveCSS('font-weight', '500')
-    assert.equal(
-        await colorOf(page.getByText('Not published yet', { exact: true })),
-        await colorOf(page.getByText('warning', { exact: true })),
-    )
+    const draft = page.locator('.fi-sc-text', { hasText: 'Not published yet' })
+    const expectDraft = async () => {
+        await expect(draft).toBeVisible()
+        await expect(draft).toHaveJSProperty('tagName', 'P')
+        await expect(draft.locator('.fi-badge')).toHaveCount(0)
+        await expect(draft).toHaveCSS('font-size', '12px')
+        await expect(draft).toHaveCSS('font-weight', '500')
+        assert.equal(
+            await colorOf(draft),
+            await colorOf(page.getByText('warning', { exact: true })),
+        )
+    }
+    await expectDraft()
     await status.fill('published')
-    await expect(
-        page.getByText('Ready for readers', { exact: true }),
-    ).toBeVisible()
-    const badge = page.getByText('Ready for readers', { exact: true })
+    const badge = page.locator('.fi-badge', { hasText: 'Ready for readers' })
+    await expect(badge).toBeVisible()
     await expect(badge).toHaveJSProperty('tagName', 'SPAN')
     await expect(badge).toHaveCSS('font-size', '20px')
     await expect(badge).toHaveCSS('font-weight', '600')
@@ -262,7 +259,7 @@ test('`Text` follows content, styling and visibility expressions without a reque
         page.getByRole('button', { name: 'Save', exact: true }),
     ).toBeFocused()
     assert.equal(
-        await colorOf(page.getByText('Ready for readers', { exact: true })),
+        await colorOf(badge),
         await colorOf(page.getByText('success badge', { exact: true })),
     )
     await status.fill('hidden')
@@ -273,22 +270,7 @@ test('`Text` follows content, styling and visibility expressions without a reque
         page.getByText('Ready for readers', { exact: true }),
     ).toHaveCount(0)
     await status.fill('draft')
-    await expect(
-        page.getByText('Not published yet', { exact: true }),
-    ).toBeVisible()
-    await expect(
-        page.getByText('Not published yet', { exact: true }),
-    ).toHaveJSProperty('tagName', 'P')
-    await expect(
-        page.getByText('Not published yet', { exact: true }),
-    ).toHaveCSS('font-size', '12px')
-    await expect(
-        page.getByText('Not published yet', { exact: true }),
-    ).toHaveCSS('font-weight', '500')
-    assert.equal(
-        await colorOf(page.getByText('Not published yet', { exact: true })),
-        await colorOf(page.getByText('warning', { exact: true })),
-    )
+    await expectDraft()
     assert.deepEqual(requests, [])
 })
 
@@ -297,10 +279,14 @@ test('`Text` limits fixed and expression styling to known classes', async (conte
     const classes = (element) => element.evaluate((node) => [...node.classList])
     const defaults = ['fi-sc-text', 'fi-color-gray']
     assert.deepEqual(
-        await classes(page.getByText('Invalid styling', { exact: true })),
+        await classes(
+            page.locator('.fi-sc-text', { hasText: 'Invalid styling' }),
+        ),
         defaults,
     )
-    const expression = page.getByText('Expression styling', { exact: true })
+    const expression = page.locator('.fi-sc-text', {
+        hasText: 'Expression styling',
+    })
     assert.deepEqual(await classes(expression), [
         'fi-sc-text',
         'fi-color-success',
@@ -374,7 +360,7 @@ test('passive badges preserve typography, wrap long text and leave select chips 
             'danger',
         ]) {
             const ratio = await page
-                .getByText(`${color} badge`, { exact: true })
+                .locator('.fi-badge', { hasText: `${color} badge` })
                 .evaluate((element) => {
                     const canvas = document.createElement('canvas')
                     canvas.width = canvas.height = 1
@@ -421,7 +407,9 @@ test('passive badges preserve typography, wrap long text and leave select chips 
         }
     }
     await page.setViewportSize({ width: 390, height: 844 })
-    const longBadge = page.getByText(/^Publication status:/)
+    const longBadge = page.locator('.fi-badge', {
+        hasText: /^Publication status:/,
+    })
     assert.equal(
         await longBadge.evaluate(
             (element) => element.scrollWidth <= element.clientWidth,
@@ -445,7 +433,7 @@ test('passive badges preserve typography, wrap long text and leave select chips 
 
 test('`Text` shows badge icons, font families, tooltips and copy controls', async (context) => {
     const page = await renderText(context)
-    const badge = page.getByText('Needs review', { exact: true })
+    const badge = page.locator('.fi-badge', { hasText: 'Needs review' })
     const icon = badge.locator('svg')
     await expect(icon).toHaveCount(1)
     assert.equal(
@@ -454,7 +442,9 @@ test('`Text` shows badge icons, font families, tooltips and copy controls', asyn
     )
     await expect(icon).toHaveCSS('width', '20px')
     await expect(
-        page.getByText('Ordinary with icon', { exact: true }).locator('svg'),
+        page
+            .locator('.fi-sc-text', { hasText: 'Ordinary with icon' })
+            .locator('svg'),
     ).toHaveCount(0)
 
     const code = page.locator('.fi-sc-text', { hasText: 'Recovery code' })

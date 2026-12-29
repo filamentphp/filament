@@ -13,7 +13,7 @@ This guide installs Filament into an existing [Laravel Go](https://laravel.com/g
 
 Filament for Laravel Go needs:
 
-- Laravel Go 0.6
+- Laravel Go 0.7
 - Go 1.27+
 - An Inertia 3 frontend with React 19 and TypeScript, using `@inertiajs/react` 3.8+
 - Node.js 22+
@@ -71,7 +71,7 @@ func preserveSelectedInput(stack *laravel.Middleware) {
 
 ## Installing the frontend
 
-Follow the [shared frontend setup](../../../ui/docs/01-overview.md#installing-the-frontend) to install the Vite plugin, Tailwind CSS, UI SDK, `dompurify` and `marked`, configure Vite and resolve Filament's Inertia pages.
+Follow the [shared frontend setup](../../../ui/docs/01-overview.md#installing-the-frontend) to install the Vite plugin, Tailwind CSS, UI SDK, `dompurify`, `marked`, `chart.js`, `chartjs-adapter-luxon` and `luxon`, configure Vite and resolve Filament's Inertia pages.
 
 ### Loading the panel's theme
 
@@ -82,6 +82,8 @@ Replace the `viteReactRefresh` and `vite` calls in your root view's `<head>` wit
 ```
 
 Panel pages load the panel's theme. Only pages outside the panel load your application's stylesheets. See [themes](../panels/themes) for custom themes and dark mode.
+
+For [right-to-left panels](../panels/localization#using-a-right-to-left-layout), set the language and direction on the root view's `<html>` element.
 
 ## Creating a panel
 

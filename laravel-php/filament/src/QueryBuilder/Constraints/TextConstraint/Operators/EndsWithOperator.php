@@ -10,6 +10,7 @@ class EndsWithOperator extends TextOperator
     {
         parent::setUp();
 
-        $this->name('endsWith')->label(static fn (bool $isInverse): string => $isInverse ? 'Does not end with' : 'Ends with');
+        $this->name('endsWith');
+        $this->translationKey = 'filament-query-builder::query-builder.operators.text.ends_with';
     }
 }

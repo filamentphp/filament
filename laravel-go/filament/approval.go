@@ -13,6 +13,7 @@ import (
 
 	"github.com/filamentphp/filament-laravel-go/internal/history"
 	"github.com/filamentphp/filament-laravel-go/internal/keys"
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"go.laravel.com/auth"
 	"go.laravel.com/web"
 )
@@ -135,7 +136,7 @@ func (a *Approval) Request(ctx context.Context, key any, input map[string]any) (
 // Revise starts another round for the same key, keeping the previous decision on record.
 func (a *Approval) Revise(ctx context.Context, key any, input map[string]any, previous *ApprovalRequest) (*ApprovalRequest, error) {
 	if previous == nil {
-		return nil, errApprovalUnavailable()
+		return nil, errApprovalUnavailable(ctx)
 	}
 
 	return a.request(ctx, key, input, &previous.ID)
@@ -319,13 +320,13 @@ func (r *ApprovalRequest) Decision(ctx context.Context) (ApprovalDecision, error
 	if err != nil {
 		return ApprovalDecision{}, err
 	}
-	_, requester, err := participantIdentity(row.Requester)
+	_, requester, err := participantIdentity(ctx, row.Requester)
 	if err != nil {
 		return ApprovalDecision{}, err
 	}
 	var reviewer *string
 	if row.Reviewer != nil {
-		_, id, err := participantIdentity(*row.Reviewer)
+		_, id, err := participantIdentity(ctx, *row.Reviewer)
 		if err != nil {
 			return ApprovalDecision{}, err
 		}
@@ -343,11 +344,16 @@ func (r *ApprovalRequest) decide(ctx context.Context, decision string, explanati
 	if _, _, _, err := r.load(ctx, false); err != nil {
 		return err
 	}
-	if decision == "approved" && r.approval.definition.appliedByReviewer {
-		return errApprovalUnavailable()
+
+	return r.approval.recordDecision(ctx, r.ID, decision, explanation)
+}
+
+func (b *boundApproval) recordDecision(ctx context.Context, id, decision string, explanation *string) error {
+	if decision == "approved" && b.definition.appliedByReviewer {
+		return errApprovalUnavailable(ctx)
 	}
 
-	return r.approval.rounds.decide(ctx, r.ID, decision, explanation, nil)
+	return b.rounds.decide(ctx, id, decision, explanation, nil)
 }
 
 // load reads the round and its records. Deciding needs someone other than the
@@ -374,7 +380,7 @@ func (r *ApprovalRequest) load(ctx context.Context, reading bool) (approvalRound
 	}
 	// A request needs someone other than the requester to decide it, even when they could do both.
 	if requester && !reading {
-		return row, snapshot, nil, auth.Deny("Someone else needs to review your request.")
+		return row, snapshot, nil, auth.Deny(localization.Get(ctx, "filament-actions::approval.errors.self_review"))
 	}
 	records, err := r.approval.records(ctx, snapshot)
 	if err != nil {
@@ -435,11 +441,12 @@ func (a *Action) RequiresApproval(approval *Approval) *Action {
 // approvalInputLabel returns the label of the action form's field named name
 // at the top level of its input, if it has one.
 func (a *Action) approvalInputLabel(ctx *Context, name string) (string, bool, error) {
-	if a.actionSchema == nil || a.actionSchema.dynamic() {
+	schema := a.getActionSchema()
+	if schema == nil || schema.dynamic() {
 		return "", false, nil
 	}
 
-	return findApprovalInputLabel(ctx, a.actionSchema.value, name)
+	return findApprovalInputLabel(ctx, schema.value, name)
 }
 
 func findApprovalInputLabel(ctx *Context, schema *Schema, name string) (string, bool, error) {
@@ -623,13 +630,13 @@ func bindKeylessApproval(template *Action, source ActionSource) *boundApproval {
 // prepare checks an approved, current round outside the write. A refusal consumes nothing.
 func (b *boundApproval) prepare(ctx context.Context, id string, snapshot approvalSnapshot) (*approvedRun, error) {
 	if b.definition.appliedByReviewer {
-		return nil, errApprovalUnavailable()
+		return nil, errApprovalUnavailable(ctx)
 	}
 	if err := b.check(ctx); err != nil {
 		return nil, err
 	}
 	if id == "" {
-		return nil, errApprovalRequired()
+		return nil, errApprovalRequired(ctx)
 	}
 	if err := b.checkRound(ctx, id, &snapshot, false, nil); err != nil {
 		return nil, err
@@ -653,7 +660,7 @@ func (b *boundApproval) prepareTarget(ctx context.Context, id string, target *st
 		}
 	} else {
 		var err error
-		if snapshot.Input, err = approvalInput(input); err != nil {
+		if snapshot.Input, err = approvalInput(ctx, input); err != nil {
 			return nil, err
 		}
 	}
@@ -695,7 +702,7 @@ func (b *boundApproval) records(ctx context.Context, snapshot approvalSnapshot) 
 	case snapshot.Targets != nil:
 		// Every check loops over the records, so an empty selection would pass them all.
 		if len(snapshot.Targets) == 0 {
-			return nil, web.Errorf(http.StatusUnprocessableEntity, "Select at least one record.")
+			return nil, web.Errorf(http.StatusUnprocessableEntity, "%s", localization.Get(ctx, "filament-actions::approval.validation.no_records"))
 		}
 		for _, target := range snapshot.Targets {
 			targets = append(targets, *target[0])
@@ -752,7 +759,7 @@ func (b *boundApproval) request(ctx context.Context, snapshot approvalSnapshot, 
 	}
 	if b.definition.appliedByReviewer {
 		if snapshot.Target == nil || snapshot.ReadIdentifier != nil || records[0].record == nil {
-			return nil, errApprovalUnavailable()
+			return nil, errApprovalUnavailable(ctx)
 		}
 		if err := b.captureChanges(ctx, records[0].record, &snapshot); err != nil {
 			return nil, err
@@ -810,14 +817,14 @@ func approvalConflict(message string) error {
 	return &web.Error{Status: http.StatusConflict, Message: message, Err: errApprovalConflict}
 }
 
-func errApprovalRequired() error {
-	return approvalConflict("Request approval before running this action.")
+func errApprovalRequired(ctx context.Context) error {
+	return approvalConflict(localization.Get(ctx, "filament-actions::approval.errors.required"))
 }
 
-func errApprovalUnavailable() error {
-	return approvalConflict("This approval is no longer available.")
+func errApprovalUnavailable(ctx context.Context) error {
+	return approvalConflict(localization.Get(ctx, "filament-actions::approval.errors.unavailable"))
 }
 
-func errApprovalNotRequired() error {
-	return web.Errorf(http.StatusConflict, "This action does not require approval.")
+func errApprovalNotRequired(ctx context.Context) error {
+	return web.Errorf(http.StatusConflict, "%s", localization.Get(ctx, "filament-actions::approval.errors.not_required"))
 }

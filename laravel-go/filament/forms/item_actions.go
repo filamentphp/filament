@@ -8,8 +8,8 @@ import (
 	"slices"
 
 	"github.com/filamentphp/filament-laravel-go"
-	"github.com/filamentphp/filament-laravel-go/actions"
 	"github.com/filamentphp/filament-laravel-go/internal/fields"
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
 )
 
@@ -34,7 +34,7 @@ type itemCollection interface {
 // actionCustomizer customizes a default button with a callback, or restores
 // the default with true.
 type actionCustomizer interface {
-	bool | func(*actions.Action) *actions.Action | func(ctx *filament.Context, action *actions.Action) (filament.Component, error)
+	bool | func(*filament.Action) *filament.Action | func(ctx *filament.Context, action *filament.Action) (filament.Component, error)
 }
 
 // invalidActions holds a problem for each button customizer given a value it
@@ -68,30 +68,30 @@ func customizeItemAction[V actionCustomizer](collection itemCollection, problems
 		if !configure {
 			invalid("is false: pass true to restore the default button, or hide it with a setting such as Deletable(false)")
 		}
-	case func(*actions.Action) *actions.Action:
+	case func(*filament.Action) *filament.Action:
 		if configure == nil {
 			invalid("callback is nil: pass true to restore the default button")
 
 			break
 		}
 		customize = func(_ context.Context, action any) (any, error) {
-			if replacement := configure(action.(*actions.Action)); replacement != nil {
+			if replacement := configure(action.(*filament.Action)); replacement != nil {
 				return replacement, nil
 			}
 
 			return nil, nil
 		}
-	case func(ctx *filament.Context, action *actions.Action) (filament.Component, error):
+	case func(ctx *filament.Context, action *filament.Action) (filament.Component, error):
 		if configure == nil {
 			invalid("callback is nil: pass true to restore the default button")
 
 			break
 		}
 		customize = func(ctx context.Context, action any) (any, error) {
-			return configure(ctx.(*filament.Context), action.(*actions.Action))
+			return configure(ctx.(*filament.Context), action.(*filament.Action))
 		}
 	}
-	fields.CollectionActionUsing(collection, operation, label, func() any { return actions.NewAction("button") }, customize)
+	fields.CollectionActionUsing(collection, operation, label, func() any { return filament.NewAction("button") }, customize)
 }
 
 // defaultItems is what a field with items starts with when the form has none.
@@ -151,7 +151,7 @@ type itemArguments struct {
 
 // checkIdentity refuses an item that no longer holds the record it held when
 // its confirmation opened.
-func (a itemArguments) checkIdentity(collection itemCollection, current filament.Item) error {
+func (a itemArguments) checkIdentity(ctx context.Context, collection itemCollection, current filament.Item) error {
 	identity := collection.ItemIdentity()
 	if identity == "" || a.Identity == nil {
 		return nil
@@ -161,7 +161,7 @@ func (a itemArguments) checkIdentity(collection itemCollection, current filament
 		return err
 	}
 	if !slices.Equal(selector, a.Identity) {
-		return wire.InvalidArguments("arguments", "The item has changed. Open the confirmation again.")
+		return wire.InvalidArguments("arguments", localization.Get(ctx, "filament-forms::validation.items.stale_confirmation"))
 	}
 
 	return nil
@@ -216,7 +216,7 @@ func deleteItemMethod(collection itemCollection, deletable filament.Prop[bool], 
 			return nil, nil
 		}
 
-		if err := arguments.checkIdentity(collection, items[index]); err != nil {
+		if err := arguments.checkIdentity(ctx, collection, items[index]); err != nil {
 			return nil, err
 		}
 		if allowed, err := deletable.Resolve(collection.ItemContext(ctx, arguments.Item)); !allowed || err != nil {

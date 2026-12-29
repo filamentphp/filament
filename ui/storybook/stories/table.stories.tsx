@@ -1,5 +1,6 @@
-import { Schema } from '@filament-hq/ui/react'
+import { Schema, TranslationProvider } from '@filament-hq/ui/react'
 import type {
+    BulkActionResult,
     FormValue,
     RuleBuilderProps,
     SchemaComponent,
@@ -12,6 +13,7 @@ import {
     button,
     checkbox,
     component,
+    confirmedButton,
     emptyState,
     options,
     SchemaStory,
@@ -19,6 +21,7 @@ import {
     select,
     slot,
     text,
+    textEntry,
     textInput,
 } from './support/schema'
 import { methodsUrl, type Server } from './support/server'
@@ -84,7 +87,6 @@ const columns: TableProps['columns'] = [
     { name: 'status', label: 'Status', sortable: false },
     { name: 'tasks', label: 'Open tasks', sortable: true },
     { name: 'updated', label: 'Updated', sortable: true },
-    { name: 'actions', label: 'Actions', sortable: false },
 ]
 
 const cells = (project: Project): SchemaComponent[] => [
@@ -96,11 +98,6 @@ const cells = (project: Project): SchemaComponent[] => [
     }),
     component('text-column', { state: project.tasks }),
     component('text-column', { state: project.updated }),
-    actionGroup('Project actions', [
-        button('Edit', { icon: 'heroicon-pencil-square' }),
-        button('Duplicate', { icon: 'heroicon-document-duplicate' }),
-        button('Archive', { icon: 'heroicon-archive-box', color: 'danger' }),
-    ]),
 ]
 
 const filters = [
@@ -121,6 +118,8 @@ const filters = [
 
 interface Selection {
     filters: Record<string, FormValue>
+    search?: string
+    columnSearches?: Record<string, string>
     sort: string | null
     direction: 'asc' | 'desc'
     page: number
@@ -129,22 +128,23 @@ interface Selection {
 
 /** One page of projects, filtered, sorted and paginated as a backend would. */
 function page(selection: Selection, source = projects) {
-    const { status, name } = selection.filters
+    const { status, name } = selection.filters ?? {}
     const matching = source.filter(
         (project) =>
             (!status || project.status === status) &&
             (typeof name !== 'string' ||
                 project.name.toLowerCase().includes(name.toLowerCase())),
     )
-    const sort = selection.sort as keyof Project | null
+    const sort = selection.sort as keyof Project | 'statusThenName' | null
     if (sort) {
+        const value = (project: Project) =>
+            sort === 'statusThenName'
+                ? `${project.status} ${project.name}`
+                : project[sort]
         matching.sort((first, second) => {
-            const order =
-                first[sort] < second[sort]
-                    ? -1
-                    : first[sort] > second[sort]
-                      ? 1
-                      : 0
+            const left = value(first)
+            const right = value(second)
+            const order = left < right ? -1 : left > right ? 1 : 0
             return selection.direction === 'desc' ? -order : order
         })
     }
@@ -154,7 +154,35 @@ function page(selection: Selection, source = projects) {
         columns,
         records: matching
             .slice(start, start + selection.perPage)
-            .map((project) => ({ key: project.key, cells: cells(project) })),
+            .map((project) => ({
+                key: project.key,
+                cells: cells(project),
+                recordAction: `actions.duplicate-${project.key}`,
+                recordActions: [
+                    confirmedButton(
+                        'Duplicate',
+                        `duplicate-${project.key}`,
+                        { heading: `Duplicate ${project.name}?` },
+                        {
+                            trigger: 'link',
+                            size: 'sm',
+                            icon: 'heroicon-document-duplicate',
+                        },
+                    ),
+                    actionGroup('Project actions', [
+                        confirmedButton(
+                            'Archive',
+                            `archive-${project.key}`,
+                            { heading: `Archive ${project.name}?` },
+                            {
+                                icon: 'heroicon-archive-box',
+                                color: 'danger',
+                                disabled: project.status === 'archived',
+                            },
+                        ),
+                    ]),
+                ],
+            })),
         filters,
         sort: selection.sort,
         direction: selection.direction,
@@ -203,6 +231,284 @@ type Story = StoryObj<typeof meta>
 /** Sorting, filters and pagination request pages from the story's in-memory server. */
 export const Default: Story = {}
 
+const reports = [
+    {
+        key: '1042',
+        name: 'Client visit',
+        owner: 'Ada Lovelace',
+        amount: '$148.20',
+    },
+    {
+        key: '1043',
+        name: 'Office supplies',
+        owner: 'Grace Hopper',
+        amount: '$72.00',
+    },
+    {
+        key: '1044',
+        name: 'Train tickets',
+        owner: 'Alan Turing',
+        amount: '$86.50',
+    },
+]
+
+function reportRow(report: (typeof reports)[number], approved: boolean) {
+    return {
+        key: report.key,
+        cells: [
+            component('text-column', { state: report.name }),
+            component('text-column', { state: report.owner }),
+            component('text-column', { state: report.amount }),
+            component('checkbox-column', {
+                state: approved,
+                disabled: report.key === '1043',
+            }),
+        ],
+    }
+}
+
+/** The second report is locked. The last needs a receipt before approval. */
+export const CheckboxColumn: Story = {
+    parameters: {
+        server: (({ arguments: { key, input } }) => {
+            const report = reports.find((item) => item.key === key)
+            if (!report || key === '1044') {
+                return {
+                    result: null,
+                    errors: { approved: 'Attach a receipt before approval.' },
+                }
+            }
+            return {
+                result: {
+                    columns: ['name', 'owner', 'amount', 'approved'],
+                    record: reportRow(report, input === true),
+                },
+            }
+        }) satisfies Server,
+    },
+    render: () => (
+        <SchemaStory
+            wide
+            schema={[
+                table({
+                    columns: [
+                        {
+                            name: 'name',
+                            label: 'Expense report',
+                            sortable: false,
+                        },
+                        {
+                            name: 'owner',
+                            label: 'Submitted by',
+                            sortable: false,
+                        },
+                        { name: 'amount', label: 'Amount', sortable: false },
+                        {
+                            name: 'approved',
+                            label: 'Approved',
+                            sortable: false,
+                        },
+                    ],
+                    records: reports.map((report) =>
+                        reportRow(report, report.key === '1043'),
+                    ),
+                    filters: [],
+                    sort: null,
+                    direction: 'asc',
+                    page: 1,
+                    perPage: 10,
+                    paginationPageOptions: [],
+                    total: reports.length,
+                    hasRecordUrl: false,
+                }),
+            ]}
+        />
+    ),
+}
+
+const orderStatuses = [
+    {
+        value: 'pending',
+        label: 'Awaiting pickup',
+        description: 'Ready for the carrier to collect.',
+    },
+    {
+        value: 'sent',
+        label: 'Shipped',
+        description: 'On its way to the customer.',
+        color: 'success',
+        icon: 'heroicon-truck',
+    },
+]
+
+interface OrderSelection extends Selection {
+    columnManager?: {
+        columns: { name: string; visible: boolean | null }[]
+        reordered: boolean
+    } | null
+    columnState?: OrderSelection['columnManager']
+}
+
+function orders(selection?: OrderSelection): TableProps {
+    const status = selection?.filters?.status
+    const choices =
+        selection?.columnManager === undefined
+            ? selection?.columnState
+            : selection.columnManager
+    const labels = ['Order', 'Status', 'History']
+    const columns = (
+        choices?.columns ??
+        labels.map((label) => ({
+            name: label.toLowerCase(),
+            visible: label !== 'History',
+        }))
+    ).map(({ name, visible }) => ({
+        name,
+        visible: visible ?? name !== 'history',
+        label: labels.find((label) => label.toLowerCase() === name)!,
+        toggleable: name !== 'order',
+    }))
+    const shown = columns.filter((column) => column.visible)
+    const records = orderStatuses
+        .map(({ value, label, color, icon }, index) => ({
+            key: value,
+            cells: [
+                component('text-column', { state: `#104${index + 1}` }),
+                component('text-column', {
+                    state: label,
+                    color,
+                    icon,
+                    badge: true,
+                }),
+                component('text-column', {
+                    state: null,
+                    items: orderStatuses
+                        .slice(0, index + 1)
+                        .map(({ label, color, icon }) => ({
+                            state: label,
+                            color,
+                            icon,
+                        })),
+                }),
+            ],
+        }))
+        .filter(({ key }) => !status || key === status)
+
+    return {
+        ...firstPage,
+        columnManager: {
+            columns,
+            reordered: choices?.reordered ?? false,
+            reorderable: true,
+            deferred: true,
+            persists: false,
+        },
+        columns: shown.map(({ name, label }) => ({
+            name,
+            label,
+            sortable: false,
+        })),
+        records: records.map(({ key, cells }) => ({
+            key,
+            cells: shown.map(({ label }) => cells[labels.indexOf(label)]),
+        })),
+        filters: [
+            select('status', 'Status', {
+                options: orderStatuses,
+                placeholder: 'All',
+            }),
+        ],
+        paginationPageOptions: [],
+        hasRecordUrl: false,
+        total: records.length,
+    }
+}
+
+export const OrderStatuses: Story = {
+    parameters: {
+        server: (({ arguments: selection }) => ({
+            result: orders(selection as unknown as OrderSelection),
+        })) satisfies Server,
+    },
+    render: () => {
+        const { label, color, icon } = orderStatuses[1]
+
+        return (
+            <SchemaStory
+                wide
+                schema={[
+                    section({ heading: 'Orders' }, [
+                        component('table', orders(), { key: 'orders' }),
+                    ]),
+                    section({ heading: 'Order #1042' }, [
+                        textEntry('Status', label, {
+                            color,
+                            icon,
+                            badge: true,
+                        }),
+                    ]),
+                ]}
+            />
+        )
+    },
+}
+
+export const ActionsBeforeColumns: Story = {
+    parameters: {
+        server: ((request) => ({
+            result:
+                request.method === 'getRecords'
+                    ? beforeColumns(request.arguments as unknown as Selection)
+                    : null,
+        })) satisfies Server,
+    },
+    render: () => (
+        <SchemaStory
+            wide
+            schema={[table(beforeColumns({ ...firstPage, perPage: 5 }))]}
+        />
+    ),
+}
+
+function beforeColumns(selection: Selection): TableProps {
+    return {
+        ...page(selection),
+        recordActionsPosition: 'before_columns',
+        recordActionsColumnLabel: 'Actions',
+    }
+}
+
+export const Arabic: Story = {
+    globals: { direction: 'rtl' },
+    render: () => (
+        <TranslationProvider
+            locale="ar"
+            translations={{
+                'filament-tables::table.actions.filter.label': 'عوامل التصفية',
+                'filament-tables::table.filters.heading': 'عوامل التصفية',
+                'filament-tables::table.filters.actions.apply.label':
+                    'تطبيق عوامل التصفية',
+                'filament-tables::table.filters.actions.reset.label':
+                    'إعادة تعيين',
+                'filament::components/pagination.fields.records_per_page.label':
+                    'لكل صفحة',
+                'filament::components/pagination.overview':
+                    'عرض :first إلى :last من :total نتيجة',
+                'filament::components/pagination.actions.next.label': 'التالي',
+                'filament::components/pagination.actions.previous.label':
+                    'السابق',
+                'filament::components/pagination.actions.go_to_page.label':
+                    'الانتقال إلى الصفحة :page',
+            }}
+        >
+            <SchemaStory
+                wide
+                schema={[table(page({ ...firstPage, perPage: 5 }))]}
+            />
+        </TranslationProvider>
+    ),
+}
+
 function uncounted(
     selection: Selection & { cursor?: string },
     cursorMode: boolean,
@@ -226,8 +532,11 @@ function uncounted(
 }
 
 function paginationStory(cursor: boolean): Story {
-    const server: Server = ({ arguments: selection }) => ({
-        result: uncounted(selection as unknown as Selection, cursor),
+    const server: Server = ({ method, arguments: selection }) => ({
+        result:
+            method === 'getRecords'
+                ? uncounted(selection as unknown as Selection, cursor)
+                : null,
     })
 
     return {
@@ -246,15 +555,123 @@ function paginationStory(cursor: boolean): Story {
 export const SimplePagination = paginationStory(false)
 export const CursorPagination = paginationStory(true)
 
+const tabs = [
+    { key: 'all', label: 'All projects', icon: 'heroicon-folder' },
+    ...statuses.map((key) => ({
+        key,
+        label: key[0].toUpperCase() + key.slice(1),
+        hasBadge: true,
+    })),
+]
+
+function tabPage(selection: Selection, activeTab: string) {
+    return {
+        ...page(
+            selection,
+            projects.filter(
+                (project) =>
+                    activeTab === 'all' || project.status === activeTab,
+            ),
+        ),
+        activeTab,
+        tabs,
+    }
+}
+
+export const ListTabs: Story = {
+    parameters: {
+        server: (({ method, arguments: selection }) => ({
+            result:
+                method === 'getTabBadges'
+                    ? Object.fromEntries(
+                          statuses.map((status) => [
+                              status,
+                              String(
+                                  projects.filter(
+                                      (project) => project.status === status,
+                                  ).length,
+                              ),
+                          ]),
+                      )
+                    : tabPage(
+                          selection as unknown as Selection,
+                          String(selection.tab),
+                      ),
+        })) satisfies Server,
+    },
+    render: () => (
+        <SchemaStory wide schema={[table(tabPage(firstPage, 'all'))]} />
+    ),
+}
+
+function namedSortsPage(selection: Selection, source = projects) {
+    return {
+        ...page(selection, source),
+        sorts: [{ name: 'statusThenName', label: 'Status then name' }],
+    }
+}
+
+export const NamedSorts: Story = {
+    parameters: {
+        server: (({ method, arguments: selection }) => ({
+            result:
+                method === 'getRecords'
+                    ? namedSortsPage(selection as unknown as Selection)
+                    : null,
+        })) satisfies Server,
+    },
+    render: () => (
+        <SchemaStory
+            wide
+            schema={[table(namedSortsPage({ ...firstPage, perPage: 5 }))]}
+        />
+    ),
+}
+
+function searchedPage(selection: Selection): TableProps {
+    const { search, columnSearches } = selection
+    const matches = projects.filter(
+        ({ name, owner }) =>
+            (!search ||
+                `${name} ${owner}`
+                    .toLowerCase()
+                    .includes(search.toLowerCase())) &&
+            (!columnSearches?.owner ||
+                owner
+                    .toLowerCase()
+                    .includes(columnSearches.owner.toLowerCase())),
+    )
+    return {
+        ...page(selection, matches),
+        columns: columns.map((column) => ({
+            ...column,
+            individuallySearchable: column.name === 'owner',
+        })),
+        searchable: true,
+        searchPlaceholder: 'Search projects and owners',
+        searchDebounce: 500,
+        searchOnBlur: false,
+        search,
+        columnSearches,
+    }
+}
+
+export const Searching: Story = {
+    parameters: {
+        server: (({ arguments: selection }) => ({
+            result: searchedPage(selection as unknown as Selection),
+        })) satisfies Server,
+    },
+    render: () => (
+        <SchemaStory wide schema={[table(searchedPage(firstPage))]} />
+    ),
+}
+
 function embeddedPage(selection: Selection) {
     const result = page(selection)
     return {
         ...result,
-        columns: result.columns.slice(0, -1),
-        records: result.records.map(({ key, cells }) => ({
-            key,
-            cells: cells.slice(0, -1),
-        })),
+        records: result.records.map(({ key, cells }) => ({ key, cells })),
     }
 }
 
@@ -327,7 +744,10 @@ function filteredPage(selection: Selection): TableProps {
 export const CustomFilters: Story = {
     parameters: {
         server: ((request) => ({
-            result: filteredPage(request.arguments as unknown as Selection),
+            result:
+                request.method === 'getRecords'
+                    ? filteredPage(request.arguments as unknown as Selection)
+                    : null,
         })) satisfies Server,
     },
     render: () => (
@@ -504,7 +924,10 @@ function queryPage(selection: Selection): TableProps {
 export const RuleBuilder: Story = {
     parameters: {
         server: ((request) => ({
-            result: queryPage(request.arguments as unknown as Selection),
+            result:
+                request.method === 'getRecords'
+                    ? queryPage(request.arguments as unknown as Selection)
+                    : null,
         })) satisfies Server,
     },
     render: () => (
@@ -615,6 +1038,177 @@ export const ClickableRows: Story = {
                     ...page({ ...firstPage, perPage: 5 }),
                     hasRecordUrl: true,
                 }),
+            ]}
+        />
+    ),
+}
+
+interface RecordSnapshot {
+    keys: Set<string>
+    all: boolean
+    excluded: number
+    filters: string
+}
+
+const snapshots = new Map<string, RecordSnapshot>()
+let nextSnapshot = 0
+let bulkProjects = projects.map((project) => ({ ...project }))
+
+function bulkPage(input: Record<string, unknown>): TableProps {
+    const selection = { ...firstPage, perPage: 5, ...input } as Selection
+    const result = namedSortsPage(selection, bulkProjects)
+    const matching = page(
+        { ...selection, page: 1, perPage: 1000 },
+        bulkProjects,
+    )
+        .records.filter(
+            ({ key }) =>
+                bulkProjects.find((project) => project.key === key)?.status !==
+                'archived',
+        )
+        .map(({ key }) => key)
+    const applied = JSON.stringify(selection.filters)
+    const previous =
+        typeof input.selection === 'string'
+            ? snapshots.get(input.selection)
+            : undefined
+    const snapshot: RecordSnapshot =
+        previous?.filters === applied
+            ? { ...previous, keys: new Set(previous.keys) }
+            : { keys: new Set(), all: false, excluded: 0, filters: applied }
+    if (input.selectAll === true) {
+        snapshot.keys = new Set(matching)
+        snapshot.all = true
+        snapshot.excluded = 0
+    }
+    for (const key of (input.select as string[] | undefined) ?? []) {
+        if (!matching.includes(key) || snapshot.keys.has(key)) continue
+        snapshot.keys.add(key)
+        if (snapshot.all) snapshot.excluded--
+    }
+    for (const key of (input.deselect as string[] | undefined) ?? []) {
+        if (snapshot.keys.delete(key) && snapshot.all) snapshot.excluded++
+    }
+    let token = input.selection as string | undefined
+    if (
+        snapshot.keys.size &&
+        (!token || input.select || input.deselect || input.selectAll)
+    ) {
+        token = `projects-${++nextSnapshot}`
+        snapshots.set(token, snapshot)
+    }
+    return {
+        ...result,
+        appliedFilters: selection.filters,
+        records: result.records.map((record) => ({
+            ...record,
+            selectable:
+                bulkProjects.find((project) => project.key === record.key)
+                    ?.status !== 'archived',
+            ...(snapshot.keys.has(record.key) && { selected: true as const }),
+        })),
+        ...(snapshot.keys.size &&
+            token && {
+                recordSelection: {
+                    token,
+                    count: snapshot.keys.size,
+                    all: snapshot.all,
+                    excluded: snapshot.excluded,
+                },
+            }),
+    }
+}
+
+const bulkServer: Server = (request) => {
+    if (request.method === 'getRecords')
+        return { result: bulkPage(request.arguments) }
+    if (request.table && 'key' in request.table) return server(request)
+    const snapshot = request.table && snapshots.get(request.table.selection)
+    if (!snapshot)
+        return {
+            result: null,
+            outcome: 'halt',
+            message: 'Select records before continuing.',
+        }
+    const partial = request.component.endsWith('partial')
+    const bulkResults: BulkActionResult['bulkResults'] = [...snapshot.keys].map(
+        (key, index) => ({
+            key,
+            status: partial
+                ? (
+                      [
+                          'completed',
+                          'rejected',
+                          'failed',
+                          'unknown',
+                          'unattempted',
+                      ] as const
+                  )[index % 5]
+                : 'completed',
+        }),
+    )
+    bulkProjects = bulkProjects.map((project) =>
+        bulkResults.some(
+            ({ key, status }) => key === project.key && status === 'completed',
+        )
+            ? { ...project, status: 'archived' }
+            : project,
+    )
+    return {
+        result: {
+            bulkResults,
+            deselectRecordsAfterCompletion: true,
+        } satisfies BulkActionResult,
+    }
+}
+
+/** Select rows or all matching projects, exclude rows, then archive or inspect a partial result. */
+export const BulkSelection: Story = {
+    parameters: { server: bulkServer },
+    render: () => (
+        <SchemaStory
+            wide
+            schema={[
+                table(bulkPage({}), [
+                    noResults,
+                    slot('toolbarActions', [
+                        actionGroup(
+                            'Bulk actions',
+                            [
+                                confirmedButton(
+                                    'Archive selected',
+                                    'archive',
+                                    {
+                                        heading: 'Archive selected projects',
+                                        description:
+                                            'The selected projects will be archived. Archived projects cannot be selected again.',
+                                        submitActionLabel: 'Archive projects',
+                                    },
+                                    {
+                                        bulk: true,
+                                        icon: 'heroicon-archive-box',
+                                    },
+                                ),
+                                button(
+                                    'Archive with partial outcomes',
+                                    {
+                                        bulk: true,
+                                        action: {
+                                            method: 'action',
+                                            writing: true,
+                                        },
+                                        icon: 'heroicon-queue-list',
+                                    },
+                                    { key: 'actions.partial' },
+                                ),
+                            ],
+                            {
+                                trigger: 'button',
+                                icon: 'heroicon-rectangle-stack',
+                            },
+                        ),
+                    ]),
+                ]),
             ]}
         />
     ),

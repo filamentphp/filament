@@ -1,0 +1,304 @@
+---
+title: Actions
+---
+
+## Introduction
+
+Use `recordActions()` to add [actions](../actions/overview) to each row. On a resource or query table, you may inject the row's model into the action's callbacks:
+
+```php
+use App\Models\Project;
+use Filament\Actions\Action;
+use Filament\Forms\Components\TextInput;
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Table;
+use Illuminate\Support\Facades\Gate;
+
+Table::make()
+    ->query(Project::query())
+    ->columns([TextColumn::make('name')])
+    ->recordActions([
+        Action::make('edit')
+            ->authorize(static fn (Project $record): bool => Gate::allows('update', $record))
+            ->disabled(static fn (Project $record): bool => $record->getAttribute('status') === 'archived')
+            ->fillForm(static fn (Project $record): array => ['name' => $record->name])
+            ->schema([TextInput::make('name')->required()])
+            ->action(static function (Project $record, array $data): void {
+                $record->name = $data['name'];
+                $record->save();
+            })
+            ->successNotificationTitle('Project updated'),
+    ]);
+```
+
+Scope the table's source to records the user may see. Resource tables also require permission to view the individual record before showing its actions.
+
+The row's record takes precedence over any `subject()` set on the action or its group.
+
+When loading a [modal](../actions/modals) from the server or running an action, Filament looks up the record by key on the current page and checks access and the action's rules again.
+
+Registered record actions require the table and resource to use the same database connection. If only the table uses `Project::on('archive')`, use a custom action that saves the injected record.
+
+After a successful write, Filament refreshes the table and any tab counts. It keeps the active tab, sort order, applied filters, unfinished filter edits and, where possible, the current page.
+
+Use `pushRecordActions()` to append actions. Calling `recordActions()` again replaces the previous actions.
+
+## Grouping actions
+
+Use an [action group](../actions/grouping-actions) to put less common actions in a dropdown. You may include actions [registered on the resource](../actions/delete):
+
+```php
+use App\Models\Project;
+use Filament\Actions\Action;
+use Filament\Actions\ActionGroup;
+use Filament\Actions\DeleteAction;
+use Filament\Resources\Resource;
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Table;
+use Illuminate\Support\Facades\Gate;
+
+$projects = Resource::make(Project::class)
+    ->actions([DeleteAction::make()]);
+
+$projects->table(Table::make()
+    ->columns([TextColumn::make('name')])
+    ->recordActions([
+        ActionGroup::make('more')
+            ->actions([
+                Action::make('archive')
+                    ->hidden(static fn (Project $record): bool => $record->getAttribute('status') === 'archived')
+                    ->authorize(static fn (Project $record): bool => Gate::allows('archive', $record))
+                    ->requiresConfirmation()
+                    ->action(static function (Project $record): void {
+                        $record->setAttribute('status', 'archived');
+                        $record->save();
+                    }),
+                $projects->getAction('delete'),
+            ]),
+    ]));
+```
+
+## Positioning actions
+
+Actions appear after the columns by default. Use `recordActionsPosition()` to place them before the columns, `recordActionsColumnLabel()` to set a heading and `recordActionsAlignment()` to align the controls:
+
+```php
+use Filament\Alignment;
+use Filament\Tables\Enums\RecordActionsPosition;
+use Filament\Tables\Table;
+
+Table::make()
+    ->recordActionsPosition(RecordActionsPosition::BeforeColumns)
+    ->recordActionsColumnLabel('Actions')
+    ->recordActionsAlignment(Alignment::Start);
+```
+
+You may also pass `position: RecordActionsPosition::BeforeColumns` to `recordActions()`. Pass `null` to any of the three setters above to restore its default.
+
+<DynamicSetting language="php" methods="recordActionsPosition()" expressions="none" />
+
+<DynamicSetting language="php" methods="recordActionsColumnLabel() recordActionsAlignment()" expressions="server" />
+
+## Customizing ungrouped actions
+
+Ungrouped actions appear as small links by default. Call `modifyUngroupedRecordActionsUsing()` before adding actions to customize them together:
+
+```php
+use Filament\Actions\Action;
+use Filament\Tables\Table;
+
+Table::make()
+    ->modifyUngroupedRecordActionsUsing(static fn (Action $action): Action => $action->button());
+```
+
+## Opening an action when a row is clicked
+
+Pass the name of a record action to `recordAction()` to run it when the user clicks the row or presses Enter on its button. A [record URL](overview#opening-records) takes precedence, so remove an inherited URL first:
+
+```php
+use Filament\Actions\Action;
+use Filament\Tables\Table;
+
+function projectTable(Table $table, Action $edit): Table
+{
+    return $table
+        ->recordUrl(null)
+        ->recordActions([$edit])
+        ->recordAction('edit');
+}
+```
+
+The action may be inside a group. To choose an action for each record, pass a callback and return `null` for rows that shouldn't open an action:
+
+```php
+use App\Models\Project;
+use Filament\Tables\Table;
+
+Table::make()
+    ->recordAction(static fn (Project $record): ?string => $record->getAttribute('status') === 'archived' ? null : 'edit');
+```
+
+Use `recordAction(null)` to remove the setting. Action keyboard shortcuts apply only to the row with focus.
+
+<DynamicSetting language="php" methods="recordAction()" expressions="server" />
+
+## Using custom records
+
+When you [supply your own records](overview#supplying-your-own-records), use stable keys and request a `Record` instead of a model:
+
+```php
+use Filament\Actions\Action;
+use Filament\Resources\Record;
+use Filament\Tables\Table;
+
+Table::make()
+    ->recordActions([
+        Action::make('view')
+            ->url(static fn (Record $record): string => route('projects.show', $record->key)),
+    ]);
+```
+
+Authorize the destination independently.
+
+## Running bulk actions
+
+Use `toolbarActions()` to place a `BulkAction` on a [resource table](overview#displaying-a-resource-table). Give it the name of a [record action](../actions/overview#running-an-action-on-selected-records) registered on the resource:
+
+```php
+namespace App\Filament\Resources\Projects;
+
+use App\Models\Project;
+use Filament\Actions\Action;
+use Filament\Actions\BulkAction;
+use Filament\Resources\Resource;
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Table;
+use Illuminate\Support\Facades\Gate;
+
+class ArchiveProject
+{
+    public function __invoke(Project $project): void
+    {
+        Gate::authorize('archive', $project);
+
+        $project->setAttribute('status', 'archived');
+        $project->saveOrFail();
+    }
+}
+
+class ProjectResource extends Resource
+{
+    public function getActions(): array
+    {
+        return [
+            Action::make('archive')
+                ->action(ArchiveProject::class),
+        ];
+    }
+
+    public function configureTable(Table $table): Table
+    {
+        return $table
+            ->columns([
+                TextColumn::make('name'),
+                TextColumn::make('status'),
+            ])
+            ->toolbarActions([
+                BulkAction::make('archive'),
+            ]);
+    }
+}
+```
+
+The action appears when the user selects records. Filament calls the handler once per record and shows each result, including records it couldn't process. Authorize the operation in the handler.
+
+Configure the confirmation and form on the bulk action itself. The user's input applies to every selected record.
+
+Users can select individual rows, the current page or every matching record, then uncheck exceptions. Filament stores the selected keys in Laravel's cache for one hour. Use a cache shared by all application servers. New matches don't join the selection.
+
+### Grouping bulk actions
+
+Pass an `ActionGroup` to `toolbarActions()` to display several bulk actions in a dropdown:
+
+```php
+use Filament\Actions\ActionGroup;
+use Filament\Actions\BulkAction;
+use Filament\Tables\Table;
+
+Table::make()
+    ->toolbarActions(
+        ActionGroup::make('bulk')
+            ->actions([
+                BulkAction::make('archive'),
+                BulkAction::make('restore'),
+            ]),
+    );
+```
+
+### Disabling bulk actions for some rows
+
+Use `checkIfRecordIsSelectableUsing()` to decide which rows users may select. The callback receives the record's readable table attributes. Filament checks it again before running the action:
+
+```php
+use Filament\Resources\Record;
+use Filament\Tables\Table;
+
+Table::make()
+    ->checkIfRecordIsSelectableUsing(static fn (Record $record): bool => ($record->attributes['status'] ?? null) === 'open');
+```
+
+### Limiting the number of selectable records
+
+Use `maxSelectableRecords()` to set a limit across pages. With a limit of `1`, selecting a different record replaces the previous selection:
+
+```php
+use Filament\Tables\Table;
+
+Table::make()
+    ->maxSelectableRecords(10);
+```
+
+<DynamicSetting language="php" methods="maxSelectableRecords()" expressions="none" />
+
+Selecting all matching records checks each record and caches every selected key. On large tables, set a limit so Filament can stop as soon as the selection exceeds it.
+
+### Selecting records on the current page only
+
+By default, users can select records across pages. Use `selectCurrentPageOnly()` to clear the selection when the page or page size changes:
+
+```php
+use Filament\Tables\Table;
+
+Table::make()
+    ->selectCurrentPageOnly();
+```
+
+<DynamicSetting language="php" methods="selectCurrentPageOnly()" expressions="none" />
+
+### Keeping selected records when filtering
+
+Changing the filters, general search or an individual column search clears the selection by default. To keep the same records, including those outside the new results, use `deselectAllRecordsWhenFiltered(false)`:
+
+```php
+use Filament\Tables\Table;
+
+Table::make()
+    ->deselectAllRecordsWhenFiltered(false);
+```
+
+<DynamicSetting language="php" methods="deselectAllRecordsWhenFiltered()" expressions="none" />
+
+If you also use `selectCurrentPageOnly()`, only records still on the displayed page stay selected. Switching list tabs always clears the selection.
+
+### Keeping selected records after a bulk action
+
+Filament clears the selection after a bulk action finishes, even if some records failed. To keep it, use `deselectRecordsAfterCompletion(false)`:
+
+```php
+use Filament\Actions\BulkAction;
+
+BulkAction::make('archive')
+    ->deselectRecordsAfterCompletion(false);
+```
+
+<DynamicSetting language="php" methods="deselectRecordsAfterCompletion()" expressions="none" />

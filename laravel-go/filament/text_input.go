@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/filamentphp/filament-laravel-go/internal/fields"
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
 	"go.laravel.com/auth"
 	"go.laravel.com/validation"
@@ -105,8 +106,7 @@ var _ Field = (*TextInput)(nil)
 // is labelled "Site name".
 func NewTextInput(name string) *TextInput {
 	input := &TextInput{
-		inputType:   NewProp[InputType](InputTypeText),
-		copyMessage: NewProp[string](DefaultCopyMessage),
+		inputType: NewProp[InputType](InputTypeText),
 	}
 	input.FieldBase = NewFieldBase(input, "text-input", name)
 	input.Affixes = NewAffixes(input)
@@ -181,6 +181,17 @@ func (t *TextInput) CanPreserveValue(ctx *Context) (bool, error) {
 	inputType, err := t.inputType.Resolve(ctx)
 
 	return inputType != InputTypePassword, err
+}
+
+// AgentDraft is internal to Filament components.
+func (t *TextInput) AgentDraft(ctx *Context) (share, suggest bool, err error) {
+	inputType, err := t.inputType.Resolve(ctx)
+	if err != nil || inputType == InputTypePassword {
+		return false, false, err
+	}
+	readOnly, err := t.readOnly.Resolve(ctx)
+
+	return !readOnly, !readOnly && !inputType.isNumber(), err
 }
 
 // Revealable shows a button that reveals and hides what the user types while
@@ -507,7 +518,7 @@ func (t *TextInput) ValidateState(ctx *Context, value any, field ResolvedField) 
 
 	text, ok := value.(string)
 	if !ok && value != nil {
-		return field.ValidationMessage("string", "The :attribute field must be a string."), nil
+		return field.ValidationMessage("string", localization.Get(ctx, "The :attribute field must be a string.")), nil
 	}
 
 	if strings.TrimSpace(text) == "" {
@@ -519,27 +530,19 @@ func (t *TextInput) ValidateState(ctx *Context, value any, field ResolvedField) 
 	}
 
 	if phonePattern != nil && !phonePattern.MatchString(text) {
-		return field.ValidationMessage("regex", "The :attribute field must be a valid phone number."), nil
+		return field.ValidationMessage("regex", localization.Get(ctx, "filament-forms::validation.tel")), nil
 	}
 
 	// Laravel's own rules, so Filament accepts the values an app's rules do.
-	var (
-		check      rule.Check
-		constraint string
-		message    string
-	)
-
 	switch inputType {
 	case InputTypeEmail:
-		check, constraint, message = rule.Email, "email", "must be a valid email address"
+		if rule.Email.Validate(ctx, validation.Field{Value: text}) != nil {
+			return field.ValidationMessage("email", localization.Get(ctx, "The :attribute field must be a valid email address.")), nil
+		}
 	case InputTypeURL:
-		check, constraint, message = rule.URLSchemes("http", "https"), "url", "must be a valid URL"
-	default:
-		return "", nil
-	}
-
-	if check.Validate(ctx, validation.Field{Value: text}) != nil {
-		return field.ValidationMessage(constraint, "The :attribute field "+message+"."), nil
+		if rule.URLSchemes("http", "https").Validate(ctx, validation.Field{Value: text}) != nil {
+			return field.ValidationMessage("url", localization.Get(ctx, "The :attribute field must be a valid URL.")), nil
+		}
 	}
 
 	return "", nil
@@ -548,7 +551,7 @@ func (t *TextInput) ValidateState(ctx *Context, value any, field ResolvedField) 
 // Props returns the input's type, placeholder, prefix, suffix, lengths,
 // keyboard and autofill attributes, datalist and whether it's read-only or
 // revealable, which the form resolves for its state.
-func (t *TextInput) Props(*Context, ResolvedField) (any, error) {
+func (t *TextInput) Props(ctx *Context, _ ResolvedField) (any, error) {
 	props := map[string]any{
 		"type":           MapProp(t.inputType, func(inputType InputType) any { return inputType.known() }),
 		"placeholder":    MapProp(t.placeholder, wire.TextOrNull),
@@ -561,10 +564,12 @@ func (t *TextInput) Props(*Context, ResolvedField) (any, error) {
 		"datalist":       MapProp(t.datalist, listOrEmpty),
 		"revealable":     t.revealable,
 		"copyable":       t.copyable,
-		"copyMessage":    MapProp(t.copyMessage, func(message string) any { return cmp.Or(message, DefaultCopyMessage) }),
-		"minValue":       t.minValue,
-		"maxValue":       t.maxValue,
-		"step":           MapProp(t.step, positiveStepOrNull),
+		"copyMessage": MapProp(t.copyMessage, func(message string) any {
+			return cmp.Or(message, localization.Get(ctx, "filament-forms::components.text_input.actions.copy.message"))
+		}),
+		"minValue": t.minValue,
+		"maxValue": t.maxValue,
+		"step":     MapProp(t.step, positiveStepOrNull),
 	}
 	if t.HasStateCleanup() {
 		props["hasStateCleanup"] = true
@@ -593,21 +598,21 @@ func (t *TextInput) validateNumber(ctx *Context, value any, field ResolvedField,
 
 	float, ok := t.numberValue(value)
 	if !ok || math.IsInf(float, 0) || math.IsNaN(float) {
-		return field.ValidationMessage("numeric", "The :attribute field must be a number."), nil
+		return field.ValidationMessage("numeric", localization.Get(ctx, "The :attribute field must be a number.")), nil
 	}
 
 	if inputType == InputTypeInteger {
 		if float != math.Trunc(float) {
-			return field.ValidationMessage("integer", "The :attribute field must be an integer."), nil
+			return field.ValidationMessage("integer", localization.Get(ctx, "The :attribute field must be an integer.")), nil
 		}
 
 		if math.Abs(float) > wire.MaxSafeInteger {
 			return strings.NewReplacer(":min", "-"+formatNumber(wire.MaxSafeInteger), ":max", formatNumber(wire.MaxSafeInteger)).
-				Replace(field.ValidationMessage("between", "The :attribute field must be between :min and :max.")), nil
+				Replace(field.ValidationMessage("between", localization.Get(ctx, "The :attribute field must be between :min and :max."))), nil
 		}
 	} else if significantDigits(float) > maxSignificantDigits {
 		return strings.ReplaceAll(
-			field.ValidationMessage("significant_digits", "The :attribute field must not have more than :max significant digits."),
+			field.ValidationMessage("significant_digits", localization.Get(ctx, "filament-forms::validation.significant_digits")),
 			":max", strconv.Itoa(maxSignificantDigits),
 		), nil
 	}
@@ -618,7 +623,7 @@ func (t *TextInput) validateNumber(ctx *Context, value any, field ResolvedField,
 	}
 
 	if min != nil && float < *min {
-		return strings.ReplaceAll(field.ValidationMessage("min", "The :attribute field must be at least :min."), ":min", formatNumber(*min)), nil
+		return strings.ReplaceAll(field.ValidationMessage("min", localization.Get(ctx, "The :attribute field must be at least :min.")), ":min", formatNumber(*min)), nil
 	}
 
 	max, err := t.maxValue.Resolve(ctx)
@@ -627,7 +632,7 @@ func (t *TextInput) validateNumber(ctx *Context, value any, field ResolvedField,
 	}
 
 	if max != nil && float > *max {
-		return strings.ReplaceAll(field.ValidationMessage("max", "The :attribute field must not be greater than :max."), ":max", formatNumber(*max)), nil
+		return strings.ReplaceAll(field.ValidationMessage("max", localization.Get(ctx, "The :attribute field must not be greater than :max.")), ":max", formatNumber(*max)), nil
 	}
 
 	step, err := t.step.Resolve(ctx)
@@ -641,9 +646,9 @@ func (t *TextInput) validateNumber(ctx *Context, value any, field ResolvedField,
 	}
 
 	if positiveStepOrNull(step) != nil && !onStep(float, base, step) {
-		fallback := "The :attribute field must be a multiple of :value."
+		fallback := localization.Get(ctx, "The :attribute field must be a multiple of :value.")
 		if base != 0 {
-			fallback = "The :attribute field must be :min plus a multiple of :value."
+			fallback = localization.Get(ctx, "filament-forms::validation.multiple_of_with_min")
 		}
 
 		// `:value` is the step, as in Laravel's `multiple_of` message, so one

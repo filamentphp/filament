@@ -1,0 +1,156 @@
+{
+    "description": "A panel selects icon or full collapse per request. Sales inherits the panel's always-open setting while Settings opts into collapse. A second panel uses top navigation.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/sidebar/orders?layout=icons",
+                "headers": { "X-Inertia": "true" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "panel": {
+                            "id": "sidebar",
+                            "path": "/sidebar",
+                            "brandName": "Shop",
+                            "sidebarCollapsibleOnDesktop": true,
+                            "navigation": [
+                                {
+                                    "label": "Sales",
+                                    "collapsible": false,
+                                    "items": [
+                                        {
+                                            "label": "Orders",
+                                            "url": "/sidebar/orders",
+                                            "active": true
+                                        }
+                                    ]
+                                },
+                                {
+                                    "label": "Settings",
+                                    "collapsed": true,
+                                    "items": [
+                                        {
+                                            "label": "Billing",
+                                            "url": "/sidebar/billing",
+                                            "active": false
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "GET",
+                "path": "/sidebar/billing?layout=full",
+                "headers": { "X-Inertia": "true" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "panel": {
+                            "id": "sidebar",
+                            "path": "/sidebar",
+                            "brandName": "Shop",
+                            "sidebarFullyCollapsibleOnDesktop": true,
+                            "navigation": [
+                                {
+                                    "label": "Sales",
+                                    "collapsible": false,
+                                    "items": [
+                                        {
+                                            "label": "Orders",
+                                            "url": "/sidebar/orders",
+                                            "active": false
+                                        }
+                                    ]
+                                },
+                                {
+                                    "label": "Settings",
+                                    "collapsed": true,
+                                    "items": [
+                                        {
+                                            "label": "Billing",
+                                            "url": "/sidebar/billing",
+                                            "active": true
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "GET",
+                "path": "/sidebar/welcome?layout=icons",
+                "headers": { "X-Inertia": "true" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": { "$etc": true, "simple": true },
+                        "panel": {
+                            "id": "sidebar",
+                            "path": "/sidebar",
+                            "brandName": "Shop",
+                            "navigation": [
+                                { "label": "Sales", "items": ["$any"] },
+                                { "label": "Settings", "items": ["$any"] }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "GET",
+                "path": "/top/dashboard",
+                "headers": { "X-Inertia": "true" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "panel": {
+                            "id": "top",
+                            "path": "/top",
+                            "brandName": "Support",
+                            "topNavigation": true,
+                            "navigation": [
+                                {
+                                    "items": [
+                                        {
+                                            "label": "Dashboard",
+                                            "url": "/top/dashboard",
+                                            "active": true
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        }
+    ]
+}

@@ -24,8 +24,90 @@ import (
 	"go.laravel.com/schema"
 )
 
+func TestTableRemembersAppliedColumnsForTheCurrentUserAndTableAndRechecksTheirSettings(t *testing.T) {
+	table := func(key string) *tables.Table {
+		return tables.NewTable().Key(key).Columns(
+			tables.NewTextColumn("name").ToggledHiddenByDefault(true),
+			tables.NewTextColumn("status").Toggleable(func(ctx *filament.Context) (bool, error) {
+				return ctx.Request().Header.Get("X-Fixed") == "", nil
+			}),
+			tables.NewTextColumn("team").Toggleable(true).ToggledHiddenByDefault(true).Toggleable(true),
+		).ColumnManager(false).AutoColumnManager().
+			ReorderableColumns(func(*filament.Context) (bool, error) { return key == "first", nil }).
+			DeferColumnManager(false).
+			PersistColumnsInSession(func(ctx *filament.Context) (bool, error) {
+				return ctx.Request().Header.Get("X-Temporary") == "", nil
+			}).
+			Records(func(*filament.Context, filament.ListOptions) ([]filament.Record, error) {
+				return []filament.Record{{Key: 1, Attributes: map[string]any{"name": "Oak", "status": "Open", "team": "Design"}}}, nil
+			})
+	}
+	client := newClient(t, filament.NewPanel("admin").Pages(
+		filament.NewPage("edit").Content(filament.NewSchema(table("first"), table("second"))),
+		filament.NewPage("other").Content(filament.NewSchema(table("first"))),
+	))
+	first := client.ActingAs(&panelUser{ID: 1})
+	state := map[string]any{"reordered": true, "columns": []map[string]any{{"name": "team", "visible": true}, {"name": "status", "visible": false}}}
+	read := func(arguments map[string]any) map[string]any { return call("first", "getRecords", arguments, nil) }
+	first.PostJSON(editPage, read(map[string]any{"columnManager": state})).AssertOK().
+		AssertJSONPath("result.columnManager.deferred", false).AssertJSONPath("result.columnManager.persists", true).
+		AssertJSONCount("result.columns", 2).AssertJSONPath("result.columns.0.name", "team")
+	first.Get(editPage+"?project=1").AssertOK().AssertPropCount("page.schema.0.props.columns", 2).
+		AssertProp("page.schema.0.props.columns.0.name", "team").AssertPropCount("page.schema.1.props.columns", 3)
+	first.WithHeader("X-Fixed", "1").Get(editPage).AssertOK().AssertProp("page.schema.0.props.columns.1.name", "status")
+	first.Get("/admin/other").AssertOK().AssertPropCount("page.schema.0.props.columns", 3)
+	client.ActingAs(&panelUser{ID: 2}).Get(editPage).AssertOK().AssertPropCount("page.schema.0.props.columns", 3)
+
+	temporary := first.WithHeader("X-Temporary", "1")
+	temporary.Get(editPage).AssertOK().AssertPropCount("page.schema.0.props.columns", 3).AssertProp("page.schema.0.props.columnManager.persists", false)
+	temporary.PostJSON(editPage, read(map[string]any{"columnState": state})).AssertOK().AssertJSONCount("result.columns", 2)
+	temporary.PostJSON(editPage, read(map[string]any{"columnState": state, "columnManager": nil})).AssertOK().AssertJSONCount("result.columns", 3)
+	first.PostJSON(editPage, read(map[string]any{"columnManager": map[string]any{"columns": []any{}}})).AssertUnprocessable().AssertInvalid("arguments.columnManager")
+	first.PostJSON(editPage, read(map[string]any{"columnState": false})).AssertOK().AssertJSONCount("result.columns", 2)
+	first.PostJSON(editPage, read(map[string]any{"columnManager": nil})).AssertOK()
+	first.Get(editPage).AssertOK().AssertPropCount("page.schema.0.props.columns", 3).AssertProp("page.schema.0.props.columns.0.name", "name")
+}
+
+func TestTableRemembersFixedColumnPositionsWithoutOverridingNewVisibilityDefaults(t *testing.T) {
+	table := tables.NewTable().ReorderableColumns(true).Columns(
+		tables.NewTextColumn("name"),
+		tables.NewTextColumn("status").Toggleable(func(ctx *filament.Context) (bool, error) {
+			return ctx.Request().Header.Get("X-Fixed") == "", nil
+		}).ToggledHiddenByDefault(true),
+	).Records(func(*filament.Context, filament.ListOptions) ([]filament.Record, error) { return nil, nil })
+	client := newClient(t, filament.NewPanel("admin").Pages(filament.NewPage("edit").Content(filament.NewSchema(table)))).ActingAs(&panelUser{ID: 1})
+	state := map[string]any{"reordered": true, "columns": []map[string]any{{"name": "status", "visible": nil}, {"name": "name", "visible": nil}}}
+	apply := call("table", "getRecords", map[string]any{"columnManager": state}, nil)
+	client.WithHeader("X-Fixed", "1").PostJSON(editPage, apply).AssertOK().AssertJSONPath("result.columns.0.name", "status")
+	client.Get(editPage).AssertOK().AssertPropCount("page.schema.0.props.columns", 1).
+		AssertProp("page.schema.0.props.columnManager.columns.0.name", "status").AssertProp("page.schema.0.props.columnManager.columns.0.visible", false)
+	client.PostJSON(editPage, apply).AssertOK().AssertJSONCount("result.columns", 1).
+		AssertJSONPath("result.columnManager.columns.0.name", "status").AssertJSONPath("result.columnManager.columns.0.visible", false)
+}
+
+func TestTableRemembersAppliedColumnsByTenantEvenWhenASlugIsReused(t *testing.T) {
+	table := tables.NewTable().Columns(tables.NewTextColumn("name"), tables.NewTextColumn("status").Toggleable(true)).
+		Records(func(*filament.Context, filament.ListOptions) ([]filament.Record, error) { return nil, nil })
+	panel := filament.NewPanel("app").CanAccessPanel[tenantMember](true).Tenant[organization]().TenantSlugAttribute("slug").
+		Pages(filament.NewPage("projects").Content(filament.NewSchema(table)))
+	client := newClient(t, panel).ActingAs(&tenantMember{ID: 7, Memberships: []int64{1, 2}})
+	seedTenants(t, client)
+	const path = "/app/north/projects"
+	methods := client.Get(path).AssertOK().Prop[string]("page.methodsUrl")
+	client.PostJSON(methods, call("table", "getRecords", map[string]any{"columnManager": map[string]any{
+		"reordered": false, "columns": []map[string]any{{"name": "status", "visible": false}},
+	}}, nil)).AssertOK()
+	client.Get(path).AssertOK().AssertPropCount("page.schema.0.props.columns", 1)
+	for index, slug := range []string{"other", "north"} {
+		if _, err := db.Table("organizations").WhereEq("id", index+1).Update(client.Context(), db.Values{"slug": slug}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	client.Get(path).AssertOK().AssertPropCount("page.schema.0.props.columns", 2)
+}
+
 func TestTableQueriesFilterSortAndPageEligibleModelsWithoutChangingTheBuilder(t *testing.T) {
-	var cases []struct {
+	type tableCase struct {
 		Mode           filament.PaginationMode
 		HasMore        bool
 		PreviousCursor any
@@ -37,8 +119,9 @@ func TestTableQueriesFilterSortAndPageEligibleModelsWithoutChangingTheBuilder(t 
 		ErrorField     string
 		Indicators     []string
 	}
+	var cases, searches []tableCase
 	var fixture struct{ Projects []db.Values }
-	for path, target := range map[string]any{"query-table.json": &cases, "reads.json": &fixture} {
+	for path, target := range map[string]any{"query-table.json": &cases, "list-search.json": &searches, "reads.json": &fixture} {
 		data, err := os.ReadFile("../../conformance/" + path)
 		if err != nil {
 			t.Fatal(err)
@@ -52,7 +135,15 @@ func TestTableQueriesFilterSortAndPageEligibleModelsWithoutChangingTheBuilder(t 
 	for _, source := range []string{"fixed", "contextual"} {
 		t.Run(source, func(t *testing.T) {
 			table := tables.NewTable().
-				Columns(tables.NewTextColumn("name").Sortable(true), tables.NewTextColumn("status"), tables.NewTextColumn("organization_id")).
+				Columns(
+					tables.NewTextColumn("name").Sortable(true).Searchable(true).SearchableIsIndividual(true),
+					tables.NewTextColumn("status").Sortable([]string{"status", "budget"}).Searchable(true),
+					tables.NewTextColumn("organization_id"),
+				).
+				Searchable([]string{"budget"}).
+				SortQuery("status_then_name", func(_ context.Context, query *model.Builder[project], direction db.Direction) *model.Builder[project] {
+					return query.OrderByDirection("status", direction).OrderByDirection("name", direction)
+				}).
 				Filters([]filament.ListFilter{
 					filters.NewTextFilter("status"),
 					filters.NewFilter("activeOnly").Label("Active only").Toggle().BaseQuery[project](func(_ context.Context, query *model.Builder[project]) *model.Builder[project] {
@@ -102,9 +193,12 @@ func TestTableQueriesFilterSortAndPageEligibleModelsWithoutChangingTheBuilder(t 
 				t.Fatal(err)
 			}
 
-			for _, test := range cases {
+			for _, test := range slices.Concat(cases, searches) {
 				table.PaginationMode(test.Mode)
 				response := client.PostJSON(methodsURL, call("table", "getRecords", test.Arguments, nil))
+				if test.ErrorField != "" && test.Status == 0 {
+					test.Status = 422
+				}
 				if test.Status != 0 {
 					response.AssertStatus(test.Status)
 					if test.ErrorField != "" {
@@ -115,6 +209,11 @@ func TestTableQueriesFilterSortAndPageEligibleModelsWithoutChangingTheBuilder(t 
 				}
 				response.AssertOK().AssertJSONCount("result.columns", 2).
 					AssertJSONCount("result.records", len(test.Keys))
+				if test.Mode == filament.PaginationModeCursor {
+					response.AssertJSONMissingPath("result.sorts").AssertJSONPath("result.columns.1.sortable", false)
+				} else {
+					response.AssertJSONPath("result.sorts", []map[string]string{{"name": "status_then_name", "label": "Status then name"}})
+				}
 				switch test.Mode {
 				case filament.PaginationModeSimple:
 					response.AssertJSONMissingPath("result.total").AssertJSONPath("result.hasMore", test.HasMore)
@@ -150,6 +249,43 @@ func TestTableQueriesFilterSortAndPageEligibleModelsWithoutChangingTheBuilder(t 
 			client.PostJSON(methodsURL, open).AssertNotFound()
 		})
 	}
+}
+
+func TestTableRecordsReceiveTheEffectiveNamedOrderWithoutRunningModelQueries(t *testing.T) {
+	byName := func(context.Context, *model.Builder[project], db.Direction) *model.Builder[project] {
+		panic("a records provider must handle the sort itself")
+	}
+	allowed := false
+	table := tables.NewTable().Columns(
+		tables.NewTextColumn("name").SortableQuery(byName),
+		tables.NewTextColumn("status").SortableQuery(byName).Sortable(false),
+		tables.NewTextColumn("summary").State("Normal").Sortable(func(context.Context) (bool, error) { return allowed, nil }),
+	).Sort("urgentFirst").Sort("status").Sort("summary").DefaultSort("urgentFirst").DefaultSortDirection(db.Desc).
+		Records(func(_ *filament.Context, options filament.ListOptions) ([]filament.Record, error) {
+			return []filament.Record{{Key: 1, Attributes: map[string]any{"name": options.Sort + ":" + options.Direction}}}, nil
+		})
+	client := newPage(t, table)
+	for _, test := range []struct {
+		arguments map[string]any
+		order     string
+	}{
+		{nil, "urgentFirst:desc"},
+		{map[string]any{"sort": "urgentFirst"}, "urgentFirst:asc"},
+		{map[string]any{"sort": "name", "direction": "desc"}, "name:desc"},
+	} {
+		client.PostJSON(methodsURL, call("table", "getRecords", test.arguments, nil)).AssertOK().
+			AssertJSONPath("result.sorts", []map[string]string{{"name": "urgentFirst", "label": "Urgent first"}}).
+			AssertJSONPath("result.columns.1.sortable", false).AssertJSONPath("result.columns.2.sortable", false).
+			AssertJSONPath("result.records.0.cells.0.props.state", test.order)
+	}
+	for _, name := range []string{"status", "summary"} {
+		client.PostJSON(methodsURL, call("table", "getRecords", map[string]any{"sort": name}, nil)).AssertStatus(422)
+	}
+	allowed = true
+	client.PostJSON(methodsURL, call("table", "getRecords", map[string]any{"sort": "summary"}, nil)).AssertOK().
+		AssertJSONPath("result.columns.2.sortable", true).AssertJSONPath("result.records.0.cells.0.props.state", "summary:asc")
+	table.WithoutDefaultSort()
+	client.PostJSON(methodsURL, call("table", "getRecords", nil, nil)).AssertOK().AssertJSONPath("result.records.0.cells.0.props.state", ":asc")
 }
 
 func TestTableQueriesKeepTheSourceConnectionAndFilterEveryBranchBeforePagination(t *testing.T) {

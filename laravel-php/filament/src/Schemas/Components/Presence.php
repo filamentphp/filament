@@ -39,7 +39,7 @@ class Presence extends Component
         return $this;
     }
 
-    public function authorizeUsing(Closure $callback): static
+    public function authorizeUsing(?Closure $callback): static
     {
         $this->authorizeUsing = $callback;
 
@@ -48,7 +48,7 @@ class Presence extends Component
 
     public function validate(): void
     {
-        if (! $this->authorizeUsing || blank($this->getKey())) {
+        if ((! $this->forRecord && ! $this->authorizeUsing) || blank($this->getKey())) {
             throw new LogicException('Presence requires a key and an `authorizeUsing()` callback.');
         }
     }
@@ -61,7 +61,7 @@ class Presence extends Component
     /** @internal */
     public function audience(Context $context): ?Audience
     {
-        return Audience::resolve($context, $this->forRecord, $this->authorizeUsing ?? throw new LogicException('Missing audience check.'), $this->name);
+        return Audience::resolve($context, $this->forRecord, $this->authorizeUsing, $this->name);
     }
 
     /** @internal */

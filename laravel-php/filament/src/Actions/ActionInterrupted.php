@@ -2,6 +2,7 @@
 
 namespace Filament\Actions;
 
+use Filament\Localization;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -15,7 +16,7 @@ class ActionInterrupted extends RuntimeException
         public string $outcome,
         public bool $rollBack,
         string $message = '',
-        private ?string $requestId = null,
+        private readonly ?string $requestId = null,
     ) {
         parent::__construct($message);
     }
@@ -32,7 +33,7 @@ class ActionInterrupted extends RuntimeException
         if (in_array($this->outcome, ['partialSuccess', 'unknown', 'accepted'], true)) {
             // Middleware can own the transaction even when the action doesn't start one.
             if (array_any(DB::getConnections(), static fn (mixed $connection): bool => $connection instanceof ConnectionInterface && $connection->transactionLevel() > 0)) {
-                $feedback = ['outcome' => 'unknown', 'message' => 'The transaction has not committed yet. Check the result before continuing.', ...array_intersect_key($feedback, ['requestId' => true])];
+                $feedback = ['outcome' => 'unknown', 'message' => Localization::get('filament-actions::action.errors.uncommitted'), ...array_intersect_key($feedback, ['requestId' => true])];
             }
 
             $request->attributes->set('filament.actionFeedback', $feedback);

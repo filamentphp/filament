@@ -13,6 +13,7 @@ import (
 	"go.laravel.com/web"
 
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 )
 
 type messageStore struct {
@@ -121,7 +122,7 @@ func (s messageStore) post(ctx *filament.Context, source, body string, replyTo a
 			return err
 		}
 		if resolved {
-			return web.Errorf(http.StatusConflict, "This discussion has been resolved.")
+			return web.Errorf(http.StatusConflict, "%s", localization.Get(transaction, "filament-schemas::components.discussion.errors.resolved"))
 		}
 		if replyTo != nil {
 			found, err := s.hasMessage(transaction, replyTo)
@@ -129,7 +130,7 @@ func (s messageStore) post(ctx *filament.Context, source, body string, replyTo a
 				return err
 			}
 			if !found {
-				return web.Errorf(http.StatusNotFound, "Message not found.")
+				return web.Errorf(http.StatusNotFound, "%s", localization.Get(transaction, "filament-schemas::components.discussion.errors.message_not_found"))
 			}
 		}
 

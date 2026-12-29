@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::sync::{Arc, OnceLock};
 
 use laravel::auth::{Auth, Authenticatable};
@@ -20,7 +21,9 @@ use crate::actions::Action;
 use crate::expression::state;
 use crate::forms::{Hidden, TextInput};
 use crate::notifications::Notification;
-use crate::panel::auth::{AccountPost, PROFILE, PROMPT, PanelAuth, Profile, email_change};
+use crate::panel::auth::{
+    AccountPost, PROFILE, PROMPT, PanelAuth, Profile, email_change, multi_factor,
+};
 use crate::panel::{Host, continuation, dispatch, method_middleware, validation_redirect};
 use crate::persistence::{ModelPersistence, Operation};
 use crate::props::Prop;
@@ -36,7 +39,9 @@ fields!(ProfileFields {
 
 impl Default for AuthPage<ProfileFields> {
     fn default() -> Self {
-        Self::new("Profile").submit_action_label("Save changes")
+        Self::new("filament-panels::auth/pages/edit-profile.label").submit_action_label(
+            Prop::translated("filament-panels::auth/pages/edit-profile.form.actions.save.label"),
+        )
     }
 }
 
@@ -213,11 +218,17 @@ impl<User: Authenticatable + Model> ProfileColumns<User> {
         let fields = ProfileFields {
             name: TextInput::new("name")
                 .attribute(self.name)
+                .label(Prop::translated(
+                    "filament-panels::auth/pages/edit-profile.form.name.label",
+                ))
                 .autocomplete("name")
                 .required(true)
                 .max_length(255)
                 .autofocus(true),
             email: email()
+                .label(Prop::translated(
+                    "filament-panels::auth/pages/edit-profile.form.email.label",
+                ))
                 .attribute(address)
                 .not_regex("[<>]")
                 .max_length(255)
@@ -225,20 +236,34 @@ impl<User: Authenticatable + Model> ProfileColumns<User> {
                 .unique_ignore_record(true),
             password: accounts
                 .new_password()
-                .label("New password")
+                .label(Prop::translated(
+                    "filament-panels::auth/pages/edit-profile.form.password.label",
+                ))
                 .fill_using(|_, _| async { Ok(Value::Null) })
                 .required(false)
                 .show_all_validation_messages(true)
                 .submitted(changing_password.clone()),
             password_confirmation: accounts
                 .password_confirmation()
-                .label("Confirm new password")
+                .label(Prop::translated(
+                    "filament-panels::auth/pages/edit-profile.form.password_confirmation.label",
+                ))
                 .visible(changing_password.clone()),
             current_password: accounts
                 .password("current_password")
+                .label(Prop::translated(
+                    "filament-panels::auth/pages/edit-profile.form.current_password.label",
+                ))
                 .autocomplete("current-password")
                 .current_password()
-                .validation_messages([("current_password", "The current password is incorrect.")])
+                .validation_messages(|_: Context| async {
+                    Ok(BTreeMap::from([(
+                        "current_password".to_owned(),
+                        crate::localization::get(
+                            "filament-panels::auth/validation.current_password",
+                        ),
+                    )]))
+                })
                 .visible(changing_password.or(state("email").is_not(state("original_email"))))
                 .submitted(false),
         };
@@ -247,31 +272,45 @@ impl<User: Authenticatable + Model> ProfileColumns<User> {
         } else {
             Schema::center(
                 Action::new("back")
-                    .label("Back")
+                    .label(Prop::translated(
+                        "filament-panels::auth/pages/edit-profile.actions.back.label",
+                    ))
                     .link()
                     .url(panel.path.clone()),
             )
         };
-        accounts
-            .pages
-            .profile
-            .build_form(PROFILE, back, fields, |mut form| {
-                let original_email = Hidden::new("original_email")
-                    .default(move |context: Context| async move {
-                        let user = context.request().user::<User>().await?.or_abort(401)?;
-                        Ok(Value::String(address.get(&user).clone()))
-                    })
-                    .disabled(true)
-                    .submitted(false);
-                Arc::make_mut(&mut form.schema.components).push(original_email.into());
-                form.subject(Subject::of::<User>().resolve_using(|context| async move {
-                    context.request().user::<User>().await?.or_abort(401)
-                }))
-                .persistence(self.persistence())
-                .submit_action(|action: Action| {
-                    action.key_bindings(["mod+s"]).reset_form_after_submit([])
+        let mut profile = accounts.pages.profile.clone();
+        if profile.content.is_none() && accounts.multi_factor.enabled() {
+            let simple = profile.simple;
+            profile = profile.content(move |header, form| {
+                super::default_content(
+                    simple,
+                    header,
+                    form,
+                    Some(multi_factor::multi_factor_authentication_section::<User>()),
+                )
+            });
+        }
+        profile.build_form(PROFILE, back, fields, |mut form| {
+            let original_email = Hidden::new("original_email")
+                .label(Prop::translated(
+                    "filament-panels::auth/pages/edit-profile.form.original_email.label",
+                ))
+                .default(move |context: Context| async move {
+                    let user = context.request().user::<User>().await?.or_abort(401)?;
+                    Ok(Value::String(address.get(&user).clone()))
                 })
+                .disabled(true)
+                .submitted(false);
+            Arc::make_mut(&mut form.schema.components).push(original_email.into());
+            form.subject(Subject::of::<User>().resolve_using(|context| async move {
+                context.request().user::<User>().await?.or_abort(401)
+            }))
+            .persistence(self.persistence())
+            .submit_action(|action: Action| {
+                action.key_bindings(["mod+s"]).reset_form_after_submit([])
             })
+        })
     }
 
     fn persistence(&self) -> ModelPersistence<User> {
@@ -370,7 +409,7 @@ impl<User: Authenticatable + Model> ProfileColumns<User> {
                         (verification.send)(&mut parts, user, &context.panel.id).await?;
                     }
                     Notification::new()
-                        .title("Saved")
+                        .title(crate::localization::get("filament-panels::auth/pages/edit-profile.notifications.saved.title"))
                         .success()
                         .send(context.request())
                 }
@@ -452,7 +491,10 @@ async fn prepare<User: Authenticatable + Model>(
             .password;
         if value.as_str() != Some(password.as_str()) {
             return Err(InvalidInput::new()
-                .with("password", "The password must be submitted unchanged.")
+                .with(
+                    "password",
+                    crate::localization::get("filament-panels::auth/validation.password_unchanged"),
+                )
                 .into());
         }
     }
@@ -460,7 +502,10 @@ async fn prepare<User: Authenticatable + Model>(
         let address = context.request().validate::<ChangedEmail>().await?.email;
         if values["email"].as_str() != Some(&address) {
             return Err(InvalidInput::new()
-                .with("email", "The email must be submitted unchanged.")
+                .with(
+                    "email",
+                    crate::localization::get("filament-panels::auth/validation.email_unchanged"),
+                )
                 .into());
         }
         if accounts.email_change.enabled(&locked) {
@@ -487,7 +532,7 @@ fn routes<User: Authenticatable + Model>(
             let user = request.user::<User>().await?.or_abort(401)?;
             // The page uses its methods URL to preserve edits across validation redirects.
             let url = continuation(&mut request, &show.panel.id, (PROFILE, user.auth_id()), 403)?;
-            let context = Context::new(request, Arc::clone(&show.panel));
+            let context = Context::for_page(request, Arc::clone(&show.panel), &get_page).await?;
             let props = get_page.props(url, &context).await?;
             let current = (!show.accounts.pages.profile.simple && !show.panel.has_tenancy())
                 .then_some(get_page.as_ref());
@@ -528,8 +573,14 @@ async fn submit_profile<User: Authenticatable + Model>(
         saved: OnceLock::new(),
     });
     request.extensions_mut().insert(Arc::clone(&changes));
-    let context = Context::new(request, Arc::clone(&handler.panel));
+    let context = Context::for_page(request, Arc::clone(&handler.panel), page).await?;
     match dispatch(page, &context, Host::Page(Some("form"))).await {
+        Ok(Some(mut response)) if handler.accounts.multi_factor.enabled() => {
+            response
+                .headers_mut()
+                .insert("cache-control", "no-store".parse()?);
+            return Ok(response);
+        }
         Ok(Some(response)) => return Ok(response),
         Ok(None) => (),
         Err(error) => {
@@ -537,9 +588,7 @@ async fn submit_profile<User: Authenticatable + Model>(
                 && let Some(address) = changes.direct.get()
                 && email_change::taken(&user, email, address).await?
             {
-                let invalid =
-                    InvalidInput::new().with("email", "The email has already been taken.");
-                return validation_redirect(context.request(), invalid.into())
+                return validation_redirect(context.request(), super::email_taken().into())
                     .map(IntoResponse::into_response);
             }
             return Err(error);

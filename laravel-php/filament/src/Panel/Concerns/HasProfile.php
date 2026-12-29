@@ -189,7 +189,7 @@ trait HasProfile
 
         $slugs[$page->getSlug()] = true;
         $page->validate();
-        $action = Action::make('profile')->label($page->getTitle())->color('gray')->url($this->getProfileUrl());
+        $action = Action::make('profile')->label($page->getTitle(...))->color('gray')->url($this->getProfileUrl());
 
         if ($this->modifyProfileActionUsing !== null) {
             $result = ($this->modifyProfileActionUsing)($action);
@@ -234,6 +234,7 @@ trait HasProfile
     public function renderProfile(Request $request): Response
     {
         $page = $this->getProfilePage() ?? abort(404);
+        $page->getAccessAuthorizationResponse()->authorize();
 
         return $this->renderPage(
             $request,
@@ -248,6 +249,7 @@ trait HasProfile
     {
         $url = PageContinuation::url($request);
         $page = $this->getProfilePage() ?? abort(404);
+        $page->getAccessAuthorizationResponse()->authorize();
 
         if ($response = app(MethodController::class)->handle($request, $page, 'form')) {
             return $response;

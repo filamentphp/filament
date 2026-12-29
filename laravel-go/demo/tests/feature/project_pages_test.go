@@ -56,17 +56,11 @@ func TestProjectPagesOnlyOpenForAuthorizedMembers(t *testing.T) {
 
 func TestProjectPagesSaveTheValidatedBriefOnlyInTheSelectedWorkspace(t *testing.T) {
 	client := tests.New(t)
-	client.Seed("admin")
-	admin, err := model.Query[models.User]().WhereEq("email", "admin@example.com").Sole(client.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	north, err := model.Query[models.Organization]().WhereEq("slug", "north").Sole(client.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
+	admin := client.Create(factories.User.State(factories.Admin))
+	client.Create(factories.Organization.For(admin, "user"))
+	north := client.Create(factories.Organization.For(admin, "user"))
 
-	filamenttest.Page(t, client.ActingAs(&admin), "/workspace/north/projects").
+	filamenttest.Page(t, client.ActingAs(&admin), "/workspace/"+north.Slug+"/projects").
 		AssertOK().
 		AssertSchemaExists("project").
 		FillForm(map[string]any{"name": "Launch"}).

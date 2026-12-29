@@ -2,6 +2,7 @@
 
 namespace Filament\Http;
 
+use Filament\Localization;
 use Filament\Panel;
 use Filament\Resources\DataRequest;
 use Filament\Resources\DataSource;
@@ -38,7 +39,7 @@ class DataController
                 $result = $source->read($data);
             }
         } catch (InvalidSelection $exception) {
-            return response()->json(['message' => 'Invalid data request.', 'parameter' => $exception->field], 422);
+            return response()->json(['message' => Localization::get('filament-panels::resources/validation.invalid_data_request'), 'parameter' => $exception->field], 422);
         }
 
         return response()->json($result, headers: ['Cache-Control' => 'private, no-store']);

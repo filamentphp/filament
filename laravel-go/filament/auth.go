@@ -8,6 +8,8 @@ import (
 	"reflect"
 	"strings"
 
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
+	laravel "go.laravel.com"
 	"go.laravel.com/auth"
 	"go.laravel.com/inertia"
 	"go.laravel.com/mail"
@@ -21,9 +23,11 @@ import (
 type panelAuthentication interface {
 	checkAuth() []error
 	currentUser(context.Context) any
+	fileRequester(context.Context, ActionReceiptIdentity) (context.Context, auth.Authenticatable, error)
 	// userName returns the display name of a stored user, or nil when they no longer exist.
 	userName(ctx context.Context, userType, id string) *string
 	protect(string) web.Middleware
+	registerMultiFactor(*laravel.Registrar) error
 	registerProfileRoutes(*routing.Router, authScreen, int64)
 	authScreens(string) ([]authScreen, func(*routing.Router, map[*Page]int64))
 	inspectAccess(*inspectionRun) map[string]any
@@ -46,16 +50,18 @@ type PanelLogin[U auth.Authenticatable] struct {
 func (p *Panel) Login[U auth.Authenticatable]() *PanelLogin[U] {
 	p.login = true
 
-	return p.sessionUser[U]()
+	return p.SessionUser[U]()
 }
 
 // CanAccessPanel protects a panel using the application's session without
 // registering login or logout routes. Use the user type from auth.Session.
 func (p *Panel) CanAccessPanel[U auth.Authenticatable, V bool | func(*U) bool](condition V) *Panel {
-	return p.sessionUser[U]().CanAccessPanel(condition)
+	return p.SessionUser[U]().CanAccessPanel(condition)
 }
 
-func (p *Panel) sessionUser[U auth.Authenticatable]() *PanelLogin[U] {
+// SessionUser binds the application's session user for per-user settings
+// without adding login or logout routes. Finish with [PanelLogin.CanAccessPanel].
+func (p *Panel) SessionUser[U auth.Authenticatable]() *PanelLogin[U] {
 	if current, ok := p.auth.(*PanelLogin[U]); ok {
 		return current
 	}
@@ -215,6 +221,11 @@ func (a *PanelLogin[U]) checkAuth() []error {
 	if a.allows == nil {
 		problems = append(problems, at.problem("Login requires an explicit CanAccessPanel decision"))
 	}
+	if a.multiFactor.condition != nil {
+		if condition, ok := a.multiFactor.condition.(func(*U) bool); !ok || condition == nil {
+			problems = append(problems, at.problem("RequiresMultiFactorAuthentication needs a non-nil condition for the panel's user type"))
+		}
+	}
 	if a.emailChangeVerification == nil {
 		problems = append(problems, at.problem("EmailChangeVerification needs a non-nil condition"))
 	}
@@ -328,19 +339,25 @@ func (a *PanelLogin[U]) registerRoutes(route *routing.Router, screens []authScre
 			continue
 		}
 		group := guest
-		if screen.name == "verifyEmail" {
+		switch screen.name {
+		case "verifyEmail", "setup":
 			group = route.Middleware(a.protect(screen.name))
+		case "challenge":
+			group = route.Middleware(web.MiddlewareFunc(a.challenge))
 		}
+		group = a.pageRoutes(group, screen.page)
 		path := a.authURL(screen.page.slug)
 		group.Get(path, a.show(screen)).Name(name + screen.name).Middleware(assets)
 		group.Post(path, a.callMethod(screen.page, a.afterSubmit(screen))).Name(name + screen.name + ".methods").
 			Middleware(authThrottle(screen.name)).Limits(web.Limits{Body: maxMethodBody, Uploads: uploadLimits[screen.page], Files: 1})
 		if screen.name == "resetPassword" {
 			a.resetRoute = mailRoute(route, "password.reset", name+"reset", path+"/{token}")
-			guest.Get(a.resetRoute.path, a.show(screen)).Name(a.resetRoute.name).Middleware(assets)
+			group.Get(a.resetRoute.path, a.show(screen)).Name(a.resetRoute.name).Middleware(assets)
 		}
 	}
-	route.Post(a.authURL("logout"), a.logout).Name(name + "logout")
+	if a.login {
+		route.Post(a.authURL("logout"), a.logout).Name(name + "logout")
+	}
 
 	if a.verification {
 		a.verifyRoute = mailRoute(route, "verification.verify", name+"verify", a.authURL(verifyPath))
@@ -355,7 +372,7 @@ func (a *PanelLogin[U]) guest(r *web.Request, next web.Next) *web.Response {
 		return next(r)
 	}
 	if r.Method != http.MethodGet || !a.allows(user) {
-		return web.Abort(http.StatusForbidden)
+		return localization.Abort(r.Context(), http.StatusForbidden)
 	}
 
 	return a.afterLogin(r, user)
@@ -399,7 +416,7 @@ func authThrottle(screen string) web.Middleware {
 func throttleAccount(r *web.Request, key string, maximum int) error {
 	_, err := rate.Attempt(r, key, rate.PerMinute(maximum))
 	if limit, ok := errors.AsType[*rate.TooManyAttemptsError](err); ok && r.Header.Get("X-Inertia") != "" {
-		return limit.On("rateLimit", "Too many attempts. Please try again in a minute.")
+		return limit.On("rateLimit", localization.Get(r, "filament-panels::auth/messages.throttled"))
 	}
 
 	return err
@@ -410,7 +427,7 @@ func (a *PanelLogin[U]) protect(screen string) web.Middleware {
 		user := auth.User[U](r)
 		if user == nil {
 			if !a.login || r.Method != http.MethodGet || r.ExpectsJSON() {
-				return web.Abort(http.StatusUnauthorized)
+				return localization.Abort(r.Context(), http.StatusUnauthorized)
 			}
 			switch screen {
 			case "verify":
@@ -422,18 +439,20 @@ func (a *PanelLogin[U]) protect(screen string) web.Middleware {
 			return web.Redirect(a.authURL("login"))
 		}
 		if !a.allows(user) {
-			return web.Abort(http.StatusForbidden)
+			return localization.Abort(r.Context(), http.StatusForbidden)
 		}
 		if a.verification && screen != "verify" {
 			verified, _ := emailVerified(user)
 			if screen == "verifyEmail" && verified {
 				return a.afterLogin(r, user)
 			}
-			if screen == "" && !verified && a.verificationRequired(user) {
+			if screen != "verifyEmail" && !verified && a.verificationRequired(user) {
 				if r.Method != http.MethodGet || r.ExpectsJSON() {
-					return web.Abort(http.StatusForbidden)
+					return localization.Abort(r.Context(), http.StatusForbidden)
 				}
-				r.Session().Put(a.sessionKey("intended"), r.URL.RequestURI())
+				if screen != "setup" {
+					r.Session().Put(a.sessionKey("intended"), r.URL.RequestURI())
+				}
 
 				return web.Redirect(a.authURL(promptPath))
 			}
@@ -441,31 +460,61 @@ func (a *PanelLogin[U]) protect(screen string) web.Middleware {
 		if r.Method == http.MethodGet && !r.Route().JSON {
 			inertia.EncryptHistory(r)
 		}
+		if screen == "" || screen == "setup" {
+			target, err := a.requiredMultiFactorScreen(r, user)
+			if err != nil {
+				return web.Fail(err)
+			}
+			if screen != target {
+				if screen == "setup" || r.Method != http.MethodGet || r.ExpectsJSON() || r.Route().JSON {
+					return localization.Abort(r.Context(), http.StatusForbidden)
+				}
+				r.Session().Put(a.sessionKey("intended"), r.URL.RequestURI())
+
+				return web.Redirect(a.multiFactorURL(target))
+			}
+		}
 
 		return next(r)
 	})
 }
 
 func (a *PanelLogin[U]) afterLogin(r *web.Request, user *U) *web.Response {
-	if r.URL.Path == a.authURL("login") {
+	url, err := a.loginDestination(r, user)
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	return web.Redirect(url)
+}
+
+func (a *PanelLogin[U]) loginDestination(r *web.Request, user *U) (string, error) {
+	if r.URL.Path == a.authURL("login") || r.URL.Path == a.multiFactorURL("challenge") {
 		if verification, ok := r.Session().Pull[string](a.sessionKey("verification")); ok {
-			return web.Redirect(verification)
+			return verification, nil
 		}
 	}
 	if a.verification {
 		if verified, _ := emailVerified(user); !verified && a.verificationRequired(user) {
-			return web.Redirect(a.authURL(promptPath))
+			return a.authURL(promptPath), nil
 		}
+	}
+	target, err := a.requiredMultiFactorScreen(r, user)
+	if err != nil {
+		return "", err
+	}
+	if target != "" {
+		return a.multiFactorURL(target), nil
 	}
 	intended, _ := r.Session().Pull[string](a.sessionKey("intended"))
 
-	return web.Redirect(cmp.Or(intended, a.path))
+	return cmp.Or(intended, a.path), nil
 }
 
 func (a *PanelLogin[U]) show(screen authScreen) web.Handler {
 	return func(r *web.Request) *web.Response {
 		view := pageView{url: a.url(screen.page)}
-		if screen.name == "verifyEmail" {
+		if screen.name == "verifyEmail" || screen.name == "setup" || screen.name == "challenge" && auth.Check(r) {
 			view.actions = a.logoutOnly
 		}
 
@@ -477,7 +526,7 @@ func (a *PanelLogin[U]) afterSubmit(screen authScreen) web.Handler {
 	return func(r *web.Request) *web.Response {
 		if user := auth.User[U](r); user != nil && (screen.name == "login" || screen.name == "register") {
 			if !a.allows(user) {
-				return web.Abort(http.StatusForbidden)
+				return localization.Abort(r.Context(), http.StatusForbidden)
 			}
 
 			return a.afterLogin(r, user)
@@ -492,7 +541,7 @@ func (a *PanelLogin[U]) afterSubmit(screen authScreen) web.Handler {
 
 func (a *PanelLogin[U]) logout(r *web.Request) *web.Response {
 	if !auth.Check(r) {
-		return web.Abort(http.StatusUnauthorized)
+		return localization.Abort(r.Context(), http.StatusUnauthorized)
 	}
 	if err := auth.Logout(r); err != nil {
 		return web.Fail(err)

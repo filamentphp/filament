@@ -264,6 +264,8 @@ Arguments that don't fit the type fail with a `422`. Each field is required unle
 
 A reading method may run alongside the form's other requests, so it only reads the form's state.
 
+To return props from a method such as `getBadge` for a [lazy-loaded tab badge](tabs#lazy-loading-tab-badges), use `filament.PrepareProps(ctx, props)`. It resolves each `Prop` in the component's state scope and returns `props` alongside any `expressions` the browser can follow.
+
 Filament reserves `filament:authorizeRealtime`, `filament:refreshSubject`, `filament:authorizeForm` and `filament:refreshForm` for [real-time updates](realtime) and [refreshing a form](../actions/overview#refreshing-a-form). It reserves `filament:presence` for [presence](presence), `filament:refresh` for [polling](polling) and `filament:load` for [lazy loading](overview#lazy-loading-a-read-only-component).
 
 ### Changing the form's state from a method
@@ -301,7 +303,95 @@ func (*TemplatePicker) Methods() map[string]filament.Method {
 }
 ```
 
-A writing method runs after the hooks of the user's pending changes and renders the form again. A hidden component's methods fail with a `404`, and a disabled component's writing methods fail with a `403`.
+A writing method runs after the updated fields' hooks and renders the form again. A hidden component's methods fail with a `404`, and a disabled component's writing methods fail with a `403`.
 
 > [!WARNING]
 > The arguments and the form's state come from the browser unvalidated, so validate them and authorize the user from the request, as [authorizing users](../security/authorizing-users) explains.
+
+### Using a dropdown to update a field
+
+You may use Filament's [dropdown and loading indicator](../../../ui/docs/13-shared-controls.md#opening-a-dropdown-from-a-custom-component) in a custom renderer. For example, add `NewAssignTeam()` to a form with a `team` field. Its `assign` method accepts either of the two teams offered by the menu:
+
+```go
+import (
+	"net/http"
+
+	"github.com/filamentphp/filament-laravel-go"
+	"go.laravel.com/web"
+)
+
+type AssignTeam struct {
+	filament.ComponentBase[*AssignTeam]
+}
+
+var _ filament.MethodComponent = (*AssignTeam)(nil)
+
+func NewAssignTeam() *AssignTeam {
+	assignment := &AssignTeam{}
+	assignment.ComponentBase = filament.NewComponentBase(assignment)
+
+	return assignment.Key("assignment")
+}
+
+func (*AssignTeam) Node() filament.Node {
+	return filament.Node{Type: "assign-team", Props: map[string]any{}}
+}
+
+func (*AssignTeam) Methods() map[string]filament.Method {
+	return map[string]filament.Method{
+		"assign": filament.NewWriteMethod(func(ctx *filament.Context, arguments struct {
+			Team string `json:"team"`
+		}) (any, error) {
+			if arguments.Team != "Finance" && arguments.Team != "Support" {
+				return nil, web.Errorf(http.StatusUnprocessableEntity, "The selected team is invalid.")
+			}
+
+			ctx.Set("team", arguments.Team)
+
+			return nil, nil
+		}),
+	}
+}
+```
+
+You may also use the same controls on [your own application pages](../../../ui/docs/13-shared-controls.md#paginating-an-application-page) without a schema.
+
+### Validating part of a form
+
+In a writing method, return the error from `ctx.ValidateSchema("order.checkout.delivery")` to validate the fields inside a component without submitting the form. Choose the [component key](overview#setting-component-keys) on the server. Use `.` for the component that owns the method or `./delivery` for its child, even inside a repeater item.
+
+By default, pending `AfterStateUpdated()` hooks on parent components and the form run after the method. Use `SettleUpdates(true)` to run them first so the method validates the updated draft:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+type DeliverySection struct {
+	*schemas.Section
+}
+
+var _ filament.MethodComponent = (*DeliverySection)(nil)
+
+func NewDeliverySection() *DeliverySection {
+	section := schemas.NewSection("Delivery").
+		Key("delivery").
+		Schema(filament.NewSchema(
+			forms.NewTextInput("postcode").
+				Required(true),
+		))
+
+	return &DeliverySection{Section: section}
+}
+
+func (*DeliverySection) Methods() map[string]filament.Method {
+	return map[string]filament.Method{
+		"check": filament.NewWriteMethod(func(ctx *filament.Context, _ struct{}) (any, error) {
+			return nil, ctx.ValidateSchema(".")
+		}).
+			SettleUpdates(true),
+	}
+}
+```

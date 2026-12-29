@@ -38,12 +38,25 @@
         transform: translateY(var(--fi-button-press-offset));
     }
 
+    &.fi-loading {
+        @apply relative;
+
+        & > :not(.fi-loading-indicator) {
+            animation: fi-loading-in var(--fi-motion-duration) 250ms reverse
+                both;
+        }
+
+        & > .fi-loading-indicator {
+            @apply absolute;
+        }
+    }
+
     &:disabled,
     &[aria-disabled='true'] {
         cursor: default;
 
-        /* Dimming the whole button would also dim its keyboard focus ring. */
-        &:not(:focus-visible) {
+        /* Keep the keyboard focus ring and loading indicator at full contrast. */
+        &:not(:focus-visible, .fi-loading) {
             opacity: var(--fi-opacity-disabled);
         }
     }

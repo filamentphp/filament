@@ -295,7 +295,10 @@ pub(crate) fn last_changes(
         .count();
     if hooked > MAX_HOOKED_CHANGES {
         return Err(InvalidInput::new()
-            .with("updated", "Too many fields changed at once.")
+            .with(
+                "updated",
+                crate::localization::get("filament-forms::validation.form.too_many_changes"),
+            )
             .into());
     }
 

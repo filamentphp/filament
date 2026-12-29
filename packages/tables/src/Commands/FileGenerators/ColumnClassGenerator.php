@@ -88,14 +88,15 @@ class ColumnClassGenerator extends ClassGenerator
         $method = $class->addMethod('toEmbeddedHtml')
             ->setPublic()
             ->setReturnType('string')
+            // The printer indents PHP code in the body, but not inline HTML, so the HTML includes the method's indentation.
             ->setBody(<<<'PHP'
                 ob_start(); ?>
 
-                <div>
-                    <?= e($this->getState()) ?>
-                </div>
+                        <div>
+                            <?= e($this->getState()) ?>
+                        </div>
 
-                <?php return ob_get_clean();
+                        <?php return ob_get_clean();
                 PHP);
 
         $this->configureToEmbeddedHtmlMethod($method);

@@ -1,0 +1,133 @@
+{
+    "description": "An action uses ordinary surface navigation and only applies a fully validated draft.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/wizard",
+                "json": {
+                    "component": "invite",
+                    "method": "prepareSurface",
+                    "arguments": { "surface": "modal" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "result": {
+                        "$etc": true,
+                        "schema": [
+                            {
+                                "$etc": true,
+                                "schema": [
+                                    {
+                                        "$etc": true,
+                                        "type": "wizard",
+                                        "props": {
+                                            "$etc": true,
+                                            "contained": false,
+                                            "usesFormActions": true
+                                        }
+                                    }
+                                ]
+                            },
+                            "$any"
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/wizard",
+                "json": {
+                    "component": "invite",
+                    "method": "surface",
+                    "arguments": {
+                        "surface": "modal",
+                        "key": "modal",
+                        "request": {
+                            "component": "form.wizard.nextAction.next",
+                            "method": "action",
+                            "state": { "email": "ada@example.org" },
+                            "arguments": {
+                                "currentStepKey": "form.wizard.contact",
+                                "currentStepIndex": 0
+                            }
+                        }
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "result": {
+                        "$etc": true,
+                        "result": true,
+                        "validatedPaths": ["email"]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/wizard",
+                "json": {
+                    "component": "invite",
+                    "method": "applySurface",
+                    "arguments": {
+                        "surface": "modal",
+                        "key": "modal",
+                        "request": {
+                            "component": "form",
+                            "method": "submit",
+                            "arguments": {},
+                            "state": { "role": "Editor" }
+                        }
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "result": { "$etc": true, "errors": { "email": "$any" } }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/wizard",
+                "json": {
+                    "component": "invite",
+                    "method": "applySurface",
+                    "arguments": {
+                        "surface": "modal",
+                        "key": "modal",
+                        "request": {
+                            "component": "form",
+                            "method": "submit",
+                            "arguments": {},
+                            "state": {
+                                "email": "ada@example.org",
+                                "role": "Editor"
+                            }
+                        }
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "result": { "$etc": true, "result": "Invited" }
+                }
+            }
+        }
+    ]
+}

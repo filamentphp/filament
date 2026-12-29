@@ -10,7 +10,7 @@ use laravel_database::db::BuilderInternals;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use super::{ListQuery, ListSource, Paginate};
+use super::{ListQuery, ListSource, Paginate, Sort};
 use crate::Context;
 use crate::resources::{CursorScope, Pagination};
 
@@ -18,6 +18,7 @@ impl<M: Model, A: Sync> Paginate<'_, M, A> {
     async fn resolve_cursor(
         &self,
         prepared: &ListQuery<M, A>,
+        mapped: Option<&str>,
     ) -> laravel::Result<(CursorScope, Option<Position<M::Key>>)> {
         let list = &prepared.list;
         let current;
@@ -44,20 +45,27 @@ impl<M: Model, A: Sync> Paginate<'_, M, A> {
                         };
                         json!([channel, resource.slug, self.list])
                     }
-                    ListSource::Query(table, _) => json!([
+                    ListSource::Query { table, tab, .. } => json!([
                         "table",
                         context.request().uri().path(),
-                        table.component.resource_read.as_deref(),
+                        table.component.resource_reads.as_ref(),
+                        tab,
                         context.surface_path.as_ref(),
                         context.component_key.as_deref()
                     ]),
+                };
+                let sort = list.sort.map(|sort| sort.name);
+                let order = match mapped {
+                    Some(field) => json!([sort, field]),
+                    None => json!(sort),
                 };
                 json!([
                     source,
                     M::META.name,
                     list.values,
-                    self.search_term,
-                    list.sort.map(|sort| sort.name),
+                    list.search.search,
+                    list.search.column_searches,
+                    order,
                     matches!(list.direction, Direction::Desc),
                     list.size
                 ])
@@ -70,8 +78,14 @@ impl<M: Model, A: Sync> Paginate<'_, M, A> {
         &self,
         prepared: &ListQuery<M, A>,
     ) -> laravel::Result<(Vec<M>, Pagination)> {
-        let (scope, position) = self.resolve_cursor(prepared).await?;
         let list = &prepared.list;
+        let mapped = list
+            .sort
+            .and_then(|sort| match list.custom_sort(sort.name) {
+                Some(Sort::Fields(fields)) => Some(fields[0].name),
+                _ => None,
+            });
+        let (scope, position) = self.resolve_cursor(prepared, mapped).await?;
         let backwards = position.as_ref().is_some_and(|position| position.backwards);
         let ascending = matches!(list.direction, Direction::Asc) != backwards;
         let direction = if ascending {
@@ -81,10 +95,11 @@ impl<M: Model, A: Sync> Paginate<'_, M, A> {
         };
         let key = M::META.key;
         let sort = list.sort.and_then(|sort| {
+            let name = mapped.unwrap_or(sort.name);
             M::META
                 .columns
                 .iter()
-                .find(|field| field.field == sort.name && field.name != key.name())
+                .find(|field| field.field == name && field.name != key.name())
         });
         let column = sort.map(|field| db::col(format!("{}.{}", M::META.table, field.name)));
         let mut query = prepared.query.clone().unordered();

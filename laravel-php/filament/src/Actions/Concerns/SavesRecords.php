@@ -1,0 +1,326 @@
+<?php
+
+namespace Filament\Actions\Concerns;
+
+use Closure;
+use Filament\Actions\ActionFailed;
+use Filament\Actions\ActionInterrupted;
+use Filament\Actions\ActionReceipt;
+use Filament\Actions\ActionResult;
+use Filament\Actions\SaveRecord;
+use Filament\Context;
+use Filament\Expression;
+use Filament\Forms\Components\Form;
+use Filament\Forms\FormState;
+use Filament\Localization;
+use Filament\Notifications\Notification;
+use Filament\Persistence\AfterSaveException;
+use Filament\Persistence\SaveRejectedException;
+use Filament\Resources\Resource;
+use Filament\Schema;
+use Filament\Schemas\Tree;
+use Filament\Subject\SubjectScope;
+use Illuminate\Database\Connection;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\QueryException;
+use LogicException;
+use Throwable;
+
+trait SavesRecords
+{
+    protected ?Closure $mutateDataUsing = null;
+
+    protected ?Closure $beforeFormFilled = null;
+
+    protected ?Closure $afterFormFilled = null;
+
+    protected ?Closure $beforeFormValidated = null;
+
+    protected ?Closure $afterFormValidated = null;
+
+    private ?SaveRecord $submission = null;
+
+    protected string | Expression | Closure | null $successNotificationTitle = null;
+
+    protected Notification | Closure | null $successNotification = null;
+
+    protected string | Expression | Closure | null $redirect = null;
+
+    public function requiresConfirmation(bool | Expression | Closure $condition = true): static
+    {
+        throw new LogicException(ucfirst(static::getDefaultName()) . ' actions always open their form, so they cannot require confirmation.');
+    }
+
+    public function bindRegistration(Closure $ensureRegistered, ?Resource $resource): static
+    {
+        parent::bindRegistration($ensureRegistered, $resource);
+        $resource = $this->resource();
+        $this->actionSchema ??= $resource->getForm();
+
+        return $this;
+    }
+
+    public function schema(array | Schema | Closure | null $components): static
+    {
+        return parent::schema($components ?? $this->resource?->getForm());
+    }
+
+    public function mutateDataUsing(?Closure $callback): static
+    {
+        $this->mutateDataUsing = $callback;
+
+        return $this;
+    }
+
+    public function successNotification(Notification | Closure | null $notification): static
+    {
+        $this->successNotification = $notification;
+        $this->successNotificationTitle = null;
+
+        return $this;
+    }
+
+    public function successNotificationTitle(string | Expression | Closure | null $title): static
+    {
+        $this->successNotificationTitle = $title;
+        $this->successNotification = null;
+
+        return $this;
+    }
+
+    public function successRedirectUrl(string | Expression | Closure | null $url): static
+    {
+        $this->redirect = $url ?? '';
+
+        return $this;
+    }
+
+    public function beforeFormFilled(?Closure $callback): static
+    {
+        $this->beforeFormFilled = $callback;
+
+        return $this;
+    }
+
+    public function afterFormFilled(?Closure $callback): static
+    {
+        $this->afterFormFilled = $callback;
+
+        return $this;
+    }
+
+    public function beforeFormValidated(?Closure $callback): static
+    {
+        $this->beforeFormValidated = $callback;
+
+        return $this;
+    }
+
+    public function afterFormValidated(?Closure $callback): static
+    {
+        $this->afterFormValidated = $callback;
+
+        return $this;
+    }
+
+    private function formSchema(): Schema
+    {
+        if ($this->handler !== SaveRecord::class) {
+            throw new LogicException('Use `using()` to customize how the action saves the record.');
+        }
+
+        $schema = $this->getActionSchema() ?? $this->resource()->getForm();
+
+        if (! $schema instanceof Schema) {
+            throw new LogicException('The action needs a fixed schema. Put dynamic fields inside a section.');
+        }
+
+        return $schema;
+    }
+
+    protected function makeActionForm(string $key): Form
+    {
+        return Form::make($key)->subject($this->resource()->getModel())->schema($this->formSchema())->successNotification(null)
+            ->submitActionUsing($this->submitForm(...), function (string $hook, Context $context): void {
+                $callback = match ($hook) {
+                    'beforeFormFilled' => $this->beforeFormFilled,
+                    'afterFormFilled' => $this->afterFormFilled,
+                    'beforeFormValidated' => $this->beforeFormValidated,
+                    'afterFormValidated' => $this->afterFormValidated,
+                    default => null,
+                };
+                $this->evaluate($callback, $context, ['action' => $this, 'record' => $context->getSubject(), 'data' => $context->state->all()]);
+            });
+    }
+
+    /** @param array<string, true> $submitted */
+    private function submitForm(Context $context, FormState $source, Tree $tree, array $submitted, ?ActionReceipt $receipt): Closure
+    {
+        $action = clone $this;
+        $action->formReceipt = $receipt;
+        $arguments = $context->getArguments();
+        $another = $this->prepareRepeat($context);
+        $action->submission = app(SaveRecord::class, ['source' => $source, 'tree' => $tree, 'submitted' => $submitted]);
+
+        try {
+            $result = $action->execute($context, $arguments, $context->state->all());
+        } catch (Throwable $exception) {
+            if ($action->submission->committed) {
+                throw new AfterSaveException('The record was saved but its action did not finish.', previous: $exception);
+            }
+
+            throw $exception;
+        }
+
+        $record = $action->submission->record ?? null;
+
+        if ($record !== null && $this->requiresRecordLock) {
+            $context->replaceSubject($record);
+        }
+
+        // The protected form hands off feedback only after its comparison transaction commits.
+        return function () use ($record, $context, $source, $tree, $another, $result): ActionResult {
+            try {
+                $success = $record === null ? [] : $this->successEffects($context, $record, $source, $tree, $another);
+            } catch (Throwable $exception) {
+                throw new AfterSaveException('The record was saved but its success feedback failed.', previous: $exception);
+            }
+
+            return new ActionResult(null, $result instanceof ActionResult ? $result->replacement : null, $success);
+        };
+    }
+
+    private function prepareRepeat(Context $context): ?Closure
+    {
+        return null;
+    }
+
+    /**
+     * @param  (Closure(Context, Context, array<string, mixed>, FormState, Tree): ?object) | null  $another
+     * @return array{redirectUrl?: string, preserve?: object}
+     */
+    private function successEffects(Context $context, Model $record, FormState $source, Tree $tree, ?Closure $another): array
+    {
+        $saved = $context->withSubjectScope(new SubjectScope($record::class, $record));
+        $parameters = ['record' => $record, 'action' => $this, 'data' => $source->all()];
+        $success = [];
+        $title = $this->evaluate($this->successNotificationTitle, $saved, $parameters);
+        $notification = (is_string($title) && filled($title)) ? Notification::make()->success()->title($title) : null;
+
+        if ($this->successNotification !== null) {
+            $notification = $this->evaluate($this->successNotification, $saved, [...$parameters, 'notification' => Notification::make()->success()->title(Localization::get(static::SUCCESS_TITLE_KEY))]);
+
+            if (! ($notification === null || $notification instanceof Notification)) {
+                throw new LogicException('A success notification callback must return a notification or `null`.');
+            }
+        }
+
+        if ($another !== null) {
+            if (($preserve = $another($context, $saved, $parameters, $source, $tree)) !== null) {
+                $success['preserve'] = $preserve;
+            }
+        } else {
+            $url = $this->evaluate($this->redirect, $saved, $parameters);
+
+            if (is_string($url) && filled($url)) {
+                $success['redirectUrl'] = $url;
+            }
+        }
+
+        $notification?->send();
+
+        return $success;
+    }
+
+    protected function process(Context $context, array $parameters, bool &$started = false, ?ActionReceipt $receipt = null): Model
+    {
+        if ($this->submission !== null) {
+            return $this->saveRecord($context, $this->submission, $parameters, $started);
+        }
+
+        $form = $this->makeForm('form')->submitActionUsing(function (Context $context, FormState $source, Tree $tree, array $submitted) use ($parameters, &$started): Model {
+            return $this->saveRecord($context, app(SaveRecord::class, ['source' => $source, 'tree' => $tree, 'submitted' => $submitted]), [...$parameters, 'data' => $context->state->all()], $started);
+        });
+
+        if ($this->checkedRecord !== null) {
+            $form->subject($this->checkedRecord);
+        }
+
+        $record = $form->submitOnce($context, 'form', $this->formData($parameters['data']));
+
+        if (! $record instanceof Model) {
+            throw new LogicException('The action requires a saved record.');
+        }
+
+        return $record;
+    }
+
+    /** @return array<string, mixed> */
+    private function formData(mixed $data): array
+    {
+        if (! is_array($data)) {
+            throw new LogicException('Action data must be an array keyed by form field.');
+        }
+
+        $fields = [];
+
+        foreach ($data as $path => $value) {
+            if (! is_string($path)) {
+                throw new LogicException('Action data must be keyed by form field.');
+            }
+            $fields[$path] = $value;
+        }
+
+        return $fields;
+    }
+
+    /** @param array<string, mixed> $parameters */
+    private function saveRecord(Context $context, SaveRecord $submission, array $parameters, bool &$started): Model
+    {
+        $resource = $this->resource();
+        $connection = $resource->scopedQuery()->getModel()->getConnection();
+        $parameters['model'] = $resource->getModel();
+
+        if ($this->mutateDataUsing !== null) {
+            $parameters['data'] = $this->evaluate($this->mutateDataUsing, $context, $parameters);
+        }
+        $this->evaluate($this->before, $context, $parameters);
+        $started = true;
+
+        try {
+            $result = $this->runInTransaction(function () use ($submission, $resource, $context, $parameters, $connection): Model {
+                if ($this->formReceipt !== null) {
+                    // Laravel runs nested `afterCommit()` callbacks first. Mark the upload as saved
+                    // before a failing model callback can trigger the form's upload cleanup.
+                    $connection->transaction(static function (Connection $connection) use ($submission): void {
+                        $connection->afterCommit(static fn (): bool => $submission->committed = true);
+                    });
+                }
+
+                $record = $submission(
+                    $resource,
+                    $context,
+                    $this->formSchema(),
+                    $this->formData($parameters['data']),
+                    $this->checkedRecord,
+                    $this->using === null ? null : fn (): mixed => $this->evaluate($this->using, $context, $parameters),
+                );
+                $this->evaluate($this->after, $context->withSubjectScope(new SubjectScope($record::class, $record)), [...$parameters, 'record' => $record, 'result' => $record]);
+
+                if ($this->feedback !== null) {
+                    throw new ActionFailed($this->feedback->getMessage());
+                }
+
+                return $record;
+            }, $connection);
+        } catch (QueryException | SaveRejectedException $exception) {
+            throw new ActionFailed(Localization::get($this->requiresRecordLock ? 'filament-actions::edit.single.notifications.failed.title' : 'filament-actions::create.single.failure'), previous: $exception);
+        }
+
+        if ($result instanceof ActionInterrupted) {
+            throw $result;
+        }
+
+        return $submission->record;
+    }
+}

@@ -1,9 +1,11 @@
 package filament
 
 import (
+	"context"
 	"reflect"
 	"strings"
 
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"go.laravel.com/hash"
 	"go.laravel.com/routing"
 	"go.laravel.com/validation"
@@ -13,9 +15,24 @@ import (
 
 // AuthPage holds the layout shared by account pages.
 type AuthPage struct {
-	Header  *SimpleHeader
-	Section *Section
-	page    *Page
+	Header     *SimpleHeader
+	Section    *Section
+	page       *Page
+	headingKey string
+}
+
+// AuthorizeAccess adds a [Page.AuthorizeAccess] check to this account page.
+func (a *AuthPage) AuthorizeAccess(authorization any) *AuthPage {
+	a.page.AuthorizeAccess(authorization)
+
+	return a
+}
+
+// WithoutAuthorizeAccess removes only this page's own restriction.
+func (a *AuthPage) WithoutAuthorizeAccess() *AuthPage {
+	a.page.WithoutAuthorizeAccess()
+
+	return a
 }
 
 // Title sets the default heading and, for login and registration, submit label.
@@ -32,8 +49,12 @@ func (a *AuthPage) Content[V fixedSchemaContent](components V) *AuthPage {
 	return a
 }
 
-func (a *AuthPage) defaultTitle(*Context) (string, error) {
-	return a.page.displayTitle(), nil
+func (a *AuthPage) defaultHeading(ctx *Context) (string, error) {
+	if a.page.title != "" || a.headingKey == "" {
+		return a.page.localizedTitle(ctx), nil
+	}
+
+	return localization.Get(ctx, a.headingKey), nil
 }
 
 // AuthFormPage provides the account form. Use Form.Schema to change the fields
@@ -57,10 +78,14 @@ func (a *PanelLogin[U]) authScreens(brand string) ([]authScreen, func(*routing.R
 	if pages.profile {
 		screens = append(screens, pages.buildProfilePage(brand))
 	}
-	if !pages.login {
+	if pages.HasMultiFactorAuthentication() {
+		screens = append(screens, pages.multiFactorScreens(brand)...)
+	}
+	if pages.login {
+		screens = append(screens, pages.buildLoginPage(brand))
+	} else if !pages.HasMultiFactorAuthentication() {
 		return screens, nil
 	}
-	screens = append(screens, pages.buildLoginPage(brand))
 	if pages.registration {
 		screens = append(screens, pages.buildRegistrationPage(brand))
 	}
@@ -77,8 +102,13 @@ func (a *PanelLogin[U]) authScreens(brand string) ([]authScreen, func(*routing.R
 }
 
 func (p *Panel) newAuthPage(brand, path, title string, body Component) AuthPage {
-	account := AuthPage{page: NewSimplePage(path).Title(title)}
-	account.Header = NewSimpleHeader(account.defaultTitle).Logo(brand)
+	page := NewSimplePage(path)
+	page.titleKey = title
+	account := AuthPage{page: page}
+	if prefix, found := strings.CutSuffix(title, ".title"); found {
+		account.headingKey = prefix + ".heading"
+	}
+	account.Header = NewSimpleHeader(account.defaultHeading).Logo(brand)
 	account.Section = NewSection("").ExtraAttributes(map[string]string{"class": "fi-simple-page-card"}).
 		Schema(NewSchema(account.Header, body))
 	account.page.Content(NewSchema(NewCenter().MaxWidth(WidthMedium).Schema(NewSchema(account.Section))))
@@ -89,17 +119,35 @@ func (p *Panel) newAuthPage(brand, path, title string, body Component) AuthPage 
 func (p *Panel) newAuthFormPage(brand, path, title string, fields ...Component) AuthFormPage {
 	form := NewForm("form").SubmitDirectly(true).Schema(fields)
 	account := p.newAuthPage(brand, path, title, form)
-	form.SubmitActionLabel(account.defaultTitle)
+	page := AuthFormPage{AuthPage: account, Form: form}
+	prefix, _, found := strings.Cut(title, ".")
+	if !found {
+		return page
+	}
 
-	return AuthFormPage{AuthPage: account, Form: form}
+	for _, component := range fields {
+		if field, ok := component.(Field); ok {
+			field.base().label = NewProp[string](translated(prefix + ".form." + field.base().name + ".label"))
+		}
+	}
+	action := map[string]string{"login": "authenticate", "register": "register", "profile": "save", requestPath: "request", resetPath: "reset"}[path]
+	form.SubmitActionLabel(func(ctx *Context) (string, error) {
+		if (path == "login" || path == "register") && account.page.title != "" {
+			return account.page.title, nil
+		}
+
+		return localization.Get(ctx, prefix+".form.actions."+action+".label"), nil
+	})
+
+	return page
 }
 
 func (a *PanelLogin[U]) loginAction() *Action {
-	return NewAction("login").Link().Label("Back to login").URL(a.authURL("login"))
+	return NewAction("login").Link().Label(translated("filament-panels::auth/pages/password-reset/request-password-reset.actions.login.label")).URL(a.authURL("login"))
 }
 
 func authEmail() *TextInput {
-	return NewTextInput("email").Label("Email address").Email().Autocomplete("email").Required(true)
+	return NewTextInput("email").Label(translated("filament-panels::auth/pages/login.form.email.label")).Email().Autocomplete("email").Required(true)
 }
 
 func (a *PanelLogin[U]) passwordInput(name string) *TextInput {
@@ -116,30 +164,36 @@ func (a *PanelLogin[U]) newPassword() *TextInput {
 }
 
 func (a *PanelLogin[U]) passwordConfirmation() *TextInput {
-	return a.passwordInput("password_confirmation").Label("Confirm password").Submitted(false)
+	return a.passwordInput("password_confirmation").Label(translated("filament-panels::auth/pages/register.form.password_confirmation.label")).Submitted(false)
 }
 
 // Persistence maps form strings to the model's string or *string fields.
-func submittedString(values map[string]any, field string) (string, error) {
+func submittedString(ctx context.Context, values map[string]any, field string) (string, error) {
 	value := reflect.Indirect(reflect.ValueOf(values[field]))
 	if value.Kind() != reflect.String || strings.TrimSpace(value.String()) == "" {
-		return "", accountError(field, "The "+field+" field is required.")
+		return "", accountValidationError(ctx, field, "The :attribute field is required.")
 	}
 
 	return value.String(), nil
 }
 
-func accountNewPassword(values, input map[string]any) (string, error) {
-	password, err := submittedString(values, "password")
+func accountNewPassword(ctx context.Context, values, input map[string]any) (string, error) {
+	password, err := submittedString(ctx, values, "password")
 	if err != nil {
 		return "", err
 	}
 	// The broker and hasher need the same plain text the user confirmed.
 	if password != input["password"] {
-		return "", accountError("password", "The password must be submitted unchanged.")
+		return "", accountError("password", localization.Get(ctx, "filament-panels::auth/validation.password_unchanged"))
 	}
 
 	return password, nil
+}
+
+func accountValidationError(ctx context.Context, field, template string) error {
+	attribute := localization.Get(ctx, "filament-panels::auth/validation.attributes."+field)
+
+	return accountError(field, localization.Get(ctx, template, "attribute", attribute))
 }
 
 func accountError(field, message string) error {

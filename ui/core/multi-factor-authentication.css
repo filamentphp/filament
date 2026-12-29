@@ -1,0 +1,90 @@
+.fi-multi-factor-authentication,
+.fi-multi-factor-authentication-form {
+    @apply gap-fi-schema text-fi-text m-0 grid min-w-0 grid-cols-1;
+}
+
+.fi-multi-factor-authentication {
+    container: fi-multi-factor-authentication / inline-size;
+}
+
+.fi-multi-factor-authentication-form > .fi-btn {
+    @apply w-full;
+}
+
+.fi-multi-factor-authentication-method {
+    @apply gap-x-fi-group gap-y-fi-field grid min-w-0 grid-cols-1 items-center;
+
+    & + & {
+        @apply pt-fi-schema;
+
+        border-top: var(--fi-border-width) solid var(--fi-divider-color);
+    }
+
+    & .fi-multi-factor-authentication-label {
+        @apply gap-fi-field flex flex-wrap items-center;
+
+        font-weight: var(--font-weight-medium, 500);
+    }
+
+    & > p {
+        @apply text-fi-muted m-0 text-pretty;
+    }
+
+    & > .fi-btn {
+        @apply mt-fi-field;
+    }
+
+    @container fi-multi-factor-authentication (min-width: 22rem) {
+        grid-template-columns: minmax(0, 1fr) auto;
+
+        & > p {
+            @apply col-start-1;
+        }
+
+        & > .fi-btn {
+            @apply col-start-2 row-span-2 row-start-1 mt-0;
+        }
+
+        & .fi-multi-factor-authentication-actions {
+            @apply col-span-full;
+        }
+    }
+}
+
+.fi-multi-factor-authentication-actions {
+    @apply gap-x-fi-group gap-y-fi-field flex flex-wrap items-center;
+
+    & > .fi-clipboard-feedback {
+        @apply sr-only;
+    }
+}
+
+.fi-multi-factor-authentication-codes,
+.fi-multi-factor-authentication-pairing {
+    @apply gap-fi-group grid min-w-0 grid-cols-1;
+
+    & > p {
+        @apply text-fi-label m-0 text-pretty;
+    }
+}
+
+.fi-multi-factor-authentication-pairing {
+    & > img {
+        @apply rounded-fi mx-auto aspect-square w-48 max-w-full bg-white p-2;
+    }
+
+    & input {
+        @apply font-mono;
+    }
+}
+
+.fi-multi-factor-authentication-codes > ul {
+    @apply rounded-fi gap-fi-field p-fi-group m-0 grid list-none text-center wrap-anywhere;
+
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+    background-color: var(--fi-track-fill);
+
+    & code {
+        @apply font-mono select-all;
+    }
+}

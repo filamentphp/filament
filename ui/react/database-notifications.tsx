@@ -11,6 +11,7 @@ import { followFragment } from './follow-fragment'
 import { Icon } from './icon'
 import { Modal } from './modal'
 import { NotificationContent } from './notifications'
+import { useTranslations } from './translations'
 
 interface Props extends DatabaseNotificationsProps {
     methodsUrl: string
@@ -27,13 +28,18 @@ const date = new Intl.DateTimeFormat(undefined, {
 })
 
 function Center({ scope, unreadCount, methodsUrl }: Props) {
+    const t = useTranslations()
     const prefix = useId()
     const [count, setCount] = useState(unreadCount)
     const [list, setList] = useState<DatabaseNotificationList>()
     const [page, setPage] = useState(1)
     const [busy, setBusy] = useState(false)
     const [failed, setFailed] = useState(false)
-    const request = useRef<{ controller: AbortController; reading: boolean; reload: boolean } | null>(null)
+    const request = useRef<{
+        controller: AbortController
+        reading: boolean
+        reload: boolean
+    } | null>(null)
     const isOpen = useRef(false)
     const container = useRef<HTMLDivElement>(null)
 
@@ -47,7 +53,11 @@ function Center({ scope, unreadCount, methodsUrl }: Props) {
     ) {
         if (request.current) return
         const controller = new AbortController()
-        const pending = { controller, reading: operation === 'getNotifications', reload: false }
+        const pending = {
+            controller,
+            reading: operation === 'getNotifications',
+            reload: false,
+        }
         request.current = pending
         setBusy(true)
         setFailed(false)
@@ -78,21 +88,27 @@ function Center({ scope, unreadCount, methodsUrl }: Props) {
                 container.current?.focus()
             }
         } catch {
-            if (controller.signal.aborted || !isOpen.current || pending.reload) return
+            if (controller.signal.aborted || !isOpen.current || pending.reload)
+                return
             setFailed(true)
             setList(undefined)
         } finally {
             if (request.current === pending) {
                 request.current = null
                 setBusy(false)
-                if (pending.reload && isOpen.current && !controller.signal.aborted) void load()
+                if (
+                    pending.reload &&
+                    isOpen.current &&
+                    !controller.signal.aborted
+                )
+                    void load()
             }
         }
     }
 
     return (
         <Modal
-            heading="Notifications"
+            heading={t('filament-notifications::database.modal.heading')}
             width="lg"
             slideOver
             closeButton
@@ -102,15 +118,24 @@ function Center({ scope, unreadCount, methodsUrl }: Props) {
                     className="fi-topbar-database-notifications-btn"
                     aria-label={
                         count
-                            ? `Notifications, ${count} unread`
-                            : 'Notifications'
+                            ? t(
+                                  'filament-panels::layout.actions.open_database_notifications.label_with_unread_count',
+                                  { count },
+                              )
+                            : t(
+                                  'filament-panels::layout.actions.open_database_notifications.label',
+                              )
                     }
                 >
                     <Icon
                         alias="panels::topbar.open-database-notifications-button"
                         size="lg"
                     />
-                    {count > 0 && <Badge color="primary">{count > 99 ? '99+' : count}</Badge>}
+                    {count > 0 && (
+                        <Badge color="primary">
+                            {count > 99 ? '99+' : count}
+                        </Badge>
+                    )}
                 </button>
             }
             onOpenChange={(open) => {
@@ -129,7 +154,14 @@ function Center({ scope, unreadCount, methodsUrl }: Props) {
                 }
             }}
             afterHeader={
-                count > 0 && <Badge color="primary">{count} unread</Badge>
+                count > 0 && (
+                    <Badge color="primary">
+                        {t(
+                            'filament-notifications::database.modal.unread_count',
+                            { count },
+                        )}
+                    </Badge>
+                )
             }
         >
             <div
@@ -140,9 +172,15 @@ function Center({ scope, unreadCount, methodsUrl }: Props) {
             >
                 {failed ? (
                     <div className="fi-no-database-empty" role="alert">
-                        <p>Couldn’t load notifications.</p>
+                        <p>
+                            {t(
+                                'filament-notifications::database.modal.load_error',
+                            )}
+                        </p>
                         <Button color="gray" onClick={() => void load()}>
-                            Reload
+                            {t(
+                                'filament-notifications::database.modal.actions.reload.label',
+                            )}
                         </Button>
                     </div>
                 ) : !list ? (
@@ -150,7 +188,7 @@ function Center({ scope, unreadCount, methodsUrl }: Props) {
                         className="fi-no-notifications-loading-ctn"
                         role="status"
                     >
-                        Loading notifications…
+                        {t('filament-notifications::database.modal.loading')}
                     </div>
                 ) : list.items.length === 0 && page === 1 ? (
                     <div className="fi-no-database-empty" role="status">
@@ -158,8 +196,16 @@ function Center({ scope, unreadCount, methodsUrl }: Props) {
                             alias="notifications::database.modal.empty-state"
                             size="lg"
                         />
-                        <p>No notifications</p>
-                        <span>Please check again later.</span>
+                        <p>
+                            {t(
+                                'filament-notifications::database.modal.empty.heading',
+                            )}
+                        </p>
+                        <span>
+                            {t(
+                                'filament-notifications::database.modal.empty.description',
+                            )}
+                        </span>
                     </div>
                 ) : (
                     <>
@@ -174,14 +220,18 @@ function Center({ scope, unreadCount, methodsUrl }: Props) {
                                     )
                                 }
                             >
-                                Mark all as read
+                                {t(
+                                    'filament-notifications::database.modal.actions.mark_all_as_read.label',
+                                )}
                             </button>
                             <button
                                 type="button"
                                 disabled={busy}
                                 onClick={() => void load('clearNotifications')}
                             >
-                                Clear
+                                {t(
+                                    'filament-notifications::database.modal.actions.clear.label',
+                                )}
                             </button>
                         </div>
                         <ul
@@ -205,7 +255,9 @@ function Center({ scope, unreadCount, methodsUrl }: Props) {
                                             <button
                                                 type="button"
                                                 className="fi-no-notification-close-btn"
-                                                aria-label="Clear notification"
+                                                aria-label={t(
+                                                    'filament-notifications::database.modal.actions.clear_notification.label',
+                                                )}
                                                 aria-describedby={`${prefix}-${id}`}
                                                 aria-disabled={busy}
                                                 onClick={() =>
@@ -248,8 +300,12 @@ function Center({ scope, unreadCount, methodsUrl }: Props) {
                                                 }
                                             >
                                                 {read
-                                                    ? 'Mark as unread'
-                                                    : 'Mark as read'}
+                                                    ? t(
+                                                          'filament-notifications::database.modal.actions.mark_as_unread.label',
+                                                      )
+                                                    : t(
+                                                          'filament-notifications::database.modal.actions.mark_as_read.label',
+                                                      )}
                                             </button>
                                         </div>
                                     </li>
@@ -266,7 +322,9 @@ function Center({ scope, unreadCount, methodsUrl }: Props) {
                                         void load('getNotifications', page - 1)
                                     }
                                 >
-                                    Previous
+                                    {t(
+                                        'filament::components/pagination.actions.previous.label',
+                                    )}
                                 </Button>
                                 <Button
                                     size="sm"
@@ -276,7 +334,9 @@ function Center({ scope, unreadCount, methodsUrl }: Props) {
                                         void load('getNotifications', page + 1)
                                     }
                                 >
-                                    Next
+                                    {t(
+                                        'filament::components/pagination.actions.next.label',
+                                    )}
                                 </Button>
                             </div>
                         )}

@@ -6,6 +6,7 @@ use Aws\Exception\AwsException;
 use Aws\ResultInterface;
 use Closure;
 use DateTimeInterface;
+use Filament\Actions\Files\FileDisk;
 use Filament\Forms\Components\Field;
 use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Item;
@@ -21,7 +22,6 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Storage;
-use Illuminate\Support\Str;
 use League\Flysystem\FilesystemException;
 use LogicException;
 use Psr\Http\Message\StreamInterface;
@@ -378,47 +378,7 @@ class Upload
     /** @param array<string, true> $parents */
     protected function validateDisk(mixed $disk, bool $temporary = false, array $parents = []): void
     {
-        if (is_string($disk)) {
-            if (! $disk || isset($parents[$disk])) {
-                throw new LogicException('Uploads require a named disk without circular references.');
-            }
-
-            $parents[$disk] = true;
-            $disk = config("filesystems.disks.{$disk}");
-        }
-
-        if (! is_array($disk) || ! is_string($disk['driver'] ?? null) || $disk['driver'] === '') {
-            throw new LogicException('Uploads require configured filesystem disks.');
-        }
-
-        if ($temporary && ($disk['visibility'] ?? 'private') !== 'private') {
-            throw new LogicException('Temporary uploads require a private disk.');
-        }
-
-        $driver = strtolower(Str::studly($disk['driver']));
-
-        if ($temporary && $this->isDirect() && $driver !== 's3') {
-            throw new LogicException('Direct uploads require a private S3 temporary disk.');
-        }
-
-        if ($temporary && $driver === 's3' && (
-            ! is_string($disk['bucket'] ?? null) || trim($disk['bucket']) === ''
-            || ! in_array(data_get($disk, 'options.ACL', 'private'), ['private', 'bucket-owner-full-control'], true)
-        )) {
-            throw new LogicException('Temporary uploads require a private S3 bucket.');
-        }
-
-        if ($driver === 'scoped') {
-            $this->validateDisk($disk['disk'] ?? null, $temporary, $parents);
-        } elseif ($driver === 'readthrough') {
-            // `readStream()` would copy the fallback before we can inspect its bytes.
-            if (($disk['copy'] ?? true) !== false) {
-                throw new LogicException('Read-through upload disks must set `copy` to false.');
-            }
-
-            $this->validateDisk($disk['primary'] ?? null, $temporary, $parents);
-            $this->validateDisk($disk['fallback'] ?? null, $temporary, $parents);
-        }
+        FileDisk::validate($disk, private: $temporary, direct: $temporary && $this->isDirect(), parents: $parents);
     }
 
     protected function validateDestination(string | Closure | null $directory, string | Closure | null $visibility): void
@@ -576,10 +536,14 @@ class Upload
         $ticket = 'stage:' . Crypt::encryptString(json_encode([
             'disk' => $this->temporaryDisk,
             'expires' => now()->addHour()->getTimestamp(),
-            ...compact('object', 'id', 'uploadId', 'size', 'chunkBytes'),
+            'object' => $object,
+            'id' => $id,
+            'uploadId' => $uploadId,
+            'size' => $size,
+            'chunkBytes' => $chunkBytes,
         ], JSON_THROW_ON_ERROR));
 
-        return compact('ticket');
+        return ['ticket' => $ticket];
     }
 
     /** @return array{url: string, headers: object} */
@@ -899,7 +863,7 @@ class Upload
             return $reference;
         }
 
-        $stored = $this->evaluate($this->context(), $callback, compact('reference'));
+        $stored = $this->evaluate($this->context(), $callback, ['reference' => $reference]);
 
         if (! is_string($stored) || preg_match('/\S/u', $stored) !== 1 || str_starts_with($stored, 'tmp:') || str_starts_with($stored, 'stage:')) {
             throw new LogicException('saveUploadedFileUsing() must return a permanent file ID.');
@@ -1160,7 +1124,7 @@ class Upload
                     $this->fail(404);
                 }
 
-                $path = $this->evaluate($context, $this->resolveExistingUsing, compact('reference', 'scope'));
+                $path = $this->evaluate($context, $this->resolveExistingUsing, ['reference' => $reference, 'scope' => $scope]);
             }
 
             if (! is_string($path) || ! $this->isPermanentPath($path)) {
@@ -1228,7 +1192,7 @@ class Upload
             }
 
             if ($this->acceptUsing !== null) {
-                $parameters = compact('mimeType');
+                $parameters = ['mimeType' => $mimeType];
 
                 if (array_any(new ReflectionFunction($this->acceptUsing)->getParameters(), static fn (ReflectionParameter $parameter): bool => $parameter->getName() === 'contents')) {
                     $parameters['contents'] = $this->streamContents($stream, $size);
@@ -1285,7 +1249,7 @@ class Upload
     /** @return UploadFile */
     protected function metadata(Context $context, string $reference, string $disk, string $path, int $size, string $mimeType): array
     {
-        $file = compact('reference', 'size', 'mimeType');
+        $file = ['reference' => $reference, 'size' => $size, 'mimeType' => $mimeType];
 
         foreach (['previewUrl' => $this->previewUrlUsing, 'openUrl' => $this->getOpenableFileUrlUsing, 'thumbnailUrl' => $this->thumbnailUrlUsing, 'downloadUrl' => $this->getDownloadableFileUrlUsing] as $key => $callback) {
             if ($callback === null) {
@@ -1306,11 +1270,11 @@ class Upload
     protected function fail(int $status): never
     {
         abort(response()->json(['message' => match ($status) {
-            403 => 'Upload access denied.',
-            404 => 'File not found.',
-            413 => 'The POST data is too large.',
-            422 => 'The uploaded file is invalid.',
-            default => 'Could not store the file.',
+            403 => Localization::get('filament-forms::uploads.errors.access_denied'),
+            404 => Localization::get('filament-forms::uploads.errors.not_found'),
+            413 => Localization::get('filament-forms::uploads.errors.too_large'),
+            422 => Localization::get('filament-forms::uploads.errors.invalid_file'),
+            default => Localization::get('filament-forms::uploads.errors.storage_failed'),
         }], $status));
     }
 }

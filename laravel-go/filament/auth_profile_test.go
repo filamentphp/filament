@@ -211,6 +211,29 @@ func TestProfileMethodsKeepTheOriginalQueryForOrdinaryFormsAndRealtimeUpdates(t 
 	member.PostJSON(methods, map[string]any{"name": "Jo", "email": user.Email}).AssertRedirect(path)
 }
 
+func TestProfileRechecksPageAccessBeforeSavingAndOmitsTheDeniedAction(t *testing.T) {
+	allowed := true
+	panel := filament.NewPanel("account").CanAccessPanel[panelUser](true).Profile().ProfilePage(func(page *filament.ProfilePage) {
+		page.AuthorizeAccess(func(*filament.Context) error {
+			if !allowed {
+				return auth.DenyAsNotFound()
+			}
+
+			return nil
+		})
+	})
+	client := newClient(t, panel).WithoutRedirects()
+	user := profileUser(t, client, "asha@example.com")
+	member := client.ActingAs(&user)
+	member.Get("/account/dashboard").AssertOK().AssertProp("panel.actions.0.key", "profile")
+	endpoint := member.Get("/account/profile").AssertOK().Prop[string]("page.methodsUrl")
+	allowed = false
+	member.Get("/account/dashboard").AssertOK().AssertPropMissing("panel.actions")
+	member.Get("/account/profile").AssertNotFound()
+	member.WithHeader("X-Filament-Form", "form").PostJSON(endpoint, map[string]any{"name": "Jo", "email": user.Email}).AssertNotFound()
+	client.AssertDatabaseHas("panel_users", db.Values{"id": user.ID, "name": user.Name})
+}
+
 func TestProfileKeepsTheFullLayoutWithoutRequiringATenant(t *testing.T) {
 	panel := loginPanel("team").CanAccessPanel(true).Tenant[organization]().Profile().SimpleProfilePage(false)
 	account := loginPanel("account").CanAccessPanel(true).Profile().Pages()

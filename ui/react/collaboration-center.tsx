@@ -1,58 +1,30 @@
 import { router } from '@inertiajs/react'
-import {
-    Pagination,
-    PaginationItem,
-    PaginationList,
-    PaginationNext,
-    PaginationPrevious,
-} from '@ui-sdk/react/pagination'
 import { Tabs, TabsList, TabsPanel, TabsTab } from '@ui-sdk/react/tabs'
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useContext, useLayoutEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 
 import type { CollaborationCenterProps } from '../core/contract'
+import { Conversations } from './agent'
+import { AgentWorkspaceContext } from './agent-context'
 import { Badge } from './badge'
 import { Button } from './button'
+import { CollaborationTime } from './collaboration-time'
 import { useComponentMethod } from './component-methods'
 import { EmptyState } from './empty-state'
 import { followFragment } from './follow-fragment'
 import { useFieldState } from './form'
-import { Icon } from './icon'
 import { isSafeUrl } from './infolists/entry'
 import { withAttributes } from './input-attributes'
+import { LoadingIndicator } from './loading-indicator'
+import { Pagination } from './pagination'
 import { denied } from './realtime'
+import { useTranslations } from './translations'
 
 type Tab = keyof CollaborationCenterProps['counts']
 
 const usedSnapshots = new WeakSet<CollaborationCenterProps['items']>()
 
-const tabs = [
-    {
-        value: 'joined',
-        label: 'Joined',
-        heading: 'No discussions joined',
-        description: 'Discussions you post in will appear here.',
-    },
-    {
-        value: 'following',
-        label: 'Following',
-        heading: 'You’re not following any discussions',
-        description:
-            'Follow a discussion to find it here, even before you reply.',
-    },
-    {
-        value: 'unread',
-        label: 'Unread',
-        heading: 'No unread messages',
-        description: 'You’re all caught up.',
-    },
-    {
-        value: 'mentions',
-        label: 'Mentions',
-        heading: 'No mentions yet',
-        description: 'Messages that mention you will appear here.',
-    },
-] as const
+const tabs = ['joined', 'following', 'unread', 'mentions'] as const
 
 interface View {
     tab: Tab
@@ -68,8 +40,11 @@ export function CollaborationCenter({
     items,
     extraAttributes,
 }: CollaborationCenterProps & { component: string }) {
+    const t = useTranslations()
     const method = useComponentMethod(component)
     const inForm = !!useFieldState()
+    const workspace = useContext(AgentWorkspaceContext)
+    const [conversations, setConversations] = useState(false)
     const pending = useRef<AbortController | null>(null)
     const selected = useRef<HTMLButtonElement>(null)
     const [view, setView] = useState<View>({
@@ -119,14 +94,20 @@ export function CollaborationCenter({
             if (!event.persisted) return
             pending.current?.abort()
             // Remove private content before the browser freezes the page.
-            flushSync(() => setView({ tab, page }))
+            flushSync(() => {
+                setConversations(false)
+                setView({ tab, page })
+            })
         }
         function show(event: PageTransitionEvent) {
             if (event.persisted) void load(tab, page)
         }
         const unsubscribe = router.on('navigate', ({ detail }) => {
             if (detail.type === 'history' || detail.cached) {
-                flushSync(() => void load(tab, page))
+                flushSync(() => {
+                    setConversations(false)
+                    void load(tab, page)
+                })
             }
         })
         window.addEventListener('pagehide', hide)
@@ -152,17 +133,20 @@ export function CollaborationCenter({
         content = (
             <div role="alert" className="fi-sc fi-sc-loading">
                 <div className="fi-sc-loading-error">
-                    Could not load discussions.
+                    {t(
+                        'filament-schemas::components.collaboration_center.load_error',
+                    )}
                     <Button color="gray" onClick={() => changePage(page)}>
-                        Retry
+                        {t(
+                            'filament-schemas::components.collaboration_center.actions.retry.label',
+                        )}
                     </Button>
                 </div>
             </div>
         )
     } else if (displayed) {
         const { tab, page, result } = displayed
-        const pageCount = Math.max(page, Math.ceil(result.counts[tab] / 25))
-        const active = tabs.find(({ value }) => value === tab)!
+        const active = `filament-schemas::components.collaboration_center.tabs.${tab}`
         content = (
             <div inert={!!previous} aria-hidden={!!previous}>
                 {result.items.length ? (
@@ -172,52 +156,34 @@ export function CollaborationCenter({
                         contained={false}
                         icon="schemas::collaboration-center.empty-state"
                         iconColor="gray"
-                        heading={page > 1 ? 'No more results' : active.heading}
+                        heading={
+                            page > 1
+                                ? t(
+                                      'filament-schemas::components.collaboration_center.empty.heading',
+                                  )
+                                : t(`${active}.empty.heading`)
+                        }
                         description={
                             page > 1
-                                ? 'Go back to the previous page.'
-                                : active.description
+                                ? t(
+                                      'filament-schemas::components.collaboration_center.empty.description',
+                                  )
+                                : t(`${active}.empty.description`)
                         }
                     />
                 )}
-                {pageCount > 1 && (
+                {(page > 1 || result.counts[tab] > 25) && (
                     <Pagination
-                        className="fi-pagination"
-                        aria-label={`${active.label} pages`}
+                        compact
+                        label={t(
+                            'filament-schemas::components.collaboration_center.pages',
+                            { label: t(`${active}.label`) },
+                        )}
                         page={page}
-                        pageCount={pageCount}
+                        total={result.counts[tab]}
+                        perPage={25}
                         onPageChange={changePage}
-                    >
-                        <span className="fi-pagination-overview" role="status">
-                            Page {page} of {pageCount}
-                        </span>
-                        <PaginationList className="fi-pagination-items">
-                            <PaginationItem className="fi-pagination-item">
-                                <PaginationPrevious
-                                    className="fi-pagination-item-btn"
-                                    aria-label="Previous"
-                                >
-                                    <Icon
-                                        alias="pagination.previous-button"
-                                        size="sm"
-                                        fallback="‹"
-                                    />
-                                </PaginationPrevious>
-                            </PaginationItem>
-                            <PaginationItem className="fi-pagination-item">
-                                <PaginationNext
-                                    className="fi-pagination-item-btn"
-                                    aria-label="Next"
-                                >
-                                    <Icon
-                                        alias="pagination.next-button"
-                                        size="sm"
-                                        fallback="›"
-                                    />
-                                </PaginationNext>
-                            </PaginationItem>
-                        </PaginationList>
-                    </Pagination>
+                    />
                 )}
             </div>
         )
@@ -225,34 +191,66 @@ export function CollaborationCenter({
 
     return (
         <section
-            aria-label="Collaboration center"
+            aria-label={t(
+                'filament-schemas::components.collaboration_center.label',
+            )}
             {...withAttributes(extraAttributes, {
                 className: 'fi-collaboration-center',
             })}
         >
-            <Tabs
-                value={tab}
+            <Tabs<Tab | 'conversations'>
+                value={workspace && conversations ? 'conversations' : tab}
                 activation="manual"
                 onValueChange={(next) => {
+                    setConversations(next === 'conversations')
+                    if (next === 'conversations') return
                     if (next) void load(next, 1, displayed)
                 }}
             >
-                <TabsList className="fi-tabs" aria-label="Discussions">
-                    {tabs.map(({ value, label }) => (
+                <TabsList
+                    className="fi-tabs"
+                    aria-label={
+                        workspace
+                            ? t('filament-panels::agent.history.collaboration')
+                            : t(
+                                  'filament-schemas::components.collaboration_center.tabs.label',
+                              )
+                    }
+                >
+                    {tabs.map((value) => (
                         <TabsTab
                             key={value}
                             value={value}
                             className="fi-tabs-item"
                             ref={tab === value ? selected : undefined}
                         >
-                            <span className="fi-tabs-item-label">{label}</span>
+                            <span className="fi-tabs-item-label">
+                                {t(
+                                    `filament-schemas::components.collaboration_center.tabs.${value}.label`,
+                                )}
+                            </span>
                             <Badge color={tab === value ? 'primary' : 'gray'}>
                                 {displayed?.result.counts[value] ?? '–'}
                             </Badge>
                         </TabsTab>
                     ))}
+                    {workspace && (
+                        <TabsTab value="conversations" className="fi-tabs-item">
+                            {t('filament-panels::agent.history.tab')}
+                        </TabsTab>
+                    )}
                 </TabsList>
-                {tabs.map(({ value }) => (
+                {workspace && (
+                    <TabsPanel value="conversations">
+                        {conversations && (
+                            <Conversations
+                                workspace={workspace}
+                                onSelect={workspace.open}
+                            />
+                        )}
+                    </TabsPanel>
+                )}
+                {tabs.map((value) => (
                     <TabsPanel
                         key={value}
                         value={value}
@@ -261,16 +259,12 @@ export function CollaborationCenter({
                         {value === tab && content}
                         {value === tab && !result && !error && (
                             <div className="fi-sc fi-sc-loading">
-                                <div
-                                    role="status"
-                                    className="fi-sc-loading-indicator"
-                                >
-                                    <span className="fi-sr-only">
-                                        Loading discussions…
-                                    </span>
-                                    <span aria-hidden="true">
-                                        Loading discussions…
-                                    </span>
+                                <div className="fi-sc-loading-indicator">
+                                    <LoadingIndicator
+                                        label={t(
+                                            'filament-schemas::components.collaboration_center.loading',
+                                        )}
+                                    />
                                 </div>
                             </div>
                         )}
@@ -282,6 +276,7 @@ export function CollaborationCenter({
 }
 
 function DiscussionList({ items }: Pick<CollaborationCenterProps, 'items'>) {
+    const t = useTranslations()
     return (
         <ul
             className="fi-collaboration-center-list"
@@ -293,24 +288,23 @@ function DiscussionList({ items }: Pick<CollaborationCenterProps, 'items'>) {
                         <span className="fi-collaboration-center-title">
                             {!read && (
                                 <span className="fi-collaboration-center-unread">
-                                    <span className="fi-sr-only">Unread: </span>
+                                    <span className="fi-sr-only">
+                                        {t(
+                                            'filament-schemas::components.collaboration_center.unread',
+                                        )}{' '}
+                                    </span>
                                 </span>
                             )}
                             <bdi>{title}</bdi>
                         </span>
-                        {occurredAt && (
-                            <time dateTime={occurredAt} dir="auto">
-                                {new Date(occurredAt).toLocaleString(
-                                    undefined,
-                                    {
-                                        dateStyle: 'medium',
-                                        timeStyle: 'short',
-                                    },
-                                )}
-                            </time>
-                        )}
+                        {occurredAt && <CollaborationTime value={occurredAt} />}
                         <span className="fi-collaboration-center-preview">
-                            <bdi>{preview ?? 'No messages yet'}</bdi>
+                            <bdi>
+                                {preview ??
+                                    t(
+                                        'filament-schemas::components.collaboration_center.no_messages',
+                                    )}
+                            </bdi>
                         </span>
                     </a>
                 </li>

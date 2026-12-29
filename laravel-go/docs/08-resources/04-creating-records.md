@@ -1,0 +1,118 @@
+---
+title: Creating records
+---
+
+## Registering a create page
+
+Register `NewCreateRecord()` as `create` and place the resource's [create action](../actions/create) in the [list page](listing-records) header. **New project** now opens the resource form at `/admin/projects/create` instead of in a modal:
+
+```go
+import (
+	"app/models"
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/tables"
+)
+
+func Projects() (*filament.Resource[models.Project], error) {
+	projects := filament.NewResource[models.Project]().
+		Form(filament.NewSchema(
+			forms.NewTextInput("name").Required(true),
+			forms.NewTextInput("status").Default("draft"),
+		)).
+		Table(tables.NewTable().
+			Columns(tables.NewTextColumn("name"))).
+		Actions(actions.NewCreateAction())
+
+	button, err := actions.Lookup(projects, "create")
+	if err != nil {
+		return nil, err
+	}
+
+	return projects.Pages(map[string]*filament.Page{
+		"index": filament.NewListRecords("/").
+			HeaderActions(button),
+		"create": filament.NewCreateRecord("/create"),
+	}), nil
+}
+```
+
+Add [`filament.ActionReceiptsMigration()`](../actions/overview#retrying-an-action-safely) to your application's `[]db.Migration` and run `go run . migrate` so receiving the same submission twice creates only one record.
+
+The receipt must commit before the save, so don't wrap the request in a database transaction. You may use `laraveltest.RefreshDatabase` in tests.
+
+## Authorizing access
+
+Filament checks the signed-in user's [resource access](overview#authorizing-resource-access) and `AuthorizeCreateUsing()` before showing the link, opening the page or handling any component request, including submission. For [tenant-scoped resources](../panels/tenancy), Filament associates the new record with the current tenant.
+
+## Customizing the creation process
+
+Configure the action in `Actions()` to [change validated data](../actions/create#customizing-data-before-saving), [replace the write](../actions/create#customizing-the-creation-process) or [run code after saving](../actions/create#lifecycle-hooks). To keep the draft open, [halt the action with a message](../actions/create#halting-the-creation-process).
+
+Create pages don't support actions that require [approval](../actions/approvals).
+
+## Redirecting after creation
+
+By default, **Create** and **Cancel** return to the list page if one is registered. Use `SuccessRedirectURL()` on the registered action to open the new project in your application instead:
+
+```go
+import (
+	"app/models"
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"go.laravel.com/urls"
+)
+
+actions.NewCreateAction().
+	SuccessRedirectURL(func(ctx *filament.Context) (string, error) {
+		project, err := ctx.Subject[models.Project]()
+		if err != nil {
+			return "", err
+		}
+
+		return urls.Route(ctx, "projects.show", project.ID)
+	})
+```
+
+<DynamicSetting language="go" methods="SuccessRedirectURL()" expressions="server" />
+
+Use `WithoutSuccessRedirectURL()` to stay on the create page. The **Created** notification follows the redirect to a [page that renders Filament notifications](../../../ui/docs/notifications#navigating-between-pages) only if the scheme, host and port match the create page. You may [customize or disable it](../actions/create#customizing-the-save-notification).
+
+## Creating another record
+
+**Create & create another** saves the record and resets the form without redirecting. Use `PreserveFormDataWhenCreatingAnother()` to carry values into the next draft:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/actions"
+
+actions.NewCreateAction().
+	PreserveFormDataWhenCreatingAnother([]string{"status"})
+```
+
+You may also [customize or disable the button](../actions/create#creating-another-record).
+
+## Customizing the page content
+
+Use `GetFormContentComponent()` to place the create form alongside other components in `Content()`. The form requires a request ID, so it doesn't support `SubmitDirectly()`:
+
+```go
+import (
+	"app/models"
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+func CreateProject(projects *filament.Resource[models.Project]) (*filament.Page, error) {
+	form, err := projects.GetFormContentComponent()
+	if err != nil {
+		return nil, err
+	}
+
+	return filament.NewCreateRecord("/create").
+		Content(filament.NewSchema(
+			schemas.NewText("You can invite your team after creating the project."),
+			form,
+		)), nil
+}
+```

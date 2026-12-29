@@ -1,14 +1,17 @@
 import { useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 
+import { useTranslations } from './translations'
+
 /** Local clipboard feedback, without form requests or global notifications. */
 export function useClipboard({
     disabled = false,
-    copyMessage = 'Copied',
+    copyMessage,
 }: {
     disabled?: boolean
     copyMessage?: string
 } = {}) {
+    const t = useTranslations()
     const [feedback, setFeedback] = useState('')
     const [pending, setPending] = useState(false)
     const operation = useRef(0)
@@ -53,13 +56,14 @@ export function useClipboard({
             }
 
             // An expression may work out empty text, which the server replaces too.
-            setFeedback(copyMessage || 'Copied')
+            setFeedback(
+                copyMessage ||
+                    t('filament::components/copyable.messages.copied'),
+            )
             timer.current = setTimeout(() => setFeedback(''), 2000)
         } catch {
             if (operation.current === current) {
-                setFeedback(
-                    'Could not copy. Select the text and copy it manually.',
-                )
+                setFeedback(t('filament::components/copyable.messages.failed'))
             }
         } finally {
             if (operation.current === current) {

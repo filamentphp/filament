@@ -2,10 +2,12 @@
 
 namespace Filament\Auth\Pages;
 
+use Filament\Actions\Action;
 use Filament\Auth\Events\Registered;
 use Filament\Auth\UserPersistence;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\TextInput;
+use Filament\Localization;
 use Filament\Persistence\Operation;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
@@ -18,7 +20,22 @@ class Register extends AuthFormPage
 {
     public function getTitle(): string
     {
-        return filled($this->title) ? $this->title : 'Sign up';
+        return filled($this->title) ? $this->title : Localization::get('filament-panels::auth/pages/register.title');
+    }
+
+    public function getHeading(): string
+    {
+        return filled($this->heading) || $this->hasCustomTitle(self::class) ? parent::getHeading() : Localization::get('filament-panels::auth/pages/register.heading');
+    }
+
+    public function getSubmitActionLabel(): string
+    {
+        return $this->hasCustomTitle(self::class) ? $this->getTitle() : Localization::get('filament-panels::auth/pages/register.form.actions.register.label');
+    }
+
+    public function loginAction(): Action
+    {
+        return parent::loginAction()->label(static fn (): string => Localization::get('filament-panels::auth/pages/register.actions.login.label'));
     }
 
     protected function getDefaultFormComponents(): array

@@ -11,6 +11,7 @@ import (
 	"go.laravel.com/cache"
 	"go.laravel.com/date"
 
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"github.com/filamentphp/filament-laravel-go/internal/presence"
 	"github.com/filamentphp/filament-laravel-go/internal/subjects"
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
@@ -30,6 +31,17 @@ func presenceFor(ctx *Context, audience presence.Audience[Context]) (*presenceSe
 	key, err := ctx.CollaborationScope(audience.ForRecord, audience.Name)
 	if err != nil || key == "" {
 		return nil, err
+	}
+	if audience.ForRecord {
+		if registered := ctx.registeredParticipantCheck(audience.Name); registered != nil {
+			if audience.Participant != nil {
+				return nil, errRegisteredParticipantCheck
+			}
+			audience.Participant = registered.participant
+		}
+	}
+	if audience.Participant == nil {
+		return nil, nil
 	}
 	page, err := ctx.CollaborationScope(false, "")
 	if err != nil {
@@ -136,7 +148,7 @@ func (t *tree) callPresence(ctx context.Context, request *methodRequest) (respon
 	}
 	tab, _ := request.Arguments["tab"].(string)
 	if !presenceTab.MatchString(tab) {
-		return response, true, wire.InvalidArguments("tab", "Invalid presence tab.")
+		return response, true, wire.InvalidArguments("tab", localization.Get(ctx, "filament-schemas::validation.presence_tab"))
 	}
 	input, _ := request.Arguments["focus"].(map[string]any)
 	form, _ := input["form"].(string)

@@ -3,6 +3,7 @@
 namespace Filament;
 
 use Closure;
+use Filament\Subject\DisplaySubject;
 use Filament\Subject\SubjectScope;
 use LogicException;
 use stdClass;
@@ -36,6 +37,11 @@ class Subject
     public function isDynamic(): bool
     {
         return $this->value instanceof Closure;
+    }
+
+    public function canSupplyInstance(): bool
+    {
+        return is_object($this->value) || is_array($this->value);
     }
 
     /**
@@ -76,7 +82,9 @@ class Subject
             }
         }
 
-        $value = $context->evaluate($this->value);
+        // A View schema binds its native record for callbacks and projects only entry values.
+        $display = $this->value instanceof DisplaySubject ? $this->value : null;
+        $value = $display?->getRecord() ?? $context->evaluate($this->value);
 
         if (! is_string($value) && ! is_object($value) && ! is_array($value) && ! ($value === null && $this->allowsMissingSubject)) {
             throw new LogicException('A subject resolver must return a class, object or array, never a missing edit target.');
@@ -96,6 +104,7 @@ class Subject
             $scope = new SubjectScope($subjectType, null, $parent);
         }
         $scope->instance = $subject;
+        $scope->display = $display;
         $scope->resolution++;
 
         $context->subjects[$address] = [

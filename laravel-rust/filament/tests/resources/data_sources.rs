@@ -6,8 +6,8 @@ use filament::resources::filters::{Filter, SelectFilter};
 use filament::resources::{
     Attribute as ResourceAttribute, DataSource, DataSourceOptions, Record, RecordList, Resource,
 };
-use filament::tables::{Direction, PaginationMode, Records, TextColumn};
-use filament::{Attribute, Attributes, Context, Panel};
+use filament::tables::{Direction, ListOptions, PaginationMode, Records, TextColumn};
+use filament::{Attribute, Attributes, Context, Page, Panel};
 use laravel::Application;
 use laravel::Enum;
 use laravel::auth::Access;
@@ -189,6 +189,7 @@ fn countries(countries: Map<String, Value>) -> DataSource {
                     ("asia", "Asia"),
                     ("americas", "Americas"),
                 ])])
+                .sort("region_then_name")
                 .default_sort("name")
                 .paginated([2, 5]),
         )
@@ -221,15 +222,18 @@ fn country_rows(
         })
         .map(|(key, country)| Record::new(key.clone(), country.as_object().unwrap().clone()))
         .collect();
-    let sort = options
-        .list
-        .sort
-        .clone()
-        .unwrap_or_else(|| "name".to_owned());
+    let sort = options.list.sort.as_deref().unwrap_or("name");
     rows.sort_by(|left, right| {
-        left.attributes[&sort]
-            .as_str()
-            .cmp(&right.attributes[&sort].as_str())
+        let compare = |name: &str| {
+            left.attributes[name]
+                .as_str()
+                .cmp(&right.attributes[name].as_str())
+        };
+        if sort == "region_then_name" {
+            compare("region").then_with(|| compare("name"))
+        } else {
+            compare(sort)
+        }
     });
     if options.list.direction == Direction::Desc {
         rows.reverse();
@@ -266,6 +270,78 @@ async fn seed_organizations() -> laravel::Result<()> {
 }
 
 #[laravel::test]
+async fn records_respect_denied_named_sorts_and_the_inherited_allowlist() {
+    let projects = scoped()
+        .table(|table| {
+            table.columns([TextColumn::from_attribute(ProjectAttribute::Budget)
+                .sortable_query(|_, _: Builder<Project>, _| panic!("records use the name only"))])
+        })
+        .list(
+            RecordList::new()
+                .default_sort(Project::budget)
+                .default_sort_direction(Direction::Desc),
+        )
+        .lists([("limited", RecordList::new().sorts([]))]);
+    let records = |_, options: ListOptions| async move {
+        // Expose the applied order even when the caller cannot see the budget column.
+        let order = format!(
+            "{}:{:?}",
+            options.sort.as_deref().unwrap_or("key"),
+            options.direction
+        );
+        Ok(vec![Record::new(order, [("budget", json!(30))])])
+    };
+    let page = Page::new("settings").content([
+        projects.get_table().without_query().records(records),
+        projects
+            .get_table_for_list("limited")
+            .key("limited")
+            .without_query()
+            .records(records),
+        projects
+            .get_table()
+            .key("reset")
+            .without_query()
+            .without_default_sort()
+            .records(records),
+    ]);
+    let app = data_app(
+        Panel::new("admin").resources([projects]).pages([page]),
+        None,
+    );
+    for (id, table, order, sortable) in [
+        (1, "projects", "budget:Desc", true),
+        (2, "projects", "key:Asc", false),
+        (1, "limited", "budget:Desc", false),
+        (1, "reset", "key:Asc", true),
+    ] {
+        let user = member(id, 7);
+        let read = |arguments| {
+            app.post(common::PAGE).acting_as(&user).json(common::call(
+                table,
+                "getRecords",
+                arguments,
+                json!({}),
+            ))
+        };
+        let response = read(json!({})).await;
+        response
+            .assert_ok()
+            .assert_json_path("result.records.0.key", order);
+        if id == 2 {
+            response
+                .assert_json_path("result.columns", json!([]))
+                .assert_json_path("result.records.0.cells", json!([]));
+        } else {
+            response.assert_json_path("result.columns.0.sortable", sortable);
+        }
+        read(json!({"sort":"budget"}))
+            .await
+            .assert_status(if sortable { 200 } else { 422 });
+    }
+}
+
+#[laravel::test]
 async fn data_sources_answer_the_shared_data_requests() {
     let fixture = fixture();
     let panel = Panel::new("admin").pages([]).resources([
@@ -281,7 +357,12 @@ async fn data_sources_answer_the_shared_data_requests() {
                 ResourceAttribute::new("organization.name").readable(false),
             ])
             .record_title_attribute(Project::name)
-            .list(RecordList::new().paginated([2, 5]))
+            .list(RecordList::new().paginated([2, 5]).sort_query(
+                "budget",
+                |_, query: Builder<Project>, direction| {
+                    query.order_by(Project::budget.expr().order(direction))
+                },
+            ))
             .lists([("statuses", RecordList::new().only([Project::status]))])
             .data_source(|source: DataSource<User>| {
                 source.lists(["statuses"]).only((
@@ -422,8 +503,12 @@ async fn data_reads_use_only_variants_and_explicit_related_values_but_keep_list_
 #[laravel::test]
 async fn pagination_modes_bind_data_cursors_to_the_source_and_caller() {
     let source = DataSource::new("countries")
+        .attributes(CountryAttribute::VARIANTS)
         .list(
             RecordList::new()
+                .sort("name")
+                .searchable(["name"])
+                .individually_searchable(["region"])
                 .paginated([1])
                 .pagination_mode(PaginationMode::Cursor),
         )
@@ -442,6 +527,11 @@ async fn pagination_modes_bind_data_cursors_to_the_source_and_caller() {
     let resource = scoped()
         .attributes(ProjectAttribute::VARIANTS)
         .table(|table| table.paginated([2]).pagination_mode(PaginationMode::Cursor))
+        .list(
+            RecordList::new()
+                .searchable([Project::name])
+                .individually_searchable([Project::status]),
+        )
         .data_source(true);
     let app = data_app(
         Panel::new("admin").pages([]).resources([resource]),
@@ -452,6 +542,10 @@ async fn pagination_modes_bind_data_cursors_to_the_source_and_caller() {
         async |path: &str, body: Value| app.post(path).acting_as(&member(1, 7)).json(body).await;
     let countries = "/_data/countries";
     let projects = "/admin/_data/projects";
+    post(countries, json!({"sort":"name"}))
+        .await
+        .assert_status(422)
+        .assert_json_path("parameter", "sort");
     let first = post(countries, json!({})).await.assert_ok().json();
     let cursor = first["nextCursor"].as_str().unwrap();
     assert_ne!(cursor, "after GB");
@@ -459,6 +553,15 @@ async fn pagination_modes_bind_data_cursors_to_the_source_and_caller() {
         .await
         .assert_ok()
         .assert_json_path("records.0.key", "ZA");
+    for request in [
+        json!({"cursor":cursor,"search":"Britain"}),
+        json!({"cursor":cursor,"columnSearches":{"region":"Europe"}}),
+    ] {
+        post(countries, request)
+            .await
+            .assert_status(422)
+            .assert_json_path("parameter", "cursor");
+    }
     // This provider always returns a cursor page, even when asked for numbered results.
     for request in [
         json!({"options": {}}),
@@ -491,6 +594,7 @@ async fn pagination_modes_bind_data_cursors_to_the_source_and_caller() {
         json!({"cursor":null}),
         json!({"cursor":cursor, "key":"1"}),
         json!({"cursor":cursor, "options":{}}),
+        json!({"cursor":cursor,"sort":"name","columnSearches":{"status":"open"}}),
     ] {
         post(projects, request)
             .await
@@ -555,6 +659,78 @@ async fn pagination_modes_use_numbered_options_and_lookups_with_a_cursor_provide
         json!({"optionLabels": {"5": "Oxford"}})
     );
     assert_eq!(read(json!({"key": "5"})).await["record"]["key"], "5");
+}
+
+#[laravel::test]
+async fn data_source_list_searches_are_scoped_and_separate_from_title_searches() {
+    let countries = DataSource::new("countries")
+        .attributes(CountryAttribute::VARIANTS)
+        .record_title_attribute("name")
+        .list(
+            RecordList::new()
+                .searchable(["name", "population"])
+                .individually_searchable(["region"]),
+        )
+        .records(|_, options| async move {
+            if let Some(title) = options.search {
+                assert_eq!(title, "Paris");
+                assert!(options.list.search.is_none());
+                assert_eq!(options.list.search_words, Vec::<String>::new());
+            } else {
+                assert_eq!(options.list.search.as_deref(), Some("New \"South Wales\""));
+                assert_eq!(options.list.search_words, ["New", "South Wales"]);
+                assert_eq!(options.list.search_columns, ["name"]);
+                assert_eq!(options.list.column_searches["region"], "a b");
+                assert_eq!(options.list.column_search_words["region"], ["a", "b"]);
+            }
+            Ok(Vec::new())
+        });
+    let projects = scoped()
+        .attributes(ProjectAttribute::VARIANTS)
+        .list(
+            RecordList::new()
+                .searchable([Project::status])
+                .individually_searchable((Project::name, Project::budget)),
+        )
+        .data_source(true);
+    let app = data_app(
+        Panel::new("admin").pages([]).resources([projects]),
+        Some(countries),
+    );
+    app.scope(seed).await.unwrap();
+    let read = |path: &str, body: Value| app.post(path).acting_as(&member(2, 7)).json(body);
+    read(
+        "/_data/countries",
+        json!({"search":"New \"South Wales\"", "columnSearches":{"region":"a b"}}),
+    )
+    .await
+    .assert_ok();
+    read("/_data/countries", json!({"options":{"search":"Paris"}}))
+        .await
+        .assert_ok();
+    for invalid in [
+        json!({"columnSearches":{"name":"a"}}),
+        json!({"columnSearches":[]}),
+        json!({"options":{},"search":"abc"}),
+        json!({"key":"fr","columnSearches":{"region":"a"}}),
+    ] {
+        read("/_data/countries", invalid).await.assert_status(422);
+    }
+    read(
+        "/admin/_data/projects",
+        json!({"search":"open", "columnSearches":{"name":"ash"}, "attributes":["status"]}),
+    )
+    .await
+    .assert_ok()
+    .assert_json_path("total", 1)
+    .assert_json_path("records.0.key", "6");
+    read(
+        "/admin/_data/projects",
+        json!({"columnSearches":{"budget":"60"}}),
+    )
+    .await
+    .assert_status(422)
+    .assert_json_path("parameter", "columnSearches.budget");
 }
 
 #[laravel::test]

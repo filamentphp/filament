@@ -57,13 +57,19 @@ pub fn page(projects: &Resource<Project, Session>) -> Page {
         Table::new()
             .key("recent")
             .columns((
-                TextColumn::new("name").sortable(true),
-                StatusColumn::new("status"),
-                TextColumn::new("team"),
+                TextColumn::new("name").sortable(true).searchable(true),
+                StatusColumn::new("status").toggleable(true),
+                TextColumn::new("team")
+                    .toggleable(true)
+                    .searchable(true)
+                    .searchable_is_individual(true),
             ))
+            .reorderable_columns(true)
+            .search_placeholder("Search projects and teams")
             .filters(
                 [SelectFilter::new("status").options([("open", "Open"), ("closed", "Closed")])],
             )
+            .sort("team_then_name")
             .default_sort("name")
             .paginated([5, 10, 25])
             .default_pagination_page_option(5)
@@ -103,6 +109,19 @@ async fn load_projects(
 ) -> laravel::Result<Paginator<Record<String>>> {
     let mut projects = PROJECTS
         .into_iter()
+        .filter(|(_, name, _, team)| {
+            let name = name.to_lowercase();
+            let team = team.to_lowercase();
+            options.search_words.iter().all(|word| {
+                let word = word.to_lowercase();
+                name.contains(&word) || team.contains(&word)
+            }) && options
+                .column_search_words
+                .get("team")
+                .into_iter()
+                .flatten()
+                .all(|word| team.contains(&word.to_lowercase()))
+        })
         .filter(|(_, _, status, _)| {
             options
                 .filters
@@ -110,7 +129,11 @@ async fn load_projects(
                 .is_none_or(|value| value == status)
         })
         .collect::<Vec<_>>();
-    projects.sort_by_key(|(key, name, ..)| (*name, *key));
+    if options.sort.as_deref() == Some("team_then_name") {
+        projects.sort_by_key(|(key, name, _, team)| (*team, *name, *key));
+    } else {
+        projects.sort_by_key(|(key, name, ..)| (*name, *key));
+    }
     if matches!(options.direction, Direction::Desc) {
         projects.reverse();
     }

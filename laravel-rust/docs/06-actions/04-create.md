@@ -38,6 +38,8 @@ Filament checks resource access and the create policy when opening the modal and
 
 Use `schema()` on the action to supply a different fixed schema. Put dynamic fields in a section and use `fill_form()` to set initial values. Use `key()` to register a second create action under a different name.
 
+Use `steps()` instead of `schema()` to [split the form into steps](../schemas/wizards#using-a-wizard-to-create-a-record).
+
 ## Customizing data before saving
 
 Use `mutate_data_using()` to change validated data before the action saves it. Use `insert()` for mapped form values and `set()` with a typed column for server-controlled attributes outside the form:
@@ -279,6 +281,8 @@ CreateAction::<Project>::new()
 
 ## Displaying the form on a page
 
-To display the form directly on a page, add `create.get_form(&projects)?` to the page's content. You can apply `rate_limit()` to the button returned by `projects.action("create")?` to limit valid submissions before they write a record.
+Register a [create page](../resources/creating-records) and run the action receipt migration to open the form from the list page instead of in a modal. Configure the page's form, hooks, notification and redirect on the registered create action, not the list header button.
+
+To embed the form in a custom page instead, add `create.get_form(&projects)?` to the page's content. You can apply `rate_limit()` to the button returned by `projects.action("create")?` to limit valid modal submissions before they write a record.
 
 You may also use `create.run(&projects, &context, data).await?` to validate a `serde_json::Map` and return the saved model without rendering a form. Call it on the `CreateAction` you registered.

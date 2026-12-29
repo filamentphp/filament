@@ -1,5 +1,13 @@
 // The data that Filament backends send to the shared frontend as Inertia props.
 
+/** The request language, reading direction and overrides for browser text. */
+export interface Localization {
+    locale: string
+    direction: 'ltr' | 'rtl'
+    translations: Record<string, string>
+    pluralLocales?: Record<string, string>
+}
+
 export interface NotificationContentProps {
     title: TextContent
     body?: TextContent
@@ -25,6 +33,64 @@ export interface DatabaseNotificationsProps {
     unreadCount: number
 }
 
+export interface AgentContextChoice {
+    key: string
+    kind: 'page' | 'record' | 'draft' | 'selection' | 'table' | 'tool'
+    field: string
+    component?: string
+    label: string
+    editable?: true
+}
+
+export type AgentTableChange = {
+    kind: 'filter' | 'sort'
+    field: string
+    filter?: string
+    value: string
+}
+
+export type AgentSuggestion = { component: string; label: string } & (
+    | {
+          kind: 'draft'
+          choice: string
+          field: string
+          original: string | null
+          value: string
+      }
+    | AgentTableChange
+)
+
+export interface AgentProps {
+    scope: string
+    source?: {
+        key: string
+        title: string
+        choices: AgentContextChoice[]
+        defaults?: string[]
+        audience?: { key: string; names: string[] }
+    }
+}
+
+export interface AgentConversation {
+    id: string
+    revision: number
+    title: string
+    origin: string
+    audience?: string[]
+    readOnly?: boolean
+    edits?: string[]
+    attached: (AgentContextChoice & { title: string })[]
+    messages: {
+        question?: string
+        answer: string
+        coverage: (Pick<AgentContextChoice, 'kind' | 'label' | 'component'> & {
+            title: string
+            ran?: boolean
+        })[]
+        suggestions?: AgentSuggestion[]
+    }[]
+}
+
 export interface DatabaseNotificationList {
     items: {
         id: string
@@ -43,10 +109,14 @@ export interface Panel {
     brandName: string
     notifications?: NotificationSettings
     databaseNotifications?: DatabaseNotificationsProps
+    agent?: AgentProps
     /** Actions in the top bar or below a simple page. */
     actions?: SchemaComponent[]
     /** Absent without tenancy or when the panel hides the menu. */
     tenantMenu?: TenantMenuProps
+    topNavigation?: boolean
+    sidebarCollapsibleOnDesktop?: boolean
+    sidebarFullyCollapsibleOnDesktop?: boolean
     /** Ungrouped pages first, then each group in the order of its first page. */
     navigation: NavigationGroup[]
 }
@@ -67,19 +137,33 @@ export interface TenantMenuProps {
 
 /** Pages in the panel's navigation that share a group, or have none. */
 export interface NavigationGroup {
+    /** Stable identifier when it differs from the displayed label. */
+    key?: string
     /** Absent for pages without a group. */
     label?: string
     icon?: string
+    /** Labelled groups are collapsible by default. */
+    collapsible?: boolean
+    collapsed?: boolean
     items: NavigationItem[]
 }
 
-/** A link in the panel's navigation. */
+/** A link or a parent in the panel's navigation. */
 export interface NavigationItem {
     label: string
-    url: string
+    key?: string
+    url?: string
+    custom?: boolean
+    openUrlInNewTab?: boolean
     /** The page's active icon when it's active, otherwise its icon. */
     icon?: string
+    /** Only this item, not its children. */
     active: boolean
+    badge?: string
+    badgeColor?: Color
+    badgeTooltip?: string
+    extraAttributes?: ExtraAttributes
+    childItems?: NavigationItem[]
 }
 
 /** Authorized metadata returned by an upload endpoint, never a storage path. */
@@ -191,6 +275,7 @@ export type ErrorNotification =
 
 /** A server-defined schema with its own read-only component methods. */
 export interface EmbeddedSchema {
+    localization?: Localization
     schema: SchemaComponent[]
     schemaLayout?: SchemaLayout
     /** POST component reads to this same-origin path, including its query string. */
@@ -221,6 +306,8 @@ export interface DataListRequest {
     attributes?: string[]
     /** A filter's value, or its form's fields, as a table sends them. */
     filters?: Record<string, FormValue>
+    search?: string
+    columnSearches?: Record<string, string>
     sort?: string
     /** Only with `sort`. */
     direction?: 'asc' | 'desc'
@@ -295,11 +382,19 @@ export interface SchemaComponentProps {
     center: CenterProps
     flex: FlexProps
     fieldset: FieldsetProps
+    tabs: TabsProps
+    tab: TabProps
     section: SectionProps
+    chart: ChartProps
+    'chart-plot': ChartPlotProps
+    wizard: WizardProps
+    'wizard-step': WizardStepProps
     inbox: InboxProps
     'inbox-item': InboxItemProps
     'collaboration-center': CollaborationCenterProps
+    agent: AgentProps
     'simple-header': SimpleHeaderProps
+    'multi-factor-authentication': MultiFactorAuthenticationProps
     callout: CalloutProps
     'empty-state': EmptyStateProps
     /** A named child schema. Its key and state scope include the slot name. */
@@ -322,6 +417,7 @@ export interface SchemaComponentProps {
     'key-value-entry': KeyValueEntryProps
     table: TableProps
     'text-column': TextColumnProps
+    'checkbox-column': CheckboxColumnProps
     'unordered-list': UnorderedListProps
     form: FormProps
     'text-input': TextInputFieldProps
@@ -363,6 +459,8 @@ export type PollingInterval = number
 
 export interface LazyLoading {
     target: 'component' | 'schema'
+    /** A deferred component's key when it contains dots and can't be inferred from the last segment. */
+    relativeKey?: string
     placeholder?: string
     fields?: string[]
 }
@@ -514,6 +612,7 @@ export interface LazySchemaComponent extends CustomSchemaComponent {
     props: Record<string, never>
     lazyLoaded: {
         target: 'component'
+        relativeKey?: string
         placeholder?: string
         /** For an entry, the label it keeps while its state loads. */
         entry?: LazyLoadedEntry
@@ -570,6 +669,8 @@ export interface MethodResponse<Result = unknown> {
      * the form summary. A field can show a list of failed rules' messages.
      */
     errors?: Record<string, string | string[]>
+    /** Replace errors only at these state paths, even when validation succeeded. */
+    validatedPaths?: string[]
     /** Validation messages that cannot be assigned to a specific field. */
     formErrors?: string[]
     /** Nothing was saved. Only supplied comparisons may be displayed. */
@@ -631,11 +732,87 @@ export interface FieldsetProps {
     extraAttributes?: ExtraAttributes
 }
 
+/** A group of keyed panels, with one visible at a time. */
+export interface TabsProps {
+    label: TextContent | null
+    hiddenLabel?: boolean
+    /** One-based initial position. Defaults to the first available tab. */
+    activeTab?: number
+    tabQueryStringKey?: string | null
+    persistTab?: boolean
+    vertical?: boolean
+    contained?: boolean
+    /** When false, a menu holds the tabs that don't fit. */
+    scrollable?: boolean
+    activateTabOnFocus?: boolean
+    extraAttributes?: ExtraAttributes
+}
+
+export interface TabBadgeProps {
+    badge?: string | number | null
+    badgeColor?: Color | null
+    badgeIcon?: string | null
+    badgeIconPosition?: 'before' | 'after' | null
+    badgeTooltip?: string | null
+}
+
+export interface TabProps extends TabBadgeProps {
+    label: TextContent | null
+    /** Relative key when it contains dots and can't be inferred from the last segment. */
+    tabKey?: string
+    extraPanelAttributes?: ExtraAttributes
+    hiddenLabel?: boolean
+    icon?: string | null
+    iconPosition?: 'before' | 'after' | null
+    /** Read the badge using `getBadge` when the group comes into view. */
+    lazyLoadedBadge?: boolean
+    extraAttributes?: ExtraAttributes
+}
+
 /** A centered heading with optional logo text and a child schema for the subheading. */
 export interface SimpleHeaderProps {
     heading: string
     logo?: string
     extraAttributes?: ExtraAttributes
+}
+
+/** An ordered sequence of steps, with previousAction, nextAction, cancelAction and submitAction slots. */
+export interface WizardProps {
+    label?: string | null
+    /** One-based position among the visible steps. Defaults to 1. */
+    startStep?: number
+    skippable?: boolean
+    stepQueryStringKey?: string | null
+    contained?: boolean
+    hiddenHeader?: boolean
+    /** The enclosing form or dialog supplies the cancel and submit actions. */
+    usesFormActions?: boolean
+    extraAttributes?: ExtraAttributes
+}
+
+export interface WizardStepProps {
+    label: string
+    hiddenLabel?: boolean
+    description?: string | null
+    icon?: string | null
+    completedIcon?: string | null
+    extraAttributes?: ExtraAttributes
+}
+
+export interface MultiFactorAuthenticationProps {
+    mode: 'profile' | 'setup' | 'challenge'
+    providers: { id: 'app' | 'email'; enabled: boolean; canDisable?: boolean }[]
+    recoverable: boolean
+    regenerableRecoveryCodes: boolean
+    revealablePasswords: boolean
+}
+
+/** Returned only by `authenticate`, never in page props. */
+export interface MultiFactorAuthenticationResult {
+    redirectUrl?: string
+    secret?: string
+    qrCode?: string
+    recoveryCodes?: string[]
 }
 
 /** Shared disclosure configuration for mounted, presentation-only collapsing. */
@@ -691,6 +868,33 @@ export interface CalloutProps {
     /** Defaults to `lg`. */
     iconSize?: 'sm' | 'md' | 'lg' | null
 }
+
+export interface ChartProps {
+    heading: TextContent | null
+    description: TextContent | null
+    collapsible: boolean
+    extraAttributes?: ExtraAttributes
+}
+
+export interface ChartDataProps {
+    chartType:
+        | 'line'
+        | 'bar'
+        | 'pie'
+        | 'doughnut'
+        | 'scatter'
+        | 'bubble'
+        | 'radar'
+        | 'polarArea'
+    data: Record<string, FormValue>
+    options: Record<string, FormValue> | null
+    color: Color
+    maxHeight: string | null
+    chartAssistiveContent: TextContent | null
+    placeholder?: string
+}
+
+export type ChartPlotProps = ChartDataProps | { emptyStateHeading: string }
 
 /** An `empty-state` can put actions and other components in its `footer` slot. */
 export interface EmptyStateProps {
@@ -766,6 +970,8 @@ export interface ModalProps {
 
 /** Separately mounted content. Explicit forms own any editable state. */
 export interface SurfaceContent {
+    /** Server-resolved heading at the time the modal opens. */
+    heading?: string
     schema: SchemaComponent[]
     schemaLayout?: SchemaLayout
     /** Opening-time browser-value overlays, by exact local form key and field state path. */
@@ -857,6 +1063,8 @@ export interface ActionGroupProps extends ActionTriggerProps {
 
 /** A schema button, styled independently of whether it navigates or runs a method. */
 export interface ActionProps extends ActionTriggerProps {
+    /** Uses the enclosing resource table's selected records. */
+    bulk?: true
     /** Check the saved outcome if a write loses its response. */
     retryable?: true
     /** Register the dialog without rendering a control. */
@@ -1083,12 +1291,79 @@ export interface TableColumn {
     width: string | null
 }
 
+export interface BulkActionResult {
+    bulkResults: {
+        key: string
+        status: 'completed' | 'rejected' | 'failed' | 'unattempted' | 'unknown'
+    }[]
+    deselectRecordsAfterCompletion: boolean
+}
+
 /** One page of a `table`, also returned by its `getRecords` method. */
 export type TableProps = Pagination & {
     extraAttributes?: ExtraAttributes
-    columns: { name: string; label: string; sortable: boolean }[]
+    activeTab?: string
+    tabs?: {
+        key: string
+        label: string
+        icon?: string | null
+        iconPosition?: 'before' | 'after'
+        extraAttributes?: ExtraAttributes
+        /** `getTabBadges` returns the requested counts as display text keyed by tab. */
+        hasBadge?: boolean
+    }[]
+    columnManager?: {
+        columns: {
+            name: string
+            label: string
+            toggleable: boolean
+            visible: boolean
+        }[]
+        reorderable: boolean
+        reordered: boolean
+        deferred: boolean
+        persists: boolean
+    }
+    columns: {
+        name: string
+        label: string
+        sortable: boolean
+        individuallySearchable?: boolean
+    }[]
+    searchable?: boolean
+    searchPlaceholder?: string
+    /** @asType integer */
+    searchDebounce?: number
+    searchOnBlur?: boolean
+    search?: string
+    columnSearches?: Record<string, string>
     /** Each record keeps its exact key and one cell per column, in column order. */
-    records: { key: string; cells: SchemaComponent[] }[]
+    records: {
+        key: string
+        cells: SchemaComponent[]
+        selectable?: boolean
+        selected?: true
+        recordActions?: SchemaComponent[]
+        /** The absolute key of the action activated by the row. */
+        recordAction?: string
+    }[]
+    maxSelectableRecords?: number
+    selectsCurrentPageOnly?: true
+    /** Only present for a nonempty selection. The token identifies the server's snapshot. */
+    recordSelection?: {
+        token: string
+        count: number
+        all: boolean
+        excluded: number
+    }
+    recordActionsPosition?:
+        | 'before_cells'
+        | 'before_columns'
+        | 'after_columns'
+        | 'after_cells'
+        | 'after_content'
+    recordActionsAlignment?: Alignment
+    recordActionsColumnLabel?: TextContent
     filters: SchemaComponent[]
     filterForms?: Record<string, SchemaComponent[]>
     filterDrafts?: Record<string, FormValue>
@@ -1100,7 +1375,9 @@ export type TableProps = Pagination & {
         removeField: string | null
         color: string | null
     }[]
-    /** The requested column, or `null` to use the server's default order. */
+    /** Additional sort choices that have no matching column. */
+    sorts?: { name: string; label: string }[]
+    /** The requested column or named sort, or `null` to use the server's default order. */
     sort: string | null
     direction: 'asc' | 'desc'
     /** The position used to reload the current cursor page. */
@@ -1113,8 +1390,26 @@ export type TableProps = Pagination & {
     hasRecordUrl: boolean
 }
 
-export interface TextColumnProps {
+export interface EditableColumnProps {
+    disabled: boolean
+    tooltip?: string
+    extraAttributes?: ExtraAttributes
+    extraInputAttributes?: ExtraAttributes
+}
+
+export interface CheckboxColumnProps extends EditableColumnProps {
+    state: boolean
+}
+
+export interface TextColumnProps extends TextColumnItem {
+    items?: TextColumnItem[]
+    badge?: boolean
+}
+
+export interface TextColumnItem {
     state: string | number | boolean | null
+    color?: string
+    icon?: string
 }
 
 export interface InboxProps {
@@ -1177,6 +1472,8 @@ export interface FormProps {
     failureNotification?: Notification
     /** Send named controls only on submit, with the encoded form key in `X-Filament-Form`. */
     submitDirectly?: true
+    /** Send a fresh `arguments.requestId` for each intentional submission. */
+    requiresRequestId?: true
     /** Absent when structural edits need a server render. */
     localItems?: LocalItems
 }
@@ -1236,12 +1533,14 @@ export interface TimelineProps {
 }
 
 /**
- * An approval request's `data` in a `Timeline` source of type `approvals`.
- * The `filament:approval-requested` notification refreshes this source after submission.
+ * An approval request's `data` in an `approvals` or `history` timeline source.
+ * The `filament:approval-requested` notification refreshes the `approvals` source.
  */
 export interface ApprovalTimelineEntryData {
     /** The label of the action that needs approval. */
     action: string
+    /** For recovery requests, the original entry's ID in the same `history` source. */
+    recoveryOf?: string
     /** `null` when the requester no longer exists. */
     requester: string | null
     status: 'pending' | 'approved' | 'rejected' | 'changesRequested'
@@ -1277,15 +1576,29 @@ export interface ApprovalTimelineEntryData {
         | null
     /** Reject or request changes, or approve if the requester runs the action. */
     canDecide: boolean
-    /** Open the `applyApproval` surface to approve and apply changes. */
+    /** Approve and apply changes in the `applyApproval` surface or the recovery dialog. */
     canApply?: boolean
-    /** Run the approved request with the source's `run` method, after confirmation. */
+    /** Run the approved request after confirmation, using `recover` for recovery requests. */
     canRun: boolean
     /** The action's confirmation, when the requester can run it. */
     confirmation?: Pick<
         ModalProps,
         'heading' | 'description' | 'submitActionLabel' | 'cancelActionLabel'
     > & { color?: string | null }
+}
+
+/** The retained values a viewer may restore, checked again on confirmation. */
+export interface HistoryRecoveryPreview {
+    token: string
+    /** Omitted for a direct restore. */
+    approval?: 'request' | 'run' | 'apply'
+    fields: {
+        name: string
+        label: string
+        current: FormValue
+        previous: FormValue
+        conflict: boolean
+    }[]
 }
 
 /** The `props` that every field sends, whatever its type. */
@@ -1555,6 +1868,7 @@ export interface RadioFieldProps extends FieldProps {
 export interface SelectOption {
     value: string
     label: TextContent
+    description?: TextContent
     disabled?: boolean
 }
 

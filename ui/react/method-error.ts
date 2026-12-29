@@ -1,4 +1,5 @@
 import type { MethodResponse } from '../core/contract'
+import { translate, type Translate } from '../core/translations'
 
 /** A method call the server refused or failed, with its HTTP `status`. */
 export class MethodError extends Error {
@@ -6,8 +7,10 @@ export class MethodError extends Error {
     readonly csrfTokenMismatch: boolean
     /** The operation was refused, but the edited record is still available. */
     readonly operationRefused: boolean
+    readonly recordUnavailable: boolean
     readonly redirected: boolean
     readonly errors?: MethodResponse['errors']
+    readonly displayMessage?: string
 
     constructor(
         message: string,
@@ -15,8 +18,10 @@ export class MethodError extends Error {
         options: {
             csrfTokenMismatch?: boolean
             operationRefused?: boolean
+            recordUnavailable?: boolean
             redirected?: boolean
             errors?: MethodResponse['errors']
+            displayMessage?: string
         } = {},
     ) {
         super(message)
@@ -24,8 +29,10 @@ export class MethodError extends Error {
         this.csrfTokenMismatch =
             status === 419 || (options.csrfTokenMismatch ?? false)
         this.operationRefused = options.operationRefused ?? false
+        this.recordUnavailable = options.recordUnavailable ?? false
         this.redirected = options.redirected ?? false
         this.errors = options.errors
+        this.displayMessage = options.displayMessage
     }
 }
 
@@ -35,7 +42,10 @@ export function isMethodResponse(
 ): response is MethodResponse {
     if (!response || !Object.hasOwn(response, 'result')) return false
     if (response.outcome === 'accepted')
-        return typeof response.requestId === 'string' && !!response.requestId.trim()
+        return (
+            typeof response.requestId === 'string' &&
+            !!response.requestId.trim()
+        )
     return (
         response.outcome === undefined ||
         ['halt', 'cancel', 'failure', 'partialSuccess', 'unknown'].includes(
@@ -52,12 +62,13 @@ export function unconfirmed(error: unknown) {
     )
 }
 
-export const unknownOutcome = {
-    result: null,
-    outcome: 'unknown',
-    message:
-        "We couldn't confirm what happened. Check the result before making more changes.",
-} as const
+export function unknownOutcome(t: Translate = translate) {
+    return {
+        result: null,
+        outcome: 'unknown',
+        message: t('filament-actions::feedback.unknown'),
+    } as const
+}
 
 /** Whether a refused write means the shown data is out of date. */
 export function needsRefresh(error: unknown) {

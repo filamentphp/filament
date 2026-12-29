@@ -1,0 +1,58 @@
+{
+    "description": "Only configured panels expose multi-factor pages. Guests cannot start setup or answer a challenge without a pending sign-in.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/staff/multi-factor-authentication/set-up"
+            },
+            "response": { "status": 404 }
+        },
+        {
+            "request": {
+                "method": "GET",
+                "path": "/staff/multi-factor-authentication/challenge"
+            },
+            "response": { "status": 404 }
+        },
+        {
+            "request": {
+                "method": "GET",
+                "path": "/secure/multi-factor-authentication/set-up"
+            },
+            "response": { "status": 401 }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/secure/multi-factor-authentication/set-up",
+                "json": {
+                    "component": "multiFactorAuthentication",
+                    "method": "authenticate",
+                    "arguments": {
+                        "operation": "begin",
+                        "provider": "app",
+                        "password": "password"
+                    }
+                }
+            },
+            "response": { "status": 401 }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/secure/multi-factor-authentication/challenge",
+                "json": {
+                    "component": "multiFactorAuthentication",
+                    "method": "authenticate",
+                    "arguments": {
+                        "operation": "challenge",
+                        "provider": "recovery",
+                        "code": "not-a-code"
+                    }
+                }
+            },
+            "response": { "status": 401 }
+        }
+    ]
+}

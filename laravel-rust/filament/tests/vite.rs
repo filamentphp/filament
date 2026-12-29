@@ -22,6 +22,7 @@ fn app(mode: &str) -> Application {
             env!("CARGO_MANIFEST_DIR")
         ))
         .with_env("APP_DEBUG", "true")
+        .with_env("ASSET_URL", "https://cdn.example.test")
         .with_views(|views, _| {
             views.namespace(
                 "assets",
@@ -98,9 +99,9 @@ async fn the_helper_uses_manifest_assets_and_integrity_without_development_scrip
     response.assert_ok();
     let html = response.text();
     for expected in [
-        "/build/assets/admin.css",
-        "/build/assets/app.js",
-        "/build/assets/page.js",
+        "https://cdn.example.test/build/assets/admin.css",
+        "https://cdn.example.test/build/assets/app.js",
+        "https://cdn.example.test/build/assets/page.js",
         "integrity=\"sha384-theme\"",
         "integrity=\"sha384-app\"",
         "nonce=\"asset-nonce\"",

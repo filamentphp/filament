@@ -1,6 +1,7 @@
 /* Stacked until the `from` breakpoint, where each one switches the variables to a row. */
 .fi-sc.fi-sc-flex {
     --flex-direction: column;
+    --flex-row-direction: row;
     --flex-items: normal;
     --flex-justify: normal;
     --flex-growable: 0 1 auto;
@@ -27,6 +28,11 @@
     &.fi-align-end,
     &.fi-align-right {
         --flex-row-justify: flex-end;
+
+        &.fi-ac {
+            --flex-row-direction: row-reverse;
+            --flex-row-justify: flex-start;
+        }
     }
 
     &.fi-align-between,
@@ -35,7 +41,7 @@
     }
 
     &.fi-from-default {
-        --flex-direction: row;
+        --flex-direction: var(--flex-row-direction);
         --flex-items: var(--flex-row-items);
         --flex-justify: var(--flex-row-justify);
         --flex-growable: 1 1 0%;
@@ -43,7 +49,7 @@
 
     &.fi-from-sm {
         @media (width >= 40rem) {
-            --flex-direction: row;
+            --flex-direction: var(--flex-row-direction);
             --flex-items: var(--flex-row-items);
             --flex-justify: var(--flex-row-justify);
             --flex-growable: 1 1 0%;
@@ -52,7 +58,7 @@
 
     &.fi-from-md {
         @media (width >= 48rem) {
-            --flex-direction: row;
+            --flex-direction: var(--flex-row-direction);
             --flex-items: var(--flex-row-items);
             --flex-justify: var(--flex-row-justify);
             --flex-growable: 1 1 0%;
@@ -61,7 +67,7 @@
 
     &.fi-from-lg {
         @media (width >= 64rem) {
-            --flex-direction: row;
+            --flex-direction: var(--flex-row-direction);
             --flex-items: var(--flex-row-items);
             --flex-justify: var(--flex-row-justify);
             --flex-growable: 1 1 0%;
@@ -70,7 +76,7 @@
 
     &.fi-from-xl {
         @media (width >= 80rem) {
-            --flex-direction: row;
+            --flex-direction: var(--flex-row-direction);
             --flex-items: var(--flex-row-items);
             --flex-justify: var(--flex-row-justify);
             --flex-growable: 1 1 0%;
@@ -79,7 +85,7 @@
 
     &.fi-from-2xl {
         @media (width >= 96rem) {
-            --flex-direction: row;
+            --flex-direction: var(--flex-row-direction);
             --flex-items: var(--flex-row-items);
             --flex-justify: var(--flex-row-justify);
             --flex-growable: 1 1 0%;

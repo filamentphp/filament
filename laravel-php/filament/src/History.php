@@ -6,6 +6,7 @@ use Filament\Collaboration\Audience;
 use Filament\History\Change;
 use Filament\History\CurrentChange;
 use Filament\History\RecordHistory;
+use Filament\History\RecoveryChange;
 use Filament\History\Tracking;
 use Illuminate\Container\Attributes\Singleton;
 use Illuminate\Database\Eloquent\Model;
@@ -68,6 +69,14 @@ class History
 
     protected function snapshot(Model $record): ?Model
     {
+        if (app(CurrentChange::class)->change instanceof RecoveryChange) {
+            // @phpstan-ignore filament.directQuery (Read the locked version of the observed record, not an earlier transaction snapshot.)
+            $query = $record->newQueryWithoutScopes()->whereKey($record->getRawOriginal($record->getKeyName()) ?? $record->getKey());
+            $query->lockForUpdate();
+
+            return $query->first();
+        }
+
         // @phpstan-ignore filament.directQuery (Use the exact key and connection of the Eloquent write, including outside a panel.)
         return $record->fresh();
     }
@@ -85,6 +94,11 @@ class History
     public function reportChange(Model $record, array $before, array $after): void
     {
         $tracking = $this->getTracking($record::class) ?? throw new LogicException('Register history tracking before reporting a change.');
+        $change = app(CurrentChange::class)->change;
+
+        if ($change instanceof RecoveryChange) {
+            abort_if(++$change->reports > 1, 422);
+        }
 
         if (! $tracking->shouldTrack($record)) {
             return;
@@ -119,7 +133,7 @@ class History
             return;
         }
 
-        $change = app(CurrentChange::class)->change ?? Change::make('model');
+        $change ??= Change::make('model');
         // Nested transactions can run their callbacks before earlier writes in the parent.
         $time = now();
         $entry = [
@@ -129,6 +143,13 @@ class History
             'payload' => json_encode([...$change->toArray(), 'fields' => $fields], JSON_THROW_ON_ERROR),
         ];
         $query = self::entries($record);
+
+        if ($change instanceof RecoveryChange) {
+            $query->insert($entry);
+            $change->entryId = $entry['id'];
+
+            return;
+        }
 
         AfterCommit::run($record, static fn (): bool => $query->insert($entry));
     }

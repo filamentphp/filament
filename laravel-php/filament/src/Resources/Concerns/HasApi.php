@@ -5,13 +5,9 @@ namespace Filament\Resources\Concerns;
 use Closure;
 use Filament\Resources\Api;
 use Filament\Resources\Attribute;
-use Filament\Resources\InvalidSelection;
 use Filament\Resources\ListSelection;
 use Filament\Resources\Record;
-use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Database\Query\Grammars\PostgresGrammar;
-use Illuminate\Support\Str;
 use LogicException;
 
 trait HasApi
@@ -109,35 +105,10 @@ trait HasApi
     {
         return $this->withoutTableDefaults(function () use ($model, $api, $name): ListSelection {
             $list = $api->applyToList($this->resolveList($name), $name);
-            $attributes = $this->getReadableAttributes($model, $list->getSourceOnly());
+            $declared = [];
+            $attributes = $this->getReadableAttributes($model, $list->getSourceOnly(), $declared);
 
-            return $list->select($attributes, [], null, 'asc', 1, null, $api->getOnly(), describe: true, model: $model);
+            return $list->select($attributes, [], null, 'asc', 1, null, $api->getOnly(), describe: true, model: $model, fromApi: true, declared: $declared);
         });
-    }
-
-    /** @param Builder<Model> $query */
-    private function applyApiSearch(Builder $query, ListSelection $selection, string $searchTerm): void
-    {
-        $names = $selection->getSearchableAttributes();
-
-        if (($names === []) || str_contains($searchTerm, "\0") || (mb_strlen($searchTerm) > 1000)) {
-            throw new InvalidSelection('searchTerm');
-        }
-
-        $searchTerm = Str::trim($searchTerm);
-        $words = array_filter(str_getcsv((string) preg_replace('/(\s|\x{3164}|\x{1160})+/u', ' ', $searchTerm), separator: ' ', escape: '\\'), filled(...));
-        $operator = $query->getQuery()->getGrammar() instanceof PostgresGrammar ? 'ilike' : 'like';
-
-        foreach (count($words) > 50 ? [$searchTerm] : $words as $word) {
-            $pattern = '%' . strtr($word, ['!' => '!!', '%' => '!%', '_' => '!_', '[' => '![']) . '%';
-            $query->where(static function (Builder $query) use ($names, $operator, $pattern): void {
-                $value = $query->getQuery()->raw("? escape '!'");
-
-                foreach ($names as $name) {
-                    $query->orWhere($query->qualifyColumn($name), $operator, $value);
-                    $query->getQuery()->addBinding($pattern);
-                }
-            });
-        }
     }
 }

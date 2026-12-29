@@ -72,6 +72,8 @@ class AdminSeeder extends Seeder
 
         $user->forceFill(['manages_prices' => true])->save();
         Product::firstOrCreate(['name' => 'Oak desk lamp'], ['price' => '89.00', 'stock' => 24]);
+        Product::firstOrCreate(['name' => 'Felt desk mat'], ['price' => '29.50', 'stock' => 0]);
+        Product::firstOrCreate(['name' => 'Walnut bookends'], ['price' => '45.00', 'stock' => 12]);
 
         foreach (['Product launch', 'Design review', 'Team retreat'] as $name) {
             ProjectTemplate::firstOrCreate(['name' => $name]);

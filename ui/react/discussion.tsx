@@ -2,6 +2,7 @@ import { Textarea } from '@ui-sdk/react/textarea'
 import { useEffect, useId, useRef, useState } from 'react'
 
 import type { DiscussionMessage, DiscussionProps } from '../core/contract'
+import { Link } from './action-trigger'
 import { Button } from './button'
 import { useClipboard } from './clipboard'
 import { useComponentMethod } from './component-methods'
@@ -16,6 +17,7 @@ import {
 import { closeNotification, sendNotification } from './notification-queue'
 import { Select } from './select'
 import type { TimelineEntryProps, TimelineSourceProps } from './timeline-source'
+import { useTranslations } from './translations'
 
 interface Mention {
     key: string
@@ -23,8 +25,6 @@ interface Mention {
 }
 
 const messageLink = {
-    className: 'fi-btn-link',
-    variant: 'outlined',
     color: 'gray',
     size: 'sm',
 } as const
@@ -45,6 +45,7 @@ function useDiscussionWrite({
     props,
     refresh,
 }: TimelineSourceProps) {
+    const t = useTranslations()
     const methods = useComponentMethod(component)
     const [busy, setBusy] = useState(false)
 
@@ -72,7 +73,11 @@ function useDiscussionWrite({
                 response.errors ||
                 response.formErrors
             ) {
-                fail('Check the discussion before trying again.')
+                fail(
+                    t(
+                        'filament-schemas::components.discussion.errors.check_discussion',
+                    ),
+                )
                 return
             }
 
@@ -80,13 +85,21 @@ function useDiscussionWrite({
             saved?.()
         } catch (error) {
             if (error instanceof MethodError && error.status === 422) {
-                fail('Check your message and any mentions, then try again.')
+                fail(
+                    t(
+                        'filament-schemas::components.discussion.errors.check_message',
+                    ),
+                )
                 return
             }
             fail(
                 unconfirmed(error)
-                    ? 'Could not confirm the change. Check the discussion before trying again.'
-                    : 'Could not save the change. Check your access and try again.',
+                    ? t(
+                          'filament-schemas::components.discussion.errors.unconfirmed',
+                      )
+                    : t(
+                          'filament-schemas::components.discussion.errors.save_failed',
+                      ),
             )
             shouldRefresh = needsRefresh(error)
         } finally {
@@ -110,6 +123,7 @@ function Composer({
     replyTo?: string
     close?: () => void
 }) {
+    const t = useTranslations()
     const methods = useComponentMethod(source.component)
     const { disabled, write } = useDiscussionWrite(source)
     const [body, setBody] = useState('')
@@ -172,16 +186,32 @@ function Composer({
                     value={body}
                     onValueChange={setBody}
                     disabled={disabled}
-                    aria-label={replyTo ? 'Reply' : 'Message'}
+                    aria-label={
+                        replyTo
+                            ? t(
+                                  'filament-schemas::components.discussion.reply.label',
+                              )
+                            : t(
+                                  'filament-schemas::components.discussion.message.label',
+                              )
+                    }
                     placeholder={
-                        replyTo ? 'Write a reply…' : 'Write a message…'
+                        replyTo
+                            ? t(
+                                  'filament-schemas::components.discussion.reply.placeholder',
+                              )
+                            : t(
+                                  'filament-schemas::components.discussion.message.placeholder',
+                              )
                     }
                 />
             </InputWrapper>
             {mentioning && source.props.mentionable && (
                 <Select
                     name={name}
-                    label="Mention people"
+                    label={t(
+                        'filament-schemas::components.discussion.mentions.label',
+                    )}
                     multiple
                     searchable
                     options={search}
@@ -192,7 +222,9 @@ function Composer({
                         setSelected(Array.isArray(value) ? value : [])
                     }
                     disabled={disabled}
-                    placeholder="Search by name"
+                    placeholder={t(
+                        'filament-schemas::components.discussion.mentions.placeholder',
+                    )}
                 />
             )}
             <div className="fi-discussion-actions">
@@ -204,7 +236,9 @@ function Composer({
                         disabled={disabled}
                         onClick={() => setMentioning(true)}
                     >
-                        @ Mention
+                        {t(
+                            'filament-schemas::components.discussion.actions.mention.label',
+                        )}
                     </Button>
                 )}
                 {close && (
@@ -215,7 +249,7 @@ function Composer({
                         disabled={disabled}
                         onClick={close}
                     >
-                        Cancel
+                        {t('filament-actions::modal.actions.cancel.label')}
                     </Button>
                 )}
                 <Button
@@ -224,7 +258,13 @@ function Composer({
                     disabled={disabled || !body.trim()}
                     onClick={submit}
                 >
-                    {replyTo ? 'Post reply' : 'Post message'}
+                    {replyTo
+                        ? t(
+                              'filament-schemas::components.discussion.actions.post_reply.label',
+                          )
+                        : t(
+                              'filament-schemas::components.discussion.actions.post_message.label',
+                          )}
                 </Button>
             </div>
         </div>
@@ -232,6 +272,7 @@ function Composer({
 }
 
 export function DiscussionControls(source: TimelineSourceProps) {
+    const t = useTranslations()
     const props = source.props as DiscussionProps
     const { disabled, write } = useDiscussionWrite(source)
     const [following, setFollowing] = useState(props.following)
@@ -260,11 +301,17 @@ export function DiscussionControls(source: TimelineSourceProps) {
             tabIndex={-1}
             className="fi-discussion-composer"
             role="group"
-            aria-label={label ?? 'Discussion'}
+            aria-label={
+                label ?? t('filament-schemas::components.discussion.label')
+            }
         >
             <div className="fi-discussion-actions">
                 {label && <strong>{label}</strong>}
-                {props.resolved && <span className="fi-badge">Resolved</span>}
+                {props.resolved && (
+                    <span className="fi-badge">
+                        {t('filament-schemas::components.discussion.resolved')}
+                    </span>
+                )}
                 <Button
                     type="button"
                     color="gray"
@@ -276,7 +323,13 @@ export function DiscussionControls(source: TimelineSourceProps) {
                         )
                     }
                 >
-                    {following ? 'Unfollow' : 'Follow'}
+                    {following
+                        ? t(
+                              'filament-schemas::components.discussion.actions.unfollow.label',
+                          )
+                        : t(
+                              'filament-schemas::components.discussion.actions.follow.label',
+                          )}
                 </Button>
                 {props.resolvable && (
                     <Button
@@ -288,7 +341,13 @@ export function DiscussionControls(source: TimelineSourceProps) {
                             write('resolve', { resolved: !props.resolved })
                         }
                     >
-                        {props.resolved ? 'Reopen' : 'Resolve'}
+                        {props.resolved
+                            ? t(
+                                  'filament-schemas::components.discussion.actions.reopen.label',
+                              )
+                            : t(
+                                  'filament-schemas::components.discussion.actions.resolve.label',
+                              )}
                     </Button>
                 )}
             </div>
@@ -300,6 +359,7 @@ export function DiscussionControls(source: TimelineSourceProps) {
 }
 
 export function DiscussionEntry(source: TimelineEntryProps) {
+    const t = useTranslations()
     const {
         entry: { id },
         entryUrl: link,
@@ -317,17 +377,23 @@ export function DiscussionEntry(source: TimelineEntryProps) {
         <div className="fi-discussion-message">
             <div className="fi-discussion-meta">
                 <span className="fi-discussion-author">
-                    {data.author ?? 'Former participant'}
+                    {data.author ??
+                        t(
+                            'filament-schemas::components.discussion.former_participant',
+                        )}
                 </span>
                 {discussionLabel(source.sourceKey)}
-                {unread && <span className="fi-badge">Unread</span>}
+                {unread && (
+                    <span className="fi-badge">
+                        {t('filament-schemas::components.discussion.unread')}
+                    </span>
+                )}
                 {data.replyTo && (
-                    <Button
-                        {...messageLink}
-                        render={<a href={link(data.replyTo)} />}
-                    >
-                        In reply to an earlier message
-                    </Button>
+                    <Link {...messageLink} href={link(data.replyTo)}>
+                        {t(
+                            'filament-schemas::components.discussion.in_reply_to',
+                        )}
+                    </Link>
                 )}
             </div>
             <p className="fi-discussion-message-body" dir="auto">
@@ -340,23 +406,27 @@ export function DiscussionEntry(source: TimelineEntryProps) {
             )}
             <div className="fi-discussion-actions">
                 {canReply && !replying && (
-                    <Button
+                    <Link
                         {...messageLink}
                         disabled={disabled}
                         onClick={() => setReplying(true)}
                     >
-                        Reply
-                    </Button>
+                        {t(
+                            'filament-schemas::components.discussion.actions.reply.label',
+                        )}
+                    </Link>
                 )}
-                <Button
+                <Link
                     {...messageLink}
                     disabled={clipboard.pending}
                     onClick={() => clipboard.copy(link(id))}
                 >
-                    Copy link
-                </Button>
+                    {t(
+                        'filament-schemas::components.discussion.actions.copy_link.label',
+                    )}
+                </Link>
                 {unread && (
-                    <Button
+                    <Link
                         {...messageLink}
                         disabled={disabled}
                         onClick={() =>
@@ -365,8 +435,10 @@ export function DiscussionEntry(source: TimelineEntryProps) {
                             )
                         }
                     >
-                        Mark as read
-                    </Button>
+                        {t(
+                            'filament-schemas::components.discussion.actions.mark_as_read.label',
+                        )}
+                    </Link>
                 )}
                 <span className="fi-discussion-meta" aria-live="polite">
                     {clipboard.feedback}

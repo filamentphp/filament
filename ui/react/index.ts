@@ -2,7 +2,16 @@
 // app pages that use them import `@filament-hq/ui/components.css` from the app's own CSS.
 export { sendNotification, closeNotification } from './notification-queue'
 export { NotificationContent, Notifications } from './notifications'
+export { TranslationProvider, useTranslations } from './translations'
+export { Agent, AgentScope } from './agent'
+export { AgentWorkspaceContext } from './agent-context'
 export type {
+    Localization,
+    AgentProps,
+    AgentConversation,
+    AgentContextChoice,
+    AgentSuggestion,
+    AgentTableChange,
     Notification,
     NotificationContentProps,
     NotificationSettings,
@@ -10,12 +19,16 @@ export type {
     Alignment,
     CalloutProps,
     CenterProps,
+    ChartProps,
+    ChartDataProps,
+    ChartPlotProps,
     CollaborationCenterProps,
     FlexProps,
     CollectionItemProps,
     Color,
     ActionGroupProps,
     ActionProps,
+    BulkActionResult,
     ActionReplacement,
     ModalProps,
     ModalSurfaceDefinition,
@@ -41,6 +54,7 @@ export type {
     FormValue,
     HeadingLevel,
     HiddenSchemaComponent,
+    HistoryRecoveryPreview,
     IconSize,
     KeyValueEntryProps,
     KeyValueFieldProps,
@@ -48,6 +62,8 @@ export type {
     KeyValueRow,
     LocalItems,
     MethodResponse,
+    MultiFactorAuthenticationProps,
+    MultiFactorAuthenticationResult,
     NavigationItem,
     Page,
     Panel,
@@ -68,12 +84,16 @@ export type {
     SelectOptionGroup,
     TableColumn,
     TableProps,
+    TabBadgeProps,
+    TabProps,
+    TabsProps,
     TenantMenuProps,
     TextColumnProps,
     TextContent,
     TextEntryProps,
     TextInputFieldProps,
     TextareaFieldProps,
+    CheckboxColumnProps,
     CheckboxFieldProps,
     ToggleFieldProps,
     TextProps,
@@ -86,8 +106,16 @@ export type {
     FontWeight,
     UnorderedListProps,
     UploadFile,
+    WizardProps,
+    WizardStepProps,
 } from '../core/contract'
 export { UploadError } from '../core/upload'
+export {
+    isNavigationItemActive,
+    NavigationMenuItem,
+    SidebarItem,
+    TopbarItem,
+} from './navigation-item'
 export {
     registerTenantMenu,
     TenantMenu,
@@ -114,7 +142,12 @@ export {
     registerComponents,
 } from './components'
 export { evaluate } from '../core/expression'
-export { builtInRenderers, Schema, useSchemaVisibility } from './schema'
+export {
+    builtInRenderers,
+    Schema,
+    useSchemaProps,
+    useSchemaVisibility,
+} from './schema'
 export {
     type DataBinding,
     dataMethods,
@@ -154,9 +187,12 @@ export { Confirmation } from './confirmation'
 export { SurfaceOwner, useSurface } from './use-surface'
 export { Center } from './center'
 export { Fieldset } from './fieldset'
+export { SchemaPanel } from './schema-panel'
 export { Section } from './section'
+export { Chart, ChartPlot, ChartCanvas, registerChartPlugin } from './chart'
 export { SimpleHeader } from './simple-header'
 export { Callout } from './callout'
+export { useWizard, Wizard, WizardStep } from './wizard'
 export { EmptyState } from './empty-state'
 export { sanitizeRichContent } from './rich-content'
 export { TextColumn } from './table'
@@ -171,6 +207,21 @@ export { UnorderedList } from './unordered-list'
 export { Inbox, InboxItem } from './inbox'
 export { CollaborationCenter } from './collaboration-center'
 export { Button, type ButtonProps } from './button'
+export {
+    IconButton,
+    type IconButtonProps,
+    Link,
+    type LinkProps,
+} from './action-trigger'
+export {
+    Dropdown,
+    type DropdownProps,
+    DropdownItem,
+    type DropdownItemProps,
+    DropdownDivider,
+} from './dropdown'
+export { LoadingIndicator } from './loading-indicator'
+export { Pagination, type PaginationProps } from './pagination'
 export { Badge, type BadgeProps } from './badge'
 export { useColor } from './colors'
 export type { ColorMap, ColorCombination, ColorSlot } from '../core/colors'

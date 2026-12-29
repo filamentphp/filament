@@ -38,7 +38,7 @@ impl From<BTreeMap<String, SelectOptionLabel>> for Prop<BTreeMap<String, SelectO
 pub struct Radio {
     field: FieldBase,
     options: Prop<Vec<SelectOption>>,
-    boolean_labels: Option<(String, String)>,
+    boolean_labels: Option<(Prop<String>, Prop<String>)>,
     descriptions: Prop<BTreeMap<String, SelectOptionLabel>>,
     disabling: OptionDisabling,
     inline: Prop<bool>,
@@ -96,7 +96,10 @@ impl Radio {
     #[must_use]
     pub fn boolean(mut self) -> Self {
         self.options = Prop::fixed(Vec::new());
-        self.boolean_labels = Some(("Yes".to_owned(), "No".to_owned()));
+        self.boolean_labels = Some((
+            Prop::translated("filament-forms::components.radio.boolean.true"),
+            Prop::translated("filament-forms::components.radio.boolean.false"),
+        ));
         self
     }
 
@@ -104,7 +107,7 @@ impl Radio {
     #[must_use]
     pub fn boolean_true_label(mut self, label: impl Into<String>) -> Self {
         if let Some((yes, _)) = &mut self.boolean_labels {
-            *yes = label.into();
+            *yes = Prop::fixed(label.into());
         }
         self
     }
@@ -113,7 +116,7 @@ impl Radio {
     #[must_use]
     pub fn boolean_false_label(mut self, label: impl Into<String>) -> Self {
         if let Some((_, no)) = &mut self.boolean_labels {
-            *no = label.into();
+            *no = Prop::fixed(label.into());
         }
         self
     }
@@ -138,7 +141,20 @@ impl Radio {
         value: &str,
         context: &Context,
     ) -> laravel::Result<Option<SelectOptionLabel>> {
-        Ok(self.descriptions.resolve(context).await?.remove(value))
+        let mut descriptions = self.descriptions.resolve(context).await?;
+        if !descriptions.is_empty() {
+            return Ok(descriptions.remove(value));
+        }
+        Ok(self
+            .options
+            .resolve(context)
+            .await?
+            .into_iter()
+            .find(|option| option.value == value)
+            .and_then(|mut option| {
+                option.resolve_variant();
+                option.description
+            }))
     }
 
     /// Whether an option value has supporting text.
@@ -241,7 +257,10 @@ impl Radio {
 
     async fn loaded_options(&self, context: &Context) -> laravel::Result<Vec<SelectOption>> {
         let options = if let Some((yes, no)) = &self.boolean_labels {
-            vec![SelectOption::new("1", yes), SelectOption::new("0", no)]
+            vec![
+                SelectOption::new("1", yes.resolve(context).await?),
+                SelectOption::new("0", no.resolve(context).await?),
+            ]
         } else {
             self.options.resolve(context).await?
         };

@@ -69,8 +69,12 @@ func admin(ctx context.Context) error {
 	type brief struct{ project, summary string }
 	projects := map[string][]brief{
 		"north": {
-			{"Website redesign", "Refresh the marketing site"}, {"Mobile app", ""}, {"Customer portal", "Self-service billing and support"},
-			{"Data warehouse", ""}, {"Brand guidelines", "One voice across every channel"}, {"Partner API", ""},
+			{"Website redesign", "Refresh the marketing site"},
+			{"Mobile app", ""},
+			{"Customer portal", "Self-service billing and support"},
+			{"Data warehouse", ""},
+			{"Brand guidelines", "One voice across every channel"},
+			{"Partner API", ""},
 		},
 		"south": {{"Office move", "Relocate the team in March"}, {"Hiring plan", ""}},
 	}
@@ -95,8 +99,14 @@ func admin(ctx context.Context) error {
 	if _, err := model.Query[models.User]().WhereEq("id", user.ID).Update(ctx, db.Values{"manages_prices": true}); err != nil {
 		return err
 	}
-	if _, _, err := model.FirstOrCreate[models.Product](ctx, db.Values{"name": "Oak desk lamp"}, db.Values{"price": 89, "stock": 24}); err != nil {
-		return err
+	for _, product := range []models.Product{
+		{Name: "Oak desk lamp", Price: 89, Stock: 24},
+		{Name: "Felt desk mat", Price: 29.50, Stock: 0},
+		{Name: "Walnut bookends", Price: 45, Stock: 12},
+	} {
+		if _, _, err := model.FirstOrCreate[models.Product](ctx, db.Values{"name": product.Name}, db.Values{"price": product.Price, "stock": product.Stock}); err != nil {
+			return err
+		}
 	}
 	for _, name := range []string{"Product launch", "Design review", "Team retreat"} {
 		if _, _, err := model.FirstOrCreate[models.ProjectTemplate](ctx, db.Values{"name": name}, nil); err != nil {

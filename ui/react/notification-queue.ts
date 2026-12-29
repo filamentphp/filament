@@ -48,35 +48,61 @@ export function dismissOtherPanelNotifications(scope?: string) {
 export function redirectWithNotifications(
     url: string,
     flash: PanelNotification[] = [],
+    signal?: AbortSignal,
 ) {
     const messages = toaster
         .toasts()
         .map(({ id, data }) => ({ ...(data as Notification), id }))
         .reverse()
-    if (!messages.length && !flash.length) return window.location.assign(url)
     const destination = new URL(url, location.href)
-    if (
-        destination.origin === location.origin &&
+    const sameOrigin = destination.origin === location.origin
+    const leavesPage =
+        ['http:', 'https:'].includes(destination.protocol) &&
         !(
-            destination.hash &&
+            sameOrigin &&
+            destination.href.includes('#') &&
             destination.pathname === location.pathname &&
             destination.search === location.search
         )
-    ) {
+    let handoff: string | undefined
+    if (leavesPage && sameOrigin && (messages.length || flash.length)) {
         try {
-            sessionStorage.setItem(
-                storageKey,
-                JSON.stringify({
-                    destination: destination.href,
-                    messages: [...messages, ...flash],
-                    expires: Date.now() + 60000,
-                }),
-            )
+            handoff = JSON.stringify({
+                destination: destination.href,
+                messages: [...messages, ...flash],
+                expires: Date.now() + 60000,
+            })
+            sessionStorage.setItem(storageKey, handoff)
         } catch {
             // Storage may be disabled. Never block navigation after a write.
         }
     }
     window.location.assign(url)
+    if (!leavesPage) return flash.forEach(sendNotification)
+    if (!signal || signal.aborted) return
+
+    // Keep the submitted draft locked until it can reset offscreen. A cancelled
+    // navigation or a 204 never fires `pagehide`, so settle the save locally.
+    return new Promise<void>((resolve) => {
+        const finish = () => {
+            clearTimeout(timeout)
+            window.removeEventListener('pagehide', finish)
+            signal.removeEventListener('abort', finish)
+            resolve()
+        }
+        const timeout = setTimeout(() => {
+            finish()
+            try {
+                if (handoff && sessionStorage.getItem(storageKey) === handoff)
+                    sessionStorage.removeItem(storageKey)
+            } catch {
+                // Storage may be disabled.
+            }
+            flash.forEach(sendNotification)
+        }, 15000)
+        signal.addEventListener('abort', finish)
+        window.addEventListener('pagehide', finish)
+    })
 }
 
 export function restoreNotifications(scope?: string) {

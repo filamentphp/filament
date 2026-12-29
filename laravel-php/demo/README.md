@@ -31,11 +31,21 @@ If you change the administrator’s email address or password, use the new crede
 
 Sign out and open `/account/register` to try [registration](../docs/02-panels/05-authentication.md). Open the verification link from `storage/logs/laravel.log` in the same browser. To try password reset, sign out and request a link at `/account/login`.
 
+## Trying panel navigation
+
+On `/admin`, press Tab to reach **Collapse sidebar**, then Enter. Tab to **Settings** and press the down arrow to open the group menu. On `/app`, the same sidebar button hides the entire sidebar. `/workspace/north` uses top navigation instead.
+
+On a narrow screen, open the menu with Enter. Tab and Shift+Tab cycle through the drawer. Escape returns focus to the menu button, and following a link closes the drawer.
+
 ## Trying resource lists
 
 Open `/app/project-templates` and click **Name** to sort the shared templates. Any signed-in user can see this list. Only administrators can open `/app/organizations`, which lists the workspaces they own.
 
-Select **north** or **south** to open that workspace’s project list. Click **Open project editor**, save a project and brief, then choose **Project list** in the sidebar. Switch workspaces to see the other organization’s list.
+Select **north** or **south** to open that workspace’s project list. Click **New project** and try **Create** with an empty name to see the validation error. Enter a name and brief, then click **Create & create another**. The name clears and the brief stays in the form. Enter another name and click **Create** to open the new project in the editor.
+
+Choose **Project list** in the navigation. Switch workspaces to see the other organization’s list.
+
+Register a non-administrator at `/account/register` and create a workspace at `/workspace`. The list hides **New project**. Replace `/list` with `/create` in the URL to see the access denial.
 
 ## Trying real-time updates
 

@@ -6,6 +6,7 @@ use Closure;
 use Filament\Actions\Action;
 use Filament\Actions\Concerns\InteractsWithActions;
 use Filament\Actions\Contracts\HasActions;
+use Filament\Actions\Testing\TestAction;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
@@ -20,6 +21,7 @@ use Filament\Tests\Fixtures\Livewire\Livewire;
 use Filament\Tests\Fixtures\Models\Company;
 use Filament\Tests\Fixtures\Models\Post;
 use Filament\Tests\Fixtures\Models\Team;
+use Filament\Tests\Fixtures\Models\Ticket;
 use Filament\Tests\Fixtures\Models\User;
 use Filament\Tests\Fixtures\Models\UserWithEnumTeam;
 use Filament\Tests\Fixtures\Models\UserWithNativeQueryBuilder;
@@ -1429,6 +1431,117 @@ describe('validation', function (): void {
     });
 });
 
+describe('`optionsQuery()` options and search', function (): void {
+    it('searches and resolves selected labels within the query, including its `orWhere()` constraints', function (): void {
+        $product = Team::factory()->create(['name' => 'Product', 'slug' => 'design']);
+        $support = Team::factory()->create(['name' => 'Support']);
+        $excluded = Team::factory()->create(['name' => 'Product Design']);
+
+        $select = Select::make('team_id')
+            ->optionsQuery(
+                Team::query()->whereKey($product->getKey())->orWhere('name', 'Support'),
+                titleAttribute: 'name',
+            )
+            ->searchable(['name', 'slug'])
+            ->container(Schema::make(Livewire::make())->statePath('data'));
+
+        expect($select->getOptions())->toBe([])
+            ->and($select->hasDynamicOptions())->toBeFalse()
+            ->and($select->getSearchResults('DESIGN'))->toBe([$product->getKey() => 'Product'])
+            ->and($select->getSearchResults('Support'))->toBe([$support->getKey() => 'Support']);
+
+        $select->state($support->getKey());
+        expect($select->getOptionLabel(withDefault: false))->toBe('Support')
+            ->and(validator(['team_id' => $select->getState()], ['team_id' => $select->getValidationRules()])->passes())->toBeTrue();
+
+        foreach ([$excluded->getKey(), "0{$support->getKey()}"] as $invalidState) {
+            $select->state($invalidState);
+
+            expect($select->getOptionLabel(withDefault: false))->toBeNull()
+                ->and(validator(['team_id' => $select->getState()], ['team_id' => $select->getValidationRules()])->fails())->toBeTrue();
+        }
+
+        $select->multiple()->state([$product->getKey(), $excluded->getKey()]);
+        expect($select->getOptionLabels(withDefaults: false))->toBe([$product->getKey() => 'Product'])
+            ->and(validator(['team_id' => $select->getState()], ['team_id.*' => [$select->getInValidationRule()]])->fails())->toBeTrue();
+    });
+
+    it('loads every option unless `searchable()`, and limits preloaded and searched options with `optionsLimit()`', function (): void {
+        $bravo = Team::factory()->create(['name' => 'Bravo']);
+        $alpha = Team::factory()->create(['name' => 'Alpha']);
+
+        $select = Select::make('team_id')
+            ->optionsQuery(Team::query(), titleAttribute: static fn (): string => 'name')
+            ->optionsLimit(1)
+            ->container(Schema::make(Livewire::make())->statePath('data'));
+
+        expect($select->getOptions())->toBe([$alpha->getKey() => 'Alpha', $bravo->getKey() => 'Bravo']);
+
+        $select->searchable()->preload();
+
+        expect($select->getOptions())->toBe([$alpha->getKey() => 'Alpha'])
+            ->and($select->getSearchResults('a'))->toBe([$alpha->getKey() => 'Alpha']);
+    });
+
+    it('can use `getOptionLabelFromRecordUsing()` for every label', function (): void {
+        $design = Team::factory()->create(['name' => 'Design', 'slug' => 'product']);
+        $support = Team::factory()->create(['name' => 'Support', 'slug' => 'help']);
+
+        $select = Select::make('team_ids')
+            ->multiple()
+            ->preload()
+            ->optionsQuery(static fn (): Builder => Team::query(), titleAttribute: 'name')
+            ->getOptionLabelFromRecordUsing(static fn (Team $record): string => "{$record->name} ({$record->slug})")
+            ->container(Schema::make(Livewire::make())->statePath('data'));
+
+        expect($select->getOptions())->toBe([$design->getKey() => 'Design (product)', $support->getKey() => 'Support (help)'])
+            ->and($select->getSearchResults('Sup'))->toBe([$support->getKey() => 'Support (help)']);
+
+        $select->state([$support->getKey()]);
+        expect($select->getOptionLabels(withDefaults: false))->toBe([$support->getKey() => 'Support (help)']);
+    });
+
+    it('can use a JSON path as the `titleAttribute`', function (): void {
+        $post = Post::factory()->create(['json' => ['title' => 'Launch notes']]);
+        Post::factory()->create(['json' => ['title' => 'Roadmap']]);
+
+        $select = Select::make('post_id')
+            ->optionsQuery(Post::query(), titleAttribute: 'json->title')
+            ->searchable()
+            ->container(Schema::make(Livewire::make())->statePath('data'));
+
+        expect($select->getSearchResults('Launch'))->toBe([$post->getKey() => 'Launch notes']);
+
+        $select->state($post->getKey());
+        expect($select->getOptionLabel(withDefault: false))->toBe('Launch notes');
+    });
+
+    it('evaluates the `optionsQuery()` function for each `Repeater` item', function (): void {
+        $alpha = Team::factory()->create(['name' => 'Alpha', 'description' => 'Shared']);
+        $bravo = Team::factory()->create(['name' => 'Bravo', 'description' => 'Shared']);
+
+        $repeater = Repeater::make('items')->schema([
+            TextInput::make('name'),
+            Select::make('team_id')
+                ->optionsQuery(static fn (Get $get): Builder => Team::query()->where('name', $get('name')), titleAttribute: 'name')
+                ->searchable(['description']),
+        ]);
+
+        Schema::make(Livewire::make())
+            ->statePath('data')
+            ->components([$repeater])
+            ->fill(['items' => [['name' => 'Alpha'], ['name' => 'Bravo']]]);
+
+        $selects = array_map(
+            static fn (Schema $item): Select => $item->getComponents()[1],
+            array_values($repeater->getItems()),
+        );
+
+        expect($selects[0]->getSearchResults('Shared'))->toBe([$alpha->getKey() => 'Alpha'])
+            ->and($selects[1]->getSearchResults('Shared'))->toBe([$bravo->getKey() => 'Bravo']);
+    });
+});
+
 describe('relationship options and search', function (): void {
     it('caches relationship options on the component to avoid duplicate queries for repeated `getOptions()` calls', function (): void {
         Team::factory()->count(3)->create();
@@ -1945,6 +2058,46 @@ describe('relationship state', function (): void {
 
         expect($user->team_id)->toBe($teamA->id)
             ->and($user->fresh()->team_id)->toBe($teamA->id);
+    });
+
+    it('selects a created option by the owner key of a `BelongsTo` relationship', function (): void {
+        $post = Post::factory()->create(['rating' => 0]);
+
+        livewire(SelectWithCreateOptionFormAndCustomOwnerKey::class, ['record' => $post])
+            ->callAction(TestAction::make('createOption')->schemaComponent('rating'), data: [
+                'name' => 'Created author',
+                'email' => 'created@example.com',
+                'password' => 'password',
+                'status' => 'active',
+                'score' => 200,
+            ])
+            ->assertHasNoFormErrors()
+            ->assertSchemaStateSet(['rating' => '200'])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        expect($post->fresh())
+            ->rating->toBe(200)
+            ->activeAuthorByScore->email->toBe('created@example.com');
+    });
+
+    it('selects a created option by the related key of a `BelongsToMany` relationship', function (): void {
+        $ticket = Ticket::factory()->create();
+
+        livewire(SelectWithCreateOptionFormAndCustomRelatedKey::class, ['record' => $ticket])
+            ->callAction(TestAction::make('createOption')->schemaComponent('usersByScore'), data: [
+                'name' => 'Created user',
+                'email' => 'created@example.com',
+                'password' => 'password',
+                'score' => 200,
+            ])
+            ->assertHasNoFormErrors()
+            ->assertSchemaStateSet(['usersByScore' => ['200']])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        expect($ticket->fresh()->usersByScore->pluck('email')->all())
+            ->toBe(['created@example.com']);
     });
 
     it('keeps records excluded by a query returned from `modifyQueryUsing` related when saving', function (): void {
@@ -2877,6 +3030,27 @@ describe('browser interactions', function (): void {
         'flat options' => false,
         'grouped options' => true,
     ]);
+
+    it('can search and select options configured with `optionsQuery()` in the browser', function (): void {
+        $this->actingAs(User::factory()->create());
+        Team::factory()->create(['name' => 'Cedar Team', 'slug' => 'public-cedar']);
+        Team::factory()->create(['name' => 'Private Team', 'slug' => 'private-cedar']);
+
+        $page = visit('/select-browser-test?hasOptionsQuerySelect=1');
+
+        $page
+            ->click('[data-testid="query-select"] .fi-select-input-btn')
+            ->assertDontSee('Cedar Team')
+            ->type('[data-testid="query-select"] .fi-select-input-search-ctn input', 'cedar')
+            ->assertSee('Cedar Team')
+            ->assertDontSee('Private Team')
+            ->click('Cedar Team')
+            ->assertSee('Cedar Team')
+            ->assertNoSmoke()
+            ->assertNoAccessibilityIssues();
+
+        $page->inDarkMode()->assertNoAccessibilityIssues();
+    });
 
     it('can select, search, and clear options in select dropdowns in the browser', function (): void {
         $this->actingAs(User::factory()->create());
@@ -5032,6 +5206,93 @@ class SelectWithHasManyRelationshipAndModifyQuery extends Component implements H
             ])
             ->model($this->record)
             ->statePath('data');
+    }
+
+    public function render(): View
+    {
+        return view('livewire.form');
+    }
+}
+
+class SelectWithCreateOptionFormAndCustomOwnerKey extends Component implements HasActions, HasSchemas
+{
+    use InteractsWithActions;
+    use InteractsWithSchemas;
+
+    public $data = [];
+
+    public Post $record;
+
+    public function mount(): void
+    {
+        $this->form->fill([]);
+    }
+
+    public function form(Schema $form): Schema
+    {
+        return $form
+            ->schema([
+                Select::make('rating')
+                    ->relationship('activeAuthorByScore', 'name')
+                    ->createOptionForm([
+                        TextInput::make('name'),
+                        TextInput::make('email'),
+                        TextInput::make('password'),
+                        TextInput::make('status'),
+                        TextInput::make('score'),
+                    ]),
+            ])
+            ->model($this->record)
+            ->statePath('data');
+    }
+
+    public function save(): void
+    {
+        $this->record->update($this->form->getState());
+    }
+
+    public function render(): View
+    {
+        return view('livewire.form');
+    }
+}
+
+class SelectWithCreateOptionFormAndCustomRelatedKey extends Component implements HasActions, HasSchemas
+{
+    use InteractsWithActions;
+    use InteractsWithSchemas;
+
+    public $data = [];
+
+    public Ticket $record;
+
+    public function mount(): void
+    {
+        $this->form->fill([]);
+    }
+
+    public function form(Schema $form): Schema
+    {
+        return $form
+            ->schema([
+                Select::make('usersByScore')
+                    ->relationship('usersByScore', 'name')
+                    ->multiple()
+                    ->createOptionForm([
+                        TextInput::make('name'),
+                        TextInput::make('email'),
+                        TextInput::make('password'),
+                        TextInput::make('score'),
+                    ]),
+            ])
+            ->model($this->record)
+            ->statePath('data');
+    }
+
+    public function save(): void
+    {
+        $this->form->getState();
+        $this->form->saveRelationships();
     }
 
     public function render(): View

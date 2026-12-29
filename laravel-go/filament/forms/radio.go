@@ -6,6 +6,7 @@ import (
 
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/internal/fields"
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
 )
 
@@ -21,8 +22,8 @@ type Radio struct {
 	optionsError   error
 	descriptions   filament.Prop[map[string]any]
 	boolean        bool
-	trueLabel      string
-	falseLabel     string
+	trueLabel      *string
+	falseLabel     *string
 	inline         filament.Prop[bool]
 	cards          filament.Prop[bool]
 	columns        filament.Columns
@@ -111,14 +112,14 @@ func (r *Radio) Descriptions[V radioDescriptions](descriptions V) *Radio {
 
 // Description returns a string, a [filament.HTMLString] or nil when absent.
 func (r *Radio) Description(ctx *filament.Context, value string) (any, error) {
-	descriptions, err := r.descriptions.Resolve(ctx)
+	descriptions, err := r.optionDescriptions(ctx)
 
 	return descriptions[value], err
 }
 
 // HasDescription reports whether the option has a description, even an empty one.
 func (r *Radio) HasDescription(ctx *filament.Context, value string) (bool, error) {
-	descriptions, err := r.descriptions.Resolve(ctx)
+	descriptions, err := r.optionDescriptions(ctx)
 	_, ok := descriptions[value]
 
 	return ok, err
@@ -126,7 +127,7 @@ func (r *Radio) HasDescription(ctx *filament.Context, value string) (bool, error
 
 // Boolean replaces the options with Yes and No and submits a bool or nil.
 func (r *Radio) Boolean() *Radio {
-	r.boolean, r.trueLabel, r.falseLabel = true, "Yes", "No"
+	r.boolean, r.trueLabel, r.falseLabel = true, nil, nil
 	r.options = filament.Prop[[]SelectOption]{}
 	r.optionsError = nil
 
@@ -135,14 +136,14 @@ func (r *Radio) Boolean() *Radio {
 
 // BooleanTrueLabel replaces the Yes label set by [Radio.Boolean].
 func (r *Radio) BooleanTrueLabel(label string) *Radio {
-	r.trueLabel = label
+	r.trueLabel = new(label)
 
 	return r
 }
 
 // BooleanFalseLabel replaces the No label set by [Radio.Boolean].
 func (r *Radio) BooleanFalseLabel(label string) *Radio {
-	r.falseLabel = label
+	r.falseLabel = new(label)
 
 	return r
 }
@@ -349,7 +350,7 @@ func (r *Radio) ValidateState(ctx *filament.Context, value any, field filament.R
 		}
 	}
 
-	return field.ValidationMessage("in", "The selected :attribute is invalid."), nil
+	return field.ValidationMessage("in", localization.Get(ctx, "The selected :attribute is invalid.")), nil
 }
 
 // Props sends a flat list and preserves option expressions only when the
@@ -396,6 +397,26 @@ func (r *Radio) jsonSchema(bool) map[string]any {
 	return schema
 }
 
+func (r *Radio) optionDescriptions(ctx *filament.Context) (map[string]any, error) {
+	descriptions, err := r.descriptions.Resolve(ctx)
+	if err != nil || len(descriptions) > 0 {
+		return descriptions, err
+	}
+	options, err := r.options.Resolve(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	descriptions = make(map[string]any)
+	for _, option := range options {
+		if description := option.Resolve(ctx).Description; description != "" {
+			descriptions[option.Value] = description
+		}
+	}
+
+	return descriptions, nil
+}
+
 func (r *Radio) loadedOptions(ctx *filament.Context) ([]SelectOption, error) {
 	if r.optionsError != nil {
 		return nil, r.optionsError
@@ -405,7 +426,14 @@ func (r *Radio) loadedOptions(ctx *filament.Context) ([]SelectOption, error) {
 		return nil, err
 	}
 	if r.boolean {
-		options = []SelectOption{NewSelectOption("1", r.trueLabel), NewSelectOption("0", r.falseLabel)}
+		trueLabel, falseLabel := localization.Get(ctx, "filament-forms::components.radio.boolean.true"), localization.Get(ctx, "filament-forms::components.radio.boolean.false")
+		if r.trueLabel != nil {
+			trueLabel = *r.trueLabel
+		}
+		if r.falseLabel != nil {
+			falseLabel = *r.falseLabel
+		}
+		options = []SelectOption{NewSelectOption("1", trueLabel), NewSelectOption("0", falseLabel)}
 	}
 	if err := validateRadioOptions(options); err != nil {
 		return nil, err

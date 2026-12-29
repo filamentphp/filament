@@ -16,6 +16,8 @@ class ExportBulkAction extends BulkAction
     {
         $this->baseSetUp();
 
-        $this->fetchSelectedRecords(false);
+        // Only the keys of the selected records are exported, so the models are
+        // not needed unless each of them has to be authorized individually.
+        $this->fetchSelectedRecords(static fn (ExportBulkAction $action): bool => $action->shouldAuthorizeIndividualRecords());
     }
 }

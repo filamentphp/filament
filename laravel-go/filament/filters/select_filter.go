@@ -11,6 +11,7 @@ import (
 	"github.com/filamentphp/filament-laravel-go/forms"
 	"github.com/filamentphp/filament-laravel-go/internal/fields"
 	"github.com/filamentphp/filament-laravel-go/internal/keys"
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 )
 
 // SelectFilter limits equality comparisons to enabled option keys.
@@ -35,14 +36,22 @@ func NewSelectFilter(name string) *SelectFilter {
 
 // NewSelectFilterFromAttribute filters the case's attribute, keeps the case,
 // and permits the options set by [filament.Attribute.Options] when they're a
-// fixed list. Options callbacks and expressions need a form, so they aren't
-// copied.
+// fixed list. Otherwise a model field can supply its own Options method.
+// Options callbacks and expressions need a form, so they aren't copied.
 func NewSelectFilterFromAttribute(attributeCase filament.HasAttribute) *SelectFilter {
 	attribute := attributeCase.Attribute()
 	filter := NewSelectFilter(attribute.Name())
 	filter.attributeCase = attributeCase
 	if options, ok := fields.AttributeOptions(attribute).([]forms.SelectOption); ok {
 		filter.Options(options)
+	} else {
+		filter.Options(func(ctx context.Context) ([]forms.SelectOption, error) {
+			if infer, ok := ctx.Value(fields.FilterOptions{}).(func(*filament.Attribute) []forms.SelectOption); ok {
+				return infer(attribute), nil
+			}
+
+			return nil, nil
+		})
 	}
 
 	return filter
@@ -119,7 +128,7 @@ func (f *SelectFilter) ForTable(ctx context.Context) (context.Context, filament.
 		ctx = context.WithValue(ctx, selectOptionsKey{f}, resolved)
 	}
 
-	return ctx, forms.NewSelect(f.name).Placeholder("All").Options(resolved.choices), nil
+	return ctx, forms.NewSelect(f.name).Placeholder(localization.Get(ctx, "filament-tables::table.filters.select.placeholder")).Options(resolved.choices), nil
 }
 
 // Clone returns a copy for a list to customize.

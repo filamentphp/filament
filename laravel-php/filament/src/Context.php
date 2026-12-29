@@ -5,6 +5,8 @@ namespace Filament;
 use ArrayObject;
 use Closure;
 use Filament\Actions\ActionTrigger;
+use Filament\Actions\Exports\ExportColumn;
+use Filament\Actions\Exports\Exporter;
 use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Item;
 use Filament\Forms\FormState;
@@ -14,6 +16,7 @@ use Filament\Forms\PendingUploadMoves;
 use Filament\Forms\Set;
 use Filament\Persistence\EditSnapshot;
 use Filament\Persistence\ModelPersistence;
+use Filament\Resources\Pages\ListTab;
 use Filament\Resources\Record;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\EmptyState;
@@ -23,6 +26,7 @@ use Filament\Schemas\Slot;
 use Filament\Schemas\Tree;
 use Filament\Subject\SubjectScope;
 use Filament\Tables\Columns\Column;
+use Filament\Tables\Table;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Contracts\Container\BindingResolutionException;
 use Illuminate\Contracts\Container\ContextualAttribute;
@@ -142,8 +146,17 @@ class Context
     /** @var Closure(string, bool): array<array-key, mixed> | null */
     protected ?Closure $itemStateResolver = null;
 
+    /**
+     * @internal
+     *
+     * @var Closure(string): void | null
+     */
+    public ?Closure $schemaValidator = null;
+
     /** @var list<array<array-key, mixed>> */
     protected array $ancestorDrafts = [];
+
+    protected string $surfaceOwnerContainer = '';
 
     /** @var list<string> */
     protected array $surfacePath = [];
@@ -236,6 +249,14 @@ class Context
         return $this->ancestorDrafts;
     }
 
+    /** @internal */
+    public function withSurfaceOwnerState(): static
+    {
+        return $this->ancestorDrafts === []
+            ? $this
+            : $this->at(new FormState($this->ancestorDrafts[array_key_last($this->ancestorDrafts)]), $this->surfaceOwnerContainer);
+    }
+
     /**
      * @param  array<string, mixed>  $arguments
      *
@@ -251,6 +272,7 @@ class Context
 
     /**
      * @return array<string, mixed>
+     *
      * @internal
      */
     public function getArguments(): array
@@ -263,6 +285,7 @@ class Context
     {
         $context = app(static::class, ['request' => $this->request])->withArguments($this->arguments);
         $context->ancestorDrafts = [...$this->ancestorDrafts, $this->state->all()];
+        $context->surfaceOwnerContainer = $this->container;
 
         if ($name !== null) {
             $context->surfacePath = [...$this->getComponentDefinitionPath(), $name];
@@ -314,6 +337,48 @@ class Context
         return $this->container;
     }
 
+    /** @internal */
+    public function getTable(): Table
+    {
+        $table = $this->wireRequest->table ?? null;
+        $child = null;
+
+        foreach (array_reverse($this->resolvedComponent->ancestors ?? []) as $ancestor) {
+            if ($ancestor->component instanceof Table) {
+                abort_unless($child instanceof Slot && $child->getKey() === 'toolbarActions' && $table instanceof stdClass && $ancestor->key === ($table->component ?? null), 404);
+
+                return $ancestor->component;
+            }
+
+            $child = $ancestor->component;
+        }
+
+        throw new LogicException('A bulk action needs a table.');
+    }
+
+    public function validateSchema(string $key): void
+    {
+        if ($this->schemaValidator === null) {
+            throw new LogicException('Validating a schema requires a writing method inside a form.');
+        }
+
+        ($this->schemaValidator)($key);
+    }
+
+    /**
+     * @internal
+     *
+     * @return list<ResolvedComponent>
+     */
+    public function getChildComponents(): array
+    {
+        if ($this->entryFields === null || $this->resolvedComponent === null) {
+            throw new LogicException('Reading children requires a resolved component.');
+        }
+
+        return $this->entryFields->childrenOf($this->resolvedComponent);
+    }
+
     /**
      * @internal
      *
@@ -326,6 +391,12 @@ class Context
         }
 
         return $this->entryFields->render($this, $this->state, $this->resolvedComponent);
+    }
+
+    /** @internal */
+    public function getResolvedComponent(): ?ResolvedComponent
+    {
+        return $this->resolvedComponent;
     }
 
     /** @internal */
@@ -798,13 +869,17 @@ class Context
         $objects = [$this, $this->request, $this->state];
 
         foreach ($parameters as $object) {
-            if (($object instanceof Record) || ($object instanceof Column) || ($object instanceof EmptyState) || ($object instanceof Schema)) {
+            if (($object instanceof Record) || ($object instanceof Column) || ($object instanceof ExportColumn) || ($object instanceof Exporter) || ($object instanceof EmptyState) || ($object instanceof ListTab) || ($object instanceof Schema) || ($object instanceof ActionTrigger)) {
                 $objects[] = $object;
             }
         }
 
         if (is_object($subject = $this->getSubject())) {
             $objects[] = $subject;
+
+            if ($subject instanceof Model || $subject instanceof Record) {
+                $named['record'] = $subject;
+            }
         }
 
         if ($component !== null) {

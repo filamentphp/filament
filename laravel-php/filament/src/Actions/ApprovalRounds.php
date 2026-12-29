@@ -5,8 +5,10 @@ namespace Filament\Actions;
 use Filament\Actions\Concerns\EncodesActionData;
 use Filament\Collaboration\Audience;
 use Filament\Context;
+use Filament\Localization;
 use Filament\Models\Contracts\HasName;
 use Filament\Panel;
+use Filament\Resources\Resource;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Eloquent\Model;
@@ -22,7 +24,7 @@ use stdClass;
  * @internal
  *
  * @phpstan-type Round object{id: string, origin: ?string, target: ?string, requester: string, snapshot: string, decision: ?string, explanation: ?string, reviewer: ?string, decided_at: ?string, requested_at: string, outcome: ?string, superseded_at: ?string}
- * @phpstan-type Snapshot array{target: ?string, targets: list<array{string, ?string}> | null, input: array<array-key, mixed>, readIdentifier: ?string, original?: array<string, mixed>, reviewed?: array<string, mixed>}
+ * @phpstan-type Snapshot array{target: ?string, targets: list<array{string, ?string}> | null, generations?: array<int|string, string>, input: array<array-key, mixed>, readIdentifier: ?string, original?: array<string, mixed>, reviewed?: array<string, mixed>, recoveryOf?: string, fingerprint?: string}
  */
 class ApprovalRounds
 {
@@ -30,10 +32,9 @@ class ApprovalRounds
 
     /** @param list<string> $sharedPanels */
     public function __construct(
-        private string $name,
-        private ?string $resource = null,
-        private ?string $model = null,
-        private array $sharedPanels = [],
+        private readonly string $name,
+        private readonly ?Resource $resource = null,
+        private readonly array $sharedPanels = [],
     ) {}
 
     private function scope(): string
@@ -49,8 +50,8 @@ class ApprovalRounds
         $scope = [
             $shared ? [$this->sharedPanels, Auth::getDefaultDriver()] : $panel,
             $tenant instanceof Model ? self::target($tenant) : null,
-            $this->model,
-            $this->resource,
+            $this->resource?->getModel(),
+            $this->resource?->getSlug(),
             $this->name,
         ];
 
@@ -128,8 +129,12 @@ class ApprovalRounds
         return self::identity($participant)[2];
     }
 
-    /** @return array{string, string, string} */
-    private static function identity(string $participant): array
+    /**
+     * @internal
+     *
+     * @return array{string, string, string}
+     */
+    public static function identity(string $participant): array
     {
         $identity = json_decode($participant, true, flags: JSON_THROW_ON_ERROR);
 
@@ -178,15 +183,32 @@ class ApprovalRounds
         return json_decode($row->snapshot, true, flags: JSON_THROW_ON_ERROR);
     }
 
-    /** @param list<array{string, ?string}> | null $selection */
-    public static function target(Model $record, ?array $selection = null): string
+    public static function generation(int | string | null $generation): ?string
+    {
+        return $generation === null ? null : hash('sha256', serialize($generation));
+    }
+
+    /** @param Snapshot | null $snapshot */
+    public static function target(Model $record, ?Resource $resource = null, ?array $snapshot = null): string
     {
         // A selection comes from one resource query, so all its keys share the same database and table.
+        $selection = $snapshot['targets'] ?? null;
         $identity = $selection === null
             ? Audience::recordIdentity($record) ?? throw new LogicException('Approvals require a persisted record.')
             : [...Audience::modelIdentity($record), array_column($selection, 0)];
+        $generation = $selection === null ? self::generation($resource?->getGeneration($record)) : ($snapshot['generations'] ?? null);
+
+        if ($generation !== null) {
+            $identity[] = $generation;
+        }
 
         return hash('sha256', json_encode($identity, JSON_THROW_ON_ERROR));
+    }
+
+    /** @param Round&stdClass $row */
+    public function matchesTarget(stdClass $row, Model $record): bool
+    {
+        return $row->target === self::target($record, $this->resource);
     }
 
     /** The requester's newest request for the record that hasn't been replaced or used. */
@@ -214,7 +236,7 @@ class ApprovalRounds
                 $changed = $this->rounds()->where('id', $previous)->where('requester', $requester)->where('target', $target)
                     ->where('origin', request()->route('filamentPanel'))
                     ->whereNull('superseded_at')->whereNull('outcome')->update(['superseded_at' => $requestedAt]);
-                abort_unless($changed === 1, 409, 'This request can no longer be revised.');
+                abort_unless($changed === 1, 409, Localization::get('filament-actions::approval.errors.cannot_revise'));
             }
 
             $this->rounds()->insert([
@@ -247,7 +269,7 @@ class ApprovalRounds
             ...($reviewed === null ? [] : ['snapshot' => $this->encode($reviewed), 'outcome' => 'unknown']),
         ]);
 
-        abort_unless($changed === 1, 409, 'This request is no longer awaiting review.');
+        abort_unless($changed === 1, 409, Localization::get('filament-actions::approval.errors.not_awaiting_review'));
     }
 
     /** @param Snapshot | null $snapshot */
@@ -255,16 +277,16 @@ class ApprovalRounds
     {
         $row = $this->get($id, $lock);
         abort_unless($this->isOrigin($row) && $row->requester === $this->participant(), 403);
-        throw_if($row->superseded_at !== null, ApprovalConflict::class, 'A newer request replaced this approval.');
+        throw_if($row->superseded_at !== null, ApprovalConflict::class, Localization::get('filament-actions::approval.errors.superseded'));
         throw_unless($row->decision === 'approved', ApprovalConflict::class, match ($row->decision) {
-            'rejected' => 'The reviewer rejected this request.',
-            'changesRequested' => 'The reviewer requested changes.',
-            default => 'This request is awaiting approval.',
+            'rejected' => Localization::get('filament-actions::approval.errors.rejected'),
+            'changesRequested' => Localization::get('filament-actions::approval.errors.changes_requested'),
+            default => Localization::get('filament-actions::approval.errors.pending'),
         });
-        throw_if($snapshot !== null && $row->snapshot !== $this->encode($snapshot), ApprovalConflict::class, 'The request has changed. Request approval again.');
+        throw_if($snapshot !== null && $row->snapshot !== $this->encode($snapshot), ApprovalConflict::class, Localization::get('filament-actions::approval.errors.changed'));
 
         if ($record !== null) {
-            abort_unless($row->target === self::target($record, $snapshot['targets'] ?? null), 404);
+            abort_unless($row->target === self::target($record, $this->resource, $snapshot), 404);
         }
     }
 
@@ -273,7 +295,7 @@ class ApprovalRounds
         $changed = $this->rounds()->where('id', $id)->where('requester', $this->participant())
             ->where('origin', request()->route('filamentPanel'))
             ->whereNull('superseded_at')->where('decision', 'approved')->whereNull('outcome')->update(['outcome' => 'unknown']);
-        throw_unless($changed === 1, ApprovalConflict::class, 'This approval is no longer available.');
+        throw_unless($changed === 1, ApprovalConflict::class, Localization::get('filament-actions::approval.errors.unavailable'));
     }
 
     public function finish(string $id, ?string $outcome): void

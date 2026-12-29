@@ -6,9 +6,11 @@ import (
 	"errors"
 	"maps"
 	"net/http"
+	"reflect"
 	"slices"
 
 	"github.com/filamentphp/filament-laravel-go/internal/keys"
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"go.laravel.com/web"
 )
 
@@ -20,7 +22,7 @@ func (h *recordHandler[T, Input, Result]) RequestApproval(ctx context.Context, r
 // ReviseApproval replaces an unused request for the same record.
 func (h *recordHandler[T, Input, Result]) ReviseApproval(ctx context.Context, resource *Resource[T], key any, input Input, previous *ApprovalRequest) (*ApprovalRequest, error) {
 	if previous == nil {
-		return nil, errApprovalUnavailable()
+		return nil, errApprovalUnavailable(ctx)
 	}
 
 	return requestRecordApproval(ctx, resource, h.template, key, input, nil, &previous.ID)
@@ -34,7 +36,7 @@ func (h *recordHandler[T, Input, Result]) RequestApprovalWithReadIdentifier(ctx 
 // ReviseApprovalWithReadIdentifier binds the replacement request to a read of the same record.
 func (h *recordHandler[T, Input, Result]) ReviseApprovalWithReadIdentifier(ctx context.Context, resource *Resource[T], key any, input Input, identifier string, previous *ApprovalRequest) (*ApprovalRequest, error) {
 	if previous == nil {
-		return nil, errApprovalUnavailable()
+		return nil, errApprovalUnavailable(ctx)
 	}
 
 	return requestRecordApproval(ctx, resource, h.template, key, input, &identifier, &previous.ID)
@@ -48,7 +50,7 @@ func (h *recordHandler[T, Input, Result]) RequestBulkApproval(ctx context.Contex
 // ReviseBulkApproval replaces an unused request for the same selection.
 func (h *recordHandler[T, Input, Result]) ReviseBulkApproval(ctx context.Context, resource *Resource[T], selection *RecordSelection[T], input Input, previous *ApprovalRequest) (*ApprovalRequest, error) {
 	if previous == nil {
-		return nil, errApprovalUnavailable()
+		return nil, errApprovalUnavailable(ctx)
 	}
 
 	return h.requestBulkApproval(ctx, resource, selection, input, &previous.ID)
@@ -72,7 +74,7 @@ func (h *recordHandler[T, Input, Result]) AttemptWithApproval(ctx context.Contex
 		return ActionReceipt{}, err
 	}
 	if approval == nil || approval.ID == "" {
-		return ActionReceipt{}, errApprovalRequired()
+		return ActionReceipt{}, errApprovalRequired(ctx)
 	}
 	stored, err := bound.rounds.snapshot(ctx, approval.ID)
 	if err != nil {
@@ -142,7 +144,7 @@ func (h *recordHandler[T, Input, Result]) approval(ctx context.Context, resource
 	}
 	approval := bindApproval(h.template, resource)
 	if approval == nil {
-		return nil, errApprovalNotRequired()
+		return nil, errApprovalNotRequired(ctx)
 	}
 
 	return approval, nil
@@ -168,9 +170,9 @@ func requestRecordApproval[T any](ctx context.Context, resource *Resource[T], te
 	}
 	approval := bindApproval(template, resource)
 	if approval == nil {
-		return nil, errApprovalNotRequired()
+		return nil, errApprovalNotRequired(ctx)
 	}
-	mapped, err := approvalInput(input)
+	mapped, err := approvalInput(ctx, input)
 	if err != nil {
 		return nil, err
 	}
@@ -205,7 +207,7 @@ func (h *recordHandler[T, Input, Result]) directApproval(ctx context.Context, re
 		return nil, err
 	}
 	if request == nil {
-		return nil, errApprovalRequired()
+		return nil, errApprovalRequired(ctx)
 	}
 	target, err := keys.Model(key)
 	if err != nil {
@@ -223,11 +225,11 @@ func (h *recordHandler[T, Input, Result]) apiApproval(ctx context.Context, resou
 	approval := bindApproval(h.template, resource)
 	switch {
 	case approval == nil && approvalID != "":
-		return nil, errApprovalNotRequired()
+		return nil, errApprovalNotRequired(ctx)
 	case approval == nil:
 		return nil, nil
 	case approvalID == "":
-		return approval.directRun(&key, identifier)
+		return approval.directRun(ctx, &key, identifier)
 	}
 	if err := checkAction(ctx, resource, h.template); err != nil {
 		return nil, err
@@ -254,9 +256,9 @@ type approvalMethods struct {
 }
 
 func (m *approvalMethods) submitLabel(directLabel string) anyProp {
-	const requestLabel = "Request approval"
+	const requestLabel = "filament-actions::approval.actions.request.label"
 	if m.bound.definition.authorizeDirectRun.call == nil {
-		return fixed(requestLabel)
+		return NewProp[string](translated(requestLabel))
 	}
 
 	return NewProp[string](func(ctx *Context) (string, error) {
@@ -275,10 +277,10 @@ func (m *approvalMethods) submitLabel(directLabel string) anyProp {
 		}
 		direct, err := approvalAllows(func() error { return m.bound.checkDirect(ctx, key) })
 		if err != nil || direct {
-			return directLabel, err
+			return localization.Get(ctx, directLabel), err
 		}
 
-		return requestLabel, nil
+		return localization.Get(ctx, requestLabel), nil
 	})
 }
 
@@ -291,6 +293,16 @@ func (h *recordHandler[T, Input, Result]) approvalMethods(resource *Resource[T])
 	methods := &approvalMethods{
 		bound:  approval,
 		target: resource.actionSubjectKey,
+		apply: func(ctx *Context, record any, data map[string]any) (any, error) {
+			method := NewWriteMethod(func(ctx *Context, input Input) (any, error) {
+				typed := record.(*T)
+				key := resource.key.Value(reflect.ValueOf(typed).Elem()).Interface()
+
+				return pageHandlerResult(h.binding(resource).invoke(ctx.Context, key, "", func(ctx context.Context) (Result, error) { return h.invoke(ctx, typed, input) }))
+			})
+
+			return method.call(ctx, data)
+		},
 		request: NewMethod(func(ctx *Context, input Input) (any, error) {
 			key, err := resource.actionSubjectKey(ctx)
 			if err != nil {
@@ -366,7 +378,7 @@ func (b *boundApproval) prepareMounted(ctx *Context, target *string, input any) 
 	if id, supplied := ctx.mount["approvalId"]; supplied {
 		return b.prepareTarget(ctx.Context, id.(string), target, input, mountedReadIdentifier(ctx))
 	}
-	approved, err := b.directRun(target, mountedReadIdentifier(ctx))
+	approved, err := b.directRun(ctx, target, mountedReadIdentifier(ctx))
 	if err != nil {
 		return nil, err
 	}
@@ -402,7 +414,7 @@ func mountedPreviousApproval(ctx *Context, approval *boundApproval, key any) (*s
 	}
 	previous, ok := value.(string)
 	if !ok {
-		return nil, web.Errorf(http.StatusUnprocessableEntity, "Invalid previous approval ID.")
+		return nil, web.Errorf(http.StatusUnprocessableEntity, "%s", localization.Get(ctx, "filament-actions::approval.validation.invalid_previous_id"))
 	}
 
 	return &previous, nil
@@ -415,7 +427,7 @@ func bulkApprovalSnapshot[T, Input any](ctx context.Context, resource *Resource[
 	if _, err := selection.validate(ctx, resource, selection.request); err != nil {
 		return approvalSnapshot{}, err
 	}
-	mapped, err := approvalInput(input)
+	mapped, err := approvalInput(ctx, input)
 	if err != nil {
 		return approvalSnapshot{}, err
 	}
@@ -439,7 +451,7 @@ func (h *inputHandler[Input, Result]) RequestApproval(ctx context.Context, sourc
 // ReviseApproval replaces an unused request for this action.
 func (h *inputHandler[Input, Result]) ReviseApproval(ctx context.Context, source ActionSource, input Input, previous *ApprovalRequest) (*ApprovalRequest, error) {
 	if previous == nil {
-		return nil, errApprovalUnavailable()
+		return nil, errApprovalUnavailable(ctx)
 	}
 
 	return h.requestApproval(ctx, source, input, &previous.ID)
@@ -450,7 +462,7 @@ func (h *inputHandler[Input, Result]) requestApproval(ctx context.Context, sourc
 	if err != nil {
 		return nil, err
 	}
-	mapped, err := approvalInput(input)
+	mapped, err := approvalInput(ctx, input)
 	if err != nil {
 		return nil, err
 	}
@@ -466,7 +478,7 @@ func (h *inputHandler[Input, Result]) RunWithApproval(ctx context.Context, sourc
 		return result, err
 	}
 	if request == nil {
-		return result, errApprovalRequired()
+		return result, errApprovalRequired(ctx)
 	}
 	approved, err := approval.prepareTarget(ctx, request.ID, nil, input, nil)
 	if err != nil {
@@ -498,7 +510,7 @@ func (h *inputHandler[Input, Result]) RunWithApproval(ctx context.Context, sourc
 // AttemptWithApproval claims requestID for an approved run, or returns the stored result.
 func (h *inputHandler[Input, Result]) AttemptWithApproval(ctx context.Context, resource ResourceReader, input Input, requestID string, approval *ApprovalRequest) (ActionReceipt, error) {
 	if approval == nil || approval.ID == "" {
-		return ActionReceipt{}, errApprovalRequired()
+		return ActionReceipt{}, errApprovalRequired(ctx)
 	}
 
 	return h.binding(resource).attempt(ctx, nil, ActionRequest[Input]{ID: requestID, Input: &input}, nil, approval.ID)
@@ -548,7 +560,7 @@ func (h *inputHandler[Input, Result]) approval(ctx context.Context, source Actio
 	}
 	approval := bindKeylessApproval(h.template, source)
 	if approval == nil {
-		return nil, errApprovalNotRequired()
+		return nil, errApprovalNotRequired(ctx)
 	}
 
 	return approval, nil

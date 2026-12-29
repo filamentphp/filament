@@ -23,6 +23,10 @@ Action::new("leaveEditor")
 
 To edit data in a modal, give a [writing action](overview#collecting-input-before-running-an-action) a `schema()`. For multiple forms or persistence, [define the forms on the modal](#editing-an-isolated-draft-in-a-modal) instead.
 
+## Rendering a wizard in a modal
+
+Use [`steps()`](../schemas/wizards#rendering-a-wizard-in-a-modal) instead of `schema()` to split the action form into steps and show the submit action only on the last one.
+
 ## Customizing a modal
 
 Pass a callback to `modal()` to change the current modal without replacing its other settings. The callback runs when you configure the action:
@@ -100,10 +104,10 @@ Action::new("resetTitle")
         .lazy(false)
         .schema([Text::new("Your other unsaved fields will remain unchanged.")])
         .footer_actions([
-            Action::new("keepTitle")
-                .close(),
             Action::new("resetTitle")
                 .submit(),
+            Action::new("keepTitle")
+                .close(),
         ]))
 ```
 
@@ -173,7 +177,9 @@ Target existing, editable fields only. Bindings can't create repeater items, rep
 
 ## Customizing the footer
 
-The default footer shows Cancel and Confirm for a confirmation, Cancel and Submit for a primary form, or Close for read-only content. Use `cancel_action_label()` and `submit_action_label()` to change the labels.
+The default footer shows Confirm and Cancel for a confirmation, Submit and Cancel for a primary form, or Close for read-only content. Use `submit_action_label()` and `cancel_action_label()` to change the labels.
+
+Define the primary action first. Filament reverses the row when you align it to the end, so the primary action stays at the outer edge.
 
 Use `cancel_action()` and `submit_action()` to customize the buttons, or pass `false` to remove one. `extra_footer_actions()` inserts actions between them:
 

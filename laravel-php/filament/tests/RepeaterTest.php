@@ -454,7 +454,7 @@ it('maps handler indexes through nested `simple()` repeaters while keeping field
                 Repeater::make('groups')->simple(Repeater::make('members')->simple(TextInput::make('email')->required()))
                     ->submitUsing(static fn (array $state): array => $state),
             ]),
-        ])->submitUsing(static function (array $data): void {
+        ])->submitUsing(static function (array $data): never {
             expect($data['mail']['groups'])->toBe([['First', 'Second'], ['Third']]);
 
             throw ValidationException::withMessages([
@@ -824,7 +824,7 @@ it('fills descendants only from transformed item sources including collections i
 
 it('rejects singular `relationship()` conditions on collections without evaluating callbacks', function (string $configuration): void {
     $condition = match ($configuration) {
-        'callback' => static fn (): bool => throw new LogicException('A collection evaluated its condition.'),
+        'callback' => static fn (): never => throw new LogicException('A collection evaluated its condition.'),
         'expression' => Expression::state('keep')->isFilled(),
         default => false,
     };

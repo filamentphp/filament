@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
 )
 
@@ -125,6 +126,11 @@ func (f *formSettings) fillMissing(ctx context.Context, key string, values *Form
 			} else {
 				value, fromItems = getPath(filledItems, entry.path)
 			}
+			if convert && f.saveAction != nil && f.saveAction.create != nil {
+				if fixed, exists := f.saveAction.fill[entry.path]; exists {
+					value, fromItems = fixed, true
+				}
+			}
 
 			var edits partialItems
 			var changed bool
@@ -135,7 +141,12 @@ func (f *formSettings) fillMissing(ctx context.Context, key string, values *Form
 			if changed || !ok && !slices.ContainsFunc(filledItemPaths, func(path string) bool {
 				return strings.HasPrefix(entry.path, path+".")
 			}) {
-				if source != nil {
+				if convert && entry.subject != nil && entry.subject.view != nil {
+					value, ok, err = resolved.viewFieldValue(ctx, index, values)
+					if err != nil {
+						return nil, err
+					}
+				} else if source != nil {
 					value, ok, err = source(entry.field, entry.path)
 					if err != nil {
 						return nil, err
@@ -146,7 +157,7 @@ func (f *formSettings) fillMissing(ctx context.Context, key string, values *Form
 				// A dynamic schema can reveal a field after the initial fill.
 				// An existing owner's attribute, even null, precedes the default.
 				if !ok && entry.owner != nil && (convert || entry.itemSchema() == nil || entry.field.relationship != nil) {
-					value, ok, err = resolved.persistenceFieldValue(ctx, index, values)
+					value, ok, err = resolved.persistenceFieldValue(ctx, index, values, f.persistence)
 					if err != nil {
 						return nil, err
 					}
@@ -210,7 +221,7 @@ func (f *formSettings) fillMissing(ctx context.Context, key string, values *Form
 				// Keep transformed child sources before reducing the parent to
 				// its keys, including defaults introduced after initial filling.
 				filledItems.Set(entry.path, cloneValue(value))
-				if f.persistence == nil || field.fillUsing != nil {
+				if (f.persistence == nil || field.fillUsing != nil) && (field.relationship == nil || entry.subject == nil || entry.subject.view == nil) {
 					filledItemPaths = append(filledItemPaths, entry.path)
 				}
 			}
@@ -291,14 +302,14 @@ func (t *tree) itemCheck(ctx context.Context, path, key string, formMax int, bro
 		}
 		if count > maxItemsForProcessing {
 			if browser {
-				return wire.InvalidArguments(path, fmt.Sprintf("The %s field may not have more than %d items.", path, maxItemsForProcessing))
+				return wire.InvalidArguments(path, localization.Get(ctx, "filament-forms::validation.items.max", "attribute", path, "max", maxItemsForProcessing))
 			}
 
 			return fmt.Errorf("filament: the field %q of the form %q holds %d items, more than its MaxItemsForProcessing of %d", path, key, count, maxItemsForProcessing)
 		}
 		if count > formMax-otherItems {
 			if browser {
-				return wire.InvalidArguments("state", fmt.Sprintf("The form may not have more than %d items.", formMax))
+				return wire.InvalidArguments("state", localization.Get(ctx, "filament-forms::validation.form.max_items", "max", formMax))
 			}
 
 			return fmt.Errorf("filament: the fields of the form %q exceed its MaxItemsForProcessing of %d", key, formMax)
@@ -387,7 +398,7 @@ func collect(resolved *tree, from *FormState, except string) *FormState {
 func (f *formSettings) initialState(ctx context.Context, key string) (*FormState, error) {
 	var source fieldSource
 	var loaded map[relatedKey]any
-	if f.persistence != nil && f.createAction == nil {
+	if f.persistence != nil && (f.saveAction == nil || f.saveAction.create == nil) {
 		if err := f.persistence.read(newContext(ctx, nil)); err != nil {
 			return nil, err
 		}
@@ -398,7 +409,8 @@ func (f *formSettings) initialState(ctx context.Context, key string) (*FormState
 			bound.Context = context.WithValue(bound.Context, editFillKey{}, loaded)
 		}
 		ctx = bound
-	} else {
+	}
+	if f.persistence == nil || f.saveAction != nil {
 		filled, err := f.filledValues(ctx, key)
 		if err != nil {
 			return nil, err
@@ -619,7 +631,7 @@ func writtenCollection(value any) (any, error) {
 	return normalize(value)
 }
 
-func (f *formSettings) submittedSource(input map[string]any, browser bool) fieldSource {
+func (f *formSettings) submittedSource(ctx context.Context, input map[string]any, browser bool) fieldSource {
 	return func(field *formField, path string) (any, bool, error) {
 		value, ok := input[path]
 		identity := field.ItemIdentity()
@@ -631,7 +643,7 @@ func (f *formSettings) submittedSource(input map[string]any, browser bool) field
 		// Dropping invalid or repeated keys from an owned list could turn
 		// malformed input into a request to delete the omitted records.
 		if browser && f.persistence != nil && field.relationship != nil && (!isList || len(items) != len(keys)) {
-			return nil, false, wire.InvalidArguments(path, "The collection must be a list of distinct, valid item keys.")
+			return nil, false, wire.InvalidArguments(path, localization.Get(ctx, "filament-forms::validation.collection_keys"))
 		}
 		if !isList {
 			return value, true, nil
@@ -825,7 +837,7 @@ func (f *formSettings) restoreState(ctx context.Context, key string, browser boo
 	}
 
 	if browser {
-		return nil, wire.InvalidArguments("state", "The form's protected values could not be resolved.")
+		return nil, wire.InvalidArguments("state", localization.Get(ctx, "filament-forms::validation.form.protected_values"))
 	}
 
 	return nil, f.unstable(key)
@@ -896,7 +908,7 @@ func (f *formSettings) initialValue(ctx context.Context, key string, resolved *t
 				}
 			}
 			if matched == "" {
-				return nil, false, wire.InvalidArguments(path, "The record identifier is invalid.")
+				return nil, false, wire.InvalidArguments(path, localization.Get(ctx, "filament-forms::validation.invalid_identifier"))
 			}
 			loaded = append(loaded, matched)
 			index++
@@ -1084,10 +1096,18 @@ func flat(ctx context.Context, resolved *tree, state *FormState) (map[string]any
 // numbers as `json.Number`, so large IDs keep their digits.
 func (f *formSettings) filledValues(ctx context.Context, key string) (map[string]any, error) {
 	fillUsing := f.fillUsing
-	if f.createAction != nil {
-		fillUsing = f.createAction.fillUsing
+	if f.saveAction != nil {
+		fillUsing = f.saveAction.fillUsing
+		override := f.saveAction.fill != nil || fillUsing != nil
+		if f.persistence.load != nil && (override || f.saveAction.mutateRecordDataUsing != nil) {
+			// An override replaces the draft, not the evidence for conflict checks.
+			values, err := f.persistence.load(newContext(ctx, nil))
+			if err != nil || !override {
+				return values, err
+			}
+		}
 		if fillUsing == nil {
-			return f.createAction.fill, nil
+			return f.saveAction.fill, nil
 		}
 	}
 	if fillUsing == nil {

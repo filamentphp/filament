@@ -61,6 +61,8 @@ filament.NewPanel("admin").
 
 ## Embedding a schema outside a panel
 
+If your application doesn't register a panel, set `Register` to `filament.RegisterTranslations` to load Filament's [translations](../panels/localization).
+
 Call `Register()` on a named schema in your application's web routes. This registers `GET` and `POST` at `/_schemas/directory`. Pass a router with the middleware you need. This example uses the application's session guard to require sign-in:
 
 ```go
@@ -112,6 +114,7 @@ var directory = filament.NewSchema(
 ).Name("directory")
 
 laravel.Options{
+	Register: filament.RegisterTranslations,
 	Routes: laravel.Routes{Web: func(route *routing.Router, _ *config.Config) {
 		directory.Register(route.Middleware(auth.Authenticate{}))
 	}},

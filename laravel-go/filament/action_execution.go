@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"slices"
 
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"go.laravel.com/auth"
 	"go.laravel.com/db"
 	"go.laravel.com/rate"
@@ -103,13 +104,16 @@ func actionRateLimitPath(ctx *Context) []string {
 	return append(actionRateLimitPath(memo.owner), surface, key)
 }
 
-func (a *ActionBase[Self]) execute(ctx *Context, arguments map[string]any) (any, error) {
+func (a *ActionBase[Self]) checkExecution(ctx *Context) error {
 	if a.isRegistered != nil && !a.isRegistered(ctx) {
-		return nil, web.Errorf(http.StatusNotFound, "Not found")
+		return web.Errorf(http.StatusNotFound, "%s", localization.Get(ctx, "filament::errors.not_found"))
 	}
 	// A delayed submission from an older page must never fall back to Run.
 	if _, requested := ctx.mount["requestId"]; requested && a.isRegistered != nil && !a.retryable {
-		return nil, web.Errorf(http.StatusConflict, "This action no longer accepts retries.")
+		return web.Errorf(http.StatusConflict, "%s", localization.Get(ctx, "filament-actions::action.errors.retries_unavailable"))
+	}
+	if _, approving := ctx.mount["approvalId"]; approving && a.approvals == nil {
+		return errApprovalNotRequired(ctx)
 	}
 	if len(a.limits) > 0 {
 		request := ctx.Request()
@@ -119,23 +123,25 @@ func (a *ActionBase[Self]) execute(ctx *Context, arguments map[string]any) (any,
 		}
 		key := fmt.Sprintf("filament:%q:%q:%q", request.URL.Path, actionRateLimitPath(ctx), identity)
 		if _, err := rate.Attempt(ctx, key, a.limits[0], a.limits[1:]...); err != nil {
-			return nil, err
+			return err
 		}
 	}
 
-	identifier, supplied := ctx.mount["readIdentifier"]
-	check := a.recordBinding != nil && (a.recordBinding.required || supplied)
+	return nil
+}
+
+func (a *ActionBase[Self]) execute(ctx *Context, arguments map[string]any) (any, error) {
+	if err := a.checkExecution(ctx); err != nil {
+		return nil, err
+	}
 	approvalID, approving := ctx.mount["approvalId"]
 	if a.approval != nil && a.approvals == nil {
 		return nil, errors.New("filament: RequiresApproval needs a handler registered on a resource or panel")
 	}
-	if approving && a.approvals == nil {
-		return nil, errApprovalNotRequired()
-	}
 	var approved *approvedRun
 	if a.approvals != nil {
 		if id, ok := approvalID.(string); approving && (!ok || id == "") {
-			return nil, web.Errorf(http.StatusUnprocessableEntity, "Invalid approval ID.")
+			return nil, web.Errorf(http.StatusUnprocessableEntity, "%s", localization.Get(ctx, "filament-actions::approval.validation.invalid_id"))
 		}
 		if !approving && a.approval.authorizeDirectRun.call != nil {
 			prepared, err := a.approvals.prepare.call(ctx, arguments)
@@ -149,7 +155,7 @@ func (a *ActionBase[Self]) execute(ctx *Context, arguments map[string]any) (any,
 			if _, err := a.approvals.request.call(ctx, arguments); err != nil {
 				return nil, err
 			}
-			if err := NewNotification().ID("filament:approval-requested").Title("Approval requested").Success().Send(ctx.Request()); err != nil {
+			if err := NewNotification().ID("filament:approval-requested").Title(localization.Get(ctx, "filament-actions::approval.notifications.requested.title")).Success().Send(ctx.Request()); err != nil {
 				return nil, err
 			}
 			// The action hasn't run, so close the modal without its success feedback or redirect.
@@ -163,42 +169,61 @@ func (a *ActionBase[Self]) execute(ctx *Context, arguments map[string]any) (any,
 			approved = prepared.(*approvedRun)
 		}
 	}
-	var attempt *actionAttempt
-	if a.retryable {
-		if a.receipts == nil {
-			return nil, auth.DenyAsNotFound()
+	attempt, err := a.prepareAttempt(ctx, arguments)
+	if err != nil {
+		return nil, err
+	}
+	if attempt != nil {
+		if attempt.previous.Outcome != "" {
+			return attempt.replay(ctx), nil
 		}
-		prepared, err := a.receipts.prepare.call(ctx, arguments)
-		if err != nil {
-			return nil, err
-		}
-		attempt = prepared.(*actionAttempt)
 		approved = attempt.approved
-		switch attempt.previous.Outcome {
-		case "":
-			// A used or reserved round refuses the attempt before anything runs.
-			if approved != nil {
-				if err := approved.reserve(ctx); err != nil {
-					return nil, errors.Join(err, attempt.finish(ctx, "failure"))
-				}
+		if approved != nil {
+			if err := approved.reserve(ctx); err != nil {
+				return nil, errors.Join(err, attempt.finish(ctx, "failure"))
 			}
-			// From this point even a panic may follow an external effect.
-			markActionUncertain(ctx)
-		case "success":
-			return nil, nil
-		case "accepted":
-			return actionOutcome{outcome: "accepted", requestID: attempt.previous.ID}, nil
-		case "halt", "cancel":
-			return actionOutcome{outcome: attempt.previous.Outcome}, nil
-		case "failure":
-			return actionOutcome{outcome: "failure", message: "The action did not complete."}, nil
-		case "partialSuccess":
-			return actionOutcome{outcome: "partialSuccess", message: "The action completed in part."}, nil
-		default:
-			return actionOutcome{outcome: "unknown", message: "Check the result before continuing."}, nil
 		}
+		markActionUncertain(ctx)
 	}
 
+	return a.executePrepared(ctx, arguments, attempt, approved)
+}
+
+func (a *ActionBase[Self]) prepareAttempt(ctx *Context, arguments map[string]any) (*actionAttempt, error) {
+	if !a.retryable {
+		return nil, nil
+	}
+	if a.receipts == nil {
+		return nil, auth.DenyAsNotFound()
+	}
+	prepared, err := a.receipts.prepare.call(ctx, arguments)
+	if err != nil {
+		return nil, err
+	}
+
+	return prepared.(*actionAttempt), nil
+}
+
+func (a *actionAttempt) replay(ctx context.Context) any {
+	switch a.previous.Outcome {
+	case "success":
+		return nil
+	case "accepted":
+		return actionOutcome{outcome: "accepted", requestID: a.previous.ID}
+	case "halt", "cancel":
+		return actionOutcome{outcome: a.previous.Outcome}
+	case "failure":
+		return actionOutcome{outcome: "failure", message: localization.Get(ctx, "filament-actions::action.errors.failure")}
+	case "partialSuccess":
+		return actionOutcome{outcome: "partialSuccess", message: localization.Get(ctx, "filament-actions::action.errors.partial_success")}
+	default:
+		return actionOutcome{outcome: "unknown", message: localization.Get(ctx, "filament-actions::action.errors.unknown")}
+	}
+}
+
+func (a *ActionBase[Self]) executePrepared(ctx *Context, arguments map[string]any, attempt *actionAttempt, approved *approvedRun) (any, error) {
+	identifier, supplied := ctx.mount["readIdentifier"]
+	check := a.recordBinding != nil && (a.recordBinding.required || supplied)
 	stoppedBeforeHandler := false
 	stale := false
 	run := func(transaction context.Context) (any, error) {
@@ -210,15 +235,12 @@ func (a *ActionBase[Self]) execute(ctx *Context, arguments map[string]any) (any,
 		here.actionReplacement = nil
 		here.actionFeedback = &actionOutcome{}
 		handler := a.handler
-		if attempt != nil {
+		if attempt != nil && attempt.load != nil {
 			if err := attempt.load(here.Context); err != nil {
 				stale = rejectedStaleRecord(err)
 				return nil, err
 			}
-			stoppedBeforeHandler = true
 			handler.call = func(ctx *Context, _ map[string]any) (any, error) {
-				stoppedBeforeHandler = false
-
 				return nil, attempt.invoke(ctx.Context)
 			}
 		} else if approved != nil {
@@ -240,14 +262,22 @@ func (a *ActionBase[Self]) execute(ctx *Context, arguments map[string]any) (any,
 		} else if check {
 			value, _ := identifier.(string)
 			var err error
-			handler, err = a.recordBinding.checked(&here, value)
+			handler, err = a.recordBinding.locked(&here, &value)
 			if err != nil {
 				return nil, err
 			}
 		}
 
+		if attempt != nil {
+			stoppedBeforeHandler = true
+			call := handler.call
+			handler.call = func(ctx *Context, arguments map[string]any) (any, error) {
+				stoppedBeforeHandler = false
+				return call(ctx, arguments)
+			}
+		}
 		result, err := a.process(&here, handler, arguments)
-		if err == nil && attempt != nil {
+		if err == nil && attempt != nil && attempt.result != nil {
 			if receipt, ok := attempt.result().(ActionReceipt); ok && receipt.Outcome == "accepted" {
 				requestID, _ := ctx.mount["requestId"].(string)
 				result = actionOutcome{outcome: "accepted", requestID: requestID, workerID: receipt.ID}
@@ -283,6 +313,11 @@ func (a *ActionBase[Self]) execute(ctx *Context, arguments map[string]any) (any,
 	}
 	if a.transaction || check || a.requiresRecordLock || approved != nil {
 		result, err = runActionTransaction(ctx, run)
+		if _, committed := errors.AsType[*db.AfterCommitError](err); (err == nil || committed) && attempt != nil && a.create != nil {
+			// A failed commit callback or receipt settlement cannot undo the insert or its moved uploads.
+			request, _ := memoOf(ctx).method.innermost()
+			request.saved = true
+		}
 	} else {
 		result, err = run(ctx.Context)
 	}
@@ -306,14 +341,19 @@ func (a *ActionBase[Self]) execute(ctx *Context, arguments map[string]any) (any,
 			}
 		}
 
-		return actionOutcome{outcome: "failure", message: staleRecordMessage}, nil
+		return actionOutcome{outcome: "failure", message: localization.Get(ctx, "filament-actions::action.errors.stale_record")}, nil
 	}
 	if err != nil && a.resourceAction != nil && !uncertainActionError(err) {
 		if db.IsNotFound(err) {
-			return actionOutcome{outcome: "failure", message: missingActionRecord}, nil
+			key := "filament-actions::action.errors.record_unavailable"
+			if a.resourceAction.ability == abilityEdit {
+				key = "filament-actions::edit.single.unavailable"
+			}
+
+			result, err = actionOutcome{outcome: "failure", message: localization.Get(ctx, key)}, nil
 		}
 		if errors.Is(err, ErrActionFailed) {
-			return actionOutcome{outcome: "failure", message: a.resourceAction.failure}, nil
+			result, err = actionOutcome{outcome: "failure", message: localization.Get(ctx, a.resourceAction.failure)}, nil
 		}
 	}
 	if err != nil && attempt == nil {
@@ -343,7 +383,7 @@ func (a *ActionBase[Self]) execute(ctx *Context, arguments map[string]any) (any,
 	}
 	// Releasing a savepoint doesn't commit the enclosing transaction.
 	if db.InTransaction(ctx) {
-		feedback = actionOutcome{outcome: "unknown", requestID: feedback.requestID, message: "The transaction has not committed yet. Check the result before continuing."}
+		feedback = actionOutcome{outcome: "unknown", requestID: feedback.requestID, message: localization.Get(ctx, "filament-actions::action.errors.uncommitted")}
 	}
 	request, _ := memoOf(ctx).method.innermost()
 	request.terminal = &feedback
@@ -373,13 +413,16 @@ func (a *ActionBase[Self]) process(ctx *Context, handler Method, arguments map[s
 			return nil, err
 		}
 	}
+	if check, ok := result.(checkRelationshipOwnership); ok {
+		return nil, check()
+	}
 
 	return result, nil
 }
 
 func markActionUncertain(ctx *Context) actionOutcome {
 	request, _ := memoOf(ctx).method.innermost()
-	request.terminal = &actionOutcome{outcome: "unknown", message: "Check the result before continuing."}
+	request.terminal = &actionOutcome{outcome: "unknown", message: localization.Get(ctx, "filament-actions::action.errors.unknown")}
 
 	return *request.terminal
 }

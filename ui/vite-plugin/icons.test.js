@@ -221,6 +221,26 @@ test('`filament()` bundles each alias’s replacement or default and `bundledIco
         undefined,
     )
 
+    const scoped = index({
+        packages: rating({ 'rating::star': 'heroicon-m-trash' }),
+        iconAliases: { 'modal.close-button': 'heroicon-o-x-circle' },
+        panelIconAliases: {
+            admin: { 'modal.close-button': 'heroicon-m-plus-small' },
+            staff: { 'rating::star': 'brand-chevron-up' },
+        },
+    })
+    assert.deepEqual(exported(scoped, 'panelIconReplacements'), [
+        ['admin', { 'modal.close-button': 'heroicon-m-plus-small' }],
+        ['staff', { 'rating::star': 'brand-chevron-up' }],
+    ])
+    assert.deepEqual(exported(scoped, 'bundledIcons'), {
+        'heroicon-o-x-circle': '<path d="o" />',
+        'heroicon-m-plus-small': '<path d="p" />',
+        'brand-chevron-up': '<svg viewBox="0 0 24 24"><path d="b" /></svg>',
+        'heroicon-m-chevron-down': '<path d="mc" />',
+        'heroicon-m-trash': '<path d="m" />',
+    })
+
     for (const [settings, message] of [
         [
             {
@@ -249,6 +269,22 @@ test('`filament()` bundles each alias’s replacement or default and `bundledIco
         [
             { iconAliases: { constructor: 'heroicon-o-x-circle' } },
             /no icon alias "constructor"/,
+        ],
+        [
+            {
+                panelIconAliases: {
+                    admin: { 'modal.close': 'heroicon-trash' },
+                },
+            },
+            /no icon alias "modal.close" in `panelIconAliases\['admin'\]`/,
+        ],
+        [
+            {
+                panelIconAliases: {
+                    admin: { 'modal.close-button': 'brand-missing' },
+                },
+            },
+            /"brand-missing" in `panelIconAliases\['admin'\]\['modal.close-button'\]`/,
         ],
         [{ bundledIcons: 'heroicon-trash' }, /list of icon names/],
     ]) {

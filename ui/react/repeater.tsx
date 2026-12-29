@@ -28,7 +28,7 @@ import { lcfirstPreservingAcronyms } from '../core/string'
 import { reorderList } from '../core/reorder-list'
 import { ButtonScope } from './action'
 import { useComponentMethod, useField } from './component-methods'
-import { components } from './components'
+import { getComponent } from './components'
 import { DisabledFieldsetContext, useDisclosureReveal } from './disclosure'
 import { FieldWrapper } from './field-wrapper'
 import { withInputAttributes } from './input-attributes'
@@ -40,8 +40,10 @@ import {
 } from './form-updates'
 import { Icon } from './icon'
 import { type OperationOptions, OperationScopeContext } from './operation-scope'
+import { PanelIdContext } from './panel-id'
 import { RepeatableTable, RepeatableTableCells } from './repeatable-table'
 import { gridStyle, Schema } from './schema'
+import { useTranslations } from './translations'
 
 type FocusAfter = { deleted: string } | 'added'
 
@@ -123,8 +125,8 @@ export function RepeaterField({
     reorderableWithButtons,
     addBetween,
     addBetweenActionLabel,
-    deleteActionLabel = 'Delete',
-    reorderActionLabel = 'Move',
+    deleteActionLabel,
+    reorderActionLabel,
     keepsItem = false,
     addActionAlignment,
     maxItems,
@@ -154,6 +156,7 @@ export function RepeaterField({
     children?: ReactNode
     slots?: Record<string, ReactNode>
 }) {
+    const t = useTranslations()
     const { name, label, helperText, disabled, live } = props
     const field = useField(props)
     const { write } = useComponentMethod(componentKey)
@@ -292,7 +295,9 @@ export function RepeaterField({
         options?: OperationOptions,
     ) => {
         if (busy || runningNow.current)
-            throw new Error('Wait for the current change to finish.')
+            throw new Error(
+                t('filament-forms::components.repeater.messages.busy'),
+            )
         runningNow.current = true
         setRunning(true)
         const from = fieldset.current?.ownerDocument.activeElement
@@ -318,7 +323,9 @@ export function RepeaterField({
                 (response.result === false || !itemsChanged)
             ) {
                 throw new Error(
-                    'This change could not be applied. It may no longer be available.',
+                    t(
+                        'filament-forms::components.repeater.messages.unavailable',
+                    ),
                 )
             }
             return response
@@ -344,7 +351,7 @@ export function RepeaterField({
             undefined,
             { expectsItemChange: true },
         ).catch((failure: unknown) =>
-            form.reportFailure(failureMessage(failure)),
+            form.reportFailure(failureMessage(failure, t)),
         )
     }
     const draggable =
@@ -355,7 +362,11 @@ export function RepeaterField({
     const list = usePrimitive(reorderList, {
         value: items,
         grid: !table?.length && grid !== undefined,
-        labelFor: (item) => `item ${items.indexOf(item) + 1}`,
+        translate: t,
+        labelFor: (item) =>
+            t('filament-forms::components.repeater.reordering.item', {
+                position: items.indexOf(item) + 1,
+            }),
         onValueChange: drop,
     })
     const reorder = list.api
@@ -462,8 +473,12 @@ export function RepeaterField({
                                 {control(slots, `${operation}Button`, {
                                     label:
                                         operation === 'collapseAll'
-                                            ? 'Collapse all'
-                                            : 'Expand all',
+                                            ? t(
+                                                  'filament-forms::components.repeater.actions.collapse_all.label',
+                                              )
+                                            : t(
+                                                  'filament-forms::components.repeater.actions.expand_all.label',
+                                              ),
                                     trigger: 'link',
                                     color: 'gray',
                                     action: {
@@ -496,9 +511,17 @@ export function RepeaterField({
                     draggable,
                     addBetween,
                     addBetweenActionLabel,
-                    deleteActionLabel,
+                    deleteActionLabel:
+                        deleteActionLabel ??
+                        t(
+                            'filament-forms::components.repeater.actions.delete.label',
+                        ),
                     keepsItem,
-                    reorderActionLabel,
+                    reorderActionLabel:
+                        reorderActionLabel ??
+                        t(
+                            'filament-forms::components.repeater.actions.reorder.label',
+                        ),
                     collapsible,
                     isCollapsed: (item) =>
                         collapsible && collapsedItems.has(item),
@@ -527,7 +550,7 @@ export function RepeaterField({
                         className="fi-fo-table-repeater-empty-state"
                         role="status"
                     >
-                        No items
+                        {t('filament-forms::components.repeater.empty')}
                     </div>
                 ) : null}
             </RepeaterContext.Provider>
@@ -571,7 +594,10 @@ export function RepeaterField({
                         {control(slots, 'addButton', {
                             label:
                                 addActionLabel ||
-                                `Add to ${lcfirstPreservingAcronyms(label)}`,
+                                t(
+                                    'filament-forms::components.repeater.actions.add.label',
+                                    { label: lcfirstPreservingAcronyms(label) },
+                                ),
                             action: {
                                 component: componentKey,
                                 method: 'add',
@@ -648,10 +674,11 @@ class ReorderAnimation extends Component<{
 function canClone(
     schema: SchemaComponent[],
     values: Record<string, FormValue>,
+    panel?: string,
 ): boolean {
     return schema.every((component) => {
         if (component.hidden) return true
-        const check = components.get(component.type)?.canCloneValue
+        const check = getComponent(component.type, panel)?.canCloneValue
         const { props } = component
         if (
             check &&
@@ -661,7 +688,7 @@ function canClone(
         ) {
             return false
         }
-        return !component.schema || canClone(component.schema, values)
+        return !component.schema || canClone(component.schema, values, panel)
     })
 }
 
@@ -694,7 +721,9 @@ export function RepeaterItem({
     children?: ReactNode
     slots?: Record<string, ReactNode>
 }) {
+    const t = useTranslations()
     const repeater = useContext(RepeaterContext)
+    const panelId = useContext(PanelIdContext)
     const owner = useContext(OperationScopeContext)
     const form = useFormContext()
     const drop = useRef<((items: string[]) => void) | null>(null)
@@ -731,7 +760,10 @@ export function RepeaterItem({
     } = repeater
     const moving = useContext(MovingContext)
     const index = items.indexOf(item)
-    const position = `item ${index + 1} of ${lcfirstPreservingAcronyms(label)}`
+    const position = t('filament-forms::components.repeater.item_position', {
+        position: index + 1,
+        label: lcfirstPreservingAcronyms(label),
+    })
     const identity = itemIdentity
         ? { identity: form.values[`${name}.${item}.${itemIdentity}`] ?? null }
         : {}
@@ -798,7 +830,9 @@ export function RepeaterItem({
         ? [
               {
                   name: 'moveUpButton',
-                  label: 'Move up',
+                  label: t(
+                      'filament-forms::components.repeater.actions.move_up.label',
+                  ),
                   icon: 'forms::components.repeater.actions.move-up',
                   edit: () => ({ name, order: order(-1) }),
                   unavailable: index <= 0,
@@ -807,7 +841,9 @@ export function RepeaterItem({
               },
               {
                   name: 'moveDownButton',
-                  label: 'Move down',
+                  label: t(
+                      'filament-forms::components.repeater.actions.move_down.label',
+                  ),
                   icon: 'forms::components.repeater.actions.move-down',
                   edit: () => ({ name, order: order(1) }),
                   unavailable: index === items.length - 1,
@@ -821,10 +857,12 @@ export function RepeaterItem({
             ? [
                   {
                       name: 'cloneButton',
-                      label: 'Clone',
+                      label: t(
+                          'filament-forms::components.repeater.actions.clone.label',
+                      ),
                       icon: 'forms::components.repeater.actions.clone',
                       edit: () => ({ name, copy: item }),
-                      unavailable: !canClone(schema, form.values),
+                      unavailable: !canClone(schema, form.values, panelId),
                       focus: 'added' as const,
                       action: action('clone', { item }),
                   },
@@ -849,7 +887,9 @@ export function RepeaterItem({
                   collapsed
                       ? {
                             name: 'expandButton',
-                            label: 'Expand',
+                            label: t(
+                                'filament-forms::components.repeater.actions.expand.label',
+                            ),
                             icon: 'forms::components.repeater.actions.expand',
                             unavailable: false,
                             local: () => setCollapsed(item, false),
@@ -857,7 +897,9 @@ export function RepeaterItem({
                         }
                       : {
                             name: 'collapseButton',
-                            label: 'Collapse',
+                            label: t(
+                                'filament-forms::components.repeater.actions.collapse.label',
+                            ),
                             icon: 'forms::components.repeater.actions.collapse',
                             unavailable: false,
                             local: () => setCollapsed(item, true),
@@ -909,9 +951,10 @@ export function RepeaterItem({
             : null
     }
     const handleAttributes: HTMLAttributes<HTMLElement> = {
-        title: 'Drag to reorder',
-        'aria-description':
-            'Press Space to pick up, use the arrow keys to move, then Space to drop or Escape to cancel.',
+        title: t('filament-forms::components.repeater.reordering.drag'),
+        'aria-description': t(
+            'filament-forms::components.repeater.reordering.instructions',
+        ),
         onPointerDown(event) {
             if (
                 busy ||
@@ -1021,7 +1064,10 @@ export function RepeaterItem({
             <Toolbar
                 {...props}
                 className={`${className} fi-fo-repeater-item-actions`}
-                aria-label={`Actions for ${position}`}
+                aria-label={t(
+                    'filament-forms::components.repeater.item_actions',
+                    { position },
+                )}
             >
                 {children}
             </Toolbar>
@@ -1058,7 +1104,14 @@ export function RepeaterItem({
                                     : () => ({ name, after: item }),
                             lifetime,
                             isCurrent,
-                            labelSuffix: `items ${index + 1} and ${index + 2} of ${lcfirstPreservingAcronyms(label)}`,
+                            labelSuffix: t(
+                                'filament-forms::components.repeater.between_items',
+                                {
+                                    first: index + 1,
+                                    second: index + 2,
+                                    label: lcfirstPreservingAcronyms(label),
+                                },
+                            ),
                             run: (execute, component, options) =>
                                 run(execute, component, 'added', options),
                         }}

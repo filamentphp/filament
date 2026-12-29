@@ -13,6 +13,7 @@ func Panel() *filament.Panel {
 		BrandName("Workspace").
 		Login[models.User]().
 		CanAccessPanel(true).
+		MultiFactorAuthentication(filament.NewAppAuthentication[models.User]().Recoverable(true)).
 		Profile().
 		SimpleProfilePage(false).
 		Registration().

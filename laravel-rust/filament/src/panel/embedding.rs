@@ -196,6 +196,7 @@ impl Definition {
 
         let tree = tree::root(&schema, context).await?;
         let props = EmbeddedSchema {
+            localization: crate::localization::props(),
             methods_url: request.extension::<TenantRoute>().map_or_else(
                 || {
                     request
@@ -217,6 +218,7 @@ impl Definition {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct EmbeddedSchema<'a> {
+    localization: Value,
     methods_url: &'a str,
     schema: Vec<Node>,
     #[serde(skip_serializing_if = "SchemaLayout::is_default")]

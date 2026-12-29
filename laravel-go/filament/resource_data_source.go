@@ -74,7 +74,8 @@ func (r *Resource[T]) readData(ctx context.Context, source DataSource, request d
 	if request.lookup {
 		only = intersectAllowed(source.only, source.recordOnly)
 	}
-	offered, err := r.dataSourceFields(ctx, only)
+	declared := map[string]bool{}
+	offered, err := r.dataSourceFields(ctx, only, declared)
 	if err != nil {
 		return nil, err
 	}
@@ -112,12 +113,9 @@ func (r *Resource[T]) readData(ctx context.Context, source DataSource, request d
 	}
 	read := source.listRead(request.list)
 	read.offered = offered
+	read.declared = declared
 	read.optionRead = request.options || request.optionLabels != nil
-	options := ListOptions{List: request.list, Filters: request.filters, Sort: request.sort, Direction: request.direction, Page: request.page, PerPage: request.perPage, Cursor: request.cursor}
-	if request.options || request.optionLabels != nil {
-		options = ListOptions{List: request.list, Page: request.page}
-	}
-	selection, err := r.resolveList(ctx, read, options)
+	selection, err := r.resolveList(ctx, read, request.listOptions())
 	if err != nil {
 		return nil, err
 	}
@@ -159,11 +157,11 @@ func (r *Resource[T]) readData(ctx context.Context, source DataSource, request d
 	}
 
 	if request.options {
-		if request.search != nil {
+		if request.optionSearch != nil {
 			if title == "" {
 				return dataOptionsResponse{Options: []dataOption{}}, nil
 			}
-			query = query.WhereContains(offered[title].Column, *request.search)
+			query = query.WhereContains(offered[title].Column, *request.optionSearch)
 		}
 		if title != "" {
 			query = query.OrderBy(offered[title].Column)
@@ -191,15 +189,15 @@ func (r *Resource[T]) readData(ctx context.Context, source DataSource, request d
 }
 
 // dataSourceFields offers the attribute cases, plus any related values the source names.
-func (r *Resource[T]) dataSourceFields(ctx context.Context, only []string) (map[string]resourceField, error) {
+func (r *Resource[T]) dataSourceFields(ctx context.Context, only []string, declared map[string]bool) (map[string]resourceField, error) {
 	var attributes []*Attribute
 	relatedAttributes := map[string]*Attribute{}
 	if r.attributes != nil {
-		declared, err := r.readableAttributes(ctx, nil)
+		readable, err := r.selectAttributes(ctx, nil, declared)
 		if err != nil {
 			return nil, err
 		}
-		for _, attribute := range declared {
+		for _, attribute := range readable {
 			if strings.Contains(attribute.name, ".") {
 				relatedAttributes[attribute.name] = attribute
 			} else if attribute.attributeCase != nil {
@@ -249,7 +247,7 @@ func (r *Resource[T]) dataPage(ctx context.Context, query *model.Builder[T], sel
 		}
 	}
 	if selection.mode != PaginationModeDefault {
-		if sort := selection.options.Sort; sort != "" && !slices.Contains(columns, sort) {
+		if sort := selection.cursorColumn; sort != "" && !slices.Contains(columns, sort) {
 			columns = append(columns, sort)
 		}
 		models, err := selection.loadUncounted(ctx, query, r.key.Column, func(bounded *model.Builder[T]) ([]T, error) {
@@ -423,7 +421,7 @@ func (r *Resource[T]) inspectDataAttributes(run *inspectionRun, source *DataSour
 
 	fields, err := recovered(func() (map[string]resourceField, error) {
 		ctx := context.WithValue(run.ctx, inspectingReadability{}, true)
-		fields, err := r.dataSourceFields(ctx, only)
+		fields, err := r.dataSourceFields(ctx, only, nil)
 		if err != nil || record {
 			return fields, err
 		}

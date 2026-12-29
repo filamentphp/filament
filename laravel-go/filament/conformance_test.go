@@ -30,6 +30,7 @@ import (
 	"go.laravel.com/config"
 	"go.laravel.com/db"
 	"go.laravel.com/event"
+	"go.laravel.com/lang"
 	"go.laravel.com/model"
 	"go.laravel.com/routing"
 	"go.laravel.com/validation"
@@ -126,6 +127,10 @@ func (s conformanceTimelineSource) Page(_ *filament.Context, cursor, focus *stri
 		NextCursor: next,
 		Props:      map[string]any{"label": s.Key()},
 	}, nil
+}
+
+func requestLocale(request *web.Request, next web.Next) *web.Response {
+	return next(request.WithContext(lang.WithLocale(request, request.Header.Get("X-Locale"))))
 }
 
 // conformanceFixture returns the fixture panel, which
@@ -635,7 +640,7 @@ func conformanceFixture() *filament.Panel {
 	restricted := filament.NewUpload("restricted").MaxSize(1).AcceptedFileTypes("image/png").
 		ScopeUsing(func(*filament.Context) (string, error) { return "", nil })
 
-	return filament.NewPanel("admin").Pages(
+	return filament.NewPanel("admin").Middleware(web.MiddlewareFunc(requestLocale)).Pages(
 		filament.NewPage("discussions").Content([]filament.Component{
 			schemas.NewTimeline().Sources([]filament.TimelineSource{
 				collaboration.ForPage[panelUser]().AuthorizeUsing(func(*filament.Context, *panelUser) error { return nil }),
@@ -736,12 +741,14 @@ func conformanceFixture() *filament.Panel {
 		conformanceImages(),
 		conformanceCallouts(),
 		conformanceEmptyStates(),
+		chartsConformancePage(),
 		conformanceIcons(),
 		optionPredicatesConformancePage(),
 		fillCallbacksConformancePage(),
 		fillCallbackErrorsConformancePage(),
 		schemaLayoutConformancePage(),
 		fieldsetsConformancePage(),
+		tabsConformancePage(),
 		flexLayoutConformancePage(),
 		dynamicItemsConformancePage(),
 		sectionSlotsConformancePage(),
@@ -752,10 +759,14 @@ func conformanceFixture() *filament.Panel {
 		outcomesConformancePage(),
 		entriesConformancePage(),
 		textEntriesConformancePage(),
+		dateEntriesConformancePage(),
 		repeatableEntriesConformancePage(),
 		keyValueEntriesConformancePage(),
 		keyValueConformancePage(),
+		approvalConformancePage(),
+		recordActionsConformancePage(),
 		tablesConformancePage(),
+		enumPresentationConformancePage(),
 		liveTasksConformancePage(),
 		formSettingsConformancePage(),
 		filament.NewPage("protected-defaults").Content([]filament.Component{
@@ -1093,6 +1104,7 @@ func conformanceFixture() *filament.Panel {
 		}),
 		filament.NewPage("validation").Content([]filament.Component{conformanceValidation()}),
 		filament.NewPage("validation-shortcuts").Content([]filament.Component{conformanceValidationShortcuts()}),
+		wizardConformancePage(),
 		filament.NewPage("lazy-entries").Content([]filament.Component{
 			infolists.NewTextEntry("health").LazyLoadedStateGroup(conformanceMetrics).LazyLoadedStateKey("score").Badge(true),
 			infolists.NewTextEntry("flag").LazyLoadedStateGroup(conformanceMetrics),
@@ -3657,6 +3669,10 @@ func TestEveryConformanceCasePasses(t *testing.T) {
 			}
 
 			staff := loginPanel("staff").CanAccessPanel(true).BrandName("Staff")
+			secure := filament.NewPanel("secure").Middleware(auth.Session[panelUser]{}).
+				CanAccessPanel[panelUser](true).
+				MultiFactorAuthentication(filament.NewAppAuthentication[panelUser]().Recoverable(true)).
+				RequiresMultiFactorAuthentication(true)
 			projects := loginPanel("projects").CanAccessPanel(true).Profile().BrandName("Projects").RevealablePasswords(false).LoginPage(func(page *filament.LoginPage) {
 				page.Form.Schema(filament.NewSchema(
 					page.Email.Label("Work email").HelperText("Use your company address."),
@@ -3681,6 +3697,24 @@ func TestEveryConformanceCasePasses(t *testing.T) {
 				).Columns(2))
 			})
 			panel := conformanceFixture()
+			sidebar := filament.NewPanel("sidebar").BrandName("Shop").ErrorNotifications(false).
+				SidebarCollapsibleOnDesktop(func(ctx *filament.Context) (bool, error) {
+					return ctx.Request().URL.Query().Get("layout") == "icons", nil
+				}).
+				SidebarFullyCollapsibleOnDesktop(func(ctx *filament.Context) (bool, error) {
+					return ctx.Request().URL.Query().Get("layout") == "full", nil
+				}).
+				CollapsibleNavigationGroups(false).
+				NavigationGroups(
+					filament.NewNavigationGroup("Sales").Collapsible(true).WithoutCollapsible(),
+					filament.NewNavigationGroup("Settings").Collapsed(true),
+				).
+				Pages(
+					filament.NewPage("orders").NavigationGroup("Sales"),
+					filament.NewPage("billing").NavigationGroup("Settings"),
+					filament.NewSimplePage("welcome"),
+				)
+			top := filament.NewPanel("top").BrandName("Support").ErrorNotifications(false).TopNavigation(true)
 			updates := realtime.New().ScopeUsing(func(*filament.Context) (string, error) { return "reader", nil })
 			changes := history.New()
 			plugins := filament.NewPanel("plugins").Plugin(newConformancePlugin().Currency("GBP")).Pages(filament.NewPage("overview"))
@@ -3691,7 +3725,7 @@ func TestEveryConformanceCasePasses(t *testing.T) {
 			} else {
 				updates.Observe[persistedArticle]()
 			}
-			client := newApp(t, true, panel, navigationConformancePanel(), staff, projects, plugins, updates, changes, conformanceRoutes{}).WithoutRedirects()
+			client := newApp(t, true, panel, navigationConformancePanel(), sidebar, top, shopConformancePanel(), staff, secure, projects, plugins, updates, changes, conformanceRoutes{}).WithoutRedirects()
 			if isHistory {
 				if err := seedHistory(client.Context()); err != nil {
 					t.Fatal(err)
@@ -4063,7 +4097,28 @@ func (p *conformancePlugin) Register(panel *filament.Panel) {
 
 			return "Revenue in " + plugin.currency, nil
 		}),
+	)), filament.NewPage("private").AuthorizeAccess(auth.Allow(false)).Content(filament.NewSchema(
+		forms.NewForm("details").Schema(filament.NewSchema(forms.NewTextInput("name"))),
 	)))
+}
+
+func shopConformancePanel() *filament.Panel {
+	return filament.NewPanel("shop").ErrorNotifications(false).Pages(
+		filament.NewPage("archive").RegisterNavigation(false),
+		filament.NewPage("orders").NavigationGroup("Sales").NavigationParentItem("manage").
+			NavigationBadge(func(*filament.Context) (int, error) { return 0, nil }).
+			NavigationBadgeColor(filament.ColorWarning).NavigationBadgeTooltip("Outstanding orders"),
+		filament.NewPage("returns").NavigationGroup("Sales").NavigationSort(4),
+		filament.NewPage("orphan").NavigationGroup("Other").NavigationParentItem("manage"),
+	).NavigationItems(
+		filament.NewNavigationItem("Help").URL("https://example.org/help").OpenURLInNewTab(true).
+			Icon(filament.HeroiconOutlinedQuestionMarkCircle).ExtraAttributes(map[string]string{"data-track": "help"}),
+		filament.NewNavigationItem("Manage").Key("manage").Group("Sales").ChildItems(
+			filament.NewNavigationItem("Export").URL("/export").Sort(2),
+		),
+		filament.NewNavigationItem("Support").URL("/support").Group("Sales").Sort(5).Badge("New").BadgeColor(filament.ColorSuccess),
+		filament.NewNavigationItem("Hidden").URL("/hidden").Group("Empty").Hidden(true),
+	)
 }
 
 func navigationConformancePanel() *filament.Panel {

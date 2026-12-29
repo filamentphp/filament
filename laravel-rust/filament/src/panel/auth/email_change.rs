@@ -16,42 +16,36 @@ use crate::notifications::Notification;
 
 fn stale_notification() -> Notification {
     Notification::new()
-        .title("This email change is no longer pending.")
+        .title(crate::localization::get("filament-panels::auth/http/controllers/email-change-verification-controller.notifications.stale.title"))
         .danger()
 }
 
 fn unavailable_notification() -> Notification {
     Notification::new()
-        .title("That email address is no longer available.")
-        .body("It was claimed by another account while your verification link was outstanding.")
+        .title(crate::localization::get("filament-panels::auth/http/controllers/email-change-verification-controller.notifications.unavailable.title"))
+        .body(crate::localization::get("filament-panels::auth/http/controllers/email-change-verification-controller.notifications.unavailable.body"))
         .danger()
 }
 
 pub(super) fn requested_notification(email: &str) -> Notification {
     Notification::new()
-        .title("Email address change request sent")
-        .body(format!(
-            "A request to change your email address has been sent to {email}. Please check your email to verify the change."
-        ))
+        .title(crate::localization::get("filament-panels::auth/pages/edit-profile.notifications.email_change_verification_sent.title"))
+        .body(crate::localization::replace("filament-panels::auth/pages/edit-profile.notifications.email_change_verification_sent.body", &[("email", email.to_owned())]))
         .success()
 }
 
 fn blocked_notification(email: &str) -> Notification {
     Notification::new()
-        .title("Email address change blocked")
-        .body(format!(
-            "You have successfully blocked an email address change attempt to {email}. If you did not make the original request, please contact us immediately."
-        ))
+        .title(crate::localization::get("filament-panels::auth/http/controllers/block-email-change-verification-controller.notifications.blocked.title"))
+        .body(crate::localization::replace("filament-panels::auth/http/controllers/block-email-change-verification-controller.notifications.blocked.body", &[("email", email.to_owned())]))
         .success()
         .persistent(true)
 }
 
 fn changed_notification(email: &str) -> Notification {
     Notification::new()
-        .title("Email address changed")
-        .body(format!(
-            "Your email address has been successfully changed to {email}."
-        ))
+        .title(crate::localization::get("filament-panels::auth/http/controllers/email-change-verification-controller.notifications.verified.title"))
+        .body(crate::localization::replace("filament-panels::auth/http/controllers/email-change-verification-controller.notifications.verified.body", &[("email", email.to_owned())]))
         .success()
 }
 
@@ -73,12 +67,19 @@ pub struct VerifyEmailChange {
 
 impl Mailable for VerifyEmailChange {
     fn build(&self) -> laravel::Result<Message> {
-        Ok(Message::new()
-            .subject("Verify your new email address")
-            .text(format!(
-                "Confirm your new email address within 60 minutes:\n\n{}",
-                self.url
-            )))
+        let line = |name: &str| {
+            crate::localization::get(&format!(
+                "filament-panels::auth/notifications/verify-email-change.{name}"
+            ))
+        };
+        Ok(Message::new().subject(line("subject")).text(
+            [
+                line("lines.0"),
+                format!("{}: {}", line("action"), self.url),
+                line("lines.1"),
+            ]
+            .join("\n\n"),
+        ))
     }
 }
 
@@ -93,8 +94,22 @@ pub struct NoticeOfEmailChangeRequest {
 
 impl Mailable for NoticeOfEmailChangeRequest {
     fn build(&self) -> laravel::Result<Message> {
-        Ok(Message::new().subject("Email address change requested")
-            .text(format!("A change to {} was requested. If you did not request this, block the change within 60 minutes:\n\n{}", self.new_email, self.url)))
+        let line = |name: &str| {
+            crate::localization::replace(
+                &format!(
+                    "filament-panels::auth/notifications/notice-of-email-change-request.{name}"
+                ),
+                &[("email", self.new_email.clone())],
+            )
+        };
+        Ok(Message::new().subject(line("subject")).text(
+            [
+                line("lines.0"),
+                line("lines.1"),
+                format!("{}: {}", line("action"), self.url),
+            ]
+            .join("\n\n"),
+        ))
     }
 }
 

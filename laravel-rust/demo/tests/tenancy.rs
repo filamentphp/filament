@@ -1,5 +1,6 @@
 use app::models::{Organization, Project, ProjectBrief, User};
 use app::seeders;
+use laravel::db;
 use laravel::model::create;
 use laravel::testing::prelude::*;
 
@@ -55,8 +56,13 @@ async fn a_new_member_can_create_and_rename_a_workspace_without_changing_its_url
         .acting_as(&user)
         .await
         .assert_ok()
+        .assert_dont_see("New project")
         .assert_inertia()
         .equals("panel.tenantMenu.current.name", "Harbour");
+    app.get(format!("{path}/projects/create"))
+        .acting_as(&user)
+        .await
+        .assert_forbidden();
     Ok(())
 }
 
@@ -237,40 +243,48 @@ async fn the_demo_admin_shares_templates_but_keeps_projects_and_briefs_private(
 }
 
 #[laravel::test]
-async fn the_project_list_creates_a_private_project_and_its_brief(
-    app: Application,
-) -> laravel::Result<()> {
-    app.seed(seeders::admin).await;
-    let user = User::query().first_or_fail().await?;
-    let path = "/workspace/north/projects/list";
-    let page = app
-        .get(path)
-        .acting_as(&user)
-        .await
-        .assert_ok()
-        .assert_inertia();
-    let url = page.prop("page.methodsUrl").unwrap().as_str().unwrap();
-    app.post(url).acting_as(&user).json(json!({
-        "component":"headerActions.create", "method":"applySurface",
-        "arguments":{"surface":"modal", "key":"modal", "request":{
-            "component":"form", "method":"submit", "arguments":{},
-            "state":{"name":"Harbour", "brief.summary":"Build a pier", "organization_id":2, "owner":"other"}
-        }}
-    })).await.assert_ok().assert_json_path("result.actionSuccess.redirectUrl", path);
-    let project = Project::query().first_or_fail().await?;
-    assert_eq!(project.owner, user.id.to_string());
-    let brief = ProjectBrief::query().first_or_fail().await?;
-    assert_eq!(brief.project_id, project.id);
-    assert_eq!(brief.summary, "Build a pier");
-    app.get(path)
-        .acting_as(&user)
-        .await
-        .assert_ok()
-        .assert_see("Harbour");
-    app.get("/workspace/south/projects/list")
-        .acting_as(&user)
-        .await
-        .assert_ok()
-        .assert_dont_see("Harbour");
-    Ok(())
+async fn the_project_list_creates_a_private_project_and_its_brief() -> laravel::Result<()> {
+    // The receipt must commit before the write, outside the test transaction.
+    let app = app::configure()
+        .for_testing(env!("CARGO_MANIFEST_DIR"))
+        .with_envs([
+            ("DATABASE_URL", "sqlite::memory:"),
+            ("BCRYPT_ROUNDS", "4"),
+            ("SESSION_DRIVER", "memory"),
+            ("INERTIA_SSR", "false"),
+        ])
+        .create();
+    app.scope(async || {
+        db::migrate().await?;
+        let user = User::factory().admin().create().await?;
+        for slug in ["north", "south"] {
+            create!(Organization { user_id: user.id, slug }).await?;
+        }
+        let path = "/workspace/north/projects/list";
+        let page = app.get(path).acting_as(&user).await.assert_ok().assert_inertia();
+        let link = page.prop("page.headerActions.0.props.url").unwrap().as_str().unwrap();
+        let create = app.get(link).acting_as(&user).await.assert_ok().assert_inertia();
+        let url = create.prop("page.methodsUrl").unwrap().as_str().unwrap();
+        let request = json!({
+            "component":"create", "method":"submit", "arguments":{"requestId":"new-project"},
+            "state":{
+                "name":"Harbour", "brief.summary":"Build a pier", "organization_id":2, "owner":"other"
+            }
+        });
+        let response = app.post(url).acting_as(&user).json(request).await;
+        response.assert_ok().assert_json_path("notifications.0.title", "Created");
+        let project = Project::query().first_or_fail().await?;
+        let redirect = format!("/workspace/north/projects?project={}", project.id);
+        response.assert_json_path("actionSuccess.redirectUrl", &redirect);
+        assert_eq!(project.owner, user.id.to_string());
+        let brief = ProjectBrief::query().first_or_fail().await?;
+        assert_eq!(brief.project_id, project.id);
+        assert_eq!(brief.summary, "Build a pier");
+        app.get(redirect).acting_as(&user).await.assert_ok().assert_inertia()
+            .equals("page.schema.0.schema.0.props.state.name", "Harbour");
+        app.get(path).acting_as(&user).await.assert_ok().assert_see("Harbour");
+        app.get("/workspace/south/projects/list").acting_as(&user).await.assert_ok().assert_dont_see("Harbour");
+        Ok(())
+    })
+    .await
 }

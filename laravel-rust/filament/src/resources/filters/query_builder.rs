@@ -51,7 +51,9 @@ impl<A> QueryBuilder<A> {
     #[must_use]
     pub fn named(name: &'static str) -> Self {
         Self {
-            filter: Box::new(Filter::new(name).label("Query builder")),
+            filter: Box::new(Filter::new(name).label(Prop::translated(
+                "filament-query-builder::query-builder.label",
+            ))),
             constraints: None,
             groups: Vec::new(),
             max_rules: Arc::new(50.into()),
@@ -420,6 +422,7 @@ impl<A> QueryBuilder<A> {
         Ok(if conditions.is_empty() {
             None
         } else if group["boolean"] == "and" {
+            // tenantquery:allow all: Combine conditions with AND without executing a query.
             Some(db::all(conditions))
         } else {
             Some(db::any(conditions))
@@ -508,11 +511,12 @@ impl<A> QueryBuilder<A> {
                 parts.push(operator.resolve_summary(access, &selected, constraint, label));
             }
         }
-        parts.join(if group["boolean"] == "and" {
-            " and "
+        let separator = crate::localization::get(if group["boolean"] == "and" {
+            "filament-query-builder::query-builder.form.rules.item.and"
         } else {
-            " or "
-        })
+            "filament-query-builder::query-builder.form.or_groups.block.or"
+        });
+        parts.join(&format!(" {separator} "))
     }
 }
 

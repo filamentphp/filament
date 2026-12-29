@@ -10,8 +10,9 @@ use filament::persistence::ModelPersistence;
 use filament::schemas::Section;
 use filament::{Context, Page, Panel, Schema, Subject};
 use laravel::db::{self, Builder};
-use laravel::model::{BelongsTo, BelongsToMany, HasMany, model};
+use laravel::model::{BelongsTo, BelongsToMany, HasMany, join_row, model};
 use laravel::testing::prelude::*;
+use laravel::time::Timestamp;
 use serde_json::Value;
 
 use common::{METHODS, PAGE, Submission};
@@ -49,6 +50,14 @@ struct Post {
     author: BelongsTo<Option<User>>,
     #[belongs_to_many]
     tags: BelongsToMany<Tag>,
+    #[belongs_to_many(filter = Tag::active.eq(true))]
+    active_tags: BelongsToMany<Tag, Assignment>,
+}
+
+#[join_row(table = "post_tag")]
+struct Assignment {
+    role: String,
+    updated_at: Timestamp,
 }
 
 #[model(table = "post_tag")]
@@ -69,17 +78,23 @@ fn fixture() -> Value {
 async fn seed() -> laravel::Result<()> {
     let case = fixture();
     for user in case["users"].as_array().unwrap() {
-        User::create()
-            .name(user["name"].as_str().unwrap())
-            .email(user["email"].as_str().unwrap())
-            .allowed(user["allowed"].as_bool().unwrap())
+        db::table("users")
+            .insert(db::values! {
+                id: user["id"].as_u64().unwrap(),
+                name: user["name"].as_str().unwrap(),
+                email: user["email"].as_str().unwrap(),
+                allowed: user["allowed"].as_bool().unwrap(),
+            })
             .await?;
     }
     for tag in case["tags"].as_array().unwrap() {
-        Tag::create()
-            .name(tag["name"].as_str().unwrap())
-            .active(tag["active"].as_bool().unwrap())
-            .allowed(tag["allowed"].as_bool().unwrap())
+        db::table("tags")
+            .insert(db::values! {
+                id: tag["id"].as_u64().unwrap(),
+                name: tag["name"].as_str().unwrap(),
+                active: tag["active"].as_bool().unwrap(),
+                allowed: tag["allowed"].as_bool().unwrap(),
+            })
             .await?;
     }
     Ok(())
@@ -159,27 +174,31 @@ async fn relationship_actions_create_fill_and_edit_without_saving_the_parent() {
     app.scope(async || {
         seed().await.unwrap();
         let names = &fixture()["optionForm"];
-        let response = app
-            .post(METHODS)
-            .json(option_form(None, names["create"].as_str()))
-            .await;
-        assert_eq!(response.assert_ok().json()["state"]["author_id"], "4");
-        let response = app.post(METHODS).json(option_form(Some("4"), None)).await;
+        let name = names["create"].as_str().unwrap();
+        let response = app.post(METHODS).json(option_form(None, Some(name))).await;
+        let created = User::query()
+            .filter(User::name.eq(name))
+            .first_or_fail()
+            .await
+            .unwrap();
+        let key = created.id.to_string();
+        assert_eq!(response.assert_ok().json()["state"]["author_id"], key);
+        let response = app.post(METHODS).json(option_form(Some(&key), None)).await;
         assert_eq!(
             response.assert_ok().json()["result"]["schema"][0]["props"]["state"]["name"],
             names["create"]
         );
         app.post(METHODS)
-            .json(option_form(Some("4"), names["edit"].as_str()))
+            .json(option_form(Some(&key), names["edit"].as_str()))
             .await
             .assert_ok();
-        for key in ["1", "3", "04"] {
+        for key in ["1", "3", &format!("0{key}")] {
             app.post(METHODS)
                 .json(option_form(Some(key), Some("Denied")))
                 .await
                 .assert_not_found();
         }
-        let user = User::find_or_fail(4).await.unwrap();
+        let user = User::find_or_fail(created.id).await.unwrap();
         assert_eq!(user.name, names["edit"]);
         assert_eq!(user.email, "");
         assert_eq!(User::find_or_fail(1).await.unwrap().name, "Ada");
@@ -450,11 +469,49 @@ async fn a_custom_save_receives_native_keys_and_can_override_the_foreign_key() {
 
 fn edit_app(form: Form) -> Application {
     let form = form
-        .subject(Subject::of::<Post>().resolve_using(|_| async { Post::find_or_fail(1).await }))
+        .subject(Subject::of::<Post>().resolve_using(|_| async {
+            Post::query()
+                .filter(Post::parent_id.is_null())
+                .first_or_fail()
+                .await
+        }))
         .persistence(persistence());
     common::configure([Panel::new("admin").pages([Page::new("settings").content([form])])])
         .with_migrations(migrations())
         .create()
+}
+
+#[laravel::test]
+async fn saving_pivot_data_uses_the_relationships_timestamps() {
+    let tags = Select::new("tags")
+        .relationship(Post::active_tags, Tag::name)
+        .authorize_option_using(|_, record: Tag| async move { Ok(record.allowed) })
+        .pivot_data(json!({"role":"editor"}));
+    let app = edit_app(Form::new("settings").schema([tags]));
+    app.scope(async || {
+        seed().await.unwrap();
+        let post = Post::create().author_id(1).await.unwrap();
+        Link::create()
+            .post_id(post.id)
+            .tag_id(1)
+            .role("reader")
+            .await
+            .unwrap();
+        app.post(METHODS)
+            .json(common::submit(json!({"tags":["1", "2"]})))
+            .await
+            .assert_submitted();
+        assert_eq!(links().await, json!([[1, "editor"], [2, "editor"]]));
+        assert_eq!(
+            Link::query()
+                .filter(db::col("updated_at").is_not_null())
+                .count()
+                .await
+                .unwrap(),
+            2
+        );
+    })
+    .await;
 }
 
 #[laravel::test]
@@ -593,7 +650,7 @@ async fn another_field_can_link_records_without_mapping_its_name_to_a_column() {
     let app = edit_app(Form::new("settings").schema([field]));
     app.scope(async || {
         seed().await.unwrap();
-        Post::create().author_id(1).await.unwrap();
+        let post = Post::create().author_id(1).await.unwrap();
         app.get(PAGE)
             .await
             .assert_ok()
@@ -607,7 +664,10 @@ async fn another_field_can_link_records_without_mapping_its_name_to_a_column() {
             .json(common::submit(json!({"writer":"2"})))
             .await
             .assert_submitted();
-        assert_eq!(Post::find_or_fail(1).await.unwrap().author_id, Some(2));
+        assert_eq!(
+            Post::find_or_fail(post.id).await.unwrap().author_id,
+            Some(2)
+        );
     })
     .await;
 }
@@ -799,7 +859,10 @@ async fn the_last_relationship_replaces_the_query_ignore_and_title_settings() {
     let app = edit_app(Form::new("settings").schema([field]));
     app.scope(async || {
         seed().await.unwrap();
-        Post::create().author_id(2).await.unwrap();
+        db::table("posts")
+            .insert(db::values! { id: 1, author_id: 2 })
+            .await
+            .unwrap();
         let request = options_page("settings.parent_id", Value::Null, 1, json!({}));
         assert_eq!(
             app.post(METHODS).json(request).await.assert_ok().json()["result"]["options"],

@@ -44,6 +44,7 @@ const bundle = await build({
     jsx: 'automatic',
 })
 
+const localization = { locale: 'en', direction: 'ltr', translations: {} }
 const panel = { id: 'admin', path: '/admin', brandName: 'Acme', navigation: [] }
 const signOut = {
     type: 'button',
@@ -206,6 +207,7 @@ function account(
             },
         }),
         props: {
+            localization,
             panel: route === 'verifyEmail' ? authenticated : panel,
             page: {
                 simple: true,
@@ -559,8 +561,11 @@ test('Enter follows a named header action and reports only the submitted direct 
     const options = { schema: [other, editor] }
     const page = await start(context, account('login', options))
     const requests = []
-    await page.route(`https://filament.test${loginUrl}`, (route) => {
+    const pending = Promise.withResolvers()
+    context.after(() => pending.resolve())
+    await page.route(`https://filament.test${loginUrl}`, async (route) => {
         requests.push(route.request().headers()['x-filament-form'])
+        await pending.promise
         return route.fulfill({
             headers: { 'X-Inertia': 'true' },
             json: account(
@@ -572,8 +577,16 @@ test('Enter follows a named header action and reports only the submitted direct 
     })
     const invitee = page.getByLabel('Invitee')
     await invitee.press('Enter')
+    const status = page.getByRole('status').filter({ hasText: 'Submitting…' })
+    await expect(status).toHaveCSS('position', 'absolute')
+    await expect(page.getByRole('button', { name: 'Invite' })).toHaveAttribute(
+        'aria-busy',
+        'true',
+    )
+    pending.resolve()
     const popups = page.getByRole('region', { name: 'Notifications' })
     await expect(invitee).toHaveAccessibleDescription('Already invited.')
+    await expect(status).toHaveCount(0)
     await expect(popups).toContainText('Could not send invitation')
     await expect(page.locator('form').getByText('Could not send')).toHaveCount(
         0,
@@ -684,6 +697,7 @@ test('an ordinary page posts autofilled controls and hidden fields without sendi
         url: '/admin/support',
         version: null,
         props: {
+            localization,
             panel,
             errors: {},
             page: {
@@ -829,7 +843,7 @@ test('direct submit actions reject method arguments and apply `resetFormAfterSub
     await name.fill('Ada')
     await code.fill(password)
     await page.getByRole('button', { name: 'Unsupported' }).click()
-    await expect(page.getByRole('alert')).toContainText(
+    await expect(page.getByRole('main').getByRole('alert')).toContainText(
         'do not support action arguments',
     )
     expect(requests).toEqual([])
@@ -921,6 +935,7 @@ test('header presence follows a direct-submit field without sending its value', 
         url: '/admin/profile',
         version: null,
         props: {
+            localization,
             panel,
             errors: {},
             page: {
@@ -983,6 +998,7 @@ for (const custom of [false, true]) {
             url: '/admin/reports',
             version: null,
             props: {
+                localization,
                 panel,
                 errors: {},
                 page: {
@@ -1168,6 +1184,7 @@ test('login posts a boolean `remember`, displays validation errors and never rem
         version: null,
         encryptHistory: true,
         props: {
+            localization,
             panel: authenticated,
             page: {
                 heading: 'Dashboard',
@@ -1186,6 +1203,7 @@ test('login posts a boolean `remember`, displays validation errors and never rem
     await expect(
         page.getByRole('navigation').getByRole('button', { name: 'Sign out' }),
     ).toBeVisible()
+    await expect(page.getByRole('main')).toBeFocused()
     await visit(
         page,
         'button',
@@ -1195,6 +1213,8 @@ test('login posts a boolean `remember`, displays validation errors and never rem
         {},
     )
     await expect(page.getByRole('heading')).toHaveText('Sign in')
+    await expect(address).toBeFocused()
+    await expect(page.locator('[aria-live="polite"]')).toHaveText('Sign in')
     await expect(secret).toHaveValue('')
 
     await page.route('https://filament.test/admin', (route) =>
@@ -1344,7 +1364,9 @@ test('a password reset posts the supplied email and token and shows token errors
             password_confirmation: password,
         },
     )
-    await expect(page.getByRole('alert')).toHaveText('This link expired.')
+    await expect(page.getByRole('main').getByRole('alert')).toHaveText(
+        'This link expired.',
+    )
     await expect(page.getByLabel('Password', { exact: true })).toHaveValue('')
     await expect(page.getByLabel('Confirm password')).toHaveValue('')
     await assertAccessible(page)
@@ -1915,7 +1937,7 @@ test('account errors reveal collapsed fields without resetting other disclosures
     )
     await expect(address).toHaveAccessibleDescription('Check your address.')
     await expect(page.getByText('Check your contact details.')).toBeVisible()
-    await expect(page.getByRole('alert')).toBeEmpty()
+    await expect(page.getByRole('main').getByRole('alert')).toBeEmpty()
     await expect(address).toBeFocused()
     await expect(page.getByText('Additional instructions')).toBeVisible()
     await expect(secret).toHaveValue('')
@@ -1954,7 +1976,7 @@ test('a group error reveals its collapsed parent without an invalid control', as
     )
     await expect(page.getByText('Check your contact details.')).toBeVisible()
     await expect(accountToggle).toHaveAttribute('aria-expanded', 'true')
-    await expect(page.getByRole('alert')).toBeEmpty()
+    await expect(page.getByRole('main').getByRole('alert')).toBeEmpty()
     await expect(page.locator('[aria-invalid="true"]')).toHaveCount(0)
 })
 
@@ -2041,7 +2063,7 @@ test('the account error summary includes deduplicated registration errors for ex
         }),
         { email },
     )
-    const summary = page.getByRole('alert')
+    const summary = page.getByRole('main').getByRole('alert')
     await expect(summary).toHaveText('Enter a code.')
     await expect(summary.locator('em')).toHaveText('code')
     await page.getByLabel('Email address').clear()

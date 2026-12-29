@@ -3,8 +3,10 @@
 namespace Filament\Http;
 
 use Closure;
+use Filament\Auth\Pages\AuthPage;
 use Filament\Context;
 use Filament\Forms\Components\Form;
+use Filament\Localization;
 use Filament\Notifications\Notification;
 use Filament\Page;
 use Filament\Panel;
@@ -51,7 +53,7 @@ class MethodController
         $form = $request->headers->get('X-Filament-Form');
         $bytes = strlen($request->getContent());
         $method = $form === null && $defaultForm === null && $request->isJson();
-        abort_if($bytes > self::MAX_BODY_BYTES * ($method ? 2 : 1), 413, 'The POST data is too large.');
+        abort_if($bytes > self::MAX_BODY_BYTES * ($method ? 2 : 1), 413, Localization::get('filament-forms::uploads.errors.too_large'));
 
         if ($form !== null) {
             return $this->submitDirectly($context, $page, rawurldecode($form));
@@ -61,15 +63,17 @@ class MethodController
             return $this->submitDirectly($context, $page, $defaultForm);
         }
 
-        abort_unless($request->isJson(), 415, 'The request body must be JSON.');
-        abort_if($request->headers->has('X-Inertia'), 400, 'Component methods must be called with JSON, not an Inertia visit.');
+        abort_unless($request->isJson(), 415, Localization::get('filament-panels::requests.errors.json_required'));
+        abort_if($request->headers->has('X-Inertia'), 400, Localization::get('filament-panels::requests.errors.inertia_method'));
+        // Laravel flashes nested credentials as old input on an HTML validation redirect.
+        abort_if($page instanceof AuthPage && ! $request->expectsJson(), 406);
 
         // Read the wire body without Laravel's optional trimming/null conversion.
         try {
             $body = json_decode($request->getContent(), depth: 65, flags: JSON_THROW_ON_ERROR);
         } catch (JsonException $exception) {
-            abort_if($exception->getCode() === JSON_ERROR_DEPTH, 400, 'The request body is nested more than 64 levels deep.');
-            abort(400, 'The request body must be valid JSON.');
+            abort_if($exception->getCode() === JSON_ERROR_DEPTH, 400, Localization::get('filament-panels::requests.errors.depth', ['max' => 64]));
+            abort(400, Localization::get('filament-panels::requests.errors.invalid_json'));
         }
 
         if (! $body instanceof stdClass) {
@@ -78,11 +82,11 @@ class MethodController
 
         /** @var array{component: string, form?: ?string, method: string, arguments?: array<string, mixed>, state?: array<string, mixed>, updated?: list<string>, old?: array<string, mixed>} $decoded */
         $decoded = json_decode($request->getContent(), associative: true, depth: 65, flags: JSON_THROW_ON_ERROR);
-        abort_if(count($decoded, COUNT_RECURSIVE) > 1000, 413, 'The POST data is too large.');
+        abort_if(count($decoded, COUNT_RECURSIVE) > 1000, 413, Localization::get('filament-forms::uploads.errors.too_large'));
 
         $maxBytes = static function (string $attribute, mixed $value, Closure $fail): void {
             if (is_string($value) && strlen($value) > 1024) {
-                $fail("The {$attribute} field must not be greater than 1024 bytes.");
+                $fail(Localization::get('filament-forms::validation.max_bytes', ['attribute' => $attribute, 'max' => 1024]));
             }
         };
         $targets = [];
@@ -110,7 +114,7 @@ class MethodController
             $target = $arguments->request ?? null;
         }
 
-        abort_if($bytes > self::MAX_BODY_BYTES, 413, 'The POST data is too large.');
+        abort_if($bytes > self::MAX_BODY_BYTES, 413, Localization::get('filament-forms::uploads.errors.too_large'));
 
         foreach ($targets as $depth => $target) {
             $data = get_object_vars($target);
@@ -126,18 +130,18 @@ class MethodController
             $loadedSchemas = $data['loadedSchemas'] ?? [];
 
             if (! is_array($loadedSchemas) || count($loadedSchemas) > self::MAX_LOADED_SCHEMAS) {
-                throw ValidationException::withMessages(['loadedSchemas' => 'The loaded schemas must be a list of at most ' . self::MAX_LOADED_SCHEMAS . ' keys.']);
+                throw ValidationException::withMessages(['loadedSchemas' => Localization::get('filament-forms::validation.loaded_schemas', ['max' => self::MAX_LOADED_SCHEMAS])]);
             }
 
             foreach ($loadedSchemas as $index => $key) {
                 if (! is_string($key) || strlen($key) > 1024) {
-                    throw ValidationException::withMessages(["loadedSchemas.{$index}" => 'The schema key must be a string of at most 1024 bytes.']);
+                    throw ValidationException::withMessages(["loadedSchemas.{$index}" => Localization::get('filament-forms::validation.schema_key')]);
                 }
             }
 
             foreach (['arguments', 'state', 'old'] as $name) {
                 if (isset($data[$name]) && ! $data[$name] instanceof stdClass) {
-                    throw ValidationException::withMessages([$name => "The {$name} field must be an object."]);
+                    throw ValidationException::withMessages([$name => Localization::get('filament-forms::validation.object', ['attribute' => $name])]);
                 }
             }
 
@@ -148,7 +152,7 @@ class MethodController
             }
 
             if (isset($arguments->mount) && ! $arguments->mount instanceof stdClass) {
-                throw ValidationException::withMessages(['mount' => 'The mount field must be an object.']);
+                throw ValidationException::withMessages(['mount' => Localization::get('filament-forms::validation.object', ['attribute' => 'mount'])]);
             }
         }
 
@@ -160,6 +164,13 @@ class MethodController
         // Associative decoding loses the distinction between an empty object and an explicit empty list.
         $context->wireRequest = $body;
 
+        if ($decoded['component'] === 'filament:agent') {
+            abort_if($readOnly, 403);
+            $conversations = Panel::fromRequest($request)->getAgentConversations($context, $page) ?? abort(404);
+
+            return response()->json(['result' => $conversations->handle($decoded['method'], $decoded['arguments'])]);
+        }
+
         if ($decoded['component'] === 'filament:databaseNotifications') {
             $notifications = Panel::fromRequest($request)->getDatabaseNotifications($context) ?? abort(404);
 
@@ -169,11 +180,12 @@ class MethodController
         // A hook, rendering or JSON encoding can fail after a successful write. Never imply the caller should retry it.
         try {
             $response = $page->call($context, $decoded, $readOnly);
+
             if ($notifications = Notification::pull($request)) {
                 $response['notifications'] = $notifications;
             }
 
-            return response()->json($response);
+            return response()->json($response, headers: $page instanceof AuthPage ? ['Cache-Control' => 'no-store, private'] : []);
         } catch (Throwable $exception) {
             $completed = $request->attributes->get('filament.savedForm') ?? $request->attributes->get('filament.appliedForm');
 
@@ -193,6 +205,7 @@ class MethodController
             }
 
             $notifications ??= Notification::pull($request);
+
             if ($notifications) {
                 $response['notifications'] = $notifications;
             }
@@ -227,7 +240,7 @@ class MethodController
                 abort(400);
             }
 
-            abort_if(count($input, COUNT_RECURSIVE) > 1000, 413, 'The POST data is too large.');
+            abort_if(count($input, COUNT_RECURSIVE) > 1000, 413, Localization::get('filament-forms::uploads.errors.too_large'));
 
             $entry->component->submitOnce($context, $key, array_filter($input, is_string(...), ARRAY_FILTER_USE_KEY));
         } catch (ValidationException $exception) {

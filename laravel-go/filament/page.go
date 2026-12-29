@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"go.laravel.com/web"
 )
 
@@ -13,22 +14,34 @@ import (
 // such as /admin/settings.
 type Page struct {
 	pageNavigation
-	slug          string
-	resource      ResourceReader
-	resourcePage  bool
-	name          string
-	listRecords   bool
-	header        *Schema
-	headerActions *Schema
-	title         string
-	simple        bool
-	isLogin       bool
-	heading       string
-	subheading    string
-	content       *Schema
-	embedded      bool
+	listTabs
+	authorizeAccess      func(*Context) error
+	fixedAccess          *error
+	registerNavigation   Prop[bool]
+	navigationParentItem Prop[string]
+	navigationBadge      navigationBadge
+	slug                 string
+	resource             ResourceReader
+	resourcePage         bool
+	name                 string
+	listRecords          bool
+	createRecord         bool
+	header               *Schema
+	headerActions        *Schema
+	title                string
+	titleKey             string
+	titleReplacements    []any
+	simple               bool
+	isLogin              bool
+	heading              string
+	subheading           string
+	content              *Schema
+	embedded             bool
 
 	errorNotifications errorNotifications
+	protectsEditors    bool
+	agent              agentRegistration
+	agentContext       *AgentContext
 }
 
 type pageNavigation struct {
@@ -44,7 +57,7 @@ type pageNavigation struct {
 // NewPage returns a page with this slug. Its title is the slug as a headline,
 // such as "Site Settings" for site-settings, until [Page.Title] sets one.
 func NewPage(slug string) *Page {
-	return &Page{slug: slug, pageNavigation: pageNavigation{navigationSort: -1}}
+	return &Page{slug: slug, pageNavigation: pageNavigation{navigationSort: -1}, registerNavigation: fixed(true)}
 }
 
 // NewSimplePage returns a page without the panel navigation or page header.
@@ -54,6 +67,53 @@ func NewSimplePage(slug string) *Page {
 	page.simple = true
 
 	return page.RegisterNavigation(false)
+}
+
+// AuthorizeAccess sets the page's access decision: an error such as
+// auth.DenyAsNotFound(), or a func(*Context) error. Return nil to allow,
+// an *auth.Denial to deny, or another error to fail the request.
+func (p *Page) AuthorizeAccess(authorization any) *Page {
+	// Go doesn't permit error (an interface with methods) in a union constraint.
+	switch decision := authorization.(type) {
+	case func(*Context) error:
+		if decision == nil {
+			panic("filament: expected a page access callback, not nil")
+		}
+		p.authorizeAccess, p.fixedAccess = decision, nil
+	case error, nil:
+		err, _ := authorization.(error)
+		p.authorizeAccess, p.fixedAccess = nil, &err
+	default:
+		panic("filament: AuthorizeAccess takes an error or a func(*filament.Context) error")
+	}
+
+	return p
+}
+
+// WithoutAuthorizeAccess removes the page's own restriction.
+func (p *Page) WithoutAuthorizeAccess() *Page {
+	p.authorizeAccess, p.fixedAccess = nil, nil
+
+	return p
+}
+
+// AccessAuthorization returns the page's own decision, independently of
+// panel, tenant and resource authorization.
+func (p *Page) AccessAuthorization(ctx context.Context) error {
+	if p.authorizeAccess != nil {
+		return p.authorizeAccess(newContext(ctx, nil))
+	}
+	if p.fixedAccess != nil {
+		return *p.fixedAccess
+	}
+
+	return nil
+}
+
+// CanAccess reports whether the page allows access. Only a failure other
+// than a denial returns an error.
+func (p *Page) CanAccess(ctx context.Context) (bool, error) {
+	return resourceAllowed(p.AccessAuthorization(ctx))
 }
 
 // Title sets the title of the page, which is also its heading and navigation
@@ -145,10 +205,50 @@ func (p *Page) NavigationGroup(group string) *Page {
 	return p
 }
 
+// NavigationParentItem nests this page under a key, label or page slug in the same group.
+func (p *Page) NavigationParentItem[V navigationText](item V) *Page {
+	p.navigationParentItem = NewProp[string](item)
+
+	return p
+}
+
+// WithoutNavigationParentItem restores a top-level item.
+func (p *Page) WithoutNavigationParentItem() *Page { return p.NavigationParentItem("") }
+
+// NavigationBadge displays text or a count. Blank text hides the badge.
+func (p *Page) NavigationBadge[V navigationBadgeValue](badge V) *Page {
+	p.navigationBadge.value = badgeText(badge)
+
+	return p
+}
+
+// WithoutNavigationBadge removes the badge without changing its color or tooltip.
+func (p *Page) WithoutNavigationBadge() *Page { return p.NavigationBadge("") }
+
+// NavigationBadgeColor sets the badge's named color.
+func (p *Page) NavigationBadgeColor[V Color | func(*Context) (Color, error)](color V) *Page {
+	p.navigationBadge.color = badgeDetail[Color](color)
+
+	return p
+}
+
+// WithoutNavigationBadgeColor restores the default badge color.
+func (p *Page) WithoutNavigationBadgeColor() *Page { return p.NavigationBadgeColor(Color("")) }
+
+// NavigationBadgeTooltip sets the text explaining the badge.
+func (p *Page) NavigationBadgeTooltip[V navigationText](tooltip V) *Page {
+	p.navigationBadge.tooltip = badgeDetail[string](tooltip)
+
+	return p
+}
+
+// WithoutNavigationBadgeTooltip removes the badge's tooltip.
+func (p *Page) WithoutNavigationBadgeTooltip() *Page { return p.NavigationBadgeTooltip("") }
+
 // RegisterNavigation sets whether the page appears in the panel's navigation.
 // A page left out with false is still served at its URL.
-func (p *Page) RegisterNavigation(condition bool) *Page {
-	p.hiddenFromNavigation = !condition
+func (p *Page) RegisterNavigation[V bool | func(*Context) (bool, error)](condition V) *Page {
+	p.registerNavigation = NewProp[bool](condition)
 
 	return p
 }
@@ -158,6 +258,16 @@ func (p *Page) Content[V fixedSchemaContent](components V) *Page {
 	p.content = fixedSchema(components)
 
 	return p
+}
+
+func (p *Page) authorize(ctx context.Context) error {
+	if p.resource != nil {
+		if err := p.authorizeResource(ctx); err != nil {
+			return err
+		}
+	}
+
+	return p.AccessAuthorization(ctx)
 }
 
 func (p *Page) displayTitle() string {
@@ -173,6 +283,20 @@ func (p *Page) displayTitle() string {
 	}
 
 	return strings.Join(words, " ")
+}
+
+func (p *Page) localizedTitle(ctx context.Context) string {
+	if p.title != "" {
+		return p.title
+	}
+	if p.titleKey != "" {
+		return localization.Get(ctx, p.titleKey, p.titleReplacements...)
+	}
+	if p.slug == "dashboard" {
+		return localization.Get(ctx, "filament-panels::pages/dashboard.title")
+	}
+
+	return p.displayTitle()
 }
 
 type pageProps struct {
@@ -207,7 +331,7 @@ func (p *Page) pageSchema() *Schema {
 }
 
 func (p *Page) tree(ctx context.Context, state *FormState) (*tree, error) {
-	return resolveTree(p.pageSchema(), nil, resolveMode{live: true, page: true, ctx: ctx, state: state})
+	return resolveTree(p.pageSchema(), nil, resolveMode{live: true, page: true, protectsEditors: p.protectsEditors, ctx: ctx, state: state})
 }
 
 func (p *Page) props(ctx context.Context, url string) (pageProps, error) {
@@ -220,7 +344,7 @@ func (p *Page) props(ctx context.Context, url string) (pageProps, error) {
 	if err != nil {
 		return pageProps{}, err
 	}
-	title := p.displayTitle()
+	title := p.localizedTitle(ctx)
 
 	props := pageProps{
 		Title:        title,
@@ -253,18 +377,18 @@ func (p *Page) submitForm(ctx context.Context, key string, input map[string]any)
 
 	index := resolved.indexOf(key)
 	if index < 0 {
-		return web.Errorf(http.StatusNotFound, "Not found")
+		return web.Errorf(http.StatusNotFound, "%s", localization.Get(ctx, "filament::errors.not_found"))
 	}
 	form := resolved.entries[index].form()
 	if form == nil || !form.submitDirectly {
-		return web.Errorf(http.StatusNotFound, "Not found")
+		return web.Errorf(http.StatusNotFound, "%s", localization.Get(ctx, "filament::errors.not_found"))
 	}
 	usable, _, err := resolved.usable(ctx, index, state, true)
 	if err != nil {
 		return err
 	}
 	if !usable {
-		return web.Errorf(http.StatusNotFound, "Not found")
+		return web.Errorf(http.StatusNotFound, "%s", localization.Get(ctx, "filament::errors.not_found"))
 	}
 	if p.isLogin && !form.throttlesSubmission {
 		r := memoOf(ctx).request
@@ -291,6 +415,7 @@ type methodResponse struct {
 	Completion         *completion                `json:"completion,omitempty"`
 	Result             any                        `json:"result"`
 	State              map[string]any             `json:"state,omitzero"`
+	ValidatedPaths     []string                   `json:"validatedPaths,omitzero"`
 	EditBaseline       string                     `json:"editBaseline,omitempty"`
 	*submissionErrors
 	Conflict  *editConflict       `json:"conflict,omitempty"`
@@ -379,7 +504,7 @@ func (p *Page) call(ctx context.Context, request *methodRequest) (response metho
 	if p.embedded {
 		switch request.Method {
 		case "action", "prepareSurface", "readSurface", "surface", "applySurface":
-			return response, true, web.Errorf(http.StatusForbidden, "Forbidden")
+			return response, true, web.Errorf(http.StatusForbidden, "%s", localization.Get(ctx, "filament::errors.http.403"))
 		}
 	}
 	resolved, err := p.tree(ctx, NewFormState(nil))
@@ -406,7 +531,7 @@ func (t *tree) dispatch(ctx context.Context, request *methodRequest, surface *su
 		// A removed page target must not move a read into a same-prefix form.
 		if (request.Method == "filament:refresh" || request.Method == "filament:load") && form == "" {
 			if surface != nil && surface.applying {
-				return response, true, errForbiddenSurface()
+				return response, true, errForbiddenSurface(ctx)
 			}
 			if request.Method == "filament:load" {
 				return t.load(ctx, request.Component, request.Arguments, NewFormState(nil))
@@ -417,6 +542,12 @@ func (t *tree) dispatch(ctx context.Context, request *methodRequest, surface *su
 	}
 
 	index := t.requestOwner(request.Component, form)
+	if index < 0 && form == "" && request.Table != nil {
+		if err := t.appendRecordActions(ctx, request, NewFormState(nil)); err != nil {
+			return response, true, err
+		}
+		index = t.indexOf(request.Component)
+	}
 	if index < 0 {
 		if _, batch := request.Arguments["components"]; batch && request.Method == "filament:refresh" && form == "" && (surface == nil || !surface.applying) {
 			return t.callPolling(ctx, request, NewFormState(nil))
@@ -445,7 +576,7 @@ func (t *tree) dispatch(ctx context.Context, request *methodRequest, surface *su
 		if surface != nil {
 			applying := request.Component == entry.key && request.Method == submit && entry.key == surface.modal.applyForm
 			if applying != surface.applying {
-				return response, true, errForbiddenSurface()
+				return response, true, errForbiddenSurface(ctx)
 			}
 		}
 
@@ -453,7 +584,7 @@ func (t *tree) dispatch(ctx context.Context, request *methodRequest, surface *su
 	}
 
 	if surface != nil && surface.applying {
-		return response, true, errForbiddenSurface()
+		return response, true, errForbiddenSurface(ctx)
 	}
 	if request.Method == "filament:load" {
 		return t.load(ctx, request.Component, request.Arguments, NewFormState(nil))
@@ -469,13 +600,13 @@ func (t *tree) dispatch(ctx context.Context, request *methodRequest, surface *su
 
 	if usable, _, err := t.usable(ctx, index, NewFormState(nil), method.writes || method.isolated); !usable {
 		if action, ok := entry.component.(actionComponent); err == nil && ok && request.Method == "action" && method.writes && action.pageSubject() != nil && (entry.subject == nil || entry.subject.instance == nil) {
-			return methodResponse{Outcome: "failure", Message: missingActionRecord}, true, nil
+			return methodResponse{Outcome: "failure", Message: localization.Get(ctx, "filament-actions::action.errors.record_unavailable")}, true, nil
 		}
 
 		return response, err != nil, err
 	}
 	if request.readOnly && (method.writes || method.isolated) {
-		return response, true, errForbiddenSurface()
+		return response, true, errForbiddenSurface(ctx)
 	}
 
 	called := t.contextFor(ctx, index, NewFormState(nil))

@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"go.laravel.com/auth"
 )
 
@@ -40,8 +41,8 @@ func (a *PanelLogin[U]) buildResetPasswordPage(brand string) authScreen {
 			return cmp.Or(request.PathValue("token"), request.URL.Query().Get("token")), nil
 		}),
 	}
-	reset.AuthFormPage = a.newAuthFormPage(brand, resetPath, "Reset your password", reset.Email, reset.Password, reset.PasswordConfirmation, reset.Token)
-	reset.Form.SubmitActionLabel("Reset password").SubmitUsing(a.resetPassword)
+	reset.AuthFormPage = a.newAuthFormPage(brand, resetPath, "filament-panels::auth/pages/password-reset/reset-password.title", reset.Email, reset.Password, reset.PasswordConfirmation, reset.Token)
+	reset.Form.SubmitActionLabel(translated("filament-panels::auth/pages/password-reset/reset-password.form.actions.reset.label")).SubmitUsing(a.resetPassword)
 	reset.Header.Schema(Center(NewSchema(reset.LoginAction)))
 	if a.resetPasswordPage != nil {
 		a.resetPasswordPage(&reset)
@@ -56,15 +57,15 @@ func (a *PanelLogin[U]) resetPassword(ctx *Context, values map[string]any) error
 	if err != nil {
 		return err
 	}
-	token, err := submittedString(values, "token")
+	token, err := submittedString(ctx, values, "token")
 	if err != nil {
 		return err
 	}
-	email, err := submittedString(values, "email")
+	email, err := submittedString(ctx, values, "email")
 	if err != nil {
 		return err
 	}
-	password, err := accountNewPassword(values, input)
+	password, err := accountNewPassword(ctx, values, input)
 	if err != nil {
 		return err
 	}
@@ -73,7 +74,7 @@ func (a *PanelLogin[U]) resetPassword(ctx *Context, values map[string]any) error
 		return err
 	}
 	if user == nil {
-		return accountError("email", "This password reset link is invalid or has expired.")
+		return accountError("email", localization.Get(ctx, "filament-panels::auth/pages/password-reset/reset-password.messages.invalid"))
 	}
 	if !a.allows(user) {
 		return auth.Allow(false)
@@ -82,5 +83,5 @@ func (a *PanelLogin[U]) resetPassword(ctx *Context, values map[string]any) error
 		return err
 	}
 
-	return NewNotification().Title("Your password has been reset.").Success().Send(request)
+	return NewNotification().Title(localization.Get(ctx, "filament-panels::auth/pages/password-reset/reset-password.notifications.reset.title")).Success().Send(request)
 }

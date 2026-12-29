@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"go.laravel.com/auth"
 	"go.laravel.com/mail"
 )
@@ -17,8 +18,8 @@ type RequestPasswordResetPage struct {
 
 func (a *PanelLogin[U]) buildRequestPasswordResetPage(brand string) authScreen {
 	request := RequestPasswordResetPage{Email: authEmail().Autofocus(true), LoginAction: a.loginAction()}
-	request.AuthFormPage = a.newAuthFormPage(brand, requestPath, "Forgot password?", request.Email)
-	request.Form.SubmitActionLabel("Send email").SubmitUsing(a.requestPasswordReset)
+	request.AuthFormPage = a.newAuthFormPage(brand, requestPath, "filament-panels::auth/pages/password-reset/request-password-reset.title", request.Email)
+	request.Form.SubmitActionLabel(translated("filament-panels::auth/pages/password-reset/request-password-reset.form.actions.request.label")).SubmitUsing(a.requestPasswordReset)
 	request.Header.Schema(Center(NewSchema(request.LoginAction)))
 	if a.requestPasswordResetPage != nil {
 		a.requestPasswordResetPage(&request)
@@ -28,7 +29,7 @@ func (a *PanelLogin[U]) buildRequestPasswordResetPage(brand string) authScreen {
 }
 
 func (a *PanelLogin[U]) requestPasswordReset(ctx *Context, values map[string]any) error {
-	email, err := submittedString(values, "email")
+	email, err := submittedString(ctx, values, "email")
 	if err != nil {
 		return err
 	}
@@ -58,8 +59,8 @@ func (a *PanelLogin[U]) requestPasswordReset(ctx *Context, values map[string]any
 	}
 
 	return NewNotification().
-		Title("We have emailed your password reset link.").
-		Body("If your account doesn't exist, you will not receive the email.").
+		Title(localization.Get(ctx, "filament-panels::auth/pages/password-reset/request-password-reset.notifications.sent.title")).
+		Body(localization.Get(ctx, "filament-panels::auth/pages/password-reset/request-password-reset.notifications.sent.body")).
 		Success().
 		Send(ctx.Request())
 }

@@ -1,0 +1,204 @@
+{
+    "description": "Tabs keep ordinary fields in form state before their panel loads. The badge and panel load independently and hidden tabs cannot be read.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/tabs",
+                "headers": { "X-Inertia": "true" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "props": {
+                                        "$etc": true,
+                                        "state": { "name": "Ada", "email": "" }
+                                    },
+                                    "schema": [
+                                        {
+                                            "type": "tabs",
+                                            "key": "edit.settings::tabs",
+                                            "props": {
+                                                "label": "Settings",
+                                                "activeTab": 2,
+                                                "extraAttributes": {
+                                                    "id": "account-settings"
+                                                },
+                                                "persistTab": true,
+                                                "tabQueryStringKey": "settings",
+                                                "vertical": true,
+                                                "scrollable": false,
+                                                "contained": false,
+                                                "activateTabOnFocus": true
+                                            },
+                                            "schema": [
+                                                {
+                                                    "type": "tab",
+                                                    "key": "edit.settings::tabs.profile::tab",
+                                                    "props": {
+                                                        "label": "Profile",
+                                                        "icon": "heroicon-o-user",
+                                                        "iconPosition": "after",
+                                                        "badge": 0,
+                                                        "extraAttributes": {
+                                                            "id": "profile-header"
+                                                        },
+                                                        "extraPanelAttributes": {
+                                                            "id": "profile-panel"
+                                                        }
+                                                    },
+                                                    "schemaLayout": {
+                                                        "columns": { "lg": 2 }
+                                                    },
+                                                    "schema": ["$any"]
+                                                },
+                                                {
+                                                    "type": "tab",
+                                                    "key": "edit.settings::tabs.billing",
+                                                    "props": {
+                                                        "label": "Billing",
+                                                        "lazyLoadedBadge": true
+                                                    },
+                                                    "lazyLoaded": {
+                                                        "target": "schema",
+                                                        "fields": ["email"]
+                                                    }
+                                                },
+                                                {
+                                                    "type": "tab",
+                                                    "key": "edit.settings::tabs.project.stats",
+                                                    "lazyLoaded": {
+                                                        "target": "component",
+                                                        "relativeKey": "project.stats"
+                                                    },
+                                                    "props": {}
+                                                },
+                                                {
+                                                    "type": "tab",
+                                                    "key": "edit.settings::tabs.secret::tab",
+                                                    "hidden": true,
+                                                    "props": {}
+                                                }
+                                            ]
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/tabs",
+                "json": {
+                    "component": "edit.settings::tabs.billing",
+                    "form": "edit",
+                    "method": "getBadge",
+                    "state": { "name": "Grace" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": {
+                        "props": {
+                            "badge": "Grace",
+                            "badgeColor": "success",
+                            "badgeIcon": "heroicon-o-check",
+                            "badgeIconPosition": "after",
+                            "badgeTooltip": "Account owner"
+                        },
+                        "expressions": {
+                            "badgeTooltip": {
+                                "if": [
+                                    {
+                                        "eq": [
+                                            { "state": "name" },
+                                            { "value": "Grace" }
+                                        ]
+                                    },
+                                    { "value": "Account owner" },
+                                    { "value": "Member" }
+                                ]
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/tabs",
+                "json": {
+                    "component": "edit.settings::tabs.secret::tab",
+                    "form": "edit",
+                    "method": "getBadge",
+                    "state": {}
+                }
+            },
+            "response": { "status": 404 }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/tabs",
+                "json": {
+                    "component": "edit",
+                    "method": "submit",
+                    "state": { "name": "Grace", "email": "" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": { "$etc": true, "errors": { "email": "$any" } }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/tabs",
+                "json": {
+                    "component": "edit.settings::tabs.billing",
+                    "form": "edit",
+                    "method": "filament:load",
+                    "state": { "name": "Grace" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": {
+                        "$etc": true,
+                        "type": "tab",
+                        "props": {
+                            "label": "Billing",
+                            "lazyLoadedBadge": true
+                        },
+                        "schema": [
+                            {
+                                "$etc": true,
+                                "props": {
+                                    "$etc": true,
+                                    "name": "email",
+                                    "required": true
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        }
+    ]
+}

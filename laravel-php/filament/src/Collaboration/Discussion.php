@@ -4,12 +4,12 @@ namespace Filament\Collaboration;
 
 use Closure;
 use Filament\Context;
+use Filament\Localization;
 use Filament\Notifications\Notification;
 use Filament\Notifications\ResolvesDatabaseNotifications;
 use Filament\Schemas\Contracts\TimelineSource;
 use Filament\Schemas\Method;
 use Filament\Schemas\TimelinePage;
-use LogicException;
 
 class Discussion implements ResolvesDatabaseNotifications, TimelineSource
 {
@@ -46,7 +46,7 @@ class Discussion implements ResolvesDatabaseNotifications, TimelineSource
         return $this;
     }
 
-    public function authorizeUsing(Closure $callback): static
+    public function authorizeUsing(?Closure $callback): static
     {
         $this->authorizeUsing = $callback;
 
@@ -99,7 +99,7 @@ class Discussion implements ResolvesDatabaseNotifications, TimelineSource
     public function getDiscussionTitle(string $pageTitle, ?string $record, Closure $heading): string
     {
         if ($this->forRecord) {
-            $pageTitle .= $record === null ? ' · ' . ($heading() ?? 'Record discussion') : ' #' . $record;
+            $pageTitle .= $record === null ? ' · ' . ($heading() ?? Localization::get('filament-panels::collaboration.record_discussion')) : ' #' . $record;
         }
 
         return $this->name === null ? $pageTitle : $pageTitle . ' · ' . $this->name;
@@ -133,7 +133,7 @@ class Discussion implements ResolvesDatabaseNotifications, TimelineSource
     /** @internal */
     public function getConversation(Context $context): ?Conversation
     {
-        $audience = Audience::resolve($context, $this->forRecord, $this->authorizeUsing ?? throw new LogicException('A discussion requires `authorizeUsing()`.'), $this->name);
+        $audience = Audience::resolve($context, $this->forRecord, $this->authorizeUsing, $this->name);
         $participant = $audience?->current();
 
         if (! $audience || ! $participant) {

@@ -11,6 +11,7 @@ use Filament\Expression;
 use Filament\Expression\Operand;
 use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Form;
+use Filament\Localization;
 use Filament\Schema;
 use Filament\Schemas\Components\Component;
 use Illuminate\Contracts\Support\Htmlable;
@@ -121,7 +122,7 @@ abstract class Surface
         return $this;
     }
 
-    public function validate(Component $owner): void
+    public function validate(Component $owner, bool $protectsEditorsByDefault = false): void
     {
         if ($this->key === '') {
             throw new LogicException('A surface key cannot be empty.');
@@ -129,7 +130,7 @@ abstract class Surface
 
         $body = $this->resolveSchema($owner)->getComponents();
         $footer = $this->footerSlot($owner);
-        $targets = new FormTargets($this->applyForm, $footer->getKey());
+        $targets = new FormTargets($this->applyForm, $footer->getKey(), $protectsEditorsByDefault);
 
         if ($this->schema instanceof Closure) {
             $targets->deferChildren('');
@@ -248,7 +249,7 @@ abstract class Surface
             'key' => $this->key ?? $name,
             'applyForm' => $this->applyForm,
             'unsavedChangesAlert' => $this->hasUnsavedChangesAlert,
-            ...($isLazy ? [] : ['content' => $this->prepare($context, [], $owner, $name)]),
+            ...($isLazy ? [] : ['content' => $this->prepare($context, null, $owner, $name)]),
         ];
     }
 
@@ -260,6 +261,7 @@ abstract class Surface
     {
         $context = $context->withArguments($arguments);
         $schema = $this->resolveSchema($owner, $context);
+        $schema->protectsEditorsByDefault = $context->formTargets->protectsEditorsByDefault ?? false;
         $context = $context->forSurface($name);
         $footer = $this->footerSlot($owner);
         $layout = $footer->getSchema();
@@ -310,13 +312,13 @@ abstract class Surface
     }
 
     /**
-     * @param  array<string, mixed>  $arguments
+     * @param  array<string, mixed> | null  $arguments  Opening arguments, or `null` for the initial definition.
      * @return array<string, mixed>
      */
-    public function prepare(Context $context, array $arguments, Component $owner, string $name): array
+    public function prepare(Context $context, ?array $arguments, Component $owner, string $name): array
     {
         $container = $context->getContainer();
-        [$context, $tree, $schema] = $this->mount($context, $arguments, $owner, $name);
+        [$context, $tree, $schema] = $this->mount($context, $arguments ?? [], $owner, $name);
         $fill = [];
 
         foreach ($this->fill as $key => $values) {
@@ -378,8 +380,8 @@ abstract class Surface
             abort_if($entry->isHidden($mounted, $mounted->state), 404);
             $isSubmit = $request['component'] === $entry->key && $request['method'] === 'submit';
             $isApply = $isSubmit && $entry->key === $this->applyForm;
-            abort_if($isApply && ! $applying, 403, 'Applying requires the owner write boundary.');
-            abort_if($applying && ! $isApply, 403, 'This request does not apply the surface.');
+            abort_if($isApply && ! $applying, 403, Localization::get('filament-schemas::errors.owner_write_required'));
+            abort_if($applying && ! $isApply, 403, Localization::get('filament-schemas::errors.not_applying'));
 
             $response = $entry->component->call(
                 $mounted,
@@ -394,6 +396,7 @@ abstract class Surface
                     return $this->applyUsing?->call($action, $mount, $owner, ['data' => $data, 'result' => $result]);
                 } : null,
                 isMounted: true,
+                closeAfterSubmit: $this->shouldCloseAfterSubmit && $isApply,
             );
 
             if ($isSubmit && isset($response['submitted'])) {

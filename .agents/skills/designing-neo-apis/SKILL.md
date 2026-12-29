@@ -33,9 +33,16 @@ Examples of deliberate differences (not a complete list; don't add to it):
 
 Neo is unreleased: change it directly, without aliases or deprecations.
 
-Neo has no translation support until Laravel Rust and Laravel Go have it. Built-in text is hard-coded English: text a developer can set gets its default on the backend, as in Classic, and text with no setting stays in the UI component. Don't add locales, translation keys or helpers, or settings that exist only to translate text.
-
 A capability that can't work as it does in Classic still needs a Neo equivalent, as expressions are for the JavaScript methods. Leaving it out is a difference that needs approval.
+
+## Translating every feature
+
+Ship every feature with English and Arabic for all built-in text, including errors, notifications, empty states, accessible names and announcements. Reuse Classic's namespaced keys. Leave application labels and stored values alone.
+
+- Add shared lines to `laravel-php/filament/resources/lang/{namespace}/{locale}/{group}.php`. List browser keys in `laravel-php/filament/resources/browser.php`. Run `php bin/sync-neo-translations.php` and include the generated catalogues. Keep host-only messages in that host's language files.
+- Resolve defaults during the request, never when registering shared builders. Use `Localization::get($key)`, `crate::localization::get(key)` or `localization.Get(ctx, key)`. Keep Laravel's own validation messages native.
+- In React, use `const t = useTranslations()` and pass `t` to helpers. Use a single `trans_choice()` line for changing counts and pass `t(key, { count })`. Don't add a setting solely to translate text.
+- Before shipping, check the feature's built-in strings in both languages, including after rebases. Exercise Arabic overrides and RTL layout where relevant, including directional icons and overlays.
 
 ## Naming
 

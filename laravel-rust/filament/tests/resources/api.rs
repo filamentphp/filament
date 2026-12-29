@@ -191,6 +191,14 @@ fn catalog() -> Resource<Project, Caller> {
                 .default_sort_direction(Direction::Desc)
                 .paginated([10])
         })
+        .list(RecordList::new().sort_query(
+            "status_then_name",
+            |_, query: Builder<Project>, direction| {
+                query
+                    .order_by(Project::status.expr().order(direction))
+                    .order_by(Project::name.expr().order(direction))
+            },
+        ))
         .lists([
             (
                 "active",
@@ -379,6 +387,84 @@ async fn search_matches_literal_text_and_bounds_the_number_and_length_of_terms()
 }
 
 #[laravel::test]
+async fn api_search_targets_are_independent_of_table_and_sparse_fields_and_can_only_narrow() {
+    let app = staff_api(
+        projects()
+            .attributes(ProjectAttribute::VARIANTS)
+            .table(|table| table.columns([TextColumn::new(Project::name).searchable(true)]))
+            .list(
+                RecordList::new()
+                    .searchable([Project::status])
+                    .individually_searchable((Project::name, Project::budget)),
+            )
+            .api(Api::new().only(["name", "status"]).default_list(
+                |caller: &Caller, list: RecordList<Caller>| {
+                    let list = list.searchable(["status", "name"]);
+                    if caller.role == "manager" {
+                        list.individually_searchable(["name", "status"])
+                    } else {
+                        list.individually_searchable([])
+                    }
+                },
+            )),
+    );
+    app.scope(seed).await.unwrap();
+    let get = async |query: &str| {
+        app.get(format!("/api/staff/projects{query}"))
+            .token("manager")
+            .await
+    };
+    get("?searchTerm=oak")
+        .await
+        .assert_ok()
+        .assert_json_path("meta.total", 0);
+    get("?searchTerm=open&columnSearches[name]=elm&fields[projects]=status")
+        .await
+        .assert_ok()
+        .assert_json_path("meta.total", 1)
+        .assert_json_path("data.0.attributes", json!({"status":"open"}));
+    for (query, parameter) in [
+        ("?columnSearches[status]=open", "columnSearches[status]"),
+        ("?columnSearches[budget]=60", "columnSearches[budget]"),
+        (
+            "?columnSearches[name]=oak&columnSearches[name]=elm",
+            "columnSearches[name]",
+        ),
+        ("?columnSearches[name]=%00", "columnSearches[name]"),
+        ("/1?columnSearches[name]=oak", "columnSearches[name]"),
+        (
+            &format!("?columnSearches[name]={}", "a".repeat(1001)),
+            "columnSearches[name]",
+        ),
+    ] {
+        get(query)
+            .await
+            .assert_status(400)
+            .assert_json_path("errors.0.source.parameter", parameter);
+    }
+    app.get("/api/staff/projects?columnSearches[name]=oak")
+        .token("staff")
+        .await
+        .assert_status(400);
+    for caller in ["manager", "staff"] {
+        let document = app
+            .get("/api/staff/openapi.json")
+            .token(caller)
+            .await
+            .assert_ok()
+            .json();
+        let query = parameters(&document["paths"]["/api/staff/projects"]["get"]);
+        assert!(query.contains_key("searchTerm"));
+        assert_eq!(
+            query.contains_key("columnSearches[name]"),
+            caller == "manager"
+        );
+        assert!(!query.contains_key("columnSearches[budget]"));
+        assert!(!query.contains_key("columnSearches[status]"));
+    }
+}
+
+#[laravel::test]
 async fn a_manual_declaration_replaces_the_enum_and_can_restrict_individual_variants() {
     let app = staff_api(
         projects()
@@ -499,19 +585,26 @@ fn response_schema(operation: &Value) -> &Value {
     &operation["responses"]["200"]["content"][MEDIA_TYPE]["schema"]
 }
 
-#[laravel::test]
-async fn pagination_modes_on_http_and_open_api_come_only_from_lists_and_routes() {
-    let resource = projects()
-        .attributes([Attribute::new(Project::name)
-            .sortable(true)
-            .searchable(true)])
+fn paginated_projects() -> Resource<Project, Caller> {
+    projects()
+        .attributes([
+            Attribute::new(Project::name)
+                .sortable(true)
+                .searchable(true),
+            Attribute::new(Project::status).sortable(true),
+        ])
         .table(|table| {
             table
                 .columns([TextColumn::new(Project::name).sortable(true)])
                 .paginated([10])
                 .pagination_mode(|_: &Caller| panic!("not an API default"))
         })
-        .list(RecordList::new().paginated([2, 5]))
+        .list(RecordList::new().paginated([2, 5]).sort_query(
+            "status",
+            |_, query: Builder<Project>, direction| {
+                query.order_by(Project::status.expr().order(direction))
+            },
+        ))
         .lists([
             (
                 "simple",
@@ -519,7 +612,9 @@ async fn pagination_modes_on_http_and_open_api_come_only_from_lists_and_routes()
             ),
             (
                 "recent",
-                RecordList::new().pagination_mode(PaginationMode::Simple),
+                RecordList::new()
+                    .pagination_mode(PaginationMode::Simple)
+                    .individually_searchable([Project::name]),
             ),
         ])
         .api(
@@ -528,8 +623,12 @@ async fn pagination_modes_on_http_and_open_api_come_only_from_lists_and_routes()
                 .modify_list_using("recent", |_, list| {
                     list.pagination_mode(|_: &Caller| PaginationMode::Cursor)
                 }),
-        );
-    let app = staff_api(resource);
+        )
+}
+
+#[laravel::test]
+async fn pagination_modes_on_http_and_open_api_come_only_from_lists_and_routes() {
+    let app = staff_api(paginated_projects());
     app.scope(seed).await.unwrap();
     let get = async |path: &str| app.get(path).token("manager").await;
     let default = "/api/staff/projects";
@@ -557,13 +656,16 @@ async fn pagination_modes_on_http_and_open_api_come_only_from_lists_and_routes()
     assert_eq!(second["data"][0]["attributes"]["name"], "Oak");
     assert!(second["meta"]["previousCursor"].is_string());
     assert!(second["meta"].get("page").is_none() && second["meta"].get("total").is_none());
-    get(&format!(
-        "{recent}?sort=-name&searchTerm=Oak&page[cursor]={cursor}"
-    ))
-    .await
-    .assert_status(400)
-    .assert_json_path("errors.0.source.parameter", "page[cursor]");
+    for search in ["searchTerm", "columnSearches[name]"] {
+        get(&format!(
+            "{recent}?sort=-name&{search}=Oak&page[cursor]={cursor}"
+        ))
+        .await
+        .assert_status(400)
+        .assert_json_path("errors.0.source.parameter", "page[cursor]");
+    }
     for (query, parameter) in [
+        ("sort=status", "sort"),
         ("page[number]=2", "page[number]"),
         ("page[cursor]=bad", "page[cursor]"),
     ] {
@@ -581,7 +683,14 @@ async fn pagination_modes_on_http_and_open_api_come_only_from_lists_and_routes()
         let operation = &document["paths"][path]["get"];
         let query = parameters(operation);
         assert_eq!(query.contains_key("page[cursor]"), path == recent);
+        assert_eq!(query.contains_key("columnSearches[name]"), path == recent);
         assert_eq!(query.contains_key("page[number]"), path != recent);
+        let sorts = if path == recent {
+            json!(["name", "-name"])
+        } else {
+            json!(["status", "-status", "name", "-name"])
+        };
+        assert_eq!(query["sort"]["schema"]["enum"], sorts);
         let meta = &response_schema(operation)["properties"]["meta"];
         assert_eq!(meta["required"], json!(names));
         if path == recent {
@@ -830,6 +939,85 @@ async fn named_api_overrides_respect_explicit_limits_and_resolve_settings_once_w
         get(&format!("{path}?{query}")).await.assert_status(400);
     }
     assert_eq!(calls()[3], 2);
+}
+
+#[laravel::test]
+async fn named_sorts_in_the_api_and_its_document_come_only_from_the_resource_list() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counter = calls.clone();
+    let projects = projects()
+        .attributes([Attribute::new(Project::name)
+            .sortable(true)
+            .searchable(true)])
+        .table(|table| {
+            table
+                .columns([
+                    TextColumn::new(Project::name),
+                    TextColumn::new("priority").state("Normal").sortable(false),
+                ])
+                .sort_query("internal", |_, _: Builder<Project>, _| panic!("table only"))
+        })
+        .list(
+            RecordList::new()
+                .sort_query(
+                    "priority",
+                    move |caller: &Caller, query: Builder<Project>, direction| {
+                        assert_eq!(caller.id, 1);
+                        counter.fetch_add(1, Ordering::Relaxed);
+                        query
+                            .order_by(Project::status.expr().order(direction))
+                            .order_by(Project::name.expr().order(direction))
+                    },
+                )
+                .sort_query("blocked", |_, _: Builder<Project>, _| panic!("not allowed"))
+                .sorts(["name", "priority"])
+                .default_sort("priority")
+                .default_sort_direction(Direction::Desc),
+        )
+        .api(true);
+    let app = staff_api(projects);
+    app.scope(seed).await.expect("seed projects");
+    let path = "/api/staff/projects";
+    let document = app
+        .get("/api/staff/openapi.json")
+        .token("manager")
+        .await
+        .assert_ok()
+        .json();
+    let parameters = parameters(&document["paths"][path]["get"]);
+    assert_eq!(
+        parameters["sort"]["schema"]["enum"],
+        json!(["priority", "-priority", "name", "-name"])
+    );
+    assert_eq!(parameters["sort"]["schema"]["default"], "-priority");
+    assert_eq!(calls.load(Ordering::Relaxed), 0);
+    for sort in ["internal", "blocked", "status"] {
+        app.get(format!("{path}?sort={sort}"))
+            .token("manager")
+            .await
+            .assert_status(400);
+    }
+    for (query, keys) in [
+        ("searchTerm=Oak", vec!["8", "5", "1"]),
+        ("sort=priority", vec!["4", "6", "3", "1", "5", "8"]),
+        ("sort=-priority", vec!["8", "5", "1", "3", "6", "4"]),
+    ] {
+        let body = app
+            .get(format!("{path}?{query}"))
+            .token("manager")
+            .await
+            .assert_ok()
+            .json();
+        assert!(
+            body["data"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|record| record["id"].as_str().unwrap())
+                .eq(keys)
+        );
+    }
+    assert_eq!(calls.load(Ordering::Relaxed), 3);
 }
 
 #[laravel::test]

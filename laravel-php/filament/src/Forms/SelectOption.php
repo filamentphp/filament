@@ -7,7 +7,7 @@ use Filament\Html;
 use Illuminate\Contracts\Support\Htmlable;
 use JsonSerializable;
 
-/** @phpstan-type SelectOptionData array{value: string, label: string | array{html: string, plain: string}, disabled?: bool} */
+/** @phpstan-type SelectOptionData array{value: string, label: string | array{html: string, plain: string}, description?: string | array{html: string, plain: string}, disabled?: bool} */
 class SelectOption implements JsonSerializable
 {
     protected bool $isDisabled = false;

@@ -5,10 +5,12 @@ namespace Filament\Forms\Components\Concerns;
 use BackedEnum;
 use Closure;
 use Filament\Context;
-use Filament\Contracts\HasLabel;
+use Filament\Contracts\HasDescription;
+use Filament\EnumPresentation;
 use Filament\Expression;
 use Filament\Forms\SelectOption;
 use Filament\Html;
+use Filament\Localization;
 use Illuminate\Contracts\Support\Arrayable;
 use Illuminate\Contracts\Support\Htmlable;
 use LogicException;
@@ -96,6 +98,10 @@ trait HasOptions
 
         $cases = $enum === null ? null : array_map(static::getEnumCaseValue(...), $enum::cases());
 
+        if ($this->isBoolean) {
+            return $cases === null ? ['1', '0'] : array_values(array_intersect(['1', '0'], $cases));
+        }
+
         if (! is_array($this->options)) {
             return $cases;
         }
@@ -134,6 +140,13 @@ trait HasOptions
     /** @param array<string, mixed> $parameters */
     protected function evaluateOptions(Context $context, array $parameters = []): mixed
     {
+        if ($this->isBoolean && is_array($this->options)) {
+            return [
+                1 => $this->options[1] ?? Localization::get(self::BOOLEAN_LABELS . '.true'),
+                0 => $this->options[0] ?? Localization::get(self::BOOLEAN_LABELS . '.false'),
+            ];
+        }
+
         $isolated = clone $context;
         $isolated->state = clone $context->state;
 
@@ -232,6 +245,8 @@ trait HasOptions
     /** @return SelectOptionData */
     protected function normalizeOption(int | string $value, mixed $option): array
     {
+        $case = $option instanceof SelectOption ? $option->getValue() : $option;
+
         if ($option instanceof SelectOption) {
             $option = $option->jsonSerialize();
         } elseif ($option instanceof stdClass) {
@@ -241,7 +256,7 @@ trait HasOptions
         } elseif ($option instanceof UnitEnum) {
             $option = [
                 'value' => static::getEnumCaseValue($option),
-                'label' => ($option instanceof HasLabel ? $option->getLabel() : null) ?? $option->name,
+                'label' => EnumPresentation::label($option),
             ];
         }
 
@@ -254,8 +269,14 @@ trait HasOptions
         }
 
         $label = $this->normalizeOptionText($option['label'] ?? null);
+        $description = $case instanceof HasDescription ? $case->getDescription() : null;
 
-        return ['value' => $option['value'], 'label' => $label, ...(($option['disabled'] ?? false) ? ['disabled' => true] : [])];
+        return [
+            'value' => $option['value'],
+            'label' => $label,
+            ...(filled($description) ? ['description' => $this->normalizeOptionText($description)] : []),
+            ...(($option['disabled'] ?? false) ? ['disabled' => true] : []),
+        ];
     }
 
     /** @return string | array{html: string, plain: string} */

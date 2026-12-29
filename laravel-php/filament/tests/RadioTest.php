@@ -53,8 +53,10 @@ it('fills `Radio` with text and submits booleans, array keys and enum cases with
     $this->get('/admin/settings', ['X-Inertia' => 'true'])->assertOk()
         ->assertJsonPath('props.page.schema.0.props.state', ['notify' => '0', 'archive' => '1', 'optional' => null, 'priority' => '0', 'status' => 'draft'])
         ->assertJsonPath('props.page.schema.0.schema.0.props.options', [['value' => '1', 'label' => 'Send'], ['value' => '0', 'label' => 'Skip']])
-        ->assertJsonPath('props.page.schema.0.schema.4.props.options', [['value' => 'draft', 'label' => 'Draft post'], ['value' => 'published', 'label' => 'Published']])
-        ->assertJsonPath('props.page.schema.0.schema.4.props.descriptions', ['draft' => ['html' => '<em>Not visible</em>', 'plain' => 'Not visible']]);
+        ->assertJsonPath('props.page.schema.0.schema.4.props.options', [
+            ['value' => 'draft', 'label' => 'Draft post', 'description' => ['html' => '<em>Not visible</em>', 'plain' => 'Not visible']],
+            ['value' => 'published', 'label' => 'Published'],
+        ]);
 
     $this->postJson('/admin/settings', ['component' => 'form', 'method' => 'submit', 'state' => [
         'notify' => '0', 'archive' => '1', 'optional' => null, 'priority' => '0', 'status' => 'published',
@@ -153,6 +155,19 @@ it('validates exact enabled values against the current `options()` and `disableO
 it('resolves option descriptions and merges or clears disabled predicates in context', function (): void {
     $context = new Context(Request::create('/'));
     $context->set('status', 'draft');
+    $status = Radio::make('status')->options(static fn (): array => [RadioTestStatus::Draft]);
+    expect($status->getDescription('draft', $context))->toBe(['html' => '<em>Not visible</em>', 'plain' => 'Not visible'])
+        ->and($status->descriptions(['published' => 'Public'])->hasDescription('draft', $context))->toBeFalse();
+
+    $custom = new class('status') extends Radio
+    {
+        public function getDescriptions(Context $context): array
+        {
+            return ['draft' => 'Only visible to editors'];
+        }
+    };
+    expect((array) $custom->options(RadioTestStatus::class)->getProps($context)['descriptions'])->toBe(['draft' => 'Only visible to editors']);
+
     $radio = Radio::make('status')->options(collect(['draft' => 'Draft', 'published' => 'Published', 'archived' => 'Archived']))
         ->descriptions(static fn (string $state) => collect([$state => 'Current']))
         ->disableOptionWhen(static fn (string $value): bool => $value === 'archived')

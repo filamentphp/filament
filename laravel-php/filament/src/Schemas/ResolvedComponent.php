@@ -13,6 +13,7 @@ use Filament\Infolists\Components\RepeatableEntry;
 use Filament\Schema;
 use Filament\Schemas\Components\Component;
 use Filament\Subject\SubjectScope;
+use Filament\Tables\Table;
 
 /**
  * @internal
@@ -55,7 +56,7 @@ class ResolvedComponent
         public string $container,
         public array $ancestors,
         public string $location,
-        protected Tree $tree,
+        public Tree $tree,
         protected bool $inDisplayItem = false,
     ) {}
 
@@ -203,6 +204,11 @@ class ResolvedComponent
         return array_any([...$this->ancestors, $this], static fn (self $entry): bool => $entry->component->isHidden(
             $entry->context($context, $state, resolvingSchema: $entry->component->getHiddenExpression() === null),
         ));
+    }
+
+    public function isRecordAction(): bool
+    {
+        return $this->component instanceof ActionTrigger && array_any($this->ancestors, fn (self $ancestor): bool => $ancestor->component instanceof Table && str_starts_with($this->key, $ancestor->key . '.recordActions-'));
     }
 
     public function isDisabled(Context $context, FormState $state): bool

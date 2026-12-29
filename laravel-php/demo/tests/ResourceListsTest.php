@@ -20,6 +20,8 @@ it('opens the new workspace list and keeps profile edits in the original tab unt
 
     $west = $member->organizations()->forceCreate(['slug' => 'west', 'name' => 'West']);
     $list = $this->get("/workspace/{$east->slug}/projects/list")->assertOk()->viewData('page')['props'];
+    expect(data_get($list, 'page.headerActions.*.props.label'))->not->toContain('New project');
+    $this->get("/workspace/{$east->slug}/projects/create")->assertForbidden();
     $this->get($list['panel']['tenantMenu']['tenants'][0]['url'])->assertOk();
     $url = $profile['page']['methodsUrl'];
     $this->postJson($url, ['name' => 'East studio'])->assertRedirect("/workspace/{$east->slug}/profile");

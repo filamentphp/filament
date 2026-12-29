@@ -96,6 +96,7 @@ var countrySource = filament.NewDataSource().
 		Filters([]filament.ListFilter{
 			filters.NewSelectFilter("region").Options([][2]string{{"europe", "Europe"}, {"asia", "Asia"}}),
 		}).
+		Sort("region_then_name").
 		DefaultSort("name")).
 	Records(func(_ *filament.Context, options filament.DataSourceOptions) ([]filament.Record, error) {
 		var matches []filament.Record
@@ -111,6 +112,9 @@ var countrySource = filament.NewDataSource().
 		}
 		slices.SortFunc(matches, func(left, right filament.Record) int {
 			order := cmp.Compare(left.Attributes["name"].(string), right.Attributes["name"].(string))
+			if options.Sort == "region_then_name" {
+				order = cmp.Or(cmp.Compare(left.Attributes["region"].(string), right.Attributes["region"].(string)), order)
+			}
 			if options.Direction == "desc" {
 				return -order
 			}
@@ -136,7 +140,21 @@ Use `options.PaginationMode` to distinguish a cursor list from a select's first 
 
 Cursor callbacks receive the validated native cursor in `options.Cursor`; parse it with `pagination.ParseCursor()` when nonempty.
 
+For a named sort, pass the name to `Sort()`. Your callback receives the name in `options.Sort` and applies the ordering before pagination.
+
 An attribute's `AuthorizeView()` callback receives each row's attributes as its record, so read them with `ctx.Subject[map[string]any]()`, which returns nil before the read. When the same attribute also describes a `Country` model, check `ctx.SubjectType()` before calling `Subject()`, since asking for another type returns an error.
+
+## Searching a list
+
+Configure [searchable attributes](api#choosing-which-attributes-to-search) on the list. Send `search` for a general search and `columnSearches` for individual searches, even when you don't request those values in `attributes`:
+
+```json
+{ "search": "London", "columnSearches": { "number": "123" } }
+```
+
+For a standalone source, apply the searches in `Records()` before counting or paging. Use `options.ListOptions.Search` and `options.ColumnSearches` for the trimmed inputs, `options.SearchColumns` for the allowed general search attributes, and `options.SearchWords` and `options.ColumnSearchWords` for the split terms. Individual inputs and terms are keyed by attribute name.
+
+`options.Search` is only for matching option titles and is `nil` for list requests. An option request sends `options.search` and leaves `options.ListOptions.Search` unset.
 
 ## Sending a data request
 
@@ -149,8 +167,8 @@ Send a JSON object with `Content-Type: application/json`. Use the [React data he
 | `{"list": "briefed", "options": {"search": "oak", "page": 1}}` | `{"options": [{"value": "3", "label": "Oak"}], "hasMore": false}` |
 | `{"optionLabels": ["3", "8"]}` | `{"optionLabels": {"3": "Oak"}}` |
 
-Send `{}` for the first page of the default list. Leave out `attributes` to receive every value the source offers. Options are labelled by the record title, and `search` matches it.
+Send `{}` for the first page of the default list. Leave out `attributes` to receive every value the source offers. Options are labelled by the record title, and `options.search` matches it.
 
-Simple pagination returns `hasMore` instead of `total`. Cursor pagination returns `previousCursor` and `nextCursor` instead of `page` and `total`. Send a non-null cursor as `cursor` with the same list, filters, sort and page size.
+Simple pagination returns `hasMore` instead of `total`. Cursor pagination returns `previousCursor` and `nextCursor` instead of `page` and `total`. Send a non-null cursor as `cursor` with the same list, filters, `search`, `columnSearches`, sort and page size.
 
 An unknown input, or a value the list doesn't offer, returns 422 with `{"message": "Invalid data request.", "parameter": "sort"}`. A guest receives 401. A user who can't access the resource receives 403 for a list, and 404 for a record, as does an unknown list or record.

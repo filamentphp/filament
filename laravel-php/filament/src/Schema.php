@@ -19,6 +19,7 @@ use Filament\Schemas\DisplayItems;
 use Filament\Schemas\FormTargets;
 use Filament\Schemas\Slot;
 use Filament\Schemas\Tree;
+use Filament\Tables\Table;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Contracts\View\View;
 use LogicException;
@@ -27,6 +28,9 @@ class Schema
 {
     use CanBeLazyLoaded;
     use HasSubject;
+
+    /** @internal */
+    public bool $protectsEditorsByDefault = false;
 
     /** @var list<Component> */
     protected array $components = [];
@@ -303,8 +307,9 @@ class Schema
     public static function validate(array | self $components, bool $isPage = true, ?FormTargets $targets = null): void
     {
         $keys = [];
-        $targets ??= new FormTargets;
-        static::validateComponents(static::from($components)->getRootComponents(), '', $keys, $targets, allowsUpdates: $isPage);
+        $schema = static::from($components);
+        $targets ??= new FormTargets(protectsEditorsByDefault: $schema->protectsEditorsByDefault);
+        static::validateComponents($schema->getRootComponents(), '', $keys, $targets, allowsUpdates: $isPage);
         $targets->validate();
     }
 
@@ -331,6 +336,10 @@ class Schema
 
             if (! $allowsFields && ($enclosingForm !== null) && $component instanceof Form) {
                 throw new LogicException('This slot cannot nest a form inside another form.');
+            }
+
+            if ($targets->protectsEditorsByDefault && $component instanceof Form) {
+                $component = $component->withDefaultConflictProtection();
             }
 
             DisplayItems::validateComponent($component, $displayOnly);
@@ -361,7 +370,7 @@ class Schema
             $component->getPollingMilliseconds();
 
             foreach ($component->getSurfaces() as $surface) {
-                $surface->validate($component);
+                $surface->validate($component, $targets->protectsEditorsByDefault);
             }
 
             $key = static::absoluteKey($parentKey, $component->getKey());
@@ -393,6 +402,11 @@ class Schema
 
             $childFields = $allowsFields && (! $component instanceof Slot || $component->allowsFields);
             static::validateComponents($component->getSlots(), $key, $keys, $targets, $form, $displayOnly, $direct, $allowed, $readOnly, $childFields, $pollingReadOnly);
+
+            if ($component instanceof Table) {
+                $rowKeys = [];
+                static::validateComponents($component->getRecordActions(), $key . '.recordActions-*', $rowKeys, $targets, $form, $displayOnly, $direct, allowsUpdates: false);
+            }
 
             if ($component instanceof HasDisplayItems) {
                 // Each item gets its own key namespace, even when its owner has no key.

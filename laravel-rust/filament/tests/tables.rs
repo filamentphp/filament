@@ -2,10 +2,13 @@
 
 mod common;
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
 
-use filament::actions::Action;
+use filament::actions::{Action, ActionGroup};
+use filament::expression::{state, when};
 use filament::forms::{Checkbox, Form, Hidden, Repeater, TextInput};
 use filament::query_builder::{
     Constraint, EqualsOperator, Operator, OperatorContext, TextConstraint,
@@ -13,11 +16,746 @@ use filament::query_builder::{
 use filament::resources::Record;
 use filament::resources::filters::{Filter, Indicator, QueryBuilder, SelectFilter};
 use filament::schemas::{EmptyState, Method, Section, Text};
-use filament::tables::{Column, Direction, Table, TextColumn};
-use filament::{Color, Context, Page, Panel};
+use filament::tables::{
+    CheckboxColumn, Column, Direction, RecordActionsPosition, Table, TextColumn,
+};
+use filament::{
+    Alignment, Attribute, Attributes, Color, Context, HtmlString, Page, Panel, Subject,
+};
+use laravel::Enum;
+use laravel::auth::Access;
 use laravel::pagination::Paginator;
 use laravel::testing::prelude::*;
-use serde::de::IgnoredAny;
+use laravel::validation::InvalidInput;
+use serde::{Deserialize, Serialize, de::IgnoredAny};
+use serde_json::Value;
+
+#[laravel::test]
+async fn checkbox_columns_require_custom_saves_and_honor_ancestor_and_column_access() {
+    let table = || {
+        Table::new()
+            .columns([
+                CheckboxColumn::new("approved")
+                    .disabled(true)
+                    .disabled(false)
+                    .authorize(false)
+                    .without_authorize()
+                    .tooltip(|context: Context| async move {
+                        Ok(format!("Approved: {}", context.column_state()))
+                    })
+                    .extra_attributes([("class", "one")])
+                    .merge_extra_attributes([("class", "two")])
+                    .extra_input_attributes([("title", "replaced")])
+                    .merge_extra_input_attributes([("title", "final")])
+                    .before_state_updated(|_, _| async { panic!("replaced before hook") })
+                    .without_before_state_updated()
+                    .update_state_using(|_, _| async {
+                        Err(InvalidInput::new()
+                            .with("approved", "Missing receipt.")
+                            .into())
+                    })
+                    .after_state_updated(|_, _| async { panic!("rejected write") }),
+                CheckboxColumn::new("active"),
+                CheckboxColumn::new("locked")
+                    .state(true)
+                    .authorize(|_: Context| async { Ok(Access::deny_as_not_found()) })
+                    .update_state_using(|_, _| async { panic!("unauthorized write") }),
+            ])
+            .records(|_, _| async {
+                Ok(vec![Record::new(
+                    "a".to_owned(),
+                    [("approved", json!(0)), ("active", json!(true))],
+                )])
+            })
+    };
+    let app = common::app([Panel::new("admin").pages([Page::new("settings").content((
+        table(),
+        Section::new("Locked")
+            .key("locked")
+            .disabled(true)
+            .schema([table()]),
+    ))])]);
+    let page = app.get(common::PAGE).await.assert_ok().assert_inertia();
+    let cells = page.prop("page.schema.0.props.records.0.cells").unwrap();
+    assert_eq!(
+        cells[0]["props"],
+        json!({"state":false,"disabled":false,"tooltip":"Approved: false","extraAttributes":{"class":"one two"},"extraInputAttributes":{"title":"final"}})
+    );
+    assert_eq!(cells[1]["props"]["disabled"], true);
+    assert_eq!(cells[2]["props"]["disabled"], true);
+    assert_eq!(
+        page.prop("page.schema.1.schema.0.props.records.0.cells.0.props.disabled")
+            .unwrap(),
+        true
+    );
+    let save = |table, column| {
+        app.post(common::PAGE).json(common::call(
+            table,
+            "updateTableColumnState",
+            json!({"key":"a", "column":column,"input":true}),
+            json!({}),
+        ))
+    };
+    save("locked.table", "approved").await.assert_forbidden();
+    save("table", "active").await.assert_forbidden();
+    save("table", "locked").await.assert_not_found();
+    save("table", "approved")
+        .await
+        .assert_status(422)
+        .assert_see("Missing receipt.");
+}
+
+#[laravel::test]
+async fn checkbox_column_access_uses_the_current_formatted_boolean_not_the_submitted_value() {
+    let presentations = Arc::new(AtomicUsize::new(0));
+    let tooltip = Arc::clone(&presentations);
+    let attributes = Arc::clone(&presentations);
+    let table = Table::new()
+        .columns([CheckboxColumn::new("approved")
+            .state("pending")
+            .format_state_using(|_, state| async move { Ok(json!(u8::from(state != "pending"))) })
+            .disabled(|context: Context| async move { Ok(context.column_state() != false) })
+            .authorize(|context: Context| async move {
+                Ok(if context.column_state() == false {
+                    Access::deny_as_not_found()
+                } else {
+                    Access::allow()
+                })
+            })
+            .tooltip(move |_: Context| {
+                tooltip.fetch_add(1, Ordering::Relaxed);
+                async { Ok("Review".to_owned()) }
+            })
+            .extra_input_attributes(move |_: Context| {
+                attributes.fetch_add(1, Ordering::Relaxed);
+                async { Ok(BTreeMap::new()) }
+            })
+            .update_state_using(|_, _| async { panic!("denied update") })])
+        .records(|_, _| async {
+            Ok(vec![Record::new(
+                "a".to_owned(),
+                [("approved", json!(true))],
+            )])
+        });
+    let app = common::app([Panel::new("admin").pages([Page::new("settings").content([table])])]);
+    let call = |method, arguments| {
+        app.post(common::PAGE)
+            .json(common::call("table", method, arguments, json!({})))
+    };
+    call("getRecords", json!({}))
+        .await
+        .assert_ok()
+        .assert_json_path("result.records.0.cells.0.props.state", false)
+        .assert_json_path("result.records.0.cells.0.props.disabled", true);
+    call(
+        "updateTableColumnState",
+        json!({"key":"a","column":"approved","input":true}),
+    )
+    .await
+    .assert_not_found();
+    assert_eq!(presentations.load(Ordering::Relaxed), 2);
+}
+
+#[laravel::test]
+async fn checkbox_columns_keep_applied_filters_and_searches_for_the_post_save_provider_read() {
+    let reads = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&reads);
+    let table = Table::new()
+        .columns((
+            CheckboxColumn::new("approved").update_state_using(|_, _| async { Ok(()) }),
+            TextColumn::new("status")
+                .searchable(true)
+                .searchable_is_individual(true),
+        ))
+        .filters([SelectFilter::new("status").options([("open", "Open")])])
+        .records(move |_, options| {
+            assert_eq!(options.filters["status"], "open");
+            assert_eq!(options.search.as_deref(), Some("op"));
+            assert_eq!(options.column_searches["status"], "pen");
+            let approved = counter.fetch_add(1, Ordering::Relaxed) > 0;
+            async move {
+                Ok(vec![Record::new(
+                    "a".to_owned(),
+                    [("approved", json!(approved)), ("status", json!("open"))],
+                )])
+            }
+        });
+    let app = common::app([Panel::new("admin").pages([Page::new("settings").content([table])])]);
+    app.post(common::PAGE)
+        .json(common::call(
+            "table",
+            "updateTableColumnState",
+            json!({
+                "filters":{"status":"open"}, "search":"op", "columnSearches":{"status":"pen"},
+                "key":"a", "column":"approved", "input":true
+            }),
+            json!({}),
+        ))
+        .await
+        .assert_ok()
+        .assert_json_path("result.record.cells.0.props.state", true);
+    assert_eq!(reads.load(Ordering::Relaxed), 2);
+}
+
+#[laravel::test]
+async fn checkbox_column_refresh_failures_do_not_invite_a_second_save() {
+    for fail_on_read in [true, false] {
+        let writes = Arc::new(AtomicUsize::new(0));
+        let save = Arc::clone(&writes);
+        let read = Arc::clone(&writes);
+        let table = Table::new()
+            .columns([CheckboxColumn::new("approved")
+                .update_state_using(move |_, _| {
+                    save.fetch_add(1, Ordering::Relaxed);
+                    async { Ok(()) }
+                })
+                .tooltip(|_: Context| async {
+                    Err(InvalidInput::new()
+                        .with("approved", "Render failed.")
+                        .into())
+                })])
+            .records(move |_, _| {
+                let approved = read.load(Ordering::Relaxed) > 0;
+                async move {
+                    if approved && fail_on_read {
+                        return Err(InvalidInput::new().with("approved", "Read failed.").into());
+                    }
+                    Ok(vec![Record::new(
+                        "a".to_owned(),
+                        [("approved", json!(approved))],
+                    )])
+                }
+            });
+        let app =
+            common::app([Panel::new("admin").pages([Page::new("settings").content([table])])]);
+        app.post(common::PAGE)
+            .json(common::call(
+                "table",
+                "updateTableColumnState",
+                json!({"key":"a", "column":"approved", "input":true}),
+                json!({}),
+            ))
+            .await
+            .assert_status(500);
+        assert_eq!(writes.load(Ordering::Relaxed), 1);
+    }
+}
+
+#[laravel::test]
+async fn record_actions_customize_only_new_ungrouped_actions_and_reset_settings_independently() {
+    let table = |key| {
+        Table::new()
+            .key(key)
+            .columns([TextColumn::new("name")])
+            .records(|_, _| async {
+                Ok(vec![Record::new(
+                    "é.1".to_owned(),
+                    [("name", "Oak".into())],
+                )])
+            })
+            .record_actions_position(|_: Context| async { Ok(RecordActionsPosition::BeforeCells) })
+            .record_actions_alignment(Alignment::Center)
+            .record_actions_column_label(HtmlString::new("<b>Tools</b>"))
+            .record_actions([Action::new("discarded")])
+            .modify_ungrouped_record_actions_using(|action| action.color(Color::Danger))
+            .record_actions([Action::new("edit").button()])
+            .push_record_actions([
+                ActionGroup::new("more").actions([Action::new("view").url("/view")])
+            ])
+            .without_modify_ungrouped_record_actions_using()
+            .push_record_actions([Action::new("export").url("/export")])
+            .record_url("/projects")
+            .record_action("view")
+    };
+    let app = common::app([Panel::new("admin").pages([Page::new("settings").content([
+        table("projects").without_record_url(),
+        table("linked").record_action(|_: Context| async { panic!("URL wins") }),
+        table("reset")
+            .without_record_url()
+            .without_record_action()
+            .without_record_actions_position()
+            .without_record_actions_alignment()
+            .without_record_actions_column_label(),
+        table("removed").without_record_actions(),
+    ])])]);
+    let page = app.get(common::PAGE).await.assert_ok().assert_inertia();
+    let projects = page.prop("page.schema.0.props").unwrap();
+    assert_eq!(projects["recordActionsPosition"], "before_cells");
+    assert_eq!(projects["recordActionsAlignment"], "center");
+    assert_eq!(projects["recordActionsColumnLabel"]["plain"], "Tools");
+    let row = &projects["records"][0];
+    assert_eq!(
+        row["recordAction"],
+        "projects.recordActions-c3a92e31.more.view"
+    );
+    let actions = &row["recordActions"];
+    assert_eq!(actions.as_array().unwrap().len(), 3);
+    assert_eq!(actions[0]["props"]["trigger"], "button");
+    assert_eq!(actions[0]["props"]["color"], "danger");
+    assert_ne!(actions[1]["schema"][0]["props"]["color"], "danger");
+    assert_eq!(actions[2]["props"]["trigger"], "link");
+    assert_ne!(actions[2]["props"]["color"], "danger");
+    assert!(
+        page.prop("page.schema.1.props.records.0.recordAction")
+            .is_none()
+    );
+    let reset = page.prop("page.schema.2.props").unwrap();
+    assert_eq!(reset["recordActionsPosition"], "after_columns");
+    assert!(reset.get("recordActionsAlignment").is_none());
+    assert!(reset.get("recordActionsColumnLabel").is_none());
+    assert!(reset["records"][0].get("recordAction").is_none());
+    assert!(
+        page.prop("page.schema.3.props.records.0.recordActions")
+            .is_none()
+    );
+}
+
+#[laravel::test]
+async fn record_actions_recheck_the_group_and_custom_provider_before_applying_a_modal() {
+    let state = Arc::new(AtomicUsize::new(0));
+    let current = Arc::clone(&state);
+    let edit = Action::new("edit")
+        .schema([TextInput::new("name")])
+        .action(Method::write(|context, _: IgnoredAny| async move {
+            Ok(context.subject::<Record<String>>()?.unwrap().attributes["version"].clone())
+        }));
+    let group = ActionGroup::new("tools")
+        .visible(|context: Context| async move {
+            Ok(context.subject::<Record<String>>()?.unwrap().attributes["version"] != 1)
+        })
+        .disabled(|context: Context| async move {
+            Ok(context.subject::<Record<String>>()?.unwrap().attributes["version"] == 2)
+        })
+        .actions([edit]);
+    let table = Table::new()
+        .columns([
+            TextColumn::new("name"),
+            TextColumn::new("version")
+                .toggleable(true)
+                .toggled_hidden_by_default(true),
+        ])
+        .records(move |_, _| {
+            let version = current.load(Ordering::Relaxed);
+            async move {
+                Ok(if version == 3 {
+                    vec![]
+                } else {
+                    vec![Record::new("a".to_owned(), [("version", json!(version))])]
+                })
+            }
+        })
+        .record_actions([group]);
+    let app = common::form_app(Form::new("settings").schema([table]));
+    let invoke = |method| {
+        app.post(common::PAGE).json(json!({
+            "component":"settings.table.recordActions-61.tools.edit", "method":method,
+            "form":"settings", "state":{}, "table":{"component":"settings.table","key":"a"},
+            "arguments":{"surface":"modal","key":"modal", "request":{
+                "component":"form","method":"submit","arguments":{},"state":{"name":"Pine"}
+            }}
+        }))
+    };
+    invoke("prepareSurface").await.assert_ok();
+    state.store(1, Ordering::Relaxed);
+    invoke("applySurface").await.assert_not_found();
+    state.store(2, Ordering::Relaxed);
+    invoke("prepareSurface").await.assert_forbidden();
+    invoke("applySurface").await.assert_forbidden();
+    state.store(3, Ordering::Relaxed);
+    invoke("applySurface").await.assert_not_found();
+    state.store(4, Ordering::Relaxed);
+    invoke("applySurface")
+        .await
+        .assert_ok()
+        .assert_json_path("result.result", 4);
+}
+
+#[laravel::test]
+async fn record_actions_can_remove_their_own_row_while_rebuilding_a_form() {
+    let remaining = Arc::new(AtomicUsize::new(1));
+    let current = Arc::clone(&remaining);
+    let table = Table::new()
+        .columns([TextColumn::new("name")])
+        .records(move |_, _| {
+            let count = current.load(Ordering::Relaxed);
+            async move {
+                Ok(vec![
+                    Record::new("a".to_owned(), [("name", "Oak".into())]);
+                    count
+                ])
+            }
+        })
+        .record_actions([Action::new("archive").action(Method::write(
+            move |context, _: IgnoredAny| {
+                let remaining = Arc::clone(&remaining);
+                async move {
+                    let record = context.subject::<Record<String>>()?.unwrap();
+                    remaining.store(0, Ordering::Relaxed);
+                    Ok(record.key.clone())
+                }
+            },
+        ))]);
+    let app = common::form_app(Form::new("settings").schema([table]));
+    app.post(common::PAGE)
+        .json(json!({
+            "component": "settings.table", "method": "getRecords", "form": "settings",
+            "state": {}, "table": {"component": "settings.table"}
+        }))
+        .await
+        .assert_ok()
+        .assert_json_path("result.records.0.key", "a");
+    app.post(common::PAGE)
+        .json(json!({
+            "component": "settings.table.recordActions-61.archive", "method": "action",
+            "form": "settings", "state": {}, "arguments": {"key": "a"}
+        }))
+        .await
+        .assert_not_found();
+    let archive = || {
+        app.post(common::PAGE).json(json!({
+            "component": "settings.table.recordActions-61.archive", "method": "action",
+            "form": "settings", "state": {}, "table": {"component": "settings.table", "key": "a"}
+        }))
+    };
+    archive().await.assert_ok().assert_json_path("result", "a");
+    archive().await.assert_not_found();
+}
+
+#[laravel::test]
+async fn record_actions_inherit_disabled_ancestors_on_initial_render_refresh_and_dispatch() {
+    let table = Table::new()
+        .columns([TextColumn::new("name")])
+        .records(|_, _| async { Ok(vec![Record::new("a".to_owned(), [("name", "Oak".into())])]) })
+        .record_actions([Action::new("edit")
+            .schema([TextInput::new("name")])
+            .action(Method::write(|_, _: IgnoredAny| async { Ok(()) }))])
+        .record_action("edit");
+    let section = Section::new("Projects")
+        .key("projects")
+        .disabled(true)
+        .schema([table]);
+    let app = common::app([Panel::new("admin").pages([Page::new("settings").content([section])])]);
+    let page = app.get(common::PAGE).await.assert_ok().assert_inertia();
+    let initial = page.prop("page.schema.0.schema.0.props.records.0").unwrap();
+    let records = app
+        .post(common::PAGE)
+        .json(common::call(
+            "projects.table",
+            "getRecords",
+            json!({}),
+            json!({}),
+        ))
+        .await
+        .assert_ok()
+        .json();
+    for row in [initial, &records["result"]["records"][0]] {
+        assert!(row.get("recordAction").is_none());
+        assert_eq!(row["recordActions"][0]["props"]["disabled"], true);
+    }
+    app.post(common::PAGE)
+        .json(json!({
+            "component": "projects.table.recordActions-61.edit", "method": "prepareSurface",
+            "table": {"component": "projects.table", "key": "a"},
+            "arguments": {"surface": "modal", "key": "modal"}
+        }))
+        .await
+        .assert_forbidden();
+}
+
+#[laravel::test]
+async fn record_actions_keep_click_targets_only_for_conditions_the_browser_can_reverse() {
+    let group = ActionGroup::new("tools")
+        .hidden(state("mode").is("hideGroup"))
+        .disabled(state("mode").is("lockGroup"))
+        .actions([
+            Action::new("inspect")
+                .disabled(state("mode").is("locked"))
+                .hidden(state("mode").is("hidden"))
+                .action(Method::new(|context, _: IgnoredAny| async move {
+                    Ok(context.get("mode"))
+                })),
+            Action::new("disabled").disabled(true),
+            Action::new("private").hidden(true),
+            Action::new("denied").authorize(false),
+        ]);
+    let table = Table::new()
+        .columns([TextColumn::new("name")])
+        .records(|_, _| async {
+            Ok(["inspect", "disabled", "private", "denied"]
+                .map(|name| Record::new(name.to_owned(), [("name", json!(name))]))
+                .to_vec())
+        })
+        .record_actions([group])
+        .record_action(|context: Context| async move {
+            Ok(Some(
+                context.subject::<Record<String>>()?.unwrap().key.clone(),
+            ))
+        });
+    let app = common::form_app(
+        Form::new("settings").schema([Section::new("Projects")
+            .key("projects")
+            .state_path("details")
+            .schema((TextInput::new("mode").default("locked"), table))]),
+    );
+    let component = "settings.projects.table";
+    let key = common::record_action_component(component, "inspect", "tools.inspect");
+    let page = app.get(common::PAGE).await.assert_ok().assert_inertia();
+    let initial = page
+        .prop("page.schema.0.schema.0.schema.1.props.records.0")
+        .unwrap();
+    assert_eq!(initial["recordAction"], key);
+    assert_eq!(
+        initial["recordActions"][0]["schema"][0]["props"]["disabled"],
+        true
+    );
+    for (mode, status) in [
+        ("hidden", 404),
+        ("hideGroup", 404),
+        ("locked", 403),
+        ("lockGroup", 403),
+        ("open", 200),
+    ] {
+        let draft = json!({"details.mode":mode});
+        let response = app
+            .post(common::PAGE)
+            .json(json!({
+                "component":component, "method":"getRecords", "form":"settings", "state":draft
+            }))
+            .await
+            .assert_ok()
+            .json();
+        let rows = response["result"]["records"].as_array().unwrap();
+        assert_eq!(rows[0]["recordAction"], key);
+        let action = &rows[0]["recordActions"][0]["schema"][0];
+        assert_eq!(
+            action["props"]["disabled"],
+            matches!(mode, "locked" | "lockGroup")
+        );
+        assert!(action["expressions"]["disabled"].is_object());
+        assert!(action["hiddenWhen"].is_object());
+        for row in &rows[1..] {
+            assert!(row.get("recordAction").is_none());
+        }
+        app.post(common::PAGE)
+            .json(json!({
+                "component":key, "method":"action", "form":"settings", "state":draft,
+                "table":{"component":component,"key":"inspect"}
+            }))
+            .await
+            .assert_status(status);
+    }
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize, Enum)]
+enum EmployeeAttribute {
+    Salary,
+}
+
+impl Attributes for EmployeeAttribute {
+    fn attribute(self) -> Attribute {
+        Attribute::new("salary").authorize_view(Access::deny_as_not_found())
+    }
+}
+
+#[laravel::test]
+async fn standalone_searches_exclude_denied_bound_attributes_even_through_another_column() {
+    let table = Table::new()
+        .columns([
+            TextColumn::from_attribute(EmployeeAttribute::Salary).toggleable(true),
+            TextColumn::new("amount")
+                .state(|_: Context, record: Record<String>| async move {
+                    Ok(record.attributes.get("salary").cloned().unwrap_or_default())
+                })
+                .searchable("salary")
+                .searchable_is_individual(true),
+            TextColumn::new("name")
+                .toggleable(true)
+                .searchable(["salary", "first_name"]),
+        ])
+        .searchable(["salary", "team"])
+        .records(|_, options| async move {
+            assert_eq!(options.search_columns, ["first_name", "team"]);
+            Ok(vec![Record::new(
+                "a".to_owned(),
+                [("salary", json!(53124)), ("name", json!("Paris"))],
+            )])
+        });
+    let app = common::form_app(Form::new("settings").schema([table]));
+    let read = |arguments| {
+        app.post(common::PAGE).json(common::call(
+            "settings.table",
+            "getRecords",
+            arguments,
+            json!({}),
+        ))
+    };
+    read(json!({"columnSearches":{"amount":"500"}}))
+        .await
+        .assert_status(422);
+    read(json!({
+        "search":"Paris",
+        "columnManager":{"reordered":false,"columns":[{"name":"salary","visible":true}]}
+    }))
+    .await
+    .assert_ok()
+    .assert_dont_see("53124")
+    .assert_dont_see("salary")
+    .assert_json_path("result.columnManager.columns.0.name", "amount")
+    .assert_json_path("result.records.0.cells.1.props.state", "Paris");
+}
+
+#[laravel::test]
+async fn record_actions_keep_nested_state_and_refresh_targets_in_the_enclosing_page() {
+    let protected = |key: &'static str| {
+        Form::new(key)
+            .protect_against_conflicts(true)
+            .subject(Subject::of::<Value>().resolve_using(|_| async { Ok(json!({"id": 1})) }))
+            .subject_key(key)
+            .fill_using(|_| async { Ok(json!({"details": {"name": "Oak"}})) })
+            .submit_using(|_, _: Value| async { Ok(()) })
+    };
+    let table = Table::new()
+        .columns([TextColumn::new("name")])
+        .records(|_, _| async { Ok(vec![Record::new("a".to_owned(), [("name", "Oak".into())])]) })
+        .record_actions([
+            Action::new("inspect")
+                .label(|context: Context| async move {
+                    Ok(context.get_string("name").unwrap_or_default())
+                })
+                .action(Method::new(|context, _: IgnoredAny| async move {
+                    Ok(context.get("name"))
+                })),
+            Action::new("reload").refresh(),
+            Action::new("update").refresh_form("sibling"),
+        ]);
+    let form = protected("settings").schema([Section::new("Projects")
+        .key("projects")
+        .state_path("details")
+        .schema((TextInput::new("name"), table))]);
+    let sibling = protected("sibling").schema([TextInput::new("name")]);
+    let app =
+        common::app([Panel::new("admin").pages([Page::new("settings").content((form, sibling))])]);
+    let page = app.get(common::PAGE).await.assert_ok().assert_inertia();
+    let actions = page
+        .prop("page.schema.0.schema.0.schema.1.props.records.0.recordActions")
+        .unwrap();
+    assert_eq!(actions[0]["props"]["label"], "Oak");
+    assert_eq!(actions[1]["props"]["refreshForm"], json!({"form":true}));
+    assert_eq!(
+        actions[2]["props"]["refreshForm"],
+        json!({"form":"sibling"})
+    );
+    let state = json!({"details.name":"Pine"});
+    app.post(common::PAGE).json(json!({
+        "component": "settings.projects.table", "method":"getRecords", "form":"settings", "state": state
+    })).await.assert_ok().assert_json_path("result.records.0.recordActions.0.props.label", "Pine");
+    app.post(common::PAGE).json(json!({
+        "component": "settings.projects.table.recordActions-61.inspect", "method":"action", "form":"settings", "state": state,
+        "table":{"component":"settings.projects.table", "key":"a"}
+    })).await.assert_ok().assert_json_path("result", "Pine");
+}
+
+#[laravel::test]
+async fn search_inputs_restore_their_defaults_and_accept_only_whole_milliseconds() {
+    let table = || {
+        Table::new()
+            .columns([TextColumn::new("name").searchable(true)])
+            .records(|_, _| async { Ok(Vec::new()) })
+    };
+    let read = async |table| {
+        let app = common::form_app(Form::new("settings").schema([table]));
+        app.post(common::PAGE)
+            .json(common::call(
+                "settings.table",
+                "getRecords",
+                json!({}),
+                json!({}),
+            ))
+            .await
+    };
+    read(
+        table()
+            .search_placeholder("Find orders")
+            .without_search_placeholder()
+            .search_debounce(Duration::ZERO)
+            .without_search_debounce(),
+    )
+    .await
+    .assert_ok()
+    .assert_json_path("result.searchPlaceholder", "Search")
+    .assert_json_path("result.searchDebounce", 500);
+    read(table().search_debounce(Duration::ZERO))
+        .await
+        .assert_ok()
+        .assert_json_path("result.searchDebounce", 0);
+    read(table().search_debounce(Duration::from_micros(1500)))
+        .await
+        .assert_status(500);
+    read(table().search_placeholder(when(state("mode").is("open"), "Orders", "Projects")))
+        .await
+        .assert_status(500);
+}
+
+#[laravel::test]
+async fn records_receive_only_validated_searches_and_independently_split_terms() {
+    let table = Table::new()
+        .columns([
+            TextColumn::new("name")
+                .searchable(|_: &Context| true)
+                .searchable_is_individual(true)
+                .searchable_is_global(false)
+                .split_individual_search_terms(|_: &Context| true),
+            TextColumn::new("label")
+                .state("Title")
+                .searchable_is_individual(true)
+                .searchable(["first_name", "last_name"]),
+            TextColumn::new("secret").searchable(|_: &Context| false),
+        ])
+        .searchable(["ignored"])
+        .searchable(false)
+        .searchable(["team"])
+        .searchable(true)
+        .sort("team_then_name")
+        .split_search_terms(|_: &Context| false)
+        .search_placeholder(|_: Context| async { Ok("Search people".to_owned()) })
+        .search_debounce(|_: Context| async { Ok(Duration::from_millis(750)) })
+        .search_on_blur(|_: &Context| true)
+        .records(|_, options| async move {
+            assert_eq!(options.sort.as_deref(), Some("team_then_name"));
+            assert_eq!(options.search.as_deref(), Some("Oak tree"));
+            assert_eq!(options.search_words, ["Oak tree"]);
+            assert_eq!(options.column_searches["name"], "0 \"New York\"");
+            assert_eq!(options.column_search_words["name"], ["0", "New York"]);
+            assert_eq!(options.search_columns, ["first_name", "last_name", "team"]);
+            Ok(Vec::new())
+        });
+    let app = common::form_app(Form::new("settings").schema([table]));
+    let read = |arguments| {
+        app.post(common::PAGE).json(common::call(
+            "settings.table",
+            "getRecords",
+            arguments,
+            json!({}),
+        ))
+    };
+    for invalid in [
+        json!({"columnSearches":{"label":"x"}}),
+        json!({"columnSearches":{"name":null}}),
+        json!({"search":"x".repeat(1001)}),
+    ] {
+        read(invalid).await.assert_status(422);
+    }
+    read(json!({"search":"  Oak tree  ","columnSearches":{"name":" 0 \"New York\" "},"sort":"team_then_name"}))
+        .await
+        .assert_ok()
+        .assert_json_path("result.sorts.0.name", "team_then_name")
+        .assert_json_path("result.search", "Oak tree")
+        .assert_json_path("result.columnSearches.name", "0 \"New York\"")
+        .assert_json_path("result.columns.0.individuallySearchable", true)
+        .assert_json_path("result.searchPlaceholder", "Search people")
+        .assert_json_path("result.searchDebounce", 750)
+        .assert_json_path("result.searchOnBlur", true);
+}
 
 #[laravel::test]
 async fn query_builder_validates_each_rule_before_passing_resolved_attributes_to_records() {
@@ -487,6 +1225,53 @@ async fn replacing_the_table_empty_state_skips_the_default_heading_and_the_previ
         .assert_inertia()
         .equals("page.schema.0.schema.0.schema.0.props.content", "Fixed")
         .equals("page.schema.1.schema.0.schema.0.props.content", "Dynamic");
+}
+
+#[laravel::test]
+async fn records_receive_the_effective_named_sort_and_only_unmatched_sorts_get_a_control() {
+    let table = Table::new()
+        .columns([
+            TextColumn::new("name").sortable(["last_name", "first_name"]),
+            TextColumn::new("priority").state("Normal"),
+            TextColumn::new("disabled").state("Hidden").sortable(false),
+            TextColumn::new("conditional").sortable(|_: &Context| false),
+        ])
+        .sort("priority")
+        .sort("disabled")
+        .sort("conditional")
+        .sort("urgentFirst")
+        .default_sort("urgentFirst")
+        .default_sort_direction(Direction::Desc)
+        .records(|_, options| async move {
+            let order = format!("{}:{:?}", options.sort.unwrap(), options.direction);
+            Ok(vec![Record::new("7".to_owned(), [("name", order.into())])])
+        });
+    let app = common::app([Panel::new("admin").pages([Page::new("settings").content([table])])]);
+    let read = |arguments| {
+        app.post(common::PAGE)
+            .json(common::call("table", "getRecords", arguments, json!({})))
+    };
+    for (arguments, order) in [
+        (json!({}), "urgentFirst:Desc"),
+        (json!({"sort":"priority"}), "priority:Asc"),
+        (json!({"sort":"name"}), "name:Asc"),
+        (json!({"sort":"urgentFirst"}), "urgentFirst:Asc"),
+    ] {
+        read(arguments)
+            .await
+            .assert_ok()
+            .assert_json_path("result.records.0.cells.0.props.state", order)
+            .assert_json_path("result.columns.1.sortable", true)
+            .assert_json_path("result.columns.2.sortable", false)
+            .assert_json_path("result.columns.3.sortable", false)
+            .assert_json_path(
+                "result.sorts",
+                json!([{"name":"urgentFirst", "label":"Urgent first"}]),
+            );
+    }
+    for sort in ["disabled", "conditional", "last_name"] {
+        read(json!({"sort":sort})).await.assert_status(422);
+    }
 }
 
 #[laravel::test]

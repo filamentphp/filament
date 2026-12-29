@@ -22,7 +22,7 @@ impl Action {
                     .as_ref()
                     .and_then(|tenancy| tenancy.pages.profile.as_ref())
                     .or_abort(404)?;
-                Ok(profile.label.clone())
+                profile.label.resolve(&context).await
             })
             .icon(Heroicon::Cog6Tooth)
             .url(|context: Context| async move { context.tenant_profile_url() })
@@ -42,7 +42,7 @@ impl Action {
                     .as_ref()
                     .and_then(|tenancy| tenancy.pages.registration.as_ref())
                     .or_abort(404)?;
-                Ok(registration.label.clone())
+                registration.label.resolve(&context).await
             })
             .icon(Heroicon::Plus)
             .url(|context: Context| async move {
@@ -186,7 +186,7 @@ impl Menu {
     ) -> laravel::Result<()> {
         for group in self.groups(panel, None).await? {
             let schema = Schema::new(group.into_iter().map(Action::url_only).collect::<Vec<_>>());
-            let tree = tree::resolve(&schema, &[], &[], Mode::Static).await?;
+            let tree = tree::resolve(&schema, &[], &[], Mode::Static(false)).await?;
             for problem in Page::tree_problems(&tree, None).await? {
                 problems.push(format!(
                     "panel \"{}\", tenant_menu_items(){problem}",

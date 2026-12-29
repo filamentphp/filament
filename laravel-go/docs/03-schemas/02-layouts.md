@@ -34,9 +34,11 @@ Callbacks return `filament.Breakpoint`, and browser expressions use `Expression[
 
 Flex accepts a `*filament.Schema` or a schema callback, and reuses `Gap(false)` and `Dense(true)` for spacing. Its immediate children do not use grid columns or spans; each child's own schema may still use a grid.
 
-The layout keeps schema order in both directions, including right-to-left pages, and never creates a form. Child state paths, visibility, validation and server methods work as they do in other layouts.
+`Flex` never creates a form. Child state paths, visibility, validation and server methods work as they do in other layouts.
 
 ### Aligning flex children
+
+Children follow schema order in both reading directions. If the row contains only actions, define the primary action first. Filament reverses the row when you align it to the end, so the primary action stays at the outer edge.
 
 Use `Alignment()` with a `filament.Alignment`, or the shortcuts `AlignStart()`, `AlignCenter()`, `AlignEnd()`, `AlignBetween()`, `AlignJustify()`, `AlignLeft()` and `AlignRight()`. Use `VerticalAlignment()` with a `filament.VerticalAlignment`, or `VerticallyAlignStart()`, `VerticallyAlignCenter()` and `VerticallyAlignEnd()`.
 

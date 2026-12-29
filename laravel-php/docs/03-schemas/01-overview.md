@@ -24,8 +24,10 @@ You may mix strings, `HtmlString` instances and components in a schema array, in
 Filament provides these components:
 
 - [Sections](sections) group components under a heading.
+- [Tabs](tabs) show one panel of components at a time.
 - [Callouts](callouts) highlight instructions or feedback.
 - [Empty states](empty-states) explain why there's no content and what to do next.
+- [Charts](charts) show values and trends across one or more datasets.
 - [Inbox](inbox) shows outstanding work by person or group.
 - The [collaboration center](collaboration-center) brings page and record discussions together.
 - [Actions](../actions/overview) navigate, run server methods or open modal editors.

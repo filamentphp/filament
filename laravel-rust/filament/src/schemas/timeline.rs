@@ -217,7 +217,12 @@ async fn page(
             (Some(Value::String(source)), Some(Value::String(id))) => {
                 Some((source.as_str(), id.as_str()))
             }
-            _ => return Err(InvalidArguments("The arguments are invalid.").error(&context)),
+            _ => {
+                return Err(
+                    InvalidArguments("filament-forms::validation.items.invalid_arguments")
+                        .error(&context),
+                );
+            }
         },
     };
     let cursors = arguments.cursors.unwrap_or_default();

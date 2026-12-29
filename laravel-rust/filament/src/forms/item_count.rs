@@ -62,27 +62,21 @@ impl ItemCount {
         if let Some(min) = self.min.resolve(context).await?.filter(|min| *min > 0)
             && count < min as usize
         {
-            return Ok(Some(
-                field
-                    .validation_message(
-                        "min",
-                        "The :attribute field must have at least :min items.",
-                    )
-                    .replace(":min", &min.to_string()),
-            ));
+            return Ok(Some(field.validation_message_with(
+                "min",
+                "The :attribute field must have at least :min items.",
+                vec![("min", min.to_string())],
+            )));
         }
 
         if let Some(max) = self.max.resolve(context).await?.filter(|max| *max > 0)
             && count > max as usize
         {
-            return Ok(Some(
-                field
-                    .validation_message(
-                        "max",
-                        "The :attribute field must not have more than :max items.",
-                    )
-                    .replace(":max", &max.to_string()),
-            ));
+            return Ok(Some(field.validation_message_with(
+                "max",
+                "The :attribute field must not have more than :max items.",
+                vec![("max", max.to_string())],
+            )));
         }
 
         Ok(None)

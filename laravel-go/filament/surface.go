@@ -2,6 +2,7 @@ package filament
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"maps"
@@ -11,6 +12,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
 	"go.laravel.com/web"
 )
@@ -103,6 +105,7 @@ func (s surfaceSet) render(ctx *Context) (map[string]modalDefinition, error) {
 }
 
 type surfaceContent struct {
+	Heading      *string                               `json:"heading,omitempty"`
 	Schema       []wireNode                            `json:"schema"`
 	SchemaLayout schemaLayout                          `json:"schemaLayout,omitzero"`
 	Fill         map[string]map[string]*expressionNode `json:"fill,omitempty"`
@@ -119,7 +122,13 @@ func (r *footerActionReference) Node() Node {
 
 func (m *modalSettings) resolve(schema *Schema, owner *Context, mode resolveMode) (*tree, error) {
 	body := schema.snapshot()
-	if m.hasActionForm {
+	if m.viewDetails != nil {
+		var err error
+		body, err = m.viewDetails(owner, body)
+		if err != nil {
+			return nil, err
+		}
+	} else if m.hasActionForm {
 		var fillUsing func(*Context) (any, error)
 		if m.fillUsing != nil && owner != nil {
 			fillUsing = func(*Context) (any, error) {
@@ -130,14 +139,17 @@ func (m *modalSettings) resolve(schema *Schema, owner *Context, mode resolveMode
 			}
 		}
 		var form *Form
-		if m.createAction != nil {
-			// The browser applies modal bindings. Only the mounted callback
-			// supplies initial values on the server, unlike a standalone form.
-			button := *m.createAction
-			button.fill, button.fillUsing = nil, fillUsing
-			form = button.createForm("form")
+		if m.saveAction != nil {
+			button := *m.saveAction
+			button.fillUsing = fillUsing
+			form = button.saveForm("form", owner, &m.schema)
 		} else {
 			form = NewForm("form").Schema(schema).FillUsing(fillUsing)
+			if m.actionSubject != nil && owner != nil {
+				subject := *m.actionSubject
+				subject.resolve = func(*Context) (any, error) { return owner.subjectInstance(), nil }
+				form.Subject(&subject)
+			}
 		}
 		body = NewSchema(form.SubmitAction(false))
 	}
@@ -167,6 +179,16 @@ func (m *modalSettings) resolve(schema *Schema, owner *Context, mode resolveMode
 	if err != nil {
 		return nil, err
 	}
+	// A section callback can introduce the first field only after its
+	// visibility and subject have resolved. Reuse the authorized projection.
+	if mode.live && m.viewDetails != nil && body.subject.value.view != nil && len(resolved.fields()) != 0 {
+		body = viewFormSchema(schema, body.subject.value)
+		body.components = append(body.components, footerSlot("footer", footer))
+		resolved, err = resolveTree(body, nil, mode)
+		if err != nil {
+			return nil, err
+		}
+	}
 
 	for _, key := range slices.Sorted(maps.Keys(bound)) {
 		index := resolved.indexOf(key)
@@ -178,11 +200,9 @@ func (m *modalSettings) resolve(schema *Schema, owner *Context, mode resolveMode
 			return nil, fmt.Errorf("filament: ParentForm must address a local form: %q", key)
 		}
 		projected := footerSlot("modalFooter", NewSchema(bound[key]...))
-		form := NewForm(key)
-		form.formSettings = *resolved.entries[index].form()
+		form := resolved.entries[index].editForm()
 		form.schema = form.schema.snapshot()
 		form.schema.components = append(form.schema.components, projected)
-		resolved.entries[index].component = form
 		// Live trees enter each form separately, but startup has already walked it.
 		if !mode.live {
 			if err := resolved.walk(NewSchema(projected), levels(key), nil, index, mode); err != nil {
@@ -240,7 +260,8 @@ func (m *modalSettings) mount(ctx *Context, name string, mount map[string]any) (
 	memo.owner = ctx
 	memo.surfacePath = append(slices.Clip(memoOf(ctx).surfacePath), ctx.where.surfaceOwnerKey(), name)
 	local.mount = mount
-	resolved, err := m.resolve(schema, &owner, resolveMode{live: true, ctx: local, state: local.State})
+	targets := memoOf(ctx).formTargets
+	resolved, err := m.resolve(schema, &owner, resolveMode{live: true, protectsEditors: targets != nil && targets.protectsEditors, ctx: local, state: local.State})
 	if err != nil {
 		return nil, nil, schemaLayout{}, err
 	}
@@ -249,6 +270,17 @@ func (m *modalSettings) mount(ctx *Context, name string, mount map[string]any) (
 	}
 	if index := resolved.indexOf(m.applyForm); m.apply != nil && (index < 0 || resolved.entries[index].form() == nil) {
 		return nil, nil, schemaLayout{}, errors.New("filament: ApplyUsing must address a local form")
+	}
+	if m.viewDetails != nil {
+		for index := range resolved.entries {
+			if form := resolved.entries[index].form(); form != nil {
+				if form.subject.value == nil || form.subject.value.view == nil {
+					return nil, nil, schemaLayout{}, errors.New("filament: a view action cannot contain a separate form")
+				}
+
+				return local, resolved, schemaLayout{}, nil
+			}
+		}
 	}
 	if m.hasActionForm {
 		return local, resolved, schemaLayout{}, nil
@@ -263,6 +295,17 @@ func (m *modalSettings) prepare(ctx *Context, name string, mount map[string]any)
 		return nil, err
 	}
 	content := &surfaceContent{SchemaLayout: layout, Fill: map[string]map[string]*expressionNode{}}
+	// An eager definition already resolved its heading. A later mount needs
+	// the latest callback value, without overriding browser expressions.
+	if heading, ok := m.heading.(Prop[string]); mount != nil && ok && heading.hasCallback() && heading.expr == nil {
+		owner := *ctx
+		owner.mount = mount
+		value, err := heading.Resolve(&owner)
+		if err != nil {
+			return nil, err
+		}
+		content.Heading = &value
+	}
 	for _, key := range slices.Sorted(maps.Keys(m.fill)) {
 		index := resolved.indexOf(key)
 		if index < 0 || resolved.entries[index].form() == nil {
@@ -346,18 +389,18 @@ func (s surfaceSet) method(method string) (Method, bool) {
 		name, _ := arguments["surface"].(string)
 		modal := s[name]
 		if modal == nil {
-			return nil, web.Errorf(http.StatusNotFound, "Not Found")
+			return nil, web.Errorf(http.StatusNotFound, "%s", localization.Get(ctx, "filament::errors.http.404"))
 		}
 		key, hasKey := arguments["key"].(string)
 		if method != "prepareSurface" && (!hasKey || key == "") {
-			return nil, badSurfaceArguments()
+			return nil, badSurfaceArguments(ctx)
 		}
 		if arguments["key"] != nil && key != cmp.Or(modal.key, name) {
-			return nil, web.Errorf(http.StatusNotFound, "Not Found")
+			return nil, web.Errorf(http.StatusNotFound, "%s", localization.Get(ctx, "filament::errors.http.404"))
 		}
 		mount, ok := arguments["mount"].(map[string]any)
 		if !ok && arguments["mount"] != nil {
-			return nil, badSurfaceArguments()
+			return nil, badSurfaceArguments(ctx)
 		}
 		if mount == nil {
 			mount = map[string]any{}
@@ -365,7 +408,7 @@ func (s surfaceSet) method(method string) (Method, bool) {
 		if method == "prepareSurface" {
 			return modal.prepare(ctx, name, mount)
 		}
-		request, err := nestedRequest(arguments["request"])
+		request, err := nestedRequest(ctx, arguments["request"])
 		if err != nil {
 			return nil, err
 		}
@@ -383,33 +426,34 @@ func (s surfaceSet) method(method string) (Method, bool) {
 			return nil, err
 		}
 		if !found {
-			return nil, web.Errorf(http.StatusNotFound, "Not Found")
+			return nil, web.Errorf(http.StatusNotFound, "%s", localization.Get(ctx, "filament::errors.http.404"))
 		}
 
 		return &response, nil
 	}}, true
 }
 
-func badSurfaceArguments() error {
-	return wire.InvalidArguments("arguments", "The arguments are invalid.")
+func badSurfaceArguments(ctx context.Context) error {
+	return wire.InvalidArguments("arguments", localization.Get(ctx, "filament-forms::validation.items.invalid_arguments"))
 }
 
 // Decode directly from the bounded request, preserving number precision and
 // rejecting nulls and case-folded aliases in protocol fields.
-func nestedRequest(value any) (*methodRequest, error) {
+func nestedRequest(ctx context.Context, value any) (*methodRequest, error) {
 	input, _ := value.(map[string]any)
 	component, _ := input["component"].(string)
 	method, _ := input["method"].(string)
 	state, _ := input["state"].(map[string]any)
 	arguments, _ := input["arguments"].(map[string]any)
 	if component == "" || len(component) > maxNameBytes || method == "" || len(method) > maxNameBytes || state == nil || arguments == nil {
-		return nil, badSurfaceArguments()
+		return nil, badSurfaceArguments(ctx)
 	}
 	request := &methodRequest{Component: component, Method: method, State: state, Arguments: arguments}
+	request.Table, _ = input["table"].(map[string]any)
 	if raw, exists := input["form"]; exists && raw != nil {
 		form, ok := raw.(string)
 		if !ok || len(form) > maxNameBytes {
-			return nil, badSurfaceArguments()
+			return nil, badSurfaceArguments(ctx)
 		}
 		request.Form = &form
 	}
@@ -418,24 +462,24 @@ func nestedRequest(value any) (*methodRequest, error) {
 	var ok bool
 	request.loadedSchemas, ok = parseLoadedSchemas(input["loadedSchemas"])
 	if !ok {
-		return nil, badSurfaceArguments()
+		return nil, badSurfaceArguments(ctx)
 	}
 	if raw, exists := input["old"]; exists {
 		old, ok := raw.(map[string]any)
 		if !ok {
-			return nil, badSurfaceArguments()
+			return nil, badSurfaceArguments(ctx)
 		}
 		request.Old = old
 	}
 	if raw, exists := input["updated"]; exists {
 		updated, ok := raw.([]any)
 		if !ok {
-			return nil, badSurfaceArguments()
+			return nil, badSurfaceArguments(ctx)
 		}
 		for _, value := range updated {
 			path, ok := value.(string)
 			if !ok {
-				return nil, badSurfaceArguments()
+				return nil, badSurfaceArguments(ctx)
 			}
 			request.Updated = append(request.Updated, path)
 		}

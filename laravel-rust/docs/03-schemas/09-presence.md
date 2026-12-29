@@ -70,6 +70,10 @@ Use `for_page()` for focus on forms without a subject. For forms with a subject,
 
 Presence doesn't send draft values, lock fields, grant access or replace [conflict protection](../forms/persistence#resolving-concurrent-edits).
 
+## Sharing a resource audience
+
+Use a resource's [`authorize_participant_using()`](10-discussions.md#sharing-a-participant-check) to share a participant check with record discussions on every page in the panel. Omit `authorize_using()` on `Presence::for_record()` for that model and audience. Use `name("staff")` to select a check registered with `authorize_named_participant_using("staff", ...)`.
+
 ## Separating audiences
 
 Give each audience a distinct `name()` when different groups work on the same page or record. If you place two presence components in the same schema, give them different [keys](overview#setting-component-keys):

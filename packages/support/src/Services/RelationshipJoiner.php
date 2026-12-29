@@ -348,11 +348,12 @@ class RelationshipJoiner
         }
 
         return match ($where['type']) {
-            'Basic' => 1,
+            'Basic', 'Date', 'Time', 'Day', 'Month', 'Year', 'Like' => 1,
             'In', 'NotIn' => count($where['values']),
             'between' => 2,
             'Null', 'NotNull', 'Column', 'betweenColumns', 'InRaw', 'NotInRaw' => 0,
             'Nested' => array_sum(array_map($this->countWhereBindings(...), $where['query']->wheres)),
+            'Exists', 'NotExists', 'Sub' => count($where['query']->getBindings()),
             default => throw new LogicException('Unable to preserve relationship query bindings.'),
         };
     }

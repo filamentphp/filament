@@ -41,6 +41,18 @@ pub(crate) enum ErrorNotification {
 }
 
 impl ErrorNotifications {
+    #[cfg(feature = "database")]
+    pub(crate) fn inherit(&mut self, defaults: &Self) {
+        if self.enabled.is_none() {
+            self.enabled.clone_from(&defaults.enabled);
+        }
+        for (key, entry) in &defaults.entries {
+            self.entries
+                .entry(key.clone())
+                .or_insert_with(|| entry.clone());
+        }
+    }
+
     pub(crate) fn register(
         &mut self,
         status_code: Option<u16>,
@@ -101,19 +113,20 @@ impl ErrorNotifications {
         notifications
             .entry("419".to_owned())
             .or_insert_with(|| ErrorNotification::Shown {
-                title: "This page has expired".to_owned(),
-                body: Some("Reload the page to continue.".to_owned()),
+                title: crate::localization::get(
+                    "filament-panels::error-notifications.page_expired.title",
+                ),
+                body: Some(crate::localization::get(
+                    "filament-panels::error-notifications.page_expired.body",
+                )),
             });
         notifications
             .entry(String::new())
-            .or_insert_with(|| {
-                ErrorNotification::Shown {
-                title: "Error while loading page".to_owned(),
-                body: Some(
-                    "There was an error while attempting to load this page. Please try again later."
-                        .to_owned(),
-                ),
-            }
+            .or_insert_with(|| ErrorNotification::Shown {
+                title: crate::localization::get("filament-panels::error-notifications.title"),
+                body: Some(crate::localization::get(
+                    "filament-panels::error-notifications.body",
+                )),
             });
         Ok(Some(notifications))
     }

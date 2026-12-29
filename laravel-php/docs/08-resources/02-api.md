@@ -63,7 +63,7 @@ public function configureApi(Api $api): Api
 }
 ```
 
-`only()` limits the result, search, sorts and attribute filters, including aliases. If it removes the list's default sort, the API orders by ascending primary key. Use `only([])` for keys alone or `only(null)` to remove the API restriction.
+`only()` limits the result, search, attribute sorts and attribute filters, including aliases. If it removes the list's default sort, the API orders by ascending primary key. Use `only([])` for keys alone or `only(null)` to remove the API restriction.
 
 `only()` and `readable()` don't limit [named conditions](../tables/filters), which can query hidden attributes, so register them only for callers who may filter by them. Enable one with `?filter[featured]=true` or pass its form values with `?filter[cost][from]=0&filter[cost][until]=60`.
 
@@ -483,11 +483,15 @@ This example assumes the `active` route exposes `name` and `status`, allows sort
 }
 ```
 
-Pass each parameter once. Use `sort=name` for ascending order or `sort=-name` for descending order. You may sort by one attribute. Pages start at 1.
+Pass each parameter once. Use `sort=name` for ascending order or `sort=-name` for descending order. You may request one sort at a time. Pages start at 1.
+
+The API also offers [named sorts](overview#defining-a-named-sort) defined on the resource list, such as `sort=-status_then_name`. Sorts defined only on the table stay out of the API.
+
+`only()` can't tell which fields a sort query uses. If an ordering could reveal restricted values, limit the API list's choices with `sorts()` and choose a safe `defaultSort()` too.
 
 Set the [pagination mode](overview#choosing-a-pagination-mode) on the resource list or the API route. With simple pagination, `meta.hasMore` replaces `meta.total`.
 
-With cursor pagination, `meta.previousCursor` and `meta.nextCursor` replace `meta.page` and `meta.total`. Pass a non-null cursor as `page[cursor]` instead of `page[number]`, keeping the same list, search term, filters, sort and page size. An invalid cursor returns `400`.
+With cursor pagination, `meta.previousCursor` and `meta.nextCursor` replace `meta.page` and `meta.total`. Pass a non-null cursor as `page[cursor]` instead of `page[number]`, keeping the same list, `searchTerm`, `columnSearches`, filters, sort and page size. An invalid cursor returns `400`.
 
 ### Searching and sorting by attribute
 
@@ -497,7 +501,27 @@ Search, sorting and attribute filters can reveal values hidden on individual rec
 
 Each word must match at least one searchable attribute. Use double quotes for a phrase, as in `searchTerm=%22New%20York%22`. `%` and `_` match literally. With more than 50 terms, Filament searches for the entire trimmed string instead.
 
-Send `searchTerm` once, on a list with at least one searchable attribute. An unsupported search, a null character or more than 1,000 characters returns `400`.
+### Choosing which attributes to search
+
+Use `searchable()` on the resource's `RecordList` to replace the default attributes for `searchTerm`. Use `individuallySearchable()` to allow separate searches by attribute. Neither changes the [table search](../tables/overview#searching-records):
+
+```php
+use Filament\Resources\RecordList;
+
+RecordList::make()
+    ->searchable(['city'])
+    ->individuallySearchable(['number']);
+```
+
+With a readable `number` attribute, `GET /api/staff/orders?searchTerm=London&columnSearches[number]=123` matches orders whose city contains `London` and whose number contains `123`. Send each search once. An unsupported search, a search on a record lookup, a null character or more than 1,000 characters in one search returns `400`.
+
+Pass `[]` to disable a search or `null` to restore the default. The list's `only()` and the API's `only()` limit the built-in searches. API list settings can only narrow the resource's search targets. A client may leave a searched attribute out of `fields`.
+
+Use `splitSearchTerms(false)` on the list to match each input as one phrase. To replace the general search, pass `searchUsing()` a [query callback](../tables/overview#customizing-the-search-query) on a list with searchable attributes.
+
+Only search attributes the caller may access in your custom query.
+
+<DynamicSetting language="php" methods="splitSearchTerms()" expressions="none" />
 
 ## Handling errors
 

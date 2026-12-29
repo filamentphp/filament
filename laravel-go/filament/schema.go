@@ -10,6 +10,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
 )
 
@@ -86,6 +87,7 @@ func validationProblems(err error) []string {
 type Method struct {
 	call              func(ctx *Context, arguments map[string]any) (any, error)
 	writes            bool
+	settlesUpdates    bool
 	isolated          bool
 	persistsForm      bool
 	repeaterOperation string
@@ -104,18 +106,9 @@ type Method struct {
 // authorize the user with ctx before querying with them.
 func NewMethod[Arguments, Result any](method func(ctx *Context, arguments Arguments) (Result, error)) Method {
 	return Method{call: func(ctx *Context, input map[string]any) (any, error) {
-		var arguments Arguments
-
-		raw, err := json.Marshal(input)
+		arguments, err := decodeMethodArguments[Arguments](ctx, input)
 		if err != nil {
 			return nil, err
-		}
-
-		if err := json.Unmarshal(raw, &arguments); err != nil || !fits(input, reflect.TypeFor[Arguments]()) {
-			// Decoder errors and map keys can contain browser values.
-			slog.DebugContext(ctx, "A component method's arguments are invalid.")
-
-			return nil, wire.InvalidArguments("arguments", "The arguments are invalid.")
 		}
 
 		return method(ctx, arguments)
@@ -135,6 +128,31 @@ func NewWriteMethod[Arguments, Result any](method func(ctx *Context, arguments A
 	written.writes = true
 
 	return written
+}
+
+func decodeMethodArguments[Arguments any](ctx *Context, input map[string]any) (Arguments, error) {
+	var arguments Arguments
+	raw, err := json.Marshal(input)
+	if err != nil {
+		return arguments, err
+	}
+	if err := json.Unmarshal(raw, &arguments); err != nil || !fits(input, reflect.TypeFor[Arguments]()) {
+		// Decoder errors and map keys can contain browser values.
+		slog.DebugContext(ctx, "A component method's arguments are invalid.")
+
+		return arguments, wire.InvalidArguments("arguments", localization.Get(ctx, "filament-forms::validation.items.invalid_arguments"))
+	}
+
+	return arguments, nil
+}
+
+// SettleUpdates runs pending ancestor hooks and resolves the draft again before
+// a writing method runs. Use it with [Context.ValidateSchema] to validate the
+// resulting values. By default the ancestor hooks run after the method.
+func (m Method) SettleUpdates(settle bool) Method {
+	m.settlesUpdates = settle
+
+	return m
 }
 
 // afterStateUpdated is the name of a form's method that the browser calls to

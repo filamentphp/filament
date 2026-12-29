@@ -4,6 +4,8 @@ namespace Filament\Pages\Tenancy;
 
 use Filament\Context;
 use Filament\Forms\Components\Form;
+use Filament\Forms\Components\TextInput;
+use Filament\Localization;
 use Filament\Models\Contracts\HasTenants;
 use Filament\Persistence\ModelPersistence;
 use Filament\Persistence\Operation;
@@ -20,12 +22,17 @@ class RegisterTenant extends TenantFormPage
 
     public function getLabel(): string
     {
-        return $this->label ?? 'Register tenant';
+        return $this->label ?? Localization::get('filament-panels::pages/tenancy/register-tenant.label');
     }
 
     public function getSubmitActionLabel(): string
     {
-        return 'Register';
+        return Localization::get('filament-panels::pages/tenancy/register-tenant.form.actions.register.label');
+    }
+
+    protected function getNameFormComponent(): TextInput
+    {
+        return parent::getNameFormComponent()->label(static fn (): string => Localization::get('filament-panels::pages/tenancy/register-tenant.form.name.label'));
     }
 
     public function getHeaderComponent(): SimpleHeader

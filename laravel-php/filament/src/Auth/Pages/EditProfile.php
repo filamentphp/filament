@@ -11,9 +11,11 @@ use Filament\Expression;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\TextInput;
+use Filament\Localization;
 use Filament\Notifications\Notification;
 use Filament\Persistence\Operation;
 use Filament\Schema;
+use Filament\Schemas\Components\MultiFactorAuthentication;
 use Filament\Schemas\Components\Section;
 use Illuminate\Auth\SessionGuard;
 use Illuminate\Contracts\Auth\Authenticatable;
@@ -61,23 +63,35 @@ class EditProfile extends AuthFormPage
 
     public function configureContent(Schema $schema): Schema
     {
-        if ($this->isSimple() || $this->content !== []) {
-            return parent::configureContent($schema);
+        if ($this->content !== []) {
+            return $schema;
         }
 
-        return $schema->components([
-            Section::make()->schema([$this->getFormContentComponent()]),
-        ]);
+        $form = $this->getFormContentComponent();
+        $after = $this->panel->hasMultiFactorAuthenticationPages() ? [$this->getMultiFactorAuthenticationContentComponent()] : [];
+
+        return $schema->components($this->isSimple()
+            ? [$this->getCardComponent($form, $after)]
+            : [Section::make()->schema([$form]), ...$after]);
+    }
+
+    public function getMultiFactorAuthenticationContentComponent(): Section
+    {
+        return Section::make(static fn (): string => Localization::get('filament-panels::auth/pages/edit-profile.multi_factor_authentication.label'))
+            ->compact()
+            ->secondary()
+            ->visible(fn (): bool => $this->panel->hasMultiFactorAuthentication($this->getUser()))
+            ->schema([MultiFactorAuthentication::make()]);
     }
 
     public function getTitle(): string
     {
-        return filled($this->title) ? $this->title : 'Profile';
+        return filled($this->title) ? $this->title : Localization::get('filament-panels::auth/pages/edit-profile.label');
     }
 
     public function getSubmitActionLabel(): string
     {
-        return 'Save changes';
+        return Localization::get('filament-panels::auth/pages/edit-profile.form.actions.save.label');
     }
 
     public function getUser(): Authenticatable & Model
@@ -95,7 +109,10 @@ class EditProfile extends AuthFormPage
     {
         $url = $this->panel->getHomeUrl();
 
-        return $url === null ? Schema::make() : Schema::center(Action::make('back')->label('Back')->link()->url($url));
+        return $url === null ? Schema::make() : Schema::center(Action::make('back')
+            ->label(static fn (): string => Localization::get('filament-panels::auth/pages/edit-profile.actions.back.label'))
+            ->link()
+            ->url($url));
     }
 
     protected function getDefaultFormComponents(): array
@@ -115,7 +132,11 @@ class EditProfile extends AuthFormPage
 
         return $schema->components([
             ...$schema->getComponents(),
-            Hidden::make('original_email')->default(fn (): mixed => $this->getUser()->getAttribute('email'))->disabled()->submitted(false),
+            Hidden::make('original_email')
+                ->label(static fn (): string => Localization::get('filament-panels::auth/pages/edit-profile.form.original_email.label'))
+                ->default(fn (): mixed => $this->getUser()->getAttribute('email'))
+                ->disabled()
+                ->submitted(false),
         ]);
     }
 
@@ -143,7 +164,7 @@ class EditProfile extends AuthFormPage
                             $email = $this->submittedString($data, 'email');
 
                             if ($email !== request()->post('email')) {
-                                throw ValidationException::withMessages(['email' => 'The email must be submitted unchanged.']);
+                                throw ValidationException::withMessages(['email' => Localization::get('filament-panels::auth/validation.email_unchanged')]);
                             }
 
                             if ($this->panel->hasEmailChangeVerification($account)) {
@@ -204,8 +225,8 @@ class EditProfile extends AuthFormPage
 
                         if ($pendingEmail !== null) {
                             Notification::make()
-                                ->title('Email address change request sent')
-                                ->body("A request to change your email address has been sent to {$pendingEmail}. Please check your email to verify the change.")
+                                ->title(Localization::get('filament-panels::auth/pages/edit-profile.notifications.email_change_verification_sent.title', ['email' => $pendingEmail]))
+                                ->body(Localization::get('filament-panels::auth/pages/edit-profile.notifications.email_change_verification_sent.body', ['email' => $pendingEmail]))
                                 ->success()
                                 ->send();
 
@@ -216,7 +237,7 @@ class EditProfile extends AuthFormPage
                             $this->sendEmailVerificationNotification($subject);
                         }
 
-                        Notification::make()->title('Saved')->success()->send();
+                        Notification::make()->title(Localization::get('filament-panels::auth/pages/edit-profile.notifications.saved.title'))->success()->send();
                     }),
             )
             ->submitAction(static fn (Action $action): Action => $action->keyBindings(['mod+s'])->resetFormAfterSubmit());
@@ -230,7 +251,7 @@ class EditProfile extends AuthFormPage
                 'current_password' => ['bail', 'required', 'string', 'current_password'],
                 ...($changingEmail ? ['email' => self::EMAIL_RULES] : []),
                 ...($changingPassword ? ['password' => ['required', 'string', 'confirmed', Password::default()]] : []),
-            ], ['current_password.current_password' => 'The current password is incorrect.'])->validate();
+            ], ['current_password.current_password' => Localization::get('filament-panels::auth/validation.current_password')])->validate();
         }
 
         // @phpstan-ignore filament.directQuery (Profile edits lock the authenticated account on its own connection before tenant selection.)
@@ -248,9 +269,15 @@ class EditProfile extends AuthFormPage
         return $account;
     }
 
+    protected function getNameFormComponent(): TextInput
+    {
+        return parent::getNameFormComponent()->label(static fn (): string => Localization::get('filament-panels::auth/pages/edit-profile.form.name.label'));
+    }
+
     protected function getEmailFormComponent(): TextInput
     {
         return parent::getEmailFormComponent()
+            ->label(static fn (): string => Localization::get('filament-panels::auth/pages/edit-profile.form.email.label'))
             ->notRegex('/[<>]/')
             ->maxLength(255)
             ->unique(ignoreRecord: true);
@@ -262,7 +289,7 @@ class EditProfile extends AuthFormPage
             ->attribute(app($this->getUserModel())->getAuthPasswordName())
             // Missing controls are loaded independently of `mutateDataBeforeFillUsing()` on submission.
             ->fillUsing(static fn (): null => null)
-            ->label('New password')
+            ->label(static fn (): string => Localization::get('filament-panels::auth/pages/edit-profile.form.password.label'))
             ->required(false)
             ->showAllValidationMessages()
             ->submitted(Expression::state('password')->isFilled());
@@ -271,16 +298,17 @@ class EditProfile extends AuthFormPage
     protected function getPasswordConfirmationFormComponent(): TextInput
     {
         return parent::getPasswordConfirmationFormComponent()
-            ->label('Confirm new password')
+            ->label(static fn (): string => Localization::get('filament-panels::auth/pages/edit-profile.form.password_confirmation.label'))
             ->visible(Expression::state('password')->isFilled());
     }
 
     protected function getCurrentPasswordFormComponent(): TextInput
     {
         return $this->getPasswordInput('current_password')
+            ->label(static fn (): string => Localization::get('filament-panels::auth/pages/edit-profile.form.current_password.label'))
             ->autocomplete('current-password')
             ->currentPassword()
-            ->validationMessages(['current_password' => 'The current password is incorrect.'])
+            ->validationMessages(static fn (): array => ['current_password' => Localization::get('filament-panels::auth/validation.current_password')])
             ->visible(Expression::state('password')->isFilled()->or(Expression::state('email')->isNot(Expression::state('original_email'))))
             ->submitted(false);
     }

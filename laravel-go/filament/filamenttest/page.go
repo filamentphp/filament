@@ -5,10 +5,12 @@ import (
 	"iter"
 	"maps"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/webtest"
 )
@@ -19,10 +21,20 @@ type TestPage struct {
 	t               testing.TB
 	client          *laraveltest.Client
 	url, methodsURL string
-	schema          []*node
-	forms           map[string]*form
-	selected        string
+	localization    localization.Props
 	failedStatus    int
+	scope
+	actionResult
+	blocked map[string]bool
+}
+
+// Each dialog has its own forms, even when their keys coincide with the owner's.
+type scope struct {
+	schema   []*node
+	forms    map[string]*form
+	selected string
+	tableKey string
+	mounted  *mountedAction
 }
 
 type node struct {
@@ -33,6 +45,7 @@ type node struct {
 	Expressions map[string]map[string]any `json:"expressions"`
 	Props       map[string]any            `json:"props"`
 	Schema      []*node                   `json:"schema"`
+	Surfaces    map[string]*modal         `json:"surfaces"`
 	LazyLoaded  *struct {
 		Target string   `json:"target"`
 		Fields []string `json:"fields"`
@@ -41,9 +54,10 @@ type node struct {
 
 type form struct {
 	*node
-	state, old map[string]any
-	updated    []string
-	errors     map[string][]string
+	state, old      map[string]any
+	updated         []string
+	errors          map[string][]string
+	tableSelections map[string]map[string]any
 }
 
 // Page opens url without following redirects, keeping client's user and
@@ -51,22 +65,19 @@ type form struct {
 func Page(t testing.TB, client *laraveltest.Client, url string) *TestPage {
 	t.Helper()
 	client = client.WithoutRedirects()
-	p := &TestPage{t: t, client: client, url: url, forms: map[string]*form{}, Response: client.Get(url)}
+	p := &TestPage{t: t, client: client, url: url, blocked: map[string]bool{}, Response: client.Get(url)}
 	if p.Response.Status != http.StatusOK {
 		return p
 	}
 	page := p.Response.Prop[struct {
-		MethodsURL string  `json:"methodsUrl"`
-		Header     []*node `json:"header"`
-		Schema     []*node `json:"schema"`
+		MethodsURL    string  `json:"methodsUrl"`
+		Header        []*node `json:"header"`
+		HeaderActions []*node `json:"headerActions"`
+		Schema        []*node `json:"schema"`
 	}]("page")
 	p.methodsURL = page.MethodsURL
-	p.schema = append(page.Header, page.Schema...)
-	for component := range components(p.schema, nil, false) {
-		if state, ok := component.Props["state"].(map[string]any); ok && component.Type == "form" && !component.Hidden {
-			p.forms[component.Key] = &form{node: component, state: state, old: map[string]any{}}
-		}
-	}
+	p.localization = p.Response.Prop[localization.Props]("localization")
+	p.scope = newScope(append(append(page.Header, page.HeaderActions...), page.Schema...))
 
 	return p
 }
@@ -80,11 +91,26 @@ func (p *TestPage) AssertOK() *TestPage {
 	return p
 }
 
-// AssertRedirect checks the destination without opening it.
-func (p *TestPage) AssertRedirect(url string) *TestPage {
+// AssertRedirect checks the destination without opening it. Like Laravel's
+// AssertRedirect, a path matches a redirect to that path on any host.
+func (p *TestPage) AssertRedirect(location string) *TestPage {
 	p.t.Helper()
 
-	p.Response.AssertRedirect(url)
+	if p.redirect == "" {
+		p.Response.AssertRedirect(location)
+	} else if p.redirect != location {
+		destination, err := url.Parse(p.redirect)
+		if err != nil {
+			p.fail("invalid action redirect %q: %v", p.redirect, err)
+		}
+		if destination.Host != "" && destination.Path == "" {
+			destination.Path = "/"
+		}
+		destination.Scheme, destination.Host = "", ""
+		if location == "" || destination.String() != location {
+			p.fail("action redirect: got %q, want %q", p.redirect, location)
+		}
+	}
 
 	return p
 }
@@ -110,6 +136,17 @@ func (p *TestPage) Form(name string) *TestPage {
 	return p
 }
 
+func newScope(schema []*node) scope {
+	current := scope{schema: schema, forms: map[string]*form{}}
+	for component := range components(schema, nil, false) {
+		if state, ok := component.Props["state"].(map[string]any); ok && component.Type == "form" && !component.Hidden {
+			current.forms[component.Key] = &form{node: component, state: state, old: map[string]any{}}
+		}
+	}
+
+	return current
+}
+
 func (p *TestPage) form() *form {
 	p.t.Helper()
 
@@ -119,6 +156,9 @@ func (p *TestPage) form() *form {
 	}
 	if p.selected != "" {
 		return p.forms[p.selected]
+	}
+	if p.mounted != nil && p.mounted.modal.ApplyForm != "" {
+		return p.forms[p.mounted.modal.ApplyForm]
 	}
 	if len(p.forms) != 1 {
 		p.fail("got %d forms, want one; select a form with Form(key)", len(p.forms))

@@ -110,8 +110,10 @@ func TestSelectOptionActionsPreserveSuffixActionsAndOnlyRunTheCurrentCustomizers
 		map[string]any{"surface": "modal"}, nil)).AssertNotFound()
 	client.PostJSON(methodsURL, call("form.tags.@suffixActions.createOption", "prepareSurface",
 		map[string]any{"surface": "modal"}, nil)).AssertOK().
-		AssertJSONPath("result.schema.1.schema.1.props.submit", true).
-		AssertJSONPath("result.schema.1.schema.1.props.resetFormAfterSubmit", []string{})
+		AssertJSONPath("result.schema.1.schema.0.props.submit", true).
+		AssertJSONPath("result.schema.1.schema.1.key", "footer.createAnother").
+		AssertJSONPath("result.schema.1.schema.1.props.resetFormAfterSubmit", []string{}).
+		AssertJSONPath("result.schema.1.schema.2.key", "footer.cancel")
 }
 
 func TestSelectOptionActionsFollowBrowserExpressionsButOnlyRunForEnabledFields(t *testing.T) {

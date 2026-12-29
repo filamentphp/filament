@@ -4,7 +4,8 @@ pub async fn migrate(connection: &Connection) -> laravel::Result<()> {
     connection
         .schema()
         .create("users", |table| {
-            table.id();
+            // PostgreSQL doesn't advance the sequence for explicit fixture IDs 1–3.
+            table.id().starting_value(4);
             table.string("name");
             table.string("email").default("");
             table.boolean("allowed").default(true);
@@ -34,6 +35,7 @@ pub async fn migrate(connection: &Connection) -> laravel::Result<()> {
             table.foreign_id("post_id").references("posts");
             table.foreign_id("tag_id").references("tags");
             table.string("role");
+            table.timestamp("updated_at").nullable();
         })
         .await
 }

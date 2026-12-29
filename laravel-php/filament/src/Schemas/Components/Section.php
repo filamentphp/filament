@@ -13,7 +13,6 @@ use Filament\Schemas\Concerns\HasIcon;
 use Filament\Schemas\HeadingLevel;
 use Filament\Schemas\Slot;
 use Illuminate\Contracts\Support\Htmlable;
-use Illuminate\Support\Str;
 use LogicException;
 
 class Section extends Component
@@ -280,21 +279,7 @@ class Section extends Component
     /** Without a `key()`, a section that needs one infers it from a fixed heading and its state path, such as `billing::settings::section`. */
     public function getKey(): ?string
     {
-        $key = parent::getKey();
-
-        if ($key !== null || ! is_string($this->heading) || ! $this->needsKey()) {
-            return $key;
-        }
-
-        $slug = Str::slug(Str::transliterate($this->heading, strict: true));
-
-        if ($slug === '') {
-            return null;
-        }
-
-        $statePath = $this->getStatePath();
-
-        return $slug . '::' . (filled($statePath) ? "{$statePath}::section" : 'section');
+        return parent::getKey() ?? $this->inferKeyFromHeading($this->heading, 'section');
     }
 
     protected function needsKey(): bool

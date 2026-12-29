@@ -31,6 +31,25 @@ class ColorPickerBrowserTest extends Page
                     ->label('Test Color')
                     ->live(debounce: 1000)
                     ->extraAttributes(['data-testid' => 'color-picker']),
+                ColorPicker::make('brandColor')
+                    ->label('Brand color')
+                    ->presetColors([
+                        '#ef4444' => 'Red',
+                        '#3b82f6' => 'Blue',
+                        '#111827',
+                    ])
+                    ->eyeDropper()
+                    ->copyable()
+                    ->extraInputAttributes(['data-testid' => 'brand-color-picker']),
+                ColorPicker::make('accentColor')
+                    ->label('Accent color')
+                    ->presetColors(['#22c55e' => 'Green'])
+                    ->extraInputAttributes(['data-testid' => 'accent-color-picker']),
+                ColorPicker::make('hslColor')
+                    ->label('HSL color')
+                    ->hsl()
+                    ->eyeDropper()
+                    ->extraInputAttributes(['data-testid' => 'hsl-color-picker']),
             ])
             ->statePath('data');
     }

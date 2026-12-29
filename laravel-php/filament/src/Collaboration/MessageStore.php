@@ -98,7 +98,7 @@ class MessageStore
     /** @return list<string> */
     public function followerIdentities(): array
     {
-        return array_values(array_filter($this->followers()->pluck('identity')->all(), 'is_string'));
+        return array_values(array_filter($this->followers()->pluck('identity')->all(), is_string(...)));
     }
 
     public function hasMessage(string $id): bool

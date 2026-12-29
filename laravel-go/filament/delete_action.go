@@ -1,18 +1,21 @@
 package filament
 
-import "go.laravel.com/model"
+import (
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
+	"go.laravel.com/model"
+)
 
 // NewDeleteAction deletes the current resource record after confirmation.
 func NewDeleteAction() *Action {
-	action := NewAction("delete").Label("Delete").Color(ColorDanger).KeyBindings("mod+d").
-		RequiresConfirmation(true).SuccessNotificationTitle("Deleted").
+	action := NewAction("delete").Label(translated("filament-actions::delete.single.label")).Color(ColorDanger).KeyBindings("mod+d").
+		RequiresConfirmation(true).SuccessNotificationTitle(translated("filament-actions::delete.single.notifications.deleted.title")).
 		Modal(func(modal *Modal) {
 			modal.Icon(HeroiconOutlinedTrash)
-			modal.defaultSubmitActionLabel = "Delete"
+			modal.defaultSubmitActionLabel = "filament-actions::delete.single.modal.actions.delete.label"
 		})
 	action.requiresRecordLock = true
 	action.resourceAction = &resourceAction{
-		failure: "The record could not be deleted.",
+		failure: "filament-actions::delete.single.failure",
 		builtIn: "actions.NewDeleteAction",
 		ability: abilityDelete,
 		bind: func(source ActionSource, template *Action) registeredAction {
@@ -32,7 +35,9 @@ func NewDeleteAction() *Action {
 
 func (r *Resource[T]) bindDelete(template *Action) registeredAction {
 	action := template.resourceAction
-	action.heading = NewProp[string](func(*Context) (string, error) { return "Delete " + r.singularLabel(), nil })
+	action.heading = NewProp[string](func(ctx *Context) (string, error) {
+		return localization.Get(ctx, "filament-actions::delete.single.modal.heading", "label", r.singularLabel()), nil
+	})
 	action.defaults = r.deleteDefaults
 	using, ok := action.using.(func(*Context, *T) error)
 	if !ok && action.using != nil {

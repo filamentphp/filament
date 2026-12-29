@@ -484,7 +484,7 @@ test('grouped entries load in one read with their offscreen members and keep the
     )
     const score = page.getByRole('group', { name: 'Score' })
     await expect(score.getByText('Score', { exact: true })).toBeVisible()
-    await expect(score.getByRole('status')).toHaveText(/Loading…/)
+    await expect(score.getByRole('status')).toContainText('Loading...')
     await expect(score.locator('[aria-busy="true"]')).toHaveCount(0)
     await expect(
         page.locator('[aria-busy="true"]').filter({ has: score }),
@@ -521,7 +521,7 @@ test('grouped entries load in one read with their offscreen members and keep the
     ).toHaveText('Ada')
     await expect(
         page.getByRole('group', { name: 'Notes' }).getByRole('status'),
-    ).toHaveText(/Loading…/)
+    ).toContainText('Loading...')
     expect(requests).toHaveLength(2)
 })
 
@@ -924,7 +924,7 @@ test('a deferred entry keeps its slot controls mounted while it loads, and shows
     const score = page.getByRole('group', { name: 'Score' })
     const owner = page.getByRole('group', { name: 'Owner' })
     const note = score.getByRole('textbox', { name: 'Note' })
-    await expect(score.getByRole('status')).toHaveText(/Loading…/)
+    await expect(score.getByRole('status')).toContainText('Loading...')
     await expect(owner.locator('.fi-in-entry-content')).toHaveText('Ada')
     await expect(owner.getByRole('status')).toHaveCount(0)
     await expect(page.getByText('Body content')).toHaveCount(0)
@@ -1085,7 +1085,7 @@ for (const grouped of [false, true]) {
                 page
                     .getByRole('group', { name: 'Child', exact: true })
                     .getByRole('status'),
-            ).toHaveText(/Loading…/)
+            ).toContainText('Loading...')
             await expect.poll(async () => (await requests()).length).toBe(3)
             expect((await requests())[2]).toEqual({
                 component: 'reports.parent.child',
@@ -1166,7 +1166,7 @@ test('a deferred entry renders its registered renderer only with loaded props, i
     )
     await expect(
         page.getByRole('group', { name: 'Score' }).getByRole('status'),
-    ).toHaveText(/Loading…/)
+    ).toContainText('Loading...')
     await expect(page.getByText('Below the score')).toBeVisible()
     await page
         .getByText('Below the score')

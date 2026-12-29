@@ -38,6 +38,12 @@ class ComponentOrigin
     /** @return array{route: string, page: string, record: ?string, component: string, source: string} */
     public static function capture(Context $context, string $componentKey, string $sourceKey): array
     {
+        return [...self::capturePage($context), 'component' => $componentKey, 'source' => $sourceKey];
+    }
+
+    /** @return array{route: string, page: string, record: ?string} */
+    public static function capturePage(Context $context): array
+    {
         $request = $context->request;
         $name = (string) $request->route()?->getName();
         /** @var string $page */
@@ -49,8 +55,6 @@ class ComponentOrigin
             'page' => $page,
             'route' => $request->isMethod('POST') ? Str::chopEnd($name, '.methods') : $name,
             'record' => $record,
-            'component' => $componentKey,
-            'source' => $sourceKey,
         ];
     }
 
@@ -62,6 +66,18 @@ class ComponentOrigin
      * @return T|null
      */
     public static function resolve(Context $current, array $data, Closure $resolve): mixed
+    {
+        return self::resolvePage($current, $data, static fn (Context $context, Page $page) => self::resolveComponent($context, $page, $data['component'], $resolve));
+    }
+
+    /**
+     * @template T
+     *
+     * @param  array{route: string, page: string, record: ?string, query?: array<array-key, mixed>}  $data
+     * @param  Closure(Context, Page): T  $resolve
+     * @return T|null
+     */
+    public static function resolvePage(Context $current, array $data, Closure $resolve): mixed
     {
         $request = $current->request;
         $panel = Panel::fromRequest($request);
@@ -85,7 +101,7 @@ class ComponentOrigin
                 $parameters['record'] = $data['record'];
             }
 
-            $origin = Request::create(route($data['route'], $parameters));
+            $origin = Request::create(route($data['route'], $parameters), 'GET', $data['query'] ?? []);
 
             // A literal route can take over a record URL. Match without rebinding the live request's route.
             if (! $registered->matches($origin) || ! self::matches($request, $origin, $data['route'])) {
@@ -103,76 +119,98 @@ class ComponentOrigin
             if ($request->hasSession()) {
                 $origin->setLaravelSession($request->session());
             }
-
-            // Laravel resolves `#[RouteParameter]` through the container's request.
-            $previous = request();
-            $previousResolver = $previous->getUserResolver();
-
-            try {
-                app()->instance('request', $origin);
-                $origin->setUserResolver($request->getUserResolver());
-
-                if ($tenant instanceof Model) {
-                    $route->setParameter('tenant', $tenant);
-                    $origin->attributes->set('filament.tenant', $tenant);
-                    $origin->attributes->set('filament.pageUrl', PageContinuation::url($origin, $tenant));
-                }
-
-                $page = $panel->getPage($data['page']);
-                $context = app(Context::class, ['request' => $origin]);
-                $pageContext = $context;
-                $state = $context->state;
-                $tree = new Tree($page->getPageSchema(), $context, $state);
-                $owner = $tree->formFor($data['component']);
-
-                if ($owner?->component instanceof Form) {
-                    if ($owner->isHidden($context, $state)) {
-                        return null;
-                    }
-
-                    [$context, $state, $tree] = $owner->component->resolveInitialState($context, $owner->key);
-                }
-
-                $entry = $tree->find($data['component']);
-
-                if (! $entry || $entry->isHidden($context, $state)) {
-                    return null;
-                }
-
-                $heading = static function () use ($entry, $context, $state, $owner, $pageContext): ?string {
-                    $isSection = static fn (ResolvedComponent $ancestor): bool => $ancestor->component instanceof Section;
-                    $section = array_find(array_reverse($entry->ancestors), $isSection);
-
-                    if (! $section && $owner) {
-                        $section = array_find(array_reverse($owner->ancestors), $isSection);
-                        $context = $pageContext;
-                        $state = $pageContext->state;
-                    }
-
-                    if (! $section) {
-                        return null;
-                    }
-
-                    $heading = $section->component->getProps($section->context($context, $state))['heading'] ?? null;
-
-                    return is_string($heading) && filled($heading) ? $heading : null;
-                };
-
-                return $resolve($entry->context($context, $state), $entry->component, $page, $heading);
-            } finally {
-                app()->instance('request', $previous);
-                $previous->setUserResolver($previousResolver);
-            }
-        } catch (AuthorizationException | ModelNotFoundException | ValidationException) {
-            return null;
         } catch (HttpExceptionInterface $exception) {
             self::throwUnlessInaccessible($exception);
 
             return null;
         }
+
+        // Laravel resolves `#[RouteParameter]` through the container's request.
+        $previous = request();
+        $previousResolver = $previous->getUserResolver();
+
+        try {
+            app()->instance('request', $origin);
+            $origin->setUserResolver($request->getUserResolver());
+
+            if ($tenant instanceof Model) {
+                $route->setParameter('tenant', $tenant);
+                $origin->attributes->set('filament.tenant', $tenant);
+                $origin->attributes->set('filament.pageUrl', PageContinuation::url($origin, $tenant));
+            }
+
+            // Only a native denial makes a page inaccessible. Policy failures must propagate.
+            $page = $panel->getPage($data['page']);
+
+            try {
+                $context = app(Context::class, ['request' => $origin]);
+
+                return $resolve($context, $page);
+            } catch (ModelNotFoundException | ValidationException) {
+                return null;
+            } catch (HttpExceptionInterface $exception) {
+                self::throwUnlessInaccessible($exception);
+
+                return null;
+            }
+        } catch (AuthorizationException) {
+            return null;
+        } finally {
+            app()->instance('request', $previous);
+            $previous->setUserResolver($previousResolver);
+        }
     }
 
-    private static function matches(Request $request, Request $origin, string $name): bool
+    /**
+     * @template T
+     *
+     * @param  Closure(Context, Component, Page, Closure(): ?string): T  $resolve
+     * @return T|null
+     */
+    private static function resolveComponent(Context $context, Page $page, string $component, Closure $resolve): mixed
+    {
+        $pageContext = $context;
+        $state = $context->state;
+        $tree = new Tree($page->getPageSchema(), $context, $state);
+        $owner = $tree->formFor($component);
+
+        if ($owner?->component instanceof Form) {
+            if ($owner->isHidden($context, $state)) {
+                return null;
+            }
+
+            [$context, $state, $tree] = $owner->component->resolveInitialState($context, $owner->key);
+        }
+
+        $entry = $tree->find($component);
+
+        if (! $entry || $entry->isHidden($context, $state)) {
+            return null;
+        }
+
+        $heading = static function () use ($entry, $context, $state, $owner, $pageContext): ?string {
+            $isSection = static fn (ResolvedComponent $ancestor): bool => $ancestor->component instanceof Section;
+            $section = array_find(array_reverse($entry->ancestors), $isSection);
+
+            if (! $section && $owner) {
+                $section = array_find(array_reverse($owner->ancestors), $isSection);
+                $context = $pageContext;
+                $state = $pageContext->state;
+            }
+
+            if (! $section) {
+                return null;
+            }
+
+            $heading = $section->component->getProps($section->context($context, $state))['heading'] ?? null;
+
+            return is_string($heading) && filled($heading) ? $heading : null;
+        };
+
+        return $resolve($entry->context($context, $state), $entry->component, $page, $heading);
+    }
+
+    public static function matches(Request $request, Request $origin, string $name): bool
     {
         $matcher = $request->attributes->get('filament.originMatcher');
 
@@ -185,7 +223,7 @@ class ComponentOrigin
                 }
             }
 
-            $matcher = new CompiledUrlMatcher((new CompiledUrlMatcherDumper($routes))->getCompiledRoutes(), new RequestContext);
+            $matcher = new CompiledUrlMatcher(new CompiledUrlMatcherDumper($routes)->getCompiledRoutes(), new RequestContext);
             $request->attributes->set('filament.originMatcher', $matcher);
         }
 

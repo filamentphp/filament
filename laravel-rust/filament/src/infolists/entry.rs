@@ -11,6 +11,7 @@ use crate::actions::Action;
 use crate::expression::Node;
 #[cfg(feature = "database")]
 use crate::forms::BoxFuture;
+use crate::forms::SelectOption;
 use crate::props::{Prop, Props, browser_number, non_empty};
 use crate::resources::{AttributeName, IntoRequirements};
 use crate::schemas::{Component, ComponentProps, ComponentSchema, CustomComponent, NodeProps};
@@ -18,10 +19,32 @@ use crate::schemas::{Component, ComponentProps, ComponentSchema, CustomComponent
 use crate::subject::Instance;
 use crate::subject::Scope;
 use crate::support::state::LazyLoadedStateGroup;
+#[cfg(feature = "database")]
+use crate::tree::Tree;
 use crate::{Alignment, Attribute, Attributes, Context};
 
 #[cfg(feature = "database")]
 pub(crate) trait ReadDisplay: Send + Sync {
+    fn view_record(&self) -> Option<(TypeId, Instance)>;
+
+    fn related_projection<'a>(
+        &'a self,
+        context: &'a Context,
+        name: &'a str,
+    ) -> BoxFuture<'a, Option<RelatedProjection>>;
+
+    fn view_item(&self, path: &str, position: usize) -> Option<(Instance, Arc<Value>)>;
+
+    fn option_filter<'a>(
+        &'a self,
+        context: &'a Context,
+        name: &'a str,
+        key: &'static str,
+        title: &'static str,
+    ) -> BoxFuture<'a, Option<OptionFilter>>;
+
+    fn read_fields<'a>(&'a self, context: &'a Context, tree: &'a Tree) -> BoxFuture<'a, Value>;
+
     fn read<'a>(
         &'a self,
         context: &'a Context,
@@ -34,6 +57,14 @@ pub(crate) trait ReadDisplay: Send + Sync {
 
 #[cfg(feature = "database")]
 pub(crate) struct DisplaySubject(pub(crate) Box<dyn ReadDisplay>);
+
+#[cfg(feature = "database")]
+pub(crate) type RelatedProjection =
+    Box<dyn Fn(&dyn std::any::Any) -> laravel::Result<Value> + Send + Sync>;
+
+#[cfg(feature = "database")]
+pub(crate) type OptionFilter =
+    Box<dyn Fn(&dyn std::any::Any) -> laravel::Result<bool> + Send + Sync>;
 
 /// Adds a labelled, read-only value to a custom component. For plain text, use
 /// [`TextEntry`](super::TextEntry).
@@ -367,6 +398,7 @@ impl Entry {
         }
         let settings = &self.settings;
         self.component.supports_local_items = settings.presentation.supports_local_items()
+            && settings.enum_options().is_empty()
             && !matches!(&settings.state, State::Setting(setting) if !setting.is_local())
             && settings.default.is_local()
             && settings.alignment.is_local()
@@ -766,6 +798,14 @@ pub(super) struct Settings {
 }
 
 impl Settings {
+    pub(super) fn enum_options(&self) -> &[SelectOption] {
+        self.presentation
+            .attribute_case
+            .as_deref()
+            .and_then(Attribute::enum_options)
+            .unwrap_or_default()
+    }
+
     /// Whether the state is lazy-loaded, which a group implies without a condition.
     fn lazy_condition(&self) -> Option<Prop<bool>> {
         self.lazy_loaded_state.clone().or_else(|| {
@@ -781,10 +821,7 @@ impl Settings {
         source: &State,
         context: &Context,
     ) -> laravel::Result<Option<Context>> {
-        let Some(subject) = context
-            .subject_instance()
-            .and_then(|subject| subject.downcast::<DisplaySubject>().ok())
-        else {
+        let Some(subject) = context.view_display().or_else(|| display_subject(context)) else {
             return Ok(None);
         };
         let mut names = match &self.requirements {
@@ -821,9 +858,17 @@ impl Settings {
         context: &mut Context,
         reads_display: bool,
     ) -> laravel::Result<ResolvedState> {
+        // A view uses projected values only for inherited state. Application callbacks
+        // continue to receive the native subject, including labels and formatters.
+        #[cfg(feature = "database")]
+        let mut projected = None;
         #[cfg(feature = "database")]
         if reads_display && let Some(display) = self.display_context(source, context).await? {
-            *context = display;
+            if context.view_display().is_some() {
+                projected = Some(display);
+            } else {
+                *context = display;
+            }
         }
         #[cfg(not(feature = "database"))]
         let _ = reads_display;
@@ -850,6 +895,8 @@ impl Settings {
                 "an example item cannot read an entry from a subject",
             ));
         } else {
+            #[cfg(feature = "database")]
+            let context = projected.as_ref().unwrap_or(context);
             (
                 subject_value(context, path, |value| Ok(value.clone()))?,
                 None,
@@ -935,10 +982,9 @@ impl Settings {
 
         // Text formatted on the server can't follow the state in the browser.
         let displays_state = self.key_value.is_none()
-            && self
-                .text
-                .as_ref()
-                .is_none_or(|text| text.can_display_state_in_browser());
+            && self.text.as_ref().is_none_or(|text| {
+                text.can_display_state_in_browser() && self.enum_options().is_empty()
+            });
         if displays_state
             && let Some((mut source, mut fallback)) =
                 self.state_expression(source, context.container_levels(), state_path, used_default)

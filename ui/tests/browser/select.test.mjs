@@ -567,6 +567,13 @@ test('a multiple `Select` at its `maxItems` disables the other options and says 
     ])
 })
 
+test('a server-supplied `maxItemsMessage` uses the fallback language of its translation', async (context) => {
+    const page = await renderSelect(context, undefined, '/max-fallback')
+    await page.getByRole('combobox', { name: 'Labels', exact: true }).click()
+    await page.getByRole('option', { name: 'Design' }).click()
+    await expect(page.getByText('At most 2 choices.')).toBeVisible()
+})
+
 test('selected options that become disabled retain labels and can be cleared or removed', async (context) => {
     const page = await renderSelect(context, undefined, '/local')
     const single = page.getByRole('combobox', {
@@ -1440,6 +1447,7 @@ test('a non-searchable options callback keeps every choice in an ordinary list',
         'aria-setsize',
         '51',
     )
+    await expect(owner).not.toBeFocused()
     await page.keyboard.press('End')
     await expect(
         page.getByRole('option', { name: 'Project 51' }),
@@ -1489,6 +1497,7 @@ for (const multiple of [false, true]) {
             })
             await choice.click()
         } else {
+            await expect(control).not.toBeFocused()
             await page.keyboard.press('End')
             await expect(choice).toBeAttached()
             await page.keyboard.press('ArrowDown')

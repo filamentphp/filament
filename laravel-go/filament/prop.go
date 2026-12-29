@@ -7,6 +7,9 @@ import (
 	"maps"
 	"slices"
 	"strings"
+
+	"github.com/filamentphp/filament-laravel-go/internal/fields"
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 )
 
 // Prop is a setting of a component: a fixed value, a callback that works it
@@ -18,9 +21,10 @@ import (
 // the browser to follow, as the prop of that name. The zero Prop is the zero
 // T.
 type Prop[T any] struct {
-	value T
-	using func(ctx *Context) (T, error)
-	expr  *expressionNode
+	value               T
+	using               func(ctx *Context) (T, error)
+	expr                *expressionNode
+	fallbackTranslation string
 	// mapValue converts the value the server sends, for [MapProp].
 	mapValue func(T) any
 	// resolved is whether value was already worked out from a setting, for
@@ -45,6 +49,11 @@ type Prop[T any] struct {
 // It panics for any other value, and for a nil callback.
 func NewProp[T any](value any) Prop[T] {
 	switch value := value.(type) {
+	case fields.TranslatedSetting:
+		setting := value.Setting.(Prop[T])
+		setting.fallbackTranslation = value.Key
+
+		return setting
 	case func(ctx *Context) (T, error):
 		if value == nil {
 			var zero T
@@ -220,6 +229,9 @@ func not(setting Prop[bool]) Prop[bool] {
 
 // resolve returns the value for state. A callback gets its own copy of it.
 func (p Prop[T]) resolve(ctx context.Context, state *FormState) (T, error) {
+	if p.fallbackTranslation != "" {
+		return p.localized(ctx).resolve(ctx, state)
+	}
 	switch {
 	case p.resolved:
 	case p.using != nil:
@@ -239,7 +251,9 @@ func (p Prop[T]) resolve(ctx context.Context, state *FormState) (T, error) {
 
 // dynamic reports whether the setting depends on the request or the form's
 // state, rather than being fixed.
-func (p Prop[T]) dynamic() bool { return p.using != nil || p.expr != nil }
+func (p Prop[T]) dynamic() bool {
+	return p.using != nil || p.expr != nil || p.fallbackTranslation != ""
+}
 
 func (p Prop[T]) hasCallback() bool { return p.using != nil }
 
@@ -250,9 +264,32 @@ func HasCallbacks(settings ...interface{ hasCallback() bool }) bool {
 		if setting.hasCallback() {
 			return true
 		}
+		if options, ok := setting.(Prop[[]SelectOption]); ok && (slices.ContainsFunc(options.value, needsOptionContext) || options.expr != nil && options.expr.needsOptionContext()) {
+			return true
+		}
 	}
 
 	return false
+}
+
+// PrepareProps returns a component method result with resolved props and,
+// when present, their browser expressions. As in [Renderer.Render], each
+// [Prop] reads from the component's state scope and expressions sent to the
+// browser use absolute state paths.
+func PrepareProps(ctx *Context, props map[string]any) (map[string]any, error) {
+	resolved, expressions, err := resolveProps(ctx, props)
+	if err != nil {
+		return nil, err
+	}
+	if resolved == nil {
+		resolved = map[string]any{}
+	}
+	result := map[string]any{"props": resolved}
+	if len(expressions) > 0 {
+		result["expressions"] = expressions
+	}
+
+	return result, nil
 }
 
 // exprAt returns the setting's Expression with absolute state paths, for a
@@ -268,9 +305,22 @@ func (p Prop[T]) exprAt(container []string) *expressionNode {
 // resolveProp returns the value the browser receives for the state in ctx,
 // and the Expression it follows, with absolute state paths, or nil.
 func (p Prop[T]) resolveProp(ctx *Context) (any, *expressionNode, error) {
+	p = p.localized(ctx)
 	value, err := p.resolve(ctx, ctx.State)
 	if err != nil {
 		return nil, nil, err
+	}
+	if _, ok := any(value).([]SelectOption); ok && p.expr != nil {
+		p.expr, err = p.expr.mapResults(func(result any) (any, error) {
+			if options, ok := result.([]SelectOption); ok {
+				return resolveSelectOptions(ctx, options), nil
+			}
+
+			return result, nil
+		})
+		if err != nil {
+			return nil, nil, err
+		}
 	}
 
 	if p.omitted {
@@ -282,6 +332,16 @@ func (p Prop[T]) resolveProp(ctx *Context) (any, *expressionNode, error) {
 	}
 
 	return value, p.exprAt(ctx.where.container), nil
+}
+
+func (p Prop[T]) localized(ctx context.Context) Prop[T] {
+	if p.fallbackTranslation == "" {
+		return p
+	}
+	key := p.fallbackTranslation
+	p.fallbackTranslation = ""
+
+	return any(OrIfBlank(any(p).(Prop[string]), localization.Get(ctx, key))).(Prop[T])
 }
 
 // omittedProp is the resolved value of a prop that the browser doesn't receive.

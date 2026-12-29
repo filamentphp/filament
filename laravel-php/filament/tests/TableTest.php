@@ -1,5 +1,7 @@
 <?php
 
+use Filament\Actions\Action;
+use Filament\Expression;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Get;
@@ -18,10 +20,134 @@ use Filament\Schemas\Method;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Enums\PaginationMode;
 use Filament\Tables\Table;
+use Illuminate\Auth\GenericUser;
 use Illuminate\Pagination\Cursor;
 use Illuminate\Pagination\CursorPaginator;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Carbon;
+
+it('renders record actions in their disabled parent and nested state scope', function (bool $disabledForm): void {
+    $table = Table::make()->columns([TextColumn::make('name')])->records(static fn (): array => ['p7' => ['name' => 'Oak']])
+        ->modifyUngroupedRecordActionsUsing(static fn (Table $table, Action $button): Action => $button->label(static fn (Get $get): string => $get('title') ?? 'Missing'))
+        ->recordActions([Action::make('inspect')->url('/inspect')])->recordAction('inspect');
+    $section = Section::make('Details')->key('details')->statePath('details')->disabled(! $disabledForm)->schema([TextInput::make('title')->default('Inspect'), $table]);
+    Panel::make('admin')->pages([Page::make('overview')->content([Form::make('edit')->disabled($disabledForm)->schema([$section])])])->register();
+    $this->postJson('/admin/overview', ['component' => 'edit.details.table', 'form' => 'edit', 'method' => 'getRecords', 'state' => ['details' => ['title' => 'Inspect']]])
+        ->assertOk()->assertJsonPath('result.records.0.recordActions.0.props.label', 'Inspect')
+        ->assertJsonPath('result.records.0.recordActions.0.props.disabled', true)
+        ->assertJsonMissingPath('result.records.0.recordAction');
+})->with([true, false]);
+
+it('keeps the row target when a form expression can enable it without a request', function (string $title): void {
+    $table = Table::make()->columns([TextColumn::make('name')])->records(static fn (): array => ['p7' => ['name' => 'Oak']])
+        ->recordActions([Action::make('inspect')->url('/inspect')
+            ->hidden(Expression::state('title')->is('Hidden'))
+            ->disabled(Expression::state('title')->is('Locked'))])
+        ->recordAction('inspect');
+    Panel::make('admin')->pages([Page::make('overview')->content([Form::make('edit')->schema([TextInput::make('title'), $table])])])->register();
+    $this->postJson('/admin/overview', ['component' => 'edit.table', 'form' => 'edit', 'method' => 'getRecords', 'state' => ['title' => $title]])
+        ->assertOk()->assertJsonPath('result.records.0.recordAction', 'edit.table.recordActions-7037.inspect');
+})->with(['Hidden', 'Locked']);
+
+it('resolves `refreshForm()` from record actions against their enclosing and sibling forms', function (): void {
+    $table = Table::make()->columns([TextColumn::make('name')])->records(static fn (): array => ['p7' => ['name' => 'Oak']]);
+    $editor = Form::make('editor')
+        ->subject(static fn (): stdClass => (object) ['title' => 'Original'])
+        ->subjectKey('articles.7')
+        ->fillUsing(static fn (stdClass $subject): array => ['title' => $subject->title])
+        ->protectAgainstConflicts()
+        ->schema([TextInput::make('title'), (clone $table)->recordActions([Action::make('refresh')->refreshForm()])])
+        ->submitUsing(static fn (): never => throw new RuntimeException('Unexpected submission'));
+
+    Panel::make('admin')->pages([Page::make('overview')->content([
+        $table->recordActions([Action::make('refresh')->refreshForm('editor')]),
+        $editor,
+    ])])->register();
+
+    $this->get('/admin/overview', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.props.records.0.recordActions.0.props.refreshForm.form', 'editor')
+        ->assertJsonPath('props.page.schema.1.schema.1.props.records.0.recordActions.0.props.refreshForm.form', true);
+});
+
+it('allows a record action to remove its own row from a table inside a form', function (): void {
+    $projects = ['p7' => ['name' => 'Oak']];
+    $table = Table::make()->columns([TextColumn::make('name')])
+        ->records(static function () use (&$projects): array {
+            return $projects;
+        })
+        ->recordActions([
+            Action::make('archive')
+                ->subject(new Record('p8', ['name' => 'Pine']))
+                ->label(static fn (Record $record): string => 'Archive ' . $record->attributes['name'])
+                ->action(static function (Record $record) use (&$projects): string {
+                    unset($projects[$record->key]);
+
+                    return $record->attributes['name'];
+                }),
+        ]);
+    Panel::make('admin')->pages([Page::make('overview')->content([Form::make('edit')->schema([$table])])])->register();
+    $this->get('/admin/overview', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.schema.0.props.records.0.recordActions.0.props.label', 'Archive Oak');
+    $request = [
+        'component' => 'edit.table.recordActions-7037.archive', 'method' => 'action', 'form' => 'edit',
+        'table' => ['component' => 'edit.table', 'key' => 'p7'],
+    ];
+    $this->postJson('/admin/overview', $request)->assertOk()->assertJsonPath('result', 'Oak');
+    $this->postJson('/admin/overview', $request)->assertNotFound();
+});
+
+it('passes the applied searches and split words to `records()`', function (): void {
+    $table = Table::make()->columns([
+        TextColumn::make('name')->searchable(isIndividual: true, isGlobal: false)->splitIndividualSearchTerms(),
+    ])->searchable()->splitSearchTerms(false)->records(static function (?string $search, array $columnSearches, array $searchWords, array $columnSearchWords): array {
+        expect($search)->toBe('Oak tree')->and($searchWords)->toBe(['Oak tree'])
+            ->and($columnSearches)->toBe(['name' => '0 "New York"'])
+            ->and($columnSearchWords)->toBe(['name' => ['0', 'New York']]);
+
+        return [];
+    });
+    Panel::make('admin')->pages([Page::make('overview')->content([$table])])->register();
+    $this->postJson('/admin/overview', ['component' => 'table', 'method' => 'getRecords', 'arguments' => [
+        'search' => '  Oak tree ', 'columnSearches' => ['name' => '0 "New York"', 'unknown' => 'x'],
+    ]])->assertUnprocessable();
+    $this->postJson('/admin/overview', ['component' => 'table', 'method' => 'getRecords', 'arguments' => [
+        'search' => '  Oak tree ', 'columnSearches' => ['name' => '0 "New York"'],
+    ]])->assertOk()->assertJsonPath('result.search', 'Oak tree')->assertJsonPath('result.columnSearches.name', '0 "New York"');
+});
+
+it('remembers applied columns only for the same user and table and reconciles the current definition', function (): void {
+    $table = static fn (string $key): Table => Table::make()->key($key)
+        ->columns([
+            TextColumn::make('name')->toggleable(static fn (): bool => request()->hasHeader('X-Optional'), isToggledHiddenByDefault: static fn (Table $table): bool => $table->getKey() === 'first'),
+            TextColumn::make('status')->toggleable(static fn (TextColumn $column, Table $table): bool => ($column->getName() === 'status') && ($table->getKey() === 'first') && ! request()->hasHeader('X-Fixed')),
+            TextColumn::make('team')->toggleable(isToggledHiddenByDefault: true)->toggleable(),
+        ])
+        ->reorderableColumns(static fn (Table $table): bool => $table->getKey() === 'first')
+        ->deferColumnManager(false)
+        ->persistColumnsInSession(static fn (): bool => ! request()->hasHeader('X-Temporary'))
+        ->records(static fn (): array => [['name' => 'Oak', 'status' => 'Open', 'team' => 'Design']]);
+    Panel::make('admin')->pages([Page::make('overview')->content([$table('first'), $table('second')])])->register();
+    $first = new GenericUser(['id' => 1]);
+    $this->actingAs($first);
+    $request = ['component' => 'first', 'method' => 'getRecords'];
+    $state = ['reordered' => true, 'columns' => [['name' => 'team', 'visible' => true], ['name' => 'status', 'visible' => false]]];
+    $this->postJson('/admin/overview', $request + ['arguments' => ['columnManager' => $state]])->assertOk()
+        ->assertJsonPath('result.columnManager.deferred', false)->assertJsonPath('result.columns.*.name', ['team', 'name']);
+    $visit = fn (array $headers = []) => $this->get('/admin/overview', ['X-Inertia' => 'true'] + $headers)->assertOk();
+    $visit()->assertJsonPath('props.page.schema.0.props.columns.*.name', ['team', 'name'])
+        ->assertJsonPath('props.page.schema.1.props.columns.*.name', ['name', 'status', 'team']);
+    $visit(['X-Fixed' => '1'])->assertJsonPath('props.page.schema.0.props.columns.*.name', ['team', 'status', 'name']);
+    $visit(['X-Optional' => '1'])->assertJsonPath('props.page.schema.0.props.columns.*.name', ['team']);
+    $visit(['X-Temporary' => '1'])->assertJsonPath('props.page.schema.0.props.columns.*.name', ['name', 'status', 'team']);
+    $this->postJson('/admin/overview', $request + ['arguments' => ['columnState' => ['reordered' => false, 'columns' => [['name' => 'team', 'visible' => false]]]]], ['X-Temporary' => '1'])
+        ->assertOk()->assertJsonPath('result.columns.*.name', ['name', 'status']);
+    $this->actingAs(new GenericUser(['id' => 2]));
+    $visit()->assertJsonPath('props.page.schema.0.props.columns.*.name', ['name', 'status', 'team']);
+    $this->actingAs($first);
+    $this->postJson('/admin/overview', $request)->assertJsonPath('result.columns.*.name', ['team', 'name']);
+    $this->postJson('/admin/overview', $request + ['arguments' => ['columnManager' => null]])->assertOk();
+    $visit()->assertJsonPath('props.page.schema.0.props.columns.*.name', ['name', 'status', 'team']);
+});
 
 it('refreshes a table or a parent containing it with `poll()`', function (bool $onParent): void {
     $table = Table::make()->columns([TextColumn::make('name')])->records(static fn (): array => [['id' => 1, 'name' => 'Oak']]);
@@ -200,8 +326,21 @@ it('passes only validated provider cursors to custom `records()`', function (): 
         ->assertUnprocessable()->assertJsonValidationErrors('arguments.cursor');
     $this->postJson('/admin/overview', $read + ['arguments' => ['cursor' => $cursor]])->assertOk()
         ->assertJsonPath('result.records.0.key', '5')->assertJsonPath('result.nextCursor', null);
-    $this->postJson('/admin/overview', $read + ['arguments' => ['cursor' => (new Cursor(['id' => 3]))->encode()]])
+    $this->postJson('/admin/overview', $read + ['arguments' => ['cursor' => new Cursor(['id' => 3])->encode()]])
         ->assertUnprocessable()->assertJsonValidationErrors('arguments.cursor');
+});
+
+it('passes the effective named order to `records()` without executing the query', function (): void {
+    $table = Table::make()
+        ->columns([TextColumn::make('name')->sortable(query: static fn (): never => throw new LogicException)])
+        ->sort('urgent')->defaultSort('urgent', 'desc')
+        ->records(static fn (string $sortColumn, string $sortDirection): array => [1 => ['name' => "{$sortColumn}:{$sortDirection}"]]);
+    Panel::make('admin')->pages([Page::make('overview')->content([$table])])->register();
+
+    foreach (['urgent:desc' => [], 'name:asc' => ['sort' => 'name']] as $order => $arguments) {
+        $this->postJson('/admin/overview', ['component' => 'table', 'method' => 'getRecords', 'arguments' => (object) $arguments])
+            ->assertOk()->assertJsonPath('result.records.0.cells.0.props.state', $order);
+    }
 });
 
 it('keeps table reads separate from the surrounding form and preserves large integer keys and cells', function (): void {

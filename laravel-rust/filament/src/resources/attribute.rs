@@ -56,7 +56,7 @@ impl<A> Attribute<A> {
         self
     }
 
-    /// Includes this readable attribute in API list searches, overriding the variant's setting.
+    /// Includes this readable attribute in global list searches, overriding the variant's setting.
     #[must_use]
     pub fn searchable(mut self, condition: impl Into<Rule<A, bool>>) -> Self {
         self.searchable = Some(Arc::new(condition.into()));
@@ -125,6 +125,7 @@ pub struct Attributes<A> {
 
 pub(super) struct Selected<M: Model> {
     pub fields: Vec<SelectedField<M>>,
+    pub declared: BTreeSet<&'static str>,
     pub sortable: BTreeSet<&'static str>,
 }
 
@@ -154,7 +155,7 @@ impl<A> Attributes<A> {
     ) -> laravel::Result<Selected<M>> {
         let mut sortable = BTreeSet::new();
         let mut fields = Vec::new();
-        Self::readable::<M>(attributes, access, only, |attribute| {
+        let declared = Self::readable::<M>(attributes, access, only, |attribute| {
             let name = attribute.field.name;
             if name.contains('.')
                 || table.is_some_and(|table| table.has_aggregate(name))
@@ -175,7 +176,11 @@ impl<A> Attributes<A> {
             fields.push(field);
             Ok(())
         })?;
-        Ok(Selected { fields, sortable })
+        Ok(Selected {
+            fields,
+            declared,
+            sortable,
+        })
     }
 
     pub(super) fn readable<M: Model>(
@@ -183,7 +188,7 @@ impl<A> Attributes<A> {
         access: &A,
         only: Option<&[AttributeName<&str>]>,
         mut visit: impl FnMut(&Attribute<A>) -> laravel::Result<()>,
-    ) -> laravel::Result<()> {
+    ) -> laravel::Result<BTreeSet<&'static str>> {
         if let Some(names) = only {
             for name in names {
                 name.resolve::<M>()?;
@@ -221,7 +226,7 @@ impl<A> Attributes<A> {
         attributes: Option<&Self>,
         access: &A,
         mut visit: impl FnMut(&Attribute<A>, &str, bool) -> laravel::Result<()>,
-    ) -> laravel::Result<()> {
+    ) -> laravel::Result<BTreeSet<&'static str>> {
         let dynamic = attributes
             .and_then(|attributes| attributes.using.as_ref())
             .map(|select| select(access));
@@ -233,7 +238,8 @@ impl<A> Attributes<A> {
         for group in groups {
             let allowed = (group.readable.0)(access);
             for attribute in &group.attributes {
-                let name = attribute.field.resolve::<M>()?;
+                attribute.field.resolve::<M>()?;
+                let name = attribute.field.name;
                 if name.is_empty() || !seen.insert(name) {
                     return Err(laravel::Error::msg(format!(
                         "invalid or duplicate resource attribute [{name}]"
@@ -242,7 +248,7 @@ impl<A> Attributes<A> {
                 visit(attribute, name, allowed)?;
             }
         }
-        Ok(())
+        Ok(seen)
     }
 
     /// The standalone source's enum variants in declaration order.
@@ -288,7 +294,7 @@ impl<A> Attributes<A> {
 }
 
 impl<M: Model> SelectedField<M> {
-    pub(super) fn new(attribute: AttributeName) -> laravel::Result<Self> {
+    pub(super) fn new(attribute: AttributeName<&str>) -> laravel::Result<Self> {
         let name = attribute.resolve::<M>()?;
         let mut columns = M::META.columns.iter().filter(|column| column.field == name);
         let column = columns

@@ -87,6 +87,78 @@ History::record::<Project, User>("projects")
     })
 ```
 
+## Restoring previous values
+
+History is read-only by default. To offer **Restore previous values**, pass the handle of a [shared action](../actions/overview#sharing-an-action-across-interfaces) registered on the resource to `recovery_action()`:
+
+```rust
+use filament::actions::Action;
+use filament::forms::TextInput;
+use filament::resources::{Attribute, Resource};
+use filament::schemas::Timeline;
+use filament::History;
+use laravel::validation::InvalidInput;
+use serde::Deserialize;
+
+use crate::models::{Project, User};
+
+#[derive(Deserialize)]
+struct UpdateProject {
+    name: String,
+}
+
+async fn update_project(user: &User, mut project: Project, input: UpdateProject) -> laravel::Result<()> {
+    if !user.editor || user.organization_id != project.organization_id {
+        return Err(laravel::abort(403));
+    }
+    if input.name.trim().is_empty() || input.name.chars().count() > 100 {
+        return Err(InvalidInput::new()
+            .with("name", "Enter a name of 1 to 100 characters.")
+            .into());
+    }
+
+    project.update().name(input.name).await?;
+    Ok(())
+}
+
+let update = Action::new("update")
+    .schema([TextInput::new(Project::name)
+        .required(true)
+        .max_length(100)])
+    .handler(update_project);
+
+let projects = Resource::<_, User>::new(Project::query)
+    .modify_query_using(|user: &User, query| query.filter(Project::organization_id.eq(user.organization_id)))
+    .attributes([Attribute::new(Project::name)])
+    .actions([&update]);
+
+let timeline = Timeline::new()
+    .sources([History::record::<Project, User>("projects")
+        .recovery_action(&update)]);
+```
+
+Place `timeline` on the project subject. Use a fixed schema with one field per scalar attribute. Exclude the record key, layouts, relationships, collections, uploads and passwords. Keep numbers within JavaScript's safe integer range.
+
+The user reviews retained values and chooses which to keep if a field changed again. Every action field must remain readable and editable with both saved and proposed values.
+
+Use `without_recovery_action()` to make the history read-only again.
+
+### Requiring approval to restore values
+
+If the action [requires approval](../actions/approvals), confirmation requests approval instead of changing the record, unless the user may run the action directly. The request stores only the selected, retained changes. Reviewers need access to both the history and the request.
+
+The requester confirms the approved values in the history. If any input to the action has changed, they need fresh approval. If [the reviewer applies changes](../actions/approvals#letting-the-reviewer-apply-changes), they resolve conflicts and confirm the restore instead. History records both people.
+
+### Saving restored values in the handler
+
+Filament validates the fields and passes the selected previous values and the latest saved values for all other inputs to the handler. As with `run()`, UI hooks and rate limits don't run. Enforce authorization and application rules in the handler.
+
+Update the locked record once and [report writes that bypass model events](#reporting-writes-that-bypass-model-events). Both versions must satisfy `when()`.
+
+Save the confirmed values exactly. Apart from automatic timestamps, changes to other fields cancel the restore. Use the history entry to identify the editor instead of updating `edited_by` in an observer.
+
+The new `recovery` entry records the signed-in user as performer and the original entry's ID as its group. Restoring values doesn't undo external effects such as payments.
+
 ## Identifying the requester and the actor
 
 For `update()`, load the record with `lock_for_update()` inside the writing transaction. Laravel uses the model's in-memory values as the previous values, so don't pass a model with unsaved edits.
@@ -115,13 +187,17 @@ async fn import_project(project: &mut Project, buyer: &User, batch: String, name
 
 Use `Actor::agent("catalogue-assistant")` for an agent or `Actor::user(user)` for a person. User identities include the Rust type, authentication ID and `web` guard. For another guard, use `requested_by_guard("buyers")` before or after `requested_by()`, or `Actor::user(user).guard("buyers")`.
 
-A panel form save records the panel's signed-in user as the actor, with the source `panel`, unless it runs inside your own `Change`. An [approved action](../actions/approvals#running-an-approved-action) records its requester as the actor, with the source `approval` and the approval request ID as the group. When a [reviewer applies changes](../actions/approvals#letting-the-reviewer-apply-changes), Filament records the reviewer as the actor and the requester separately.
+A panel form save records the panel's signed-in user as the actor, with the source `panel`, unless it runs inside your own `Change`.
+
+An [approved action](../actions/approvals#running-an-approved-action) records its requester as the actor, with the source `approval` and the approval request ID as the group. [Restoring previous values](#restoring-previous-values) keeps the `recovery` source and original entry ID even after approval. When a [reviewer applies changes](../actions/approvals#letting-the-reviewer-apply-changes), Filament records the reviewer as the actor and the requester separately.
 
 Writes in `after_save()` and other work after the commit aren't part of it. Filament never assumes the signed-in user did any other write. Start a new change in a separately spawned task or job, reusing the group ID for writes from the same import. Everyone who can see any change in an entry can see its source, group, reason and attribution, so keep restricted values out of that information.
 
 ## Reporting writes that bypass model events
 
-Filament observes `Created` and `Updated` events. It records changes after the outer transaction commits on the model's connection. Rolling back a savepoint discards its changes. A failure to store history after commit cannot undo the write.
+Filament observes `Created` and `Updated` events. It normally records changes after the outer transaction commits on the model's connection. Rolling back a savepoint discards its changes. A failure to store history after commit cannot undo the write.
+
+When [restoring previous values](#restoring-previous-values), Filament saves the restored values and their history entry in the same transaction. If either fails, both roll back.
 
 Report deletes explicitly. `Deleted` carries the model passed to `delete()`, which may contain unsaved edits. Load and lock the persisted record in the authorized writing transaction before deleting it, then call `report_change(&record, before, json!({})).await?` after the delete succeeds.
 

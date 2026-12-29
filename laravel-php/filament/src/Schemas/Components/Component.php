@@ -21,6 +21,7 @@ use Filament\Subject;
 use Filament\Upload;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Contracts\View\View;
+use Illuminate\Support\Str;
 use LogicException;
 
 abstract class Component
@@ -245,6 +246,13 @@ abstract class Component
     /** @internal */
     public function bindSubjectContext(Context $context, string $address): Context
     {
+        // A reused action or group must not replace the row selected by the table.
+        $entry = $context->getResolvedComponent();
+
+        if ($entry?->component === $this && $entry->isRecordAction()) {
+            return $context;
+        }
+
         if (($relationship = $this->getRelationship($context->getSubjectType())) !== null) {
             if ($this->subjectBinding !== null) {
                 throw new LogicException('A relationship component cannot also configure a subject.');
@@ -357,25 +365,25 @@ abstract class Component
             return $this->methods;
         }
 
-        $resolve = function (array $arguments) use ($surfaces): array {
+        $resolve = function (Context $context, array $arguments) use ($surfaces): array {
             $name = $arguments['surface'] ?? null;
 
             if (! is_string($name) || ! isset($surfaces[$name])) {
                 abort(404);
             }
-            $surfaces[$name]->validate($this);
+            $surfaces[$name]->validate($this, $context->formTargets->protectsEditorsByDefault ?? false);
 
             return [$name, $surfaces[$name]];
         };
         $call = function (Context $context, array $arguments, bool $reading = false, bool $applying = false) use ($resolve): array {
-            [$name, $surface] = $resolve($arguments);
+            [$name, $surface] = $resolve($context, $arguments);
 
             return $surface->call($context, $arguments, $this, $name, $reading, $applying);
         };
 
         return [...$this->methods,
             'prepareSurface' => Method::make(function (Context $context, array $arguments) use ($resolve): array {
-                [$name, $surface] = $resolve($arguments);
+                [$name, $surface] = $resolve($context, $arguments);
                 abort_if(isset($arguments['key']) && $arguments['key'] !== ($surface->getKey() ?? $name), 404);
 
                 return $surface->prepare($context, $surface->mountArguments($arguments), $this, $name);
@@ -396,6 +404,18 @@ abstract class Component
     public function getKey(): ?string
     {
         return $this->key;
+    }
+
+    protected function inferKeyFromHeading(mixed $heading, string $type): ?string
+    {
+        if (! is_string($heading) || ! $this->needsKey()) {
+            return null;
+        }
+
+        $slug = Str::slug(Str::transliterate($heading, strict: true));
+        $statePath = $this->getStatePath();
+
+        return $slug === '' ? null : $slug . '::' . (filled($statePath) ? "{$statePath}::{$type}" : $type);
     }
 
     protected function needsKey(): bool
@@ -824,14 +844,15 @@ abstract class Component
      * `false` removes the attribute.
      *
      * @param  list<array<string, scalar | null> | Closure(mixed ...): array<string, scalar | null>>  $registrations
+     * @param  array<string, mixed>  $parameters
      * @return array<string, string | true>
      */
-    protected function evaluateAttributes(array $registrations, Context $context): array
+    protected function evaluateAttributes(array $registrations, Context $context, array $parameters = []): array
     {
         $attributes = [];
 
         foreach ($registrations as $registration) {
-            foreach ($this->evaluate($registration, $context) as $name => $value) {
+            foreach ($this->evaluate($registration, $context, $parameters) as $name => $value) {
                 if ($name === 'class' && is_string($value) && isset($attributes['class']) && is_string($attributes['class'])) {
                     $value = "{$attributes['class']} {$value}";
                 }

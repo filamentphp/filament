@@ -170,7 +170,10 @@ func TestRegistrationAndSignedVerificationReturnToTheWorkspace(t *testing.T) {
 
 func TestAccountLinksKeepThePanelWhenTheAppDefinesItsOwnMailRoutes(t *testing.T) {
 	client := tests.New(t, laraveltest.OptionFunc(func(_ testing.TB, options *laravel.Options) {
-		options.Routes.Web = func(route *routing.Router, _ *config.Config) {
+		register := options.Routes.Web
+		options.Routes.Web = func(route *routing.Router, configuration *config.Config) {
+			register(route, configuration)
+
 			handler := func(*web.Request) *web.Response { return web.Redirect("/admin") }
 			route.Get("/confirm/{hash}/user/{id}", handler).Name("verification.verify")
 			route.Get("/forgot/{token}/password", handler).Name("password.reset")

@@ -3,7 +3,6 @@ import {
     AvatarFallback,
     AvatarImage,
 } from '@ui-sdk/react/avatar'
-import { Menu, MenuContent, MenuTrigger } from '@ui-sdk/react/menu'
 import { Popover, PopoverContent, PopoverTrigger } from '@ui-sdk/react/popover'
 import {
     cloneElement,
@@ -15,8 +14,8 @@ import {
 
 import type { SchemaComponent } from '../core/contract'
 import { ButtonScopeContext } from './action'
-import { ActionMenuContext, wrapMenuItem } from './action-group'
 import type { ButtonProps } from './button'
+import { ActionMenuContext, Dropdown } from './dropdown'
 import { Schema, useSchemaVisibility } from './schema'
 
 export function Avatar({
@@ -91,55 +90,63 @@ export function PanelMenu({
         return <span className={triggerClass}>{trigger}</span>
     }
 
-    const Root = searchLabel ? Popover : Menu
-    const Trigger = searchLabel ? PopoverTrigger : MenuTrigger
-    const Content = searchLabel ? PopoverContent : MenuContent
-    return (
-        <Root>
-            <Trigger
-                ref={button}
-                className={triggerClass}
-                render={<button type="button" />}
+    const control = (
+        <button type="button" className={triggerClass}>
+            {trigger}
+            {indicator}
+        </button>
+    )
+    const content = (
+        <ButtonScopeContext.Provider value={{ inertia: true, color: 'gray' }}>
+            {hasBefore && (
+                <div className="fi-dropdown-list">
+                    <Schema schema={before} unwrapped />
+                </div>
+            )}
+            {children}
+            {sections.map((group, index) => (
+                <div className="fi-dropdown-list" key={group[0].key ?? index}>
+                    <Schema schema={group} unwrapped />
+                </div>
+            ))}
+        </ButtonScopeContext.Provider>
+    )
+
+    if (!searchLabel) {
+        return (
+            <Dropdown
+                trigger={control}
+                container={container}
+                className="fi-panel-menu"
+                placement="bottom-start"
             >
-                {trigger}
-                {indicator}
-            </Trigger>
-            <Content
+                {content}
+            </Dropdown>
+        )
+    }
+
+    return (
+        <Popover>
+            <PopoverTrigger ref={button} render={control} />
+            <PopoverContent
                 container={container}
                 className="fi-dropdown-panel fi-panel-menu"
                 align="start"
                 aria-label={searchLabel}
-                {...(searchLabel && { initialFocus: 'input[type="search"]' })}
+                initialFocus='input[type="search"]'
             >
-                <ButtonScopeContext.Provider
-                    value={{ inertia: true, color: 'gray' }}
+                <ActionMenuContext.Provider
+                    value={{
+                        activity: null,
+                        trigger: () => button.current,
+                        wrap: wrapPopoverItem,
+                        tooltips,
+                    }}
                 >
-                    <ActionMenuContext.Provider
-                        value={{
-                            activity: null,
-                            trigger: () => button.current,
-                            wrap: searchLabel ? wrapPopoverItem : wrapMenuItem,
-                            tooltips,
-                        }}
-                    >
-                        {hasBefore && (
-                            <div className="fi-dropdown-list">
-                                <Schema schema={before} unwrapped />
-                            </div>
-                        )}
-                        {children}
-                        {sections.map((group, index) => (
-                            <div
-                                className="fi-dropdown-list"
-                                key={group[0].key ?? index}
-                            >
-                                <Schema schema={group} unwrapped />
-                            </div>
-                        ))}
-                    </ActionMenuContext.Provider>
-                </ButtonScopeContext.Provider>
-            </Content>
+                    {content}
+                </ActionMenuContext.Provider>
+            </PopoverContent>
             <div ref={setTooltips} className="fi-action-group-tooltips" />
-        </Root>
+        </Popover>
     )
 }

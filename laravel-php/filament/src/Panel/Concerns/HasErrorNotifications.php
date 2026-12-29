@@ -4,6 +4,7 @@ namespace Filament\Panel\Concerns;
 
 use Closure;
 use Filament\Context;
+use Filament\Localization;
 
 trait HasErrorNotifications
 {
@@ -71,13 +72,13 @@ trait HasErrorNotifications
         }
 
         $notifications[419] ??= [
-            'title' => 'This page has expired',
-            'body' => 'Reload the page to continue.',
+            'title' => Localization::get('filament-panels::error-notifications.page_expired.title'),
+            'body' => Localization::get('filament-panels::error-notifications.page_expired.body'),
         ];
 
         $notifications[''] ??= [
-            'title' => 'Error while loading page',
-            'body' => 'There was an error while attempting to load this page. Please try again later.',
+            'title' => Localization::get('filament-panels::error-notifications.title'),
+            'body' => Localization::get('filament-panels::error-notifications.body'),
         ];
 
         return $notifications;

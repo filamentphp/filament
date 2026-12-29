@@ -89,7 +89,10 @@ impl Snapshot {
         });
         if self.input.is_empty() {
             return Err(InvalidInput::new()
-                .with(&fields.names[0], "Change at least one value.")
+                .with(
+                    &fields.names[0],
+                    crate::localization::get("filament-actions::approval.validation.no_changes"),
+                )
                 .into());
         }
         self.original = Some(original);
@@ -338,7 +341,9 @@ impl<M: Model + Serialize, A: Model + Authenticatable> Edit<M, A> {
             .await?;
         match result {
             Ok(_) => Notification::new()
-                .title("Changes applied")
+                .title(crate::localization::get(
+                    "filament-actions::approval.notifications.applied.title",
+                ))
                 .success()
                 .send(context.request()),
             Err(error) if error.is::<ActionFailed>() => Notification::new()

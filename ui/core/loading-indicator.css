@@ -1,0 +1,27 @@
+.fi-loading-indicator {
+    @apply inline-flex shrink-0 items-center align-middle;
+
+    & > .fi-sr-only {
+        @apply sr-only;
+    }
+
+    & > span[aria-hidden] {
+        @apply inline-flex items-center gap-2;
+
+        animation: fi-loading-in var(--fi-motion-duration) 250ms both;
+
+        &::before {
+            @apply size-4 shrink-0 rounded-full motion-safe:animate-spin;
+
+            content: '';
+            border: 1.5px solid currentColor;
+            border-inline-end-color: transparent;
+        }
+    }
+}
+
+@keyframes fi-loading-in {
+    from {
+        opacity: 0;
+    }
+}

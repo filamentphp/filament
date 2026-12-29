@@ -2,10 +2,12 @@
 
 use AnourValar\EloquentSerialize\Facades\EloquentSerializeFacade;
 use Filament\Actions\ExportAction;
+use Filament\Actions\ExportBulkAction;
 use Filament\Actions\Exports\ContentGenerators\CsvExportContentGenerator;
 use Filament\Actions\Exports\ContentGenerators\XlsxExportContentGenerator;
 use Filament\Actions\Exports\Enums\ExportFormat;
 use Filament\Actions\Exports\ExportColumn;
+use Filament\Actions\Exports\Exporter;
 use Filament\Actions\Exports\Jobs\CompleteExport;
 use Filament\Actions\Exports\Jobs\CreateXlsxFile;
 use Filament\Actions\Exports\Jobs\ExportCompletion;
@@ -14,17 +16,23 @@ use Filament\Actions\Exports\Models\Export;
 use Filament\Actions\Testing\TestAction;
 use Filament\Notifications\Livewire\Notifications;
 use Filament\Notifications\NotificationMailbox;
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Concerns\InteractsWithTable;
+use Filament\Tables\Contracts\HasTable;
 use Filament\Tables\Table;
 use Filament\Tests\Actions\TestCase;
 use Filament\Tests\Fixtures\Exports\ActionPostExporter;
 use Filament\Tests\Fixtures\Exports\ExportActions;
 use Filament\Tests\Fixtures\Exports\ExportTable;
+use Filament\Tests\Fixtures\Models\Department;
 use Filament\Tests\Fixtures\Models\Post;
 use Filament\Tests\Fixtures\Models\PostMetadata;
+use Filament\Tests\Fixtures\Models\Ticket;
 use Filament\Tests\Fixtures\Models\User;
 use Illuminate\Bus\ChainedBatch;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
@@ -385,6 +393,78 @@ it('does not multiply joined export rows across chunks when no sort is configure
     expect(array_column(iterator_to_array($csv->getRecords()), 'Title'))->toBe(['First', 'First', 'Second', 'Second']);
 })->skip(fn (): bool => DB::connection()->getDriverName() !== 'pgsql', 'PostgreSQL-specific preparation behavior.');
 
+it('exports each pivot record of a table with `allowDuplicates()` once', function (?string $sortColumn, ?array $selectedQuantities, array $expectedRows, bool $hasCountsColumn = false): void {
+    ExportAction::configureUsing(static fn (ExportAction $action) => $action->chunkSize(2));
+    ExportBulkAction::configureUsing(static fn (ExportBulkAction $action) => $action->chunkSize(2));
+
+    $ticket = Ticket::factory()->create();
+    $departments = [
+        'Sales' => Department::factory()->create(['name' => 'Sales']),
+        'Support' => Department::factory()->create(['name' => 'Support']),
+    ];
+
+    foreach ([1 => 'Support', 2 => 'Sales', 3 => 'Support', 4 => 'Sales', 5 => 'Support'] as $quantity => $name) {
+        $ticket->departments()->attach($departments[$name], ['quantity' => $quantity]);
+    }
+
+    $livewire = livewire(TicketDepartmentsExportTable::class, ['hasCountsColumn' => $hasCountsColumn]);
+
+    if ($sortColumn !== null) {
+        $livewire->sortTable($sortColumn, 'desc');
+    }
+
+    if ($selectedQuantities !== null) {
+        $livewire
+            ->selectTableRecords(DB::table('department_ticket')->whereIn('quantity', $selectedQuantities)->pluck('id')->all())
+            ->callAction(TestAction::make('export')->table()->bulk());
+    } else {
+        $livewire->callAction(TestAction::make('export')->table());
+    }
+
+    $livewire->assertHasNoFormErrors();
+
+    $export = Export::query()->sole();
+    $csv = CsvReader::fromString(implode('', iterator_to_array(app(CsvExportContentGenerator::class)($export), preserve_keys: false)));
+    $csv->setHeaderOffset(0);
+
+    expect($export->successful_rows)->toBe(count($expectedRows))
+        ->and(array_map(static fn (array $record): array => [$record['Name'], (int) $record['Quantity']], array_values(iterator_to_array($csv->getRecords()))))->toBe($expectedRows)
+        ->and(array_unique(array_column(iterator_to_array($csv->getRecords()), 'ID', 'Name')))->toEqual(array_map(static fn (Department $department): string => (string) $department->id, $departments));
+})->with([
+    'default sort' => [null, null, [['Sales', 2], ['Sales', 4], ['Support', 1], ['Support', 3], ['Support', 5]]],
+    'sorted by a related column' => ['name', null, [['Support', 5], ['Support', 3], ['Support', 1], ['Sales', 4], ['Sales', 2]]],
+    'sorted by a pivot column' => ['quantity', null, [['Support', 5], ['Sales', 4], ['Support', 3], ['Sales', 2], ['Support', 1]]],
+    'selected records' => [null, [1, 4, 5], [['Sales', 4], ['Support', 1], ['Support', 5]]],
+    'with a `counts()` column' => ['name', null, [['Support', 5], ['Support', 3], ['Support', 1], ['Sales', 4], ['Sales', 2]], true],
+]);
+
+it('exports only the individually authorized pivot records of a table with `allowDuplicates()`', function (?int $selectedRecordsChunkSize): void {
+    $ticket = Ticket::factory()->create();
+    $departments = [
+        'Sales' => Department::factory()->create(['name' => 'Sales']),
+        'Support' => Department::factory()->create(['name' => 'Support']),
+    ];
+
+    foreach ([1 => 'Support', 2 => 'Sales', 3 => 'Support', 4 => 'Sales', 5 => 'Support'] as $quantity => $name) {
+        $ticket->departments()->attach($departments[$name], ['quantity' => $quantity]);
+    }
+
+    livewire(TicketDepartmentsExportTable::class, ['shouldAuthorizeIndividualRecords' => true, 'selectedRecordsChunkSize' => $selectedRecordsChunkSize])
+        ->selectTableRecords(DB::table('department_ticket')->whereIn('quantity', [1, 2, 4, 5])->pluck('id')->all())
+        ->callAction(TestAction::make('export')->table()->bulk())
+        ->assertHasNoFormErrors();
+
+    $export = Export::query()->sole();
+    $csv = CsvReader::fromString(implode('', iterator_to_array(app(CsvExportContentGenerator::class)($export), preserve_keys: false)));
+    $csv->setHeaderOffset(0);
+
+    expect($export->total_rows)->toBe(2)
+        ->and(array_map(static fn (array $record): array => [$record['Name'], (int) $record['Quantity']], array_values(iterator_to_array($csv->getRecords()))))->toBe([['Support', 1], ['Support', 5]]);
+})->with([
+    'all records at once' => [null],
+    'chunked records' => [1],
+]);
+
 it('honors nullable queue settings and explicit connections when dispatching and notifying', function (string $defaultConnection, ?string $connection, ?string $queue, ?string $batchName, bool $expectsStartedNotification): void {
     config()->set([
         'queue.default' => $defaultConnection,
@@ -449,6 +529,57 @@ it('keeps bulk selected IDs separate from the full export query', function (): v
         return true;
     });
     expect(Export::query()->sole()->total_rows)->toBe(1);
+});
+
+it('only exports the selected records that are individually authorized', function (?int $selectedRecordsChunkSize): void {
+    config()->set('testing.exports.selected_records_chunk_size', $selectedRecordsChunkSize);
+    $authorizedPost = Post::factory()->create(['title' => 'Authorized', 'rating' => 4]);
+    $unauthorizedPost = Post::factory()->create(['title' => 'Unauthorized', 'rating' => 6]);
+    $otherAuthorizedPost = Post::factory()->create(['title' => 'Also permitted', 'rating' => 3]);
+    Post::factory()->create(['title' => 'Not selected', 'rating' => 4]);
+
+    livewire(IndividuallyAuthorizedExportTable::class)
+        ->selectTableRecords([$authorizedPost, $unauthorizedPost, $otherAuthorizedPost])
+        ->callAction(TestAction::make('export')->table()->bulk())
+        ->assertHasNoFormErrors();
+
+    $export = Export::query()->sole();
+    expect($export->total_rows)->toBe(2)
+        ->and($export->successful_rows)->toBe(2)
+        ->and($export->completed_at)->not->toBeNull();
+
+    $files = Storage::disk('local')->allFiles($export->getFileDirectory());
+    $contents = implode('', array_map(static fn (string $file): string => Storage::disk('local')->get($file), $files));
+    expect($contents)->toContain('Authorized', 'Also permitted')->not->toContain('Unauthorized', 'Not selected');
+})->with([
+    'all records at once' => [null],
+    'chunked records' => [1],
+]);
+
+it('dispatches only the keys of the individually authorized records', function (): void {
+    config()->set('queue.default', 'database');
+    Bus::fake();
+    $posts = Post::factory()->count(2)->sequence(['rating' => 6], ['rating' => 4])->create();
+
+    livewire(IndividuallyAuthorizedExportTable::class)
+        ->selectTableRecords($posts->all())
+        ->callAction(TestAction::make('export')->table()->bulk())
+        ->assertHasNoFormErrors();
+
+    Bus::assertDispatched(ChainedBatch::class, function (ChainedBatch $batch) use ($posts): bool {
+        $payload = (fn (): array => get_object_vars($this))->call($batch->jobs->sole());
+        expect($payload['records'])->toBe([$posts[1]->getKey()]);
+
+        return true;
+    });
+
+    app(NotificationMailbox::class)->flush();
+    $notifications = livewire(Notifications::class)
+        ->dispatch('notificationsSent')
+        ->assertCount('notifications', 1)
+        ->get('notifications');
+
+    expect(collect($notifications)->sole()->getBody())->toContain('1 row will be processed');
 });
 
 it('rejects empty column selection and authorization revoked after mounting', function (): void {
@@ -531,10 +662,95 @@ class CustomFileNameExportActions extends ExportActions
     }
 }
 
+class IndividuallyAuthorizedExportTable extends ExportTable
+{
+    public function table(Table $table): Table
+    {
+        return parent::table($table)
+            ->toolbarActions([
+                ExportBulkAction::make()
+                    ->exporter(ActionPostExporter::class)
+                    ->fileDisk('local')
+                    ->formats([ExportFormat::Csv])
+                    ->authorizeIndividualRecords(static fn (Post $record): bool => $record->rating < 5)
+                    ->chunkSelectedRecords(config('testing.exports.selected_records_chunk_size')),
+            ]);
+    }
+}
+
 class CustomFileNamePostExporter extends ActionPostExporter
 {
     public function getFileName(Export $export): string
     {
         return value(config('testing.exports.exporter_file_name', 'default-posts'), $export);
+    }
+}
+
+class DepartmentExporter extends Exporter
+{
+    protected static ?string $model = Department::class;
+
+    /**
+     * @return array<ExportColumn>
+     */
+    public static function getColumns(): array
+    {
+        return [
+            ExportColumn::make('id')->label('ID'),
+            ExportColumn::make('name'),
+            ExportColumn::make('quantity'),
+        ];
+    }
+
+    public static function getCompletedNotificationBody(Export $export): string
+    {
+        return "Exported {$export->successful_rows} departments";
+    }
+}
+
+class TicketDepartmentsExportTable extends ExportActions implements HasTable
+{
+    use InteractsWithTable;
+
+    public bool $hasCountsColumn = false;
+
+    public bool $shouldAuthorizeIndividualRecords = false;
+
+    public ?int $selectedRecordsChunkSize = null;
+
+    public function table(Table $table): Table
+    {
+        return $table
+            ->relationship(static fn (): BelongsToMany => Ticket::query()->sole()->departments()->withPivot('id'))
+            ->inverseRelationship('tickets')
+            ->allowDuplicates()
+            ->columns([
+                TextColumn::make('name')->sortable(),
+                TextColumn::make('quantity')->sortable(),
+                TextColumn::make('tickets_count')
+                    ->counts('tickets')
+                    ->visible(fn (): bool => $this->hasCountsColumn),
+            ])
+            ->headerActions([
+                ExportAction::make()
+                    ->exporter(DepartmentExporter::class)
+                    ->columnMapping(false)
+                    ->fileDisk('local')
+                    ->formats([ExportFormat::Csv]),
+            ])
+            ->toolbarActions([
+                ExportBulkAction::make()
+                    ->exporter(DepartmentExporter::class)
+                    ->columnMapping(false)
+                    ->fileDisk('local')
+                    ->formats([ExportFormat::Csv])
+                    ->authorizeIndividualRecords($this->shouldAuthorizeIndividualRecords ? static fn (Department $record): bool => in_array((int) $record->quantity, [1, 3, 5], true) : null)
+                    ->chunkSelectedRecords($this->selectedRecordsChunkSize),
+            ]);
+    }
+
+    public function render(): string
+    {
+        return '<div>{{ $this->table }}<x-filament-actions::modals /></div>';
     }
 }

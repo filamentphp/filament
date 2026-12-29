@@ -9,22 +9,25 @@ import (
 	"strings"
 
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
+	"go.laravel.com/auth"
 	"go.laravel.com/rate"
 )
 
 // Action is the builder shared by actions.NewAction and account page links.
 type Action struct {
 	ActionBase[*Action]
-	registered bool
-	sort       Prop[int]
-	tenantPage func(*Panel) *tenantScreen
-	// lookup is the registration a placement from LookupAction comes from.
-	lookup *actionLookup
+	registered            bool
+	sort                  Prop[int]
+	tenantPage            func(*Panel) *tenantScreen
+	lookup                *actionLookup
+	mutateRecordDataUsing func(*Context, map[string]any) (map[string]any, error)
+	export                *exportSettings
 }
 
 type actionLookup struct {
-	source ActionSource
-	name   string
+	source   ActionSource
+	name     string
+	template *Action
 }
 
 // Retryable enables durable attempts for a registered handler with result authorization.
@@ -66,12 +69,16 @@ func (a *Action) WithoutModal() *Action { return a.WithoutSurface("modal") }
 // Modal replaces the dialog, or immediately customizes a copy of the current
 // or default dialog. Returning nil keeps that copy.
 func (a *Action) Modal[V *Modal | func(*Modal) *Modal | func(*Modal)](modal V) *Action {
+	return a.configureModal(modal, a.newFooter)
+}
+
+func (a *ActionBase[Self]) configureModal[V *Modal | func(*Modal) *Modal | func(*Modal)](modal V, build footerBuilder[*Action]) Self {
 	if replacement, ok := any(modal).(*Modal); ok {
-		return a.ActionBase.Modal(replacement)
+		return a.Modal(replacement)
 	}
 
 	current := &Modal{}
-	current.ModalBase = NewActionModalBase(current, &a.ActionBase)
+	current.ModalBase = actionModalBase(current, a.configuredModal(), build)
 	switch configure := any(modal).(type) {
 	case func(*Modal) *Modal:
 		current = cmp.Or(configure(current), current)
@@ -79,12 +86,13 @@ func (a *Action) Modal[V *Modal | func(*Modal) *Modal | func(*Modal)](modal V) *
 		configure(current)
 	}
 
-	return a.ActionBase.Modal(current)
+	return a.Modal(current)
 }
 
 type actionComponent interface {
 	ActionGroupItem
 	pageSubject() *Subject
+	bindActionSubject(*Context, string) (*Context, error)
 	authorizer() func(*Context) error
 	validatesParent() bool
 	formToRefresh() any
@@ -131,6 +139,11 @@ type ActionBase[Self any] struct {
 	hiddenTrigger                                   bool
 	requiresConfirmation                            *Prop[bool]
 	actionSchema                                    *Prop[*Schema]
+	wizard                                          *Wizard
+	wizardStart                                     *Prop[int]
+	wizardSkippable                                 Prop[bool]
+	modifyWizard                                    func(*Wizard) *Wizard
+	save                                            *saveSettings
 	create                                          *createSettings
 	fill                                            map[string]any
 	fillUsing                                       func(*Context) (any, error)
@@ -358,6 +371,11 @@ func (a *ActionBase[Self]) SuccessRedirectURL[V textSetting](url V) Self {
 	return a.self
 }
 
+// WithoutSuccessRedirectURL disables navigation even when the page supplies a default.
+func (a *ActionBase[Self]) WithoutSuccessRedirectURL() Self {
+	return a.SuccessRedirectURL("")
+}
+
 // FailureRedirectURL navigates to a trusted URL after a failure other than invalid input.
 func (a *ActionBase[Self]) FailureRedirectURL[V textSetting](url V) Self {
 	a.options.set("failureRedirectUrl", MapProp(NewProp[string](url), wire.TextOrNull))
@@ -367,6 +385,14 @@ func (a *ActionBase[Self]) FailureRedirectURL[V textSetting](url V) Self {
 // Action replaces the operation. Use NewWriteMethod for a draft edit, NewMethod
 // for a read. A form requires a write.
 func (a *ActionBase[Self]) Action(handler Method) Self {
+	if a.options["bulk"] == true {
+		panic("filament: a bulk action must run its registered record handler")
+	}
+	a.handler, a.url, a.submit, a.close = handler, Prop[string]{}, nil, false
+	if a.isView() {
+		// Keep the read-only binding so modal validation rejects operations.
+		return a.self
+	}
 	if a.isRegistered != nil {
 		// A replaced operation on a copy no longer reaches the shared handler.
 		a.retryable = false
@@ -378,7 +404,6 @@ func (a *ActionBase[Self]) Action(handler Method) Self {
 	a.approvals = nil
 	a.resourceAction = nil
 	a.requiresRecordLock = false
-	a.handler, a.url, a.submit, a.close = handler, Prop[string]{}, nil, false
 
 	return a.self
 }
@@ -449,8 +474,8 @@ func (a *ActionBase[Self]) ParentForm[V bool | string](target V) Self {
 // RequiresConfirmation controls whether a simple operation opens its modal.
 // It never bypasses a schema or removes presentation settings.
 func (a *ActionBase[Self]) RequiresConfirmation[V bool | func(ctx *Context) (bool, error) | Expression[bool]](required V) Self {
-	if action, ok := any(a.self).(*Action); ok && action.create != nil {
-		panic("filament: a create action always opens its form, so it cannot require confirmation")
+	if a.save != nil {
+		panic("filament: create and edit actions always open their form, so they cannot require confirmation")
 	}
 	condition := NewProp[bool](required)
 	a.requiresConfirmation = &condition
@@ -481,6 +506,7 @@ func (a *ActionBase[Self]) CancelParentActionsOnClose[V bool | string](target V)
 func (a *ActionBase[Self]) Schema[V SchemaContent](schema V) Self {
 	setting := schemaSetting(schema)
 	a.actionSchema = &setting
+	a.wizard = nil
 
 	return a.self
 }
@@ -488,6 +514,10 @@ func (a *ActionBase[Self]) Schema[V SchemaContent](schema V) Self {
 // WithoutSchema removes the modal schema without changing the operation.
 func (a *ActionBase[Self]) WithoutSchema() Self {
 	a.actionSchema = nil
+	a.wizard = nil
+	if a.save != nil && a.save.schema != nil {
+		a.Schema(a.save.schema())
+	}
 
 	return a.self
 }
@@ -675,7 +705,15 @@ func (a *ActionBase[Self]) hasOperation() bool {
 func (a *ActionBase[Self]) formToRefresh() any { return a.refreshForm }
 
 func (a *ActionBase[Self]) opensModal() bool {
-	return a.actionSchema != nil || a.surfaces["modal"] != nil || (a.requiresConfirmation != nil && (a.requiresConfirmation.dynamic() || a.requiresConfirmation.value))
+	if a.create != nil && (a.url.dynamic() || a.url.value != "") {
+		return false
+	}
+
+	return a.isView() || a.actionSchema != nil || a.surfaces["modal"] != nil || a.canRequireConfirmation()
+}
+
+func (a *ActionBase[Self]) canRequireConfirmation() bool {
+	return a.requiresConfirmation != nil && (a.requiresConfirmation.dynamic() || a.requiresConfirmation.value)
 }
 
 func (a *ActionBase[Self]) actionBase() *ActionBase[Self] { return a }
@@ -689,13 +727,18 @@ func (a *ActionBase[Self]) pageSubject() *Subject {
 }
 
 func (a *ActionBase[Self]) authorizer() func(*Context) error {
-	if a.resourceAction == nil {
+	if a.resourceAction == nil && a.recordBinding == nil {
 		return a.authorize
 	}
 
 	return func(ctx *Context) error {
-		if err := a.resourceAction.authorize(ctx); err != nil {
-			return err
+		if (a.recordBinding != nil || a.isView()) && ctx.subject != nil && ctx.subject.explicitConnection {
+			return auth.DenyAsNotFound()
+		}
+		if a.resourceAction != nil {
+			if err := a.resourceAction.authorize(ctx); err != nil {
+				return err
+			}
 		}
 		if a.authorize != nil {
 			return a.authorize(ctx)
@@ -731,6 +774,9 @@ func (a *ActionBase[Self]) modalWithHeading(label anyProp) modalSettings {
 }
 
 func (a *ActionBase[Self]) configuredSurfaces() (surfaceSet, error) {
+	if a.save != nil && a.resourceAction == nil {
+		return nil, errors.New("filament: use Using to customize how the action saves the record")
+	}
 	if a.resourceAction != nil && a.isRegistered == nil {
 		return nil, errors.New("filament: register the resource action and place it with actions.Lookup")
 	}
@@ -760,7 +806,7 @@ func (a *ActionBase[Self]) configuredSurfaces() (surfaceSet, error) {
 	if a.schema.dynamic() || len(a.schema.value.children()) > 0 || len(a.slots) > 0 {
 		return nil, errors.New("filament: an action cannot contain child components or slots")
 	}
-	if (a.fill != nil || a.fillUsing != nil) && (a.actionSchema == nil || !a.handler.writes) {
+	if !a.isView() && (a.fill != nil || a.fillUsing != nil) && (a.actionSchema == nil || !a.handler.writes) {
 		return nil, errors.New("filament: FillForm requires an action schema and a writing action")
 	}
 	if !a.opensModal() {
@@ -771,14 +817,18 @@ func (a *ActionBase[Self]) configuredSurfaces() (surfaceSet, error) {
 	}
 
 	modal := a.modalWithHeading(a.label)
-	if a.actionSchema != nil {
+	if a.isView() {
+		if err := a.resourceAction.viewModal(any(a.self).(*Action), &modal); err != nil {
+			return nil, err
+		}
+	} else if a.actionSchema != nil {
 		if a.hasOperation() && !a.handler.writes {
 			return nil, errors.New("filament: an action form requires a writing action")
 		}
 		if modal.apply != nil || modal.fill != nil || modal.hasBody() {
 			return nil, errors.New("filament: configure the schema, fill and handler on the action or the modal, not both")
 		}
-		modal.schema = *a.actionSchema
+		modal.schema = *a.getActionSchema()
 		if a.handler.writes {
 			modal.hasActionForm = true
 			modal.persistsForm = a.handler.persistsForm
@@ -792,11 +842,14 @@ func (a *ActionBase[Self]) configuredSurfaces() (surfaceSet, error) {
 			if len(a.fill) > 0 {
 				modal.fill = map[string]map[string]any{"form": a.fill}
 			}
-			if a.create != nil {
-				if err := a.createModal(&modal); err != nil {
+			if a.save != nil {
+				if err := a.saveModal(&modal); err != nil {
 					return nil, err
 				}
 			} else {
+				if a.resourceAction != nil && a.resourceAction.picker != nil {
+					a.resourceAction.configureRelationshipModal(&modal, a.color)
+				}
 				modal.apply = func(ctx *Context, data *FormState, _ any) (any, error) {
 					return a.execute(ctx, data.All())
 				}

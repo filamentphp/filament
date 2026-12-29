@@ -9,6 +9,7 @@ use Filament\Forms\Components\Item;
 use Filament\Forms\FormState;
 use Filament\Forms\HookState;
 use Filament\Forms\Items;
+use Filament\Localization;
 use Filament\Schemas\ResolvedComponent;
 use Filament\Schemas\Tree;
 use Illuminate\Contracts\Auth\Authenticatable;
@@ -151,7 +152,7 @@ class EditSnapshot
     public static function item(string $path, mixed $selector): string
     {
         if (! is_int($selector) && ! is_string($selector)) {
-            throw ValidationException::withMessages(['_record' => 'The record identifier is invalid.']);
+            throw ValidationException::withMessages(['_record' => Localization::get('filament-forms::validation.invalid_identifier')]);
         }
 
         return $path . '.@' . self::hash((string) $selector);
@@ -436,6 +437,20 @@ class EditSnapshot
     {
         // JSON doesn't distinguish the numeric input `10.0` from `10`. Raw attributes still do.
         return self::hash(json_encode($value, JSON_THROW_ON_ERROR));
+    }
+
+    /**
+     * @internal
+     *
+     * @return 'draft' | 'saved' | null
+     */
+    public static function mergeField(mixed $original, mixed $draft, mixed $saved, bool $sameAttribute = true, bool $hasResolution = false): ?string
+    {
+        return match (true) {
+            ! $hasResolution && $sameAttribute && $original === $saved => 'draft',
+            (! $hasResolution && $draft === $original) || $draft === $saved => 'saved',
+            default => null,
+        };
     }
 
     public function capture(Context $context, FormState $state, Tree $tree): void
@@ -1255,13 +1270,15 @@ class EditSnapshot
                 return $structure;
             }
 
-            if ($resolution === null && $before === $now && $stored === ($original['attributes'][$path] ?? null)) {
+            $merge = self::mergeField($before, $mine, $now, $stored === ($original['attributes'][$path] ?? null), $resolution !== null);
+
+            if ($merge === 'draft') {
                 continue;
             }
 
             $value = $fresh->get($current->path);
 
-            if (($resolution === null && $mine === $before) || $mine === $now) {
+            if ($merge === 'saved') {
                 $this->preserved[$entry->path] = true;
                 $draft->set($entry->path, $value);
 

@@ -402,8 +402,10 @@ func fixedSchema[V fixedSlotContent](value V) *Schema {
 	return schemaSetting(value).value
 }
 
-func schemaSetting[V SlotContent](value V) Prop[*Schema] {
+func schemaSetting[V SlotContent | *Action](value V) Prop[*Schema] {
 	switch value := any(value).(type) {
+	case *Action:
+		return fixed(NewSchema(value))
 	case string:
 		return fixed(NewSchema(NewText(value)))
 	case HTMLString:

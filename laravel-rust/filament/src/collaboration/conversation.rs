@@ -11,7 +11,7 @@ use serde_json::{Map, Value, json};
 use url::form_urlencoded;
 
 use super::Discussion;
-use super::audience::{Audience, PAGE_TARGET, display_name, identify};
+use super::audience::{Audience, display_name, identify};
 use super::store::Store;
 use crate::database_notifications;
 use crate::forms::BoxFuture;
@@ -35,15 +35,11 @@ impl<'a, User: Model + Authenticatable<Id = <User as Model>::Key>> Conversation<
         source: &'a Discussion<User>,
         context: &'a Context,
     ) -> laravel::Result<Option<Self>> {
-        let policy = source
-            .policy
-            .as_ref()
-            .ok_or_else(|| laravel::Error::msg("a discussion requires authorize_using()"))?;
         let request = context.request();
         let Some(audience) = Audience::resolve(
             context,
-            source.record.unwrap_or(PAGE_TARGET),
-            policy,
+            source.record,
+            source.policy.as_ref(),
             source.name.as_deref(),
         )?
         else {
@@ -337,7 +333,9 @@ impl<'a, User: Model + Authenticatable<Id = <User as Model>::Key>> Conversation<
                 title.push_str(record);
             } else {
                 title.push_str(" · ");
-                title.push_str(heading.await?.as_deref().unwrap_or("Record discussion"));
+                title.push_str(&heading.await?.unwrap_or_else(|| {
+                    crate::localization::get("filament-panels::collaboration.record_discussion")
+                }));
             }
         }
         if let Some(name) = &self.source.name {
@@ -361,10 +359,15 @@ impl<'a, User: Model + Authenticatable<Id = <User as Model>::Key>> Conversation<
         let url = format!("{url}&entry={id}");
         Ok(Some(
             Notification::new()
-                .title("New discussion message")
+                .title(crate::localization::get(
+                    "filament-panels::collaboration.notifications.message.title",
+                ))
                 .body(HtmlString::new(format!(
-                    "<a href=\"{}\">View message</a>",
-                    escape(&url)
+                    "<a href=\"{}\">{}</a>",
+                    escape(&url),
+                    escape(&crate::localization::get(
+                        "filament-panels::collaboration.notifications.message.actions.view.label"
+                    ))
                 ))),
         ))
     }

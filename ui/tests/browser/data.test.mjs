@@ -15,9 +15,16 @@ const table = {
     lazyLoaded: { target: 'component' },
     props: {
         columns: [
-            { name: 'name', label: 'Name', sortable: true },
+            {
+                name: 'name',
+                label: 'Name',
+                sortable: true,
+                individuallySearchable: true,
+            },
             { name: 'brief.summary', label: 'Brief', sortable: false },
         ],
+        searchable: true,
+        searchDebounce: 0,
         records: [],
         filters: [],
         sort: 'name',
@@ -135,6 +142,18 @@ test('a table in a form built in the browser requests only its columns from its 
             perPage: 2,
         },
     ])
+
+    await page
+        .getByRole('searchbox', { name: 'Search', exact: true })
+        .fill('Oak')
+    await expect(page.getByText('Search: Oak')).toBeVisible()
+    await page.getByRole('searchbox', { name: 'Search Name' }).fill('ak')
+    await expect(page.getByText('Name: ak')).toBeVisible()
+    expect(requests.at(-1)).toMatchObject({
+        page: 1,
+        search: 'Oak',
+        columnSearches: { name: 'ak' },
+    })
 })
 
 test('a browser-built table replaces its numbered placeholder with the source’s cursors', async (context) => {
@@ -172,6 +191,27 @@ test('a browser-built table replaces its numbered placeholder with the source’
         'AshTrails',
         'Elm',
     ])
+
+    await next.click()
+    await expect(next).toHaveCount(0)
+    await page
+        .getByRole('searchbox', { name: 'Search', exact: true })
+        .fill('Oak')
+    await expect(next).toBeVisible()
+    expect(requests.at(-1)).toEqual({ ...requests[2], search: 'Oak' })
+    await next.click()
+    await expect(next).toHaveCount(0)
+    expect(requests.at(-1)).toMatchObject({
+        search: 'Oak',
+        cursor: 'after-elm',
+    })
+    await page.getByRole('searchbox', { name: 'Search Name' }).fill('ak')
+    await expect(next).toBeVisible()
+    expect(requests.at(-1)).toEqual({
+        ...requests[2],
+        search: 'Oak',
+        columnSearches: { name: 'ak' },
+    })
 })
 
 test('a select built in the browser browses the options of its bound list', async (context) => {

@@ -30,7 +30,6 @@ use crate::tables::ResolveAccess;
 use crate::{Context, Schema};
 
 pub(crate) const MEDIA_TYPE: &str = "application/vnd.api+json";
-const MAX_SEARCH_LENGTH: usize = 1000;
 
 /// The record and list reads a resource exposes over HTTP.
 #[derive(Clone)]
@@ -552,13 +551,16 @@ fn selection<'a, M: Model, A>(
             list = Some(current);
             continue;
         }
+        if let Some(field) = name
+            .strip_prefix("columnSearches[")
+            .and_then(|name| name.strip_suffix(']'))
+            .filter(|field| is_json_api_member(field))
+        {
+            list = Some(current.column_search(field, value.into_owned()));
+            continue;
+        }
         list = Some(match name.as_ref() {
-            "searchTerm" => {
-                if value.contains('\0') || value.chars().count() > MAX_SEARCH_LENGTH {
-                    return Err(invalid());
-                }
-                current.search_term(value.into_owned())
-            }
+            "searchTerm" => current.search(value.into_owned()),
             "sort" => {
                 let (field, direction) = match value.strip_prefix('-') {
                     Some(field) => (field, Direction::Desc),
@@ -644,7 +646,11 @@ fn selection_error(error: laravel::Error) -> laravel::Error {
     if let Some(name) = field.strip_prefix("filters.") {
         return invalid_parameter(&format!("filter[{name}]"));
     }
+    if let Some(name) = field.strip_prefix("columnSearches.") {
+        return invalid_parameter(&format!("columnSearches[{name}]"));
+    }
     invalid_parameter(match field.as_str() {
+        "search" => "searchTerm",
         "page" => "page[number]",
         "cursor" => "page[cursor]",
         "perPage" => "page[size]",

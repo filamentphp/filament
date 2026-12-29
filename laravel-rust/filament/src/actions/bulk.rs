@@ -24,7 +24,9 @@ pub struct ActionFailed;
 
 impl fmt::Display for ActionFailed {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("The action failed.")
+        formatter.write_str(&crate::localization::get(
+            "filament-actions::feedback.failure",
+        ))
     }
 }
 
@@ -175,7 +177,7 @@ where
 impl<F, A: Authenticatable, M: Model + Serialize, Args, R: 'static>
     ActionHandle<F, ((A, M), Args, R)>
 {
-    fn bulk<'a, I: Clone + Send + Sync + 'static>(
+    pub(super) fn bulk<'a, I: Clone + Send + Sync + 'static>(
         &'a self,
         resource: &'a Resource<M, A>,
         access: &'a A,

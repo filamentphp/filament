@@ -47,6 +47,8 @@ class ProjectResource extends Resource
 
 This example lets every caller read all projects. [Restrict the resource](../resources/overview#restricting-records) to the records the caller may see.
 
+Use a [checkbox column](checkbox-column) to let users change a boolean value directly in the table.
+
 ## Displaying a resource table
 
 [Add a list page](../resources/listing-records) before [registering the resource](../resources/overview#registering-a-resource-on-a-panel), or place its `getTable()` on a [custom page](../panels/pages). To display a [named list](../resources/overview#defining-named-lists), use `getTableForList()`:
@@ -136,7 +138,36 @@ Users can open **Filters** and choose **Apply filters** to update the table. The
 
 When the table or its surrounding layout refreshes, Filament keeps the current page, page size, sort, applied filters and unfinished filter edits. If the current page disappears, Filament loads the last remaining page, or the first page when there's no total. If the server rejects the table settings, Filament restores the initial settings.
 
-`sortable()` makes the column sortable in the table. When you declare resource attributes, their `sortable()` settings decide sorting for `paginate()` and the API. Use `sortable(false)` on the column to hide sorting in the table.
+`sortable()` makes the column sortable in the table. Use `sortable(false)` on the column to hide sorting in the table.
+
+### Customizing how a column sorts
+
+Pass an array to `sortable()` to sort by several database columns in order:
+
+```php
+use Filament\Tables\Columns\TextColumn;
+
+TextColumn::make('status')
+    ->sortable(['status', 'name']);
+```
+
+You may also pass a query to `sortable()`:
+
+```php
+use Filament\Tables\Columns\TextColumn;
+use Illuminate\Database\Eloquent\Builder;
+
+TextColumn::make('status')
+    ->sortable(query: static fn (Builder $query, string $direction) => $query
+        ->orderBy('status', $direction)
+        ->orderBy('name'));
+```
+
+To reuse an ordering, define a [named sort](../resources/overview#defining-a-named-sort) on the resource list or the table. A matching column uses it unless you give the column its own sort fields or query. If no column matches, users can choose it from **Sort by**.
+
+Use `defaultSort('status_then_name', 'desc')` on the table to apply that ordering until the user selects another sort.
+
+With cursor pagination, you may map a column to one stored model field, such as `sortable(['name'])`. For multiple fields, custom queries or named sorts, use counted or simple pagination instead.
 
 ### Using simple pagination
 
@@ -165,6 +196,113 @@ Table::make()
 <DynamicSetting language="php" methods="paginationMode()" expressions="none" />
 
 Pass `PaginationMode::Default` to count records or `null` to clear the current setting and restore the [inherited mode](../resources/overview#choosing-a-pagination-mode).
+
+## Searching records
+
+Use `searchable()` on a column to include it in the table search. Pass `isIndividual: true` to add a search field below its heading. Use `isGlobal: false` to search that column only from its own field:
+
+```php
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Table;
+
+Table::make()
+    ->columns([
+        TextColumn::make('number')
+            ->searchable(isIndividual: true),
+        TextColumn::make('city')
+            ->searchable(),
+        TextColumn::make('status')
+            ->searchable(isIndividual: true, isGlobal: false),
+    ]);
+```
+
+<DynamicSetting language="php" methods="searchable()" expressions="none" />
+
+Each search must match, along with any filters. Changing a search returns to the first page in the current order. The table keeps searches when it refreshes. Users can remove each search separately in the toolbar.
+
+Configure [API searches](../resources/api#searching-and-sorting-by-attribute) separately. To prevent searches from revealing a hidden value, [deny access to its attribute](../resources/attributes#restricting-access-to-an-attribute) without a record too.
+
+### Searching other database columns
+
+Built-in searches match readable columns on the model. They don't search relationships or aggregates.
+
+Pass a column name or an array to search different values from the one displayed. Use `searchable()` on the table to include additional columns without displaying them:
+
+```php
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Table;
+
+Table::make()
+    ->columns([
+        TextColumn::make('name')
+            ->searchable(['first_name', 'last_name']),
+    ])
+    ->searchable(['email']);
+```
+
+Use `searchable(false)` on the table to disable the general search while keeping individual searches.
+
+### Searching for a phrase
+
+Each word must match at least one of the searchable values. Users may quote a phrase, such as `"New York"`. `%` and `_` match literally. Each field accepts up to 1,000 characters. With more than 50 words, Filament matches the entire search as one phrase.
+
+Use `splitSearchTerms(false)` to always match the whole phrase. Individual searches inherit this setting unless you use `splitIndividualSearchTerms()` on the column:
+
+```php
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Table;
+
+Table::make()
+    ->columns([
+        TextColumn::make('name')
+            ->searchable(isIndividual: true)
+            ->splitIndividualSearchTerms(),
+    ])
+    ->splitSearchTerms(false);
+```
+
+<DynamicSetting language="php" methods="splitSearchTerms() splitIndividualSearchTerms()" expressions="none" />
+
+### Customizing the search query
+
+Use the `query` argument to match each word differently for one column. You may also pass a callback alongside additional columns in the table's `searchable()` array:
+
+```php
+use Filament\Tables\Columns\TextColumn;
+use Illuminate\Database\Eloquent\Builder;
+
+TextColumn::make('number')
+    ->searchable(query: static fn (Builder $query, string $search) => $query->where('number', $search));
+```
+
+To replace the entire general search, use `searchUsing()`. It receives the unsplit search, leaving individual searches and filters in place. For example, with a full-text index on `description`:
+
+```php
+use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
+
+Table::make()
+    ->searchable()
+    ->searchUsing(static fn (Builder $query, string $search) => $query->whereFullText('description', $search));
+```
+
+Only search values the user may access in your custom query.
+
+### Customizing the search input
+
+Use `searchPlaceholder()` to change the general search placeholder. `searchDebounce()` changes the delay after typing from 500 milliseconds:
+
+```php
+use Filament\Tables\Table;
+
+Table::make()
+    ->searchPlaceholder('Search orders')
+    ->searchDebounce(750);
+```
+
+Use `searchOnBlur()` to wait until the user leaves a field instead. Pressing Enter searches immediately.
+
+<DynamicSetting language="php" methods="searchPlaceholder() searchDebounce() searchOnBlur()" expressions="none" />
 
 ## Refreshing live lists
 
@@ -238,6 +376,77 @@ Table::make()
 
 <DynamicSetting language="php" methods="emptyStateHeading()" expressions="none" />
 
+## Allowing users to manage columns
+
+### Toggling column visibility
+
+Use `toggleable()` to let users show or hide a column from the **Columns** menu. Columns with a blank label don't appear in the menu:
+
+```php
+use Filament\Tables\Columns\TextColumn;
+
+TextColumn::make('status')
+    ->toggleable();
+```
+
+Hiding a column doesn't restrict access to its data. If users hide the column they're sorting by, they can still change or clear that sort.
+
+#### Making toggleable columns hidden by default
+
+Pass `isToggledHiddenByDefault: true` to hide the column by default. You may also call `toggledHiddenByDefault()` after `toggleable()`:
+
+```php
+use Filament\Tables\Columns\TextColumn;
+
+TextColumn::make('created_at')
+    ->toggleable(isToggledHiddenByDefault: true);
+```
+
+<DynamicSetting language="php" methods="toggleable() toggledHiddenByDefault()" expressions="server" />
+
+### Reordering columns
+
+Use `reorderableColumns()` to let users drag columns or move them with the up and down buttons. Each column needs a label, including columns users can't hide:
+
+```php
+use Filament\Tables\Table;
+
+Table::make()
+    ->reorderableColumns();
+```
+
+<DynamicSetting language="php" methods="reorderableColumns()" expressions="none" />
+
+### Live column manager
+
+By default, users confirm their changes with **Apply columns**. Use `deferColumnManager(false)` to apply each change immediately:
+
+```php
+use Filament\Tables\Table;
+
+Table::make()
+    ->reorderableColumns()
+    ->deferColumnManager(false);
+```
+
+**Reset** always restores the default visibility and order immediately. Use `columnManager(false)` to hide the menu or `columnManager(null)` to let Filament show it automatically for toggleable or reorderable columns.
+
+<DynamicSetting language="php" methods="deferColumnManager() columnManager()" expressions="none" />
+
+### Disabling column persistence in the user's session
+
+Filament remembers each user's applied changes for that table in their session. To keep changes only for the current visit, use `persistColumnsInSession(false)`:
+
+```php
+use Filament\Tables\Table;
+
+Table::make()
+    ->reorderableColumns()
+    ->persistColumnsInSession(false);
+```
+
+<DynamicSetting language="php" methods="persistColumnsInSession()" expressions="none" />
+
 ## Customizing the empty state
 
 Use `emptyState()` to customize the [empty state](../schemas/empty-states) shown when the table has no records. The callback receives the table's default `EmptyState`, including the heading set by `emptyStateHeading()`:
@@ -269,6 +478,22 @@ If the table is inside a form, use an action with a modal form to collect input.
 Use `emptyState(null)` to remove a customization and restore the resource or table default.
 
 ## Formatting a column
+
+Use `badge()` to display each value as a badge. Use `color()` and `icon()` to style the text with or without a badge:
+
+```php
+use Filament\Heroicon;
+use Filament\Tables\Columns\TextColumn;
+
+TextColumn::make('carrier')
+    ->badge()
+    ->color('info')
+    ->icon(Heroicon::Truck);
+```
+
+<DynamicSetting language="php" methods="badge() color() icon()" expressions="server" />
+
+For a list, `badge()` receives the whole list as `$state`, while `color()`, `icon()` and `formatStateUsing()` receive each item. An [enum](../resources/enums#displaying-enum-values) supplies its own label, color and icon unless you override them. Use `color(false)` or `icon(false)` to hide the enum's color or icon.
 
 By default, `TextColumn` displays `DateTimeInterface` values, including Carbon dates, in the `Y-m-d H:i:s` format. A `formatStateUsing()` callback receives the original date object.
 
@@ -327,6 +552,8 @@ ProjectResource::make()
 
 Use `recordUrl(null)` on a page's table to disable a link inherited from the resource.
 
+You may also [add actions to each row](actions) or [open an action when a row is clicked](actions#opening-an-action-when-a-row-is-clicked).
+
 ## Displaying records from a query
 
 Pass an Eloquent builder to `query()` to display records without registering a resource. Restrict the query to records the caller may see. Filament applies the table's filters, sorting and pagination to that selection:
@@ -349,6 +576,8 @@ Table::make()
 ```
 
 <DynamicSetting language="php" methods="query()" expressions="none" />
+
+If the panel scopes the model to a tenant, Filament applies the current tenant's restriction to the query on every request.
 
 For request-specific restrictions, pass a callback. For example, if your middleware verifies project access and sets `project_id` on each request:
 
@@ -388,7 +617,11 @@ Table::make()
     ]);
 ```
 
-If you enable filtering or sorting, apply `$filters`, `$sortColumn` and `$sortDirection` in the callback. For a paginated table, use `$page` and `$recordsPerPage` and return a `LengthAwarePaginator` with the keyed rows and total number of matches:
+If you enable search, apply it before paginating. Request `?string $search` and `array $columnSearches` for the trimmed inputs, or `array $searchWords` and `array $columnSearchWords` for the terms after splitting. `$columnSearches` and `$columnSearchWords` use the column names as keys. `$searchColumns` lists the general search's named targets.
+
+If you enable filtering or sorting, apply `$filters`, `$sortColumn` and `$sortDirection` in the callback. For example, `->sort('status_then_name')` passes `status_then_name` as `$sortColumn` when selected. Filament doesn't run sort queries for `records()`.
+
+For a paginated table, use `$page` and `$recordsPerPage` and return a `LengthAwarePaginator` with the keyed rows and total number of matches:
 
 ```php
 use Filament\Tables\Columns\TextColumn;

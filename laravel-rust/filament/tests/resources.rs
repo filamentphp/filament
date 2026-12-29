@@ -8,6 +8,8 @@ mod api;
 mod approvals;
 #[path = "resources/bulk.rs"]
 mod bulk;
+#[path = "resources/checkbox_column.rs"]
+mod checkbox_column;
 mod common;
 #[path = "resources/create.rs"]
 mod create;
@@ -15,8 +17,12 @@ mod create;
 mod data_sources;
 #[path = "resources/display.rs"]
 mod display;
+#[path = "resources/edit.rs"]
+mod edit;
 #[path = "resources/receipts.rs"]
 mod receipts;
+#[path = "resources/view.rs"]
+mod view;
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -284,6 +290,121 @@ fn scoped_projects() -> Resource<Project, User> {
 }
 
 #[laravel::test]
+async fn record_actions_reject_the_same_key_on_another_connection() {
+    let inspect = Action::new("inspect")
+        .record_handler(async |_: &User, project: Project| Ok::<_, laravel::Error>(project.name));
+    let archive = Action::new("archive")
+        .retryable(true)
+        .record_handler(archive_project)
+        .authorize_result_using(|_: &User, _: ResultContext<'_, Project>| true);
+    let edit = filament::actions::EditAction::new();
+    let registered = Arc::new(
+        scoped_projects()
+            .form([TextInput::new(Project::name)])
+            .actions([&inspect, &archive, &edit]),
+    );
+    let table = |name: &str, query| {
+        Table::new()
+            .key(name)
+            .query(query)
+            .columns([TextColumn::new(Project::name)])
+            .record_actions([
+                inspect.for_subject(&registered).unwrap(),
+                archive.for_subject(&registered).unwrap(),
+                registered.action("edit").unwrap(),
+            ])
+    };
+    let app = common::without_test_transaction([Panel::new("admin")
+        .resources([Arc::clone(&registered)])
+        .pages([Page::new("settings").content([
+            table("primary", Project::query()),
+            table("archive", Project::query().connection("organization")),
+        ])])])
+    .with_env("DATABASE_URL", "sqlite::memory:")
+    .with_auth(|auth, _| {
+        auth.session::<Users<User>>();
+    })
+    .with_config(|config, _| {
+        config.database.connections.insert(
+            "organization".to_owned(),
+            ConnectionConfig::new("sqlite::memory:"),
+        );
+    })
+    .with_migrations(migrations())
+    .create();
+    app.scope(async || {
+        db::migrate().await?;
+        seed().await?;
+        seed_organization().await?;
+        db::default_connection()?
+            .transaction(ActionReceipts::migrate)
+            .await?;
+        let user = editor();
+        let call = |table: &str, action: &str, method: &str, arguments: Value| {
+            app.post(common::PAGE).acting_as(&user).json(json!({
+                "component": common::record_action_component(table, "1", action),
+                "method": method, "table": {"component": table, "key": "1"}, "arguments": arguments
+            }))
+        };
+        call("archive", "inspect", "action", json!({}))
+            .await
+            .assert_not_found();
+        call(
+            "archive",
+            "edit",
+            "prepareSurface",
+            json!({"surface":"modal"}),
+        )
+        .await
+        .assert_not_found();
+        let receipt = json!({"requestId":"primary"});
+        call("primary", "archive", "action", receipt.clone())
+            .await
+            .assert_ok();
+        call("primary", "archive", "actionResult", receipt.clone())
+            .await
+            .assert_ok();
+        call("archive", "archive", "actionResult", receipt)
+            .await
+            .assert_not_found();
+        call("archive", "archive", "action", json!({"requestId":"other"}))
+            .await
+            .assert_not_found();
+        assert_eq!(db::table("filament_action_receipts").count().await?, 1);
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+}
+
+async fn seed_organization() -> laravel::Result<()> {
+    let connection = db::connection("organization")?;
+    connection
+        .schema()
+        .create("projects", |table| {
+            table.id();
+            table.big_integer("organization_id");
+            table.boolean("active");
+            table.string("name");
+            table.string("status");
+            table.big_integer("budget");
+        })
+        .await?;
+    connection
+        .table("projects")
+        .insert(values! {
+            id: 1_u64,
+            organization_id: 7_i64,
+            active: true,
+            name: "Oak",
+            status: "open",
+            budget: 60_i64,
+        })
+        .await?;
+    Ok(())
+}
+
+#[laravel::test]
 async fn checked_actions_lock_and_write_on_the_scoped_query_connection() {
     let app = common::configure([])
         .with_config(|config, _| {
@@ -296,30 +417,7 @@ async fn checked_actions_lock_and_write_on_the_scoped_query_connection() {
         .create();
     app.scope(async || {
         seed().await?;
-        let connection = db::connection("organization")?;
-        connection
-            .schema()
-            .create("projects", |table| {
-                table.id();
-                table.big_integer("organization_id");
-                table.boolean("active");
-                table.string("name");
-                table.string("status");
-                table.big_integer("budget");
-            })
-            .await?;
-        connection
-            .table("projects")
-            .insert(values! {
-                id: 1_u64,
-                organization_id: 7_i64,
-                active: true,
-                name: "Oak",
-                status: "open",
-                budget: 60_i64,
-            })
-            .await?;
-
+        seed_organization().await?;
         let rename = Action::new("rename")
             .handler(async |user: &User, project: Project, input: Rename| {
                 assert!(db::connection("organization")?.in_transaction());
@@ -1722,9 +1820,23 @@ async fn membership(mut request: Request, next: Next) -> laravel::Result<Respons
 fn project_table(table: Table) -> Table {
     table
         .columns([
-            TextColumn::new(Project::name).sortable(true),
-            TextColumn::new("status"),
+            TextColumn::new(Project::name)
+                .sortable(true)
+                .searchable(true)
+                .searchable_is_individual(true),
+            TextColumn::new("status")
+                .sortable((Project::status, "budget"))
+                .searchable(true),
         ])
+        .sort_query(
+            "status_then_name",
+            |_, query: Builder<Project>, direction| {
+                query
+                    .order_by(Project::status.expr().order(direction))
+                    .order_by(Project::name.expr().order(direction))
+            },
+        )
+        .searchable([Project::budget])
         .filters((
             TextFilter::new(Project::status),
             Filter::new("activeOnly")
@@ -2239,17 +2351,12 @@ async fn pagination_modes_bind_cursors_to_the_resolved_key_of_each_nested_table(
     next("compare").await.assert_status(422);
 }
 
-#[laravel::test]
-async fn pagination_modes_recheck_table_positions_and_recover_disappearing_pages() {
-    let model = project_table(
-        Table::new()
-            .key("model")
-            .query(Project::query().filter(Project::organization_id.eq(7))),
-    )
-    .pagination_mode(PaginationMode::Cursor);
-    let custom = Table::new()
+fn custom_cursor_table() -> Table {
+    Table::new()
         .key("custom")
-        .columns([TextColumn::new("name")])
+        .columns([TextColumn::new("name").sortable(true)])
+        .sort("name")
+        .sort("priority")
         .paginated([1])
         .pagination_mode(PaginationMode::Cursor)
         .records(|_, options| async move {
@@ -2264,7 +2371,17 @@ async fn pagination_modes_recheck_table_positions_and_recover_disappearing_pages
                 None,
                 Some("after oak".to_owned()),
             ))
-        });
+        })
+}
+
+#[laravel::test]
+async fn pagination_modes_recheck_table_positions_and_recover_disappearing_pages() {
+    let model = project_table(
+        Table::new()
+            .key("model")
+            .query(Project::query().filter(Project::organization_id.eq(7))),
+    )
+    .pagination_mode(PaginationMode::Cursor);
     let simple = Table::new()
         .key("simple")
         .columns([TextColumn::new("name")])
@@ -2276,7 +2393,7 @@ async fn pagination_modes_recheck_table_positions_and_recover_disappearing_pages
                 .then(|| Record::new("oak".to_owned(), [("name", "Oak".into())]));
             Ok(Records::simple(rows.into_iter().collect(), false))
         });
-    let page = Page::new("settings").content([model, custom, simple]);
+    let page = Page::new("settings").content([model, custom_cursor_table(), simple]);
     let app = table_app(Panel::new("admin").pages([page]));
     app.scope(seed).await.unwrap();
     let call = async |key: &str, method: &str, arguments: Value| {
@@ -2312,6 +2429,13 @@ async fn pagination_modes_recheck_table_positions_and_recover_disappearing_pages
         .await
         .assert_ok()
         .json();
+    assert_eq!(first["result"]["columns"][0]["sortable"], false);
+    assert!(first["result"].get("sorts").is_none());
+    for sort in ["name", "priority"] {
+        call("custom", "getRecords", json!({"sort":sort}))
+            .await
+            .assert_status(422);
+    }
     let token = first["result"]["nextCursor"].as_str().unwrap();
     assert_ne!(token, "after oak");
     call("custom", "getRecords", json!({"cursor": token}))
@@ -2337,6 +2461,451 @@ async fn pagination_modes_recheck_table_positions_and_recover_disappearing_pages
         .json();
     assert_eq!(refreshed["result"]["records"][0]["key"], "6");
     assert!(refreshed["result"].get("cursor").is_none());
+}
+
+#[laravel::test]
+async fn table_cursors_follow_the_applied_searches_on_model_and_provider_pages() {
+    let table = || {
+        Table::new()
+            .columns([TextColumn::new(Project::name)
+                .searchable(true)
+                .searchable_is_individual(true)])
+            .paginated([1])
+            .pagination_mode(PaginationMode::Cursor)
+    };
+    let model = table()
+        .key("model")
+        .query(Project::query().filter(Project::organization_id.eq(7)))
+        .searchable_query(|_, query: Builder<Project>, word| {
+            query.filter(Project::status.eq(word))
+        });
+    let provider = table().key("provider").records(|_, options| async move {
+        assert_eq!(options.search.as_deref(), Some("open"));
+        assert_eq!(options.column_searches["name"], "Oak");
+        let key = if options.cursor.is_none() { "1" } else { "5" };
+        Ok(Records::cursor(
+            vec![Record::new(key.to_owned(), [("name", "Oak".into())])],
+            None,
+            Some("after oak".to_owned()),
+        ))
+    });
+    let simple = table()
+        .key("simple")
+        .query(Project::query())
+        .pagination_mode(PaginationMode::Simple);
+    let page = Page::new("settings").content([model, provider, simple]);
+    let app = table_app(Panel::new("admin").pages([page]));
+    app.scope(seed).await.unwrap();
+    let read = async |key: &str, arguments| {
+        app.post(common::PAGE)
+            .acting_as(&member(1, 7))
+            .json(common::call(key, "getRecords", arguments, json!({})))
+            .await
+    };
+    for key in ["model", "provider"] {
+        let first = read(
+            key,
+            json!({"search":" open ","columnSearches":{"name":" Oak "}}),
+        )
+        .await
+        .assert_ok()
+        .json();
+        let cursor = first["result"]["nextCursor"].as_str().unwrap();
+        read(
+            key,
+            json!({"cursor":cursor,"search":"open","columnSearches":{"name":"Oak"}}),
+        )
+        .await
+        .assert_ok()
+        .assert_json_path("result.records.0.key", "5")
+        .assert_json_path("result.search", "open")
+        .assert_json_path("result.columnSearches.name", "Oak");
+        for (search, name) in [("open", "Elm"), ("closed", "Oak")] {
+            read(
+                key,
+                json!({"cursor":cursor,"search":search,"columnSearches":{"name":name}}),
+            )
+            .await
+            .assert_status(422)
+            .assert_invalid(&["arguments.cursor"]);
+        }
+    }
+    read(
+        "simple",
+        json!({"page":2,"search":"Oak","columnSearches":{"name":"Oak"}}),
+    )
+    .await
+    .assert_ok()
+    .assert_json_path("result.records.0.key", "5")
+    .assert_json_path("result.hasMore", true);
+}
+
+#[laravel::test]
+async fn table_search_groups_mapped_fields_and_query_alternatives_without_exposing_inputs() {
+    let projects = scoped_projects()
+        .attributes([
+            Attribute::new(Project::status),
+            Attribute::new(Project::name),
+            Attribute::new(Project::budget).readable(false),
+        ])
+        .table(|table| {
+            table
+                .columns([
+                    TextColumn::new(Project::status),
+                    TextColumn::new("title")
+                        .state("Project")
+                        .searchable((Project::name, "budget"))
+                        .searchable_is_individual(true),
+                ])
+                .searchable_query(|_, query: Builder<Project>, word| {
+                    query.filter(Project::status.eq(word))
+                })
+                .searchable_query(|_, query: Builder<Project>, word| {
+                    let Ok(id) = word.parse::<u64>() else {
+                        return query;
+                    };
+                    query.filter(Project::id.eq(id))
+                })
+                .record_url(|_, record: Record<String>| async move {
+                    assert_eq!(record.attributes.len(), 1);
+                    Ok(format!("/projects/{}", record.key))
+                })
+        });
+    let page = Page::new("settings").content([projects.get_table()]);
+    let app = table_app(Panel::new("admin").resources([projects]).pages([page]));
+    app.scope(seed).await.unwrap();
+    let read = |method, arguments| {
+        app.post(common::PAGE)
+            .acting_as(&member(1, 7))
+            .json(common::call("projects", method, arguments, json!({})))
+    };
+    for (term, total) in [
+        ("Ash open", 1),
+        ("Oak open", 3),
+        ("Oak closed", 0),
+        ("missing", 0),
+        ("4 closed", 1),
+        ("2", 0),
+        ("60", 0),
+    ] {
+        read("getRecords", json!({"search":term}))
+            .await
+            .assert_ok()
+            .assert_json_path("result.total", total);
+    }
+    read(
+        "openRecord",
+        json!({"key":"1", "columnSearches":{"title":"oak"}}),
+    )
+    .await
+    .assert_ok()
+    .assert_json_path("result", "/projects/1");
+    read(
+        "openRecord",
+        json!({"key":"1", "columnSearches":{"title":"elm"}}),
+    )
+    .await
+    .assert_not_found();
+}
+
+#[laravel::test]
+async fn named_lists_inherit_search_targets_and_can_override_the_full_term() -> laravel::Result<()>
+{
+    let projects = scoped_projects()
+        .attributes([
+            Attribute::new(Project::name).searchable(true),
+            Attribute::new(Project::status),
+        ])
+        .list(RecordList::new().individually_searchable(["status"]))
+        .lists([
+            (
+                "titles",
+                RecordList::new()
+                    .only([Project::name])
+                    .split_search_terms(|_: &User| false),
+            ),
+            (
+                "custom",
+                RecordList::new().search_using(|_, _: Builder<Project>, term| {
+                    assert_eq!(term, "Ash open");
+                    Project::query().filter(Project::name.eq("Ash"))
+                }),
+            ),
+        ]);
+    let app = common::configure([]).with_migrations(migrations()).create();
+    app.scope(async || {
+        seed().await?;
+        let user = member(1, 7);
+        let list = || projects.paginate(&user);
+        assert_eq!(list().search("Oak Oak").await?.total(), Some(3));
+        assert_eq!(
+            list().list("titles").search("Oak Oak").await?.total(),
+            Some(0)
+        );
+        assert!(
+            list()
+                .list("titles")
+                .column_search(Project::status, "open")
+                .await
+                .is_err()
+        );
+        let custom = || list().list("custom").search(" Ash open ");
+        assert_eq!(
+            custom()
+                .column_search(Project::status, "open")
+                .await?
+                .total(),
+            Some(1)
+        );
+        assert_eq!(
+            custom().column_search("status", "closed").await?.total(),
+            Some(0)
+        );
+        Ok(())
+    })
+    .await
+}
+
+#[laravel::test]
+async fn cursor_sorts_seek_by_one_mapped_field_without_returning_it_and_reject_incompatible_defaults()
+-> laravel::Result<()> {
+    let projects = scoped_projects()
+        .table(|table| {
+            table
+                .columns([
+                    TextColumn::new(Project::name).sortable([Project::budget]),
+                    TextColumn::new(Project::status).sortable([Project::status, Project::name]),
+                    TextColumn::new(Project::active).sortable_query(|_, _: Builder<Project>, _| {
+                        panic!("cursor pagination cannot run a custom sort query")
+                    }),
+                ])
+                .default_sort(Project::name)
+                .paginated([2])
+                .pagination_mode(PaginationMode::Cursor)
+        })
+        .lists([
+            (
+                "searched",
+                RecordList::new()
+                    .searchable([Project::name])
+                    .individually_searchable([Project::status]),
+            ),
+            ("multiple", RecordList::new().default_sort(Project::status)),
+            ("custom", RecordList::new().default_sort(Project::active)),
+        ]);
+    let app = common::configure([]).with_migrations(migrations()).create();
+    app.scope(async || {
+        seed().await?;
+        let user = member(1, 7);
+        let first = projects.paginate(&user).await?;
+        assert_eq!(page_keys(&first), [6, 4]);
+        let second = projects
+            .paginate(&user)
+            .sort(Project::name)
+            .cursor(first.next_cursor().unwrap())
+            .await?;
+        assert_eq!(page_keys(&second), [5, 3]);
+        for record in first.items().iter().chain(second.items()) {
+            assert!(record.attributes.contains_key("name"));
+            assert!(!record.attributes.contains_key("budget"));
+        }
+        let previous = projects
+            .paginate(&user)
+            .cursor(second.previous_cursor().unwrap())
+            .await?;
+        assert_eq!(page_keys(&previous), [6, 4]);
+        let searched = || {
+            projects
+                .paginate(&user)
+                .list("searched")
+                .search("Oak")
+                .column_search(Project::status, "open")
+        };
+        let first = searched().await?;
+        assert_eq!(page_keys(&first), [5, 1]);
+        let cursor = first.next_cursor().unwrap();
+        assert_eq!(page_keys(&searched().cursor(cursor).await?), [8]);
+        assert!(searched().search("Elm").cursor(cursor).await.is_err());
+        assert!(
+            searched()
+                .sort(Project::name)
+                .direction(Direction::Desc)
+                .cursor(cursor)
+                .await
+                .is_err()
+        );
+        for (list, sort) in [("multiple", "status"), ("custom", "active")] {
+            let error = projects.paginate(&user).list(list).await.unwrap_err();
+            assert!(error.to_string().contains("cursor pagination"));
+            assert_eq!(
+                projects
+                    .paginate(&user)
+                    .sort(sort)
+                    .await
+                    .unwrap_err()
+                    .status(),
+                422
+            );
+            let page = projects
+                .paginate(&user)
+                .list(list)
+                .sort(Project::name)
+                .await?;
+            assert_eq!(page_keys(&page), [6, 4]);
+        }
+        Ok(())
+    })
+    .await
+}
+
+#[laravel::test]
+async fn named_sorts_cannot_reintroduce_an_unreadable_attribute_as_a_standalone_order() {
+    let projects = scoped_projects()
+        .attributes([
+            Attribute::new(Project::name),
+            Attribute::new(Project::budget).readable(false),
+        ])
+        .list(
+            RecordList::new()
+                .sort_query("budget", |_, _: Builder<Project>, _| panic!("unreadable"))
+                .sort_query("internal", |_, _: Builder<Project>, _| panic!("disabled"))
+                .default_sort("budget")
+                .default_sort_direction(Direction::Desc),
+        )
+        .table(|table| {
+            table.columns([
+                TextColumn::new(Project::name),
+                TextColumn::new("internal")
+                    .state("Private")
+                    .sortable(|_: &User| false),
+            ])
+        });
+    let page = Page::new("settings").content([projects.get_table()]);
+    let projects = Arc::new(projects);
+    let app = table_app(
+        Panel::new("admin")
+            .resources([projects.clone()])
+            .pages([page]),
+    );
+    let user = member(1, 7);
+    app.scope(async || {
+        seed().await?;
+        assert_eq!(projects.paginate(&user).await?.items()[0].key, 1);
+        for sort in ["budget", "internal"] {
+            assert!(projects.paginate(&user).sort(sort).await.is_err());
+        }
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+    let read = |arguments| {
+        app.post(common::PAGE).acting_as(&user).json(common::call(
+            "projects",
+            "getRecords",
+            arguments,
+            json!({}),
+        ))
+    };
+    let result = read(json!({})).await.assert_ok().json();
+    assert_eq!(result["result"]["records"][0]["key"], "1");
+    assert!(result["result"].get("sorts").is_none());
+    for sort in ["budget", "internal"] {
+        read(json!({"sort":sort})).await.assert_status(422);
+    }
+}
+
+#[laravel::test]
+async fn named_sorts_match_calculated_columns_and_respect_the_list_and_column_conditions() {
+    let projects = scoped_projects()
+        .attributes([Attribute::new(Project::name)])
+        .list(
+            RecordList::new()
+                .sort_query("priority", |_, query: Builder<Project>, direction| {
+                    query.order_by(Project::budget.expr().order(direction))
+                })
+                .default_sort("priority")
+                .default_sort_direction(Direction::Desc),
+        )
+        .lists([("restricted", RecordList::new().sorts([]))])
+        .table(|table| {
+            table.columns([
+                TextColumn::new(Project::name)
+                    .sortable_query(|_, _: Builder<Project>, _| panic!("replaced"))
+                    .sortable([Project::status, Project::name]),
+                TextColumn::new("priority").state("Normal"),
+                TextColumn::new("hidden")
+                    .state("Normal")
+                    .sortable(|_: &User| false)
+                    .sortable_query(|_, _: Builder<Project>, _| panic!("disabled")),
+            ])
+        });
+    let table = projects.get_table();
+    let page = Page::new("settings").content([table]);
+    let projects = Arc::new(projects);
+    let app = table_app(
+        Panel::new("admin")
+            .resources([projects.clone()])
+            .pages([page]),
+    );
+    let user = member(1, 7);
+    app.scope(async || {
+        seed().await?;
+        assert_eq!(projects.paginate(&user).await?.items()[0].key, 8);
+        assert_eq!(
+            projects.paginate(&user).sort("priority").await?.items()[0].key,
+            6
+        );
+        assert!(
+            projects
+                .paginate(&user)
+                .list("restricted")
+                .sort("priority")
+                .await
+                .is_err()
+        );
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+    for (arguments, first) in [
+        (json!({}), "8"),
+        (json!({"sort":"priority"}), "6"),
+        (json!({"sort":"name"}), "4"),
+    ] {
+        let result = app
+            .post(common::PAGE)
+            .acting_as(&user)
+            .json(common::call("projects", "getRecords", arguments, json!({})))
+            .await
+            .assert_ok()
+            .json();
+        assert_eq!(result["result"]["records"][0]["key"], first);
+        assert_eq!(result["result"]["columns"][1]["sortable"], true);
+        assert_eq!(result["result"]["columns"][2]["sortable"], false);
+        assert!(result["result"].get("sorts").is_none());
+    }
+}
+
+fn assert_query_table_sorts(result: &Value, cursor: bool) {
+    if cursor {
+        assert!(result.get("sorts").is_none());
+        assert_eq!(result["columns"][0]["sortable"], true);
+        assert_eq!(result["columns"][1]["sortable"], false);
+    } else {
+        assert_eq!(
+            result["sorts"],
+            json!([{"name":"status_then_name", "label":"Status then name"}])
+        );
+    }
+}
+
+fn query_table_cases() -> serde_json::Result<Vec<Value>> {
+    let mut cases: Vec<Value> =
+        serde_json::from_str(include_str!("../../../conformance/query-table.json"))?;
+    cases.extend(serde_json::from_str::<Vec<Value>>(include_str!(
+        "../../../conformance/list-search.json"
+    ))?);
+    Ok(cases)
 }
 
 #[laravel::test]
@@ -2368,10 +2937,8 @@ async fn standalone_tables_filter_sort_and_page_fixed_and_contextual_queries() {
     let app = table_app(Panel::new("admin").pages([page]));
     app.scope(async || {
         seed().await?;
-        let cases: Vec<Value> =
-            serde_json::from_str(include_str!("../../../conformance/query-table.json"))?;
         let user = member(1, 7);
-        for case in &cases {
+        for case in query_table_cases()? {
             let keys = match case["mode"].as_str() {
                 Some(mode) => &[mode][..],
                 None => &["fixed", "contextual"][..],
@@ -2380,8 +2947,9 @@ async fn standalone_tables_filter_sort_and_page_fixed_and_contextual_queries() {
                 let arguments = case["arguments"].clone();
                 let call = common::call(key, "getRecords", arguments, json!({}));
                 let response = app.post(common::PAGE).acting_as(&user).json(call).await;
-                if let Some(status) = case["status"].as_u64() {
-                    let response = response.assert_status(u16::try_from(status)?);
+                if case.get("status").is_some() || case.get("errorField").is_some() {
+                    let response = response
+                        .assert_status(u16::try_from(case["status"].as_u64().unwrap_or(422))?);
                     if let Some(field) = case["errorField"].as_str() {
                         response.assert_invalid(&[field]);
                     }
@@ -2391,6 +2959,7 @@ async fn standalone_tables_filter_sort_and_page_fixed_and_contextual_queries() {
                 for field in ["total", "hasMore", "previousCursor", "nextCursor"] {
                     assert_eq!(result.get(field), case.get(field));
                 }
+                assert_query_table_sorts(result, case["mode"] == "cursor");
                 if case["mode"] == "cursor" {
                     assert!(result.get("page").is_none());
                 }
@@ -2781,6 +3350,107 @@ async fn a_resource_page_table_reads_through_the_registered_resource_with_its_sl
     })
     .await
     .expect("registered resource reads");
+}
+
+#[laravel::test]
+async fn record_actions_recheck_the_named_list_current_page_and_policies() -> laravel::Result<()> {
+    let projects = Resource::new(Project::query)
+        .authorize_resource_using(ProjectPolicy::view_any)
+        .authorize_record_using(ProjectPolicy::view)
+        .modify_query_using(|access: &Access, query| {
+            query.filter(Project::organization_id.eq(access.tenant))
+        })
+        .lists([("active", RecordList::new().filter(Project::active.eq(true)))])
+        .table(|table| {
+            table
+                .columns([TextColumn::new(Project::name)
+                    .sortable(true)
+                    .searchable(true)
+                    .searchable_is_individual(true)])
+                .filters([TextFilter::new(Project::name)])
+                .paginated([2])
+                .record_actions([Action::new("inspect")
+                    .authorize(|context: Context| async move {
+                        Ok(context.subject::<Project>()?.or_abort(404)?.budget > 20)
+                    })
+                    .action(Method::write(|context, arguments: Value| async move {
+                        let project = context.subject::<Project>()?.or_abort(404)?;
+                        Ok(json!([project.name, project.organization_id, arguments]))
+                    }))])
+                .record_action(|context: Context| async move {
+                    let project = context.subject::<Project>()?.or_abort(404)?;
+                    Ok(project.active.then(|| "inspect".to_owned()))
+                })
+        });
+    let table = projects.get_table_for_list_from_extension("active");
+    let app = table_app(
+        Panel::new("admin")
+            .middleware(membership)
+            .resources([projects])
+            .pages([Page::new("settings").content([table])]),
+    );
+    app.scope(seed).await?;
+    let user = member(1, 7);
+    let name = "projects:active";
+    let page = app
+        .post(common::PAGE)
+        .acting_as(&user)
+        .json(common::call(name, "getRecords", json!({}), json!({})))
+        .await
+        .assert_ok()
+        .assert_dont_see("budget")
+        .json();
+    assert_eq!(
+        page["result"]["records"][0]["recordAction"],
+        "projects:active.recordActions-31.inspect"
+    );
+    assert!(page["result"]["records"][1].get("recordActions").is_none());
+    let run = |user: &User, key: &str, mut selection: Value| {
+        selection["component"] = json!(name);
+        selection["key"] = json!(key);
+        app.post(common::PAGE).acting_as(user).json(json!({
+            "component":common::record_action_component(name, key, "inspect"),
+            "method":"action", "table":selection, "arguments":{"key":"2"}
+        }))
+    };
+    for key in ["2", "3", "4", "5"] {
+        run(&user, key, json!({})).await.assert_not_found();
+    }
+    run(&member(3, 7), "1", json!({})).await.assert_not_found();
+    for selection in [
+        json!({"selection":"other-page"}),
+        json!({"page":9}),
+        json!({"filters":{"name":"Ash"}}),
+        json!({"search":"Ash"}),
+        json!({"columnSearches":{"name":"Ash"}}),
+        json!({"sort":"name","direction":"desc"}),
+    ] {
+        run(&user, "1", selection).await.assert_not_found();
+    }
+    for selection in [
+        json!({"page":2}),
+        json!({"filters":{"name":"Oak"}}),
+        json!({"search":"Oak","columnSearches":{"name":"Oak"}}),
+    ] {
+        run(&user, "5", selection).await.assert_ok();
+    }
+    run(&user, "1", json!({"sort":"budget"}))
+        .await
+        .assert_status(422);
+    app.scope(async || {
+        let mut project = Project::find_or_fail(1).await?;
+        project.update().name("Pine").await?;
+        run(&user, "1", json!({}))
+            .await
+            .assert_ok()
+            .assert_json_path("result", json!(["Pine", 7, {"key":"2"}]));
+        project.update().budget(10).await?;
+        run(&user, "1", json!({})).await.assert_not_found();
+        project.update().budget(60).active(false).await?;
+        run(&user, "1", json!({})).await.assert_not_found();
+        Ok(())
+    })
+    .await
 }
 
 #[laravel::test]

@@ -1,90 +1,25 @@
 import {
-    Menu,
-    MenuContent,
     MenuGroup,
-    MenuItem,
     MenuSub,
     MenuSubContent,
     MenuSubTrigger,
-    MenuTrigger,
 } from '@ui-sdk/react/menu'
-import {
-    cloneElement,
-    createContext,
-    type ReactElement,
-    type ReactNode,
-    useContext,
-    useRef,
-    useState,
-} from 'react'
+import { type ReactNode, useContext } from 'react'
 
 import type { ActionGroupProps } from '../core/contract'
-import { actionAttributes, actionTrigger, withBadge } from './action-trigger'
-import { Button, type ButtonProps } from './button'
-import { Icon } from './icon'
+import { ButtonScopeContext } from './action'
+import {
+    actionAttributes,
+    actionTrigger,
+    IconButton,
+    withBadge,
+} from './action-trigger'
+import { Button } from './button'
+import { Dropdown, position, useActionGroup } from './dropdown'
+import { hasIcon, Icon } from './icon'
 import { OperationScopeContext } from './operation-scope'
-import { type SurfaceActivity, SurfaceActivityContext } from './surface-context'
 import { withTooltip } from './tooltip'
-
-interface ActionMenu {
-    activity: SurfaceActivity | null
-    trigger: () => HTMLElement | null
-    wrap: (trigger: ReactElement, link: boolean) => ReactElement
-    /** Holds the items' tooltips, which can't be children of the menu. */
-    tooltips: HTMLElement | null
-}
-
-export const ActionMenuContext = createContext<ActionMenu | null>(null)
-
-export function useActionGroup() {
-    const menu = useContext(ActionMenuContext)
-    const activity = useContext(SurfaceActivityContext)
-
-    // A dialog belongs to its opening action, but its buttons aren't menu items.
-    return menu?.activity === activity ? menu : null
-}
-
-export function wrapMenuItem(trigger: ReactElement, link: boolean) {
-    const button = trigger as ReactElement<ButtonProps>
-    return (
-        <MenuItem
-            className="fi-action-group-item"
-            disabled={button.props.disabled}
-            label={button.props['aria-label']}
-            onSelect={(event) => {
-                // The SDK follows links but selects commands without a native keyboard click.
-                if (
-                    !link &&
-                    event instanceof KeyboardEvent &&
-                    event.target instanceof HTMLElement
-                ) {
-                    event.target.click()
-                }
-            }}
-            render={cloneElement(button, {
-                variant: 'outlined',
-                focusableWhenDisabled: true,
-            })}
-        />
-    )
-}
-
-const placements = {
-    top: ['top', 'center'],
-    right: ['inline-end', 'center'],
-    bottom: ['bottom', 'center'],
-    left: ['inline-start', 'center'],
-} as const
-
-/** Maps Classic's placement, such as `bottom-start`, to the menu's side and alignment. */
-function position(placement: ActionGroupProps['dropdownPlacement']) {
-    if (!placement || placement === 'auto') return {}
-    const [side, align] = placement.split('-') as [
-        keyof typeof placements,
-        'start' | 'end' | undefined,
-    ]
-    return { side: placements[side][0], align: align ?? placements[side][1] }
-}
+import { useTranslations } from './translations'
 
 /** Arranges actions inline, as a section of the parent menu, or in a menu with nested submenus. */
 export function ActionGroup({
@@ -103,11 +38,17 @@ export function ActionGroup({
     children,
     ...look
 }: ActionGroupProps & { children: ReactNode }) {
+    const t = useTranslations()
     const parent = useActionGroup()
-    const activity = useContext(SurfaceActivityContext)
+    const { labelSuffix, dropdownPlacement: defaultPlacement } =
+        useContext(ButtonScopeContext)
+    const name = [
+        label.trim() || t('filament-actions::group.trigger.label'),
+        labelSuffix,
+    ]
+        .filter(Boolean)
+        .join(' ')
     const operation = useContext(OperationScopeContext)
-    const trigger = useRef<HTMLButtonElement>(null)
-    const [tooltips, setTooltips] = useState<HTMLElement | null>(null)
 
     if (!children) return null
 
@@ -129,7 +70,7 @@ export function ActionGroup({
                         : 'fi-action-group'
                 }
                 role="group"
-                aria-label={label}
+                aria-label={name}
             >
                 {content}
             </div>
@@ -138,7 +79,7 @@ export function ActionGroup({
 
     if (parent && !dropdown) {
         return (
-            <MenuGroup className="fi-action-group-section" aria-label={label}>
+            <MenuGroup className="fi-action-group-section" aria-label={name}>
                 {content}
             </MenuGroup>
         )
@@ -149,7 +90,7 @@ export function ActionGroup({
     const menuProps = {
         ...actionAttributes(extraDropdownAttributes),
         className: [
-            'fi-action-group-menu',
+            parent && 'fi-dropdown-panel fi-action-group-menu',
             dropdownWidth && `fi-width-${dropdownWidth}`,
             extraDropdownAttributes?.class,
         ]
@@ -160,7 +101,6 @@ export function ActionGroup({
                   maxHeight: `min(${dropdownMaxHeight}, var(--available-height))`,
               }
             : undefined,
-        ...position(dropdownPlacement),
         keepMounted: true,
     }
 
@@ -185,13 +125,13 @@ export function ActionGroup({
                     <MenuSubTrigger
                         {...actionAttributes(extraAttributes)}
                         className={[
-                            'fi-action-group-item fi-action-group-subtrigger',
+                            'fi-dropdown-list-item fi-action-group-item fi-action-group-subtrigger',
                             extraAttributes?.class,
                         ]
                             .filter(Boolean)
                             .join(' ')}
                         disabled={unavailable}
-                        aria-label={withBadge(label, look.badge)}
+                        aria-label={withBadge(name, look.badge)}
                         render={
                             <Button color={buttonColor} variant="outlined" />
                         }
@@ -201,68 +141,72 @@ export function ActionGroup({
                     tooltip,
                     { container: parent.tooltips },
                 )}
-                <MenuSubContent {...menuProps}>{content}</MenuSubContent>
+                <MenuSubContent {...menuProps} {...position(dropdownPlacement)}>
+                    {content}
+                </MenuSubContent>
             </MenuSub>
         )
     }
 
-    const button = actionTrigger(
-        { ...look, trigger: kind },
-        {
-            text: label,
-            color: buttonColor,
-            defaultIcon: 'actions::action-group',
-            after: kind === 'button' && (
-                <Icon
-                    alias="actions::action-group.dropdown-indicator"
-                    size="sm"
-                />
-            ),
-        },
-    )
+    const attributes = {
+        ...actionAttributes(extraAttributes),
+        disabled: unavailable,
+        color: buttonColor,
+        size: look.size,
+        'aria-label': withBadge(name, look.badge),
+    }
+    const button =
+        kind !== 'iconButton' &&
+        actionTrigger(
+            { ...look, trigger: kind },
+            {
+                text: label,
+                color: buttonColor,
+                defaultIcon: 'actions::action-group',
+                after: kind === 'button' && (
+                    <Icon
+                        alias="actions::action-group.dropdown-indicator"
+                        size="sm"
+                    />
+                ),
+            },
+        )
 
     return (
-        <Menu>
-            {withTooltip(
-                <MenuTrigger
-                    {...actionAttributes(extraAttributes)}
-                    ref={trigger}
-                    disabled={unavailable}
-                    aria-label={withBadge(
-                        label.trim() || 'Actions',
-                        look.badge,
-                    )}
-                    render={
-                        <Button
-                            color={buttonColor}
-                            size={button.size}
-                            variant={button.variant}
-                            className={[
-                                button.className,
-                                extraAttributes?.class,
-                            ]
-                                .filter(Boolean)
-                                .join(' ')}
-                        />
-                    }
-                >
-                    {button.content}
-                </MenuTrigger>,
-                tooltip,
-            )}
-            <MenuContent {...menuProps}>
-                <ActionMenuContext.Provider
-                    value={{
-                        activity,
-                        trigger: () => trigger.current,
-                        wrap: wrapMenuItem,
-                        tooltips,
-                    }}
-                >
-                    {content}
-                </ActionMenuContext.Provider>
-            </MenuContent>
-            <div ref={setTooltips} className="fi-action-group-tooltips" />
-        </Menu>
+        <Dropdown
+            {...menuProps}
+            placement={dropdownPlacement ?? defaultPlacement}
+            tooltip={tooltip}
+            trigger={
+                button ? (
+                    <Button
+                        {...attributes}
+                        variant={button.variant}
+                        className={[button.className, extraAttributes?.class]
+                            .filter(Boolean)
+                            .join(' ')}
+                    >
+                        {button.content}
+                    </Button>
+                ) : (
+                    <IconButton
+                        {...attributes}
+                        label={label}
+                        className={extraAttributes?.class?.toString()}
+                        icon={
+                            hasIcon(look.icon)
+                                ? look.icon
+                                : 'actions::action-group'
+                        }
+                        iconSize={look.iconSize}
+                        badge={look.badge}
+                        badgeColor={look.badgeColor}
+                        variant={look.outlined ? 'outlined' : 'solid'}
+                    />
+                )
+            }
+        >
+            {content}
+        </Dropdown>
     )
 }

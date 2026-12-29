@@ -13,13 +13,15 @@ use super::{
 use crate::forms::TextInput;
 use crate::notifications::Notification;
 use crate::panel::auth::{FORGOT, RESET};
+use crate::props::Prop;
 use crate::{Context, Page, Schema};
 
 fields!(RequestPasswordResetFields { email: TextInput });
 
 impl Default for AuthPage<RequestPasswordResetFields> {
     fn default() -> Self {
-        Self::new("Forgot password?").submit_action_label("Send email")
+        Self::new("filament-panels::auth/pages/password-reset/request-password-reset.title")
+            .submit_action_label(Prop::translated("filament-panels::auth/pages/password-reset/request-password-reset.form.actions.request.label"))
     }
 }
 
@@ -28,11 +30,14 @@ pub(super) fn page<User: Authenticatable>(
     panel: &Settings,
 ) -> Arc<Page> {
     let request = RequestPasswordResetFields {
-        email: email().autofocus(true),
+        email: email().label(Prop::translated("filament-panels::auth/pages/password-reset/request-password-reset.form.email.label")).autofocus(true),
     };
     accounts.pages.request_password_reset.build(
         FORGOT,
-        login_link(panel),
+        login_link(
+            panel,
+            "filament-panels::auth/pages/password-reset/request-password-reset.actions.login.label",
+        ),
         request,
         request_password_reset::<User>,
     )
@@ -74,8 +79,8 @@ async fn request_password_reset<User: Authenticatable>(
             .await?;
     }
     Notification::new()
-        .title("We have emailed your password reset link.")
-        .body("If your account doesn't exist, you will not receive the email.")
+        .title(crate::localization::get("filament-panels::auth/pages/password-reset/request-password-reset.notifications.sent.title"))
+        .body(crate::localization::get("filament-panels::auth/pages/password-reset/request-password-reset.notifications.sent.body"))
         .success()
         .send(context.request())
 }

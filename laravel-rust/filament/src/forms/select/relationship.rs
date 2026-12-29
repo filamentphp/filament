@@ -1,3 +1,5 @@
+mod record_select;
+
 use std::any::{Any, TypeId};
 use std::collections::HashSet;
 use std::fmt;
@@ -6,9 +8,10 @@ use std::sync::Arc;
 
 use laravel::auth::Access;
 use laravel::db::{self, Builder, Values, col};
-use laravel::model::{Column, Model, Relation};
+use laravel::model::{AnyRelation, Column, IntoKeys, JoinRows, ManyToMany, Model, Relation};
 use laravel::stream::TryStreamExt;
 use laravel::validation::InvalidInput;
+use laravel_core::lang;
 use serde_json::{Map, Value};
 
 use super::{
@@ -18,6 +21,7 @@ use super::{
 use crate::persistence::{ModelPersistence, model::ActionForm};
 use crate::props::default_label;
 use crate::resources::{AttributeName, attribute_value};
+pub(crate) use record_select::RecordSelect;
 
 impl From<&str> for Prop<AttributeName<String>> {
     fn from(name: &str) -> Self {
@@ -72,6 +76,7 @@ type Manage = fn(
 #[derive(Clone, Default)]
 pub(super) struct Settings {
     binding: Option<Binding>,
+    change: Option<record_select::Change>,
     authorize: Option<Callback>,
     label: Option<Callback>,
     modify: Option<Callback>,
@@ -148,18 +153,10 @@ impl Select {
         let sync = native
             .join_table()
             .filter(|table| table.morph.is_none())
-            .map(|table| {
-                let (table, parent, related) =
-                    (table.table, table.parent_column, table.related_column);
+            .map(|_| {
                 Arc::new(
                     move |context, linked, selected, data| -> CallbackFuture<()> {
-                        Box::pin(sync_pivot::<M, N>(
-                            context,
-                            (table, parent, related),
-                            linked,
-                            selected,
-                            data,
-                        ))
+                        Box::pin(sync_pivot(context, native, linked, selected, data))
                     },
                 ) as SyncPivot
             });
@@ -322,7 +319,9 @@ impl Select {
                 Arc::new(move |context, values| source.fetch(&context, Request::Selected(values)))
             });
         }
-        self.field.association = Some(association);
+        if self.relationship.change.is_none() {
+            self.field.association = Some(association);
+        }
     }
 }
 
@@ -467,6 +466,9 @@ impl Association {
         if !(binding.check)(&options.settings) {
             problems.push("relationship callbacks must use the related model".to_owned());
         }
+        if options.settings.change.is_some() {
+            return problems;
+        }
         if binding.foreign.is_none() && binding.sync.is_none()
             || options
                 .multiple
@@ -521,7 +523,15 @@ impl Association {
         path: &str,
         value: &Value,
     ) -> laravel::Result<Vec<Value>> {
-        let invalid = || InvalidInput::new().with(path, "The selected option is invalid.");
+        let invalid = || {
+            InvalidInput::new().with(
+                path,
+                lang::replace(
+                    &lang::translate("The selected :attribute is invalid."),
+                    &[("attribute", lang::translate("option").into_owned())],
+                ),
+            )
+        };
         let values = match value {
             Value::Null => return Ok(Vec::new()),
             Value::Array(items) if self.foreign().is_none() && items.len() <= MAX_LABELS => {
@@ -673,6 +683,17 @@ fn within_choices<N: Model>(query: Builder<N>) -> Builder<N> {
         .filter(key.expr().is_in(choices))
 }
 
+fn selected_keys<N: Model>(values: Vec<String>) -> Vec<N::Key> {
+    values
+        .into_iter()
+        .filter_map(|text| {
+            serde_json::from_value(Value::String(text.clone()))
+                .or_else(|_| serde_json::from_str(&text))
+                .ok()
+        })
+        .collect()
+}
+
 async fn fetch<M: Model, N: Model, R>(
     association: Association,
     context: Context,
@@ -686,6 +707,11 @@ where
     let settings = &options.settings;
     if let Some(problem) = association.problems().first() {
         return Err(laravel::Error::msg(problem.clone()));
+    }
+    if let Some(change) = &settings.change {
+        return change
+            .options(&association, &context, relation.__relation(), request)
+            .await;
     }
     if context.subject_type() != Some(TypeId::of::<M>())
         || options.multiple.resolve(&context).await? != options.binding.sync.is_some()
@@ -744,14 +770,7 @@ where
     let linked = matches!(request, Request::Linked);
     match request {
         Request::Selected(values) => {
-            let keys: Vec<N::Key> = values
-                .into_iter()
-                .filter_map(|text| {
-                    serde_json::from_value(Value::String(text.clone()))
-                        .or_else(|_| serde_json::from_str(&text))
-                        .ok()
-                })
-                .collect();
+            let keys = selected_keys::<N>(values);
             if keys.is_empty() {
                 return Ok(Vec::new());
             }
@@ -796,6 +815,22 @@ async fn collect_options<N: Model>(
         .iter()
         .find(|field| field.name == title)
         .expect("title column");
+    let filter = if let Some(display) = context.view_display()
+        && let Some(binding) = &settings.binding
+        && binding.sync.is_some()
+    {
+        let key = AttributeName::<&str>::from(N::META.key);
+        let Some(filter) = display
+            .0
+            .option_filter(context, binding.name, key.name, field.field)
+            .await?
+        else {
+            return Ok(Vec::new());
+        };
+        Some(filter)
+    } else {
+        None
+    };
     let authorize = settings
         .authorize
         .as_ref()
@@ -811,6 +846,11 @@ async fn collect_options<N: Model>(
                 continue;
             }
             if !authorize(context.clone(), record.clone()).await?.allowed() {
+                continue;
+            }
+            if let Some(filter) = &filter
+                && !filter(&record)?
+            {
                 continue;
             }
             if skip > 0 {
@@ -904,18 +944,28 @@ async fn manage<N: Model>(
         .await
 }
 
+// Laravel implements `IntoKeys` for each concrete model key, not for `Model::Key`.
+struct PivotKeys<'a, N: Model>(&'a [N::Key]);
+
+impl<N: Model> IntoKeys<N> for PivotKeys<'_, N> {
+    fn __push_keys(self, rows: &mut JoinRows<N>) {
+        for key in self.0 {
+            rows.push(key.clone());
+        }
+    }
+}
+
 async fn sync_pivot<M: Model, N: Model>(
     context: Context,
-    columns: (&str, &str, &str),
+    native: &'static dyn AnyRelation<M, N>,
     linked: Vec<Value>,
     selected: Vec<Value>,
     data: Value,
 ) -> laravel::Result<()> {
-    let (table, parent, related) = columns;
+    let table = native.join_table().expect("pivot relationship");
     let record = context
         .subject::<M>()?
         .ok_or_else(|| laravel::Error::msg("missing saved record"))?;
-    let key = M::META.key.get(&record).clone();
     let invalid = || {
         laravel::Error::msg(
             "pivot_data() requires native scalar columns other than the relationship keys",
@@ -928,8 +978,8 @@ async fn sync_pivot<M: Model, N: Model>(
             || !name
                 .bytes()
                 .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
-            || name.eq_ignore_ascii_case(parent)
-            || name.eq_ignore_ascii_case(related)
+            || name.eq_ignore_ascii_case(table.parent_column)
+            || name.eq_ignore_ascii_case(table.related_column)
         {
             return Err(invalid());
         }
@@ -943,44 +993,22 @@ async fn sync_pivot<M: Model, N: Model>(
             _ => return Err(invalid()),
         };
     }
-    let linked: HashSet<N::Key> = linked
+    // A full sync would also remove links outside the field's scope or authorization.
+    let relation = ManyToMany::<M, N>::__new(native, &record);
+    let removed: Vec<N::Key> = linked
         .into_iter()
+        .filter(|key| !selected.contains(key))
         .map(serde_json::from_value)
         .collect::<Result<_, _>>()?;
-    let selected: Vec<N::Key> = selected
-        .into_iter()
-        .map(serde_json::from_value)
-        .collect::<Result<_, _>>()?;
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "only links of the authorized saved parent and scoped, authorized related keys are written"
-    )]
-    let mut pivot = db::table(table);
-    if let Some(connection) = M::META.connection {
-        pivot = pivot.connection(connection);
+    for keys in removed.chunks(MAX_LABELS) {
+        relation.detach(PivotKeys(keys)).await?;
     }
-    let owned = pivot.clone().filter(col(parent).eq(key.clone()));
-    for id in &linked {
-        if !selected.contains(id) {
-            owned
-                .clone()
-                .filter(col(related).eq(id.clone()))
-                .delete()
-                .await?;
-        }
-    }
-    for id in selected {
-        if !linked.contains(&id) {
-            pivot
-                .insert(values.clone().set(parent, key.clone()).set(related, id))
-                .await?;
-        } else if !data.is_empty() {
-            owned
-                .clone()
-                .filter(col(related).eq(id))
-                .update(values.clone())
-                .await?;
-        }
+    if !selected.is_empty() {
+        let keys: Vec<N::Key> = selected
+            .into_iter()
+            .map(serde_json::from_value)
+            .collect::<Result<_, _>>()?;
+        relation.attach_missing((PivotKeys(&keys), values)).await?;
     }
     Ok(())
 }

@@ -4,6 +4,7 @@ namespace Filament\Collaboration;
 
 use Closure;
 use Filament\Context;
+use Filament\Localization;
 use Filament\Models\Contracts\HasTenants;
 use Filament\Panel;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -24,8 +25,12 @@ class Audience
         public string $page,
     ) {}
 
-    public static function resolve(Context $context, bool $forRecord, Closure $authorizeUsing, ?string $name = null): ?self
+    public static function resolve(Context $context, bool $forRecord, ?Closure $authorizeUsing, ?string $name = null): ?self
     {
+        if (! $forRecord && ! $authorizeUsing) {
+            throw new LogicException('A page audience requires `authorizeUsing()`.');
+        }
+
         $request = $context->request;
         $panel = Panel::fromRequest($request);
         $page = $request->route('filamentPage');
@@ -39,11 +44,22 @@ class Audience
 
         if ($forRecord) {
             $record = $context->getSubject();
-            $target = $record instanceof Model ? self::recordIdentity($record) : null;
 
-            if ($target === null) {
+            if (! $record instanceof Model || ($target = self::recordIdentity($record)) === null) {
                 return null;
             }
+
+            $shared = $panel->getParticipantAuthorizationCallback($record, $name);
+
+            if ($shared && $authorizeUsing) {
+                throw new LogicException('This record audience already has a participant check. Remove `authorizeUsing()` or use a separate `name()`.');
+            }
+
+            $authorizeUsing ??= $shared;
+        }
+
+        if (! $authorizeUsing) {
+            return null;
         }
 
         $key = hash('sha256', json_encode([$panel->getId(), $tenant, $target, $name], JSON_THROW_ON_ERROR));
@@ -89,7 +105,7 @@ class Audience
     {
         $name = data_get($participant, 'name');
 
-        return is_string($name) && filled($name) ? $name : 'Participant';
+        return is_string($name) && filled($name) ? $name : Localization::get('filament-panels::collaboration.participant');
     }
 
     public function current(): ?Authenticatable

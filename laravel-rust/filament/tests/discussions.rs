@@ -11,12 +11,15 @@ use std::io;
 
 use filament::collaboration::Discussion;
 use filament::forms::{Form, Hidden, Repeater};
-use filament::schemas::{CollaborationCenter, Section, Timeline};
-use filament::{Context, HasTenants, Page, Panel, Subject};
-use laravel::auth::Access;
+use filament::resources::Resource;
+use filament::schemas::{CollaborationCenter, Presence, Section, Timeline};
+use filament::{Context, HasTenants, Page, Panel, Schema, Subject};
+use laravel::auth::{Access, Authenticatable, RememberToken};
+use laravel::config::broadcasting::Reverb;
 use laravel::db::{self, col, values};
+use laravel::hash::PasswordHash;
 use laravel::http::{Next, Request, Response, middleware};
-use laravel::model::{create, model};
+use laravel::model::{Model, create, model};
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -33,6 +36,16 @@ db::migrations!(fn notifications = "tests/fixtures/notifications");
 struct Organization {
     id: u64,
     handle: String,
+}
+
+#[model]
+#[derive(Authenticatable)]
+struct Staff {
+    id: u64,
+    #[serde(skip)]
+    password: PasswordHash,
+    #[serde(skip)]
+    remember_token: Option<RememberToken>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, laravel::Newtype)]
@@ -165,6 +178,15 @@ async fn rollback_post(request: Request, next: Next) -> laravel::Result<Response
     .await
 }
 
+async fn project_access(context: Context) -> laravel::Result<Access> {
+    let user = context.request().user::<User>().await?.unwrap();
+    match user.membership.as_str() {
+        "restricted" => Ok(Access::deny_with_status(451)),
+        "failed" => Err(laravel::abort(422)),
+        _ => Ok(Access::allow()),
+    }
+}
+
 async fn setup() -> (Application, User, User) {
     let app = user::configure([])
         .with_env("BCRYPT_ROUNDS", "4")
@@ -182,7 +204,9 @@ async fn setup() -> (Application, User, User) {
                     .tenant::<Organization>()
                     .tenant_slug_attribute(Organization::handle)
                     .pages([
-                        page("projects", 11),
+                        page("projects", 11)
+                            .authorize_access(project_access)
+                            .register_navigation(false),
                         page("edit", 11),
                         page("other", 13),
                         form_page(),
@@ -194,6 +218,7 @@ async fn setup() -> (Application, User, User) {
                     page("projects", 11),
                     page("projects/{record}", 11)
                         .title("Project details")
+                        .authorize_access(project_access)
                         .register_navigation(false),
                     Page::new("center").content([CollaborationCenter::new()]),
                 ]),
@@ -274,6 +299,336 @@ async fn center(app: &Application, user: &User, url: &str, tab: &str, page: usiz
         .assert_ok()
         .json()["result"]
         .clone()
+}
+
+fn resource_audience_content<M: Model>(subject: Subject) -> Schema {
+    Schema::new((
+        Timeline::new().subject(subject.clone()).sources([
+            Discussion::<User>::for_record::<M>().mentionable_users_using(
+                |context, _, search| async move {
+                    context
+                        .new_query::<User>()?
+                        .filter(User::name.contains(search))
+                        .get()
+                        .await
+                },
+            ),
+            Discussion::<User>::for_record::<M>().name("private"),
+            Discussion::for_record::<M>()
+                .name("explicit")
+                .authorize_using(|_, _: User| async { Ok(true) }),
+        ]),
+        Presence::for_record::<M>().subject(subject.clone()),
+        Presence::for_record::<M>()
+            .key("private")
+            .name("private")
+            .subject(subject.clone()),
+        Presence::for_record::<M>()
+            .key("explicit")
+            .name("explicit")
+            .subject(subject)
+            .authorize_using(|_, _: User| async { Ok(Access::allow()) }),
+    ))
+}
+
+#[test]
+#[should_panic(expected = "more than one participant check")]
+fn resource_audiences_reject_competing_registrations_across_calls() {
+    let projects = Resource::<Project, User>::new(Project::query)
+        .authorize_named_participant_using("staff", |_, _: User| async { Ok(true) });
+    let archive = Resource::<Project, User>::new(Project::query)
+        .slug("archive")
+        .authorize_named_participant_using("staff", |_, _: User| async { Ok(false) });
+    let _ = Panel::new("admin")
+        .resources([projects])
+        .resources([archive]);
+}
+
+fn resource_audience_app() -> Application {
+    let subject = Subject::of::<Project>().resolve_using(|context| async move {
+        context
+            .new_query::<Project>()?
+            .find_or_fail(ProjectId(42))
+            .await
+    });
+    let content = resource_audience_content::<Project>(subject.clone());
+    let other = resource_audience_content::<User>(Subject::of::<User>().resolve_using(
+        |context| async move {
+            context
+                .new_query::<User>()?
+                .filter(User::name.eq("Alice"))
+                .first_or_fail()
+                .await
+        },
+    ));
+    user::configure([])
+        .with_env("BCRYPT_ROUNDS", "4")
+        .with_migrations(users())
+        .with_migrations(tenancy())
+        .with_migrations(discussions())
+        .with_config(|config, _| {
+            config.broadcasting.default = "reverb".to_owned();
+            config
+                .broadcasting
+                .add_connection("reverb", Reverb::new("app", "key", "secret"));
+        })
+        .with_providers(|providers| {
+            let projects = Resource::<Project, User>::new(Project::query)
+                .authorize_named_participant_using("private", |_, _: User| async { Ok(true) })
+                .without_authorize_named_participant_using("private")
+                .authorize_participant_using(|context, participant: User| async move {
+                    Ok(Access::from(
+                        participant.membership != "blocked"
+                            && context
+                                .subject::<Project>()?
+                                .is_some_and(|project| project.id == ProjectId(42)),
+                    ))
+                })
+                .pages([
+                    (
+                        "activity",
+                        Page::route("/activity").content(content.clone()),
+                    ),
+                    ("other", Page::route("/other").content(other)),
+                    (
+                        "create",
+                        Page::route("/create").content(resource_audience_content::<Project>(
+                            Subject::of::<Project>(),
+                        )),
+                    ),
+                ]);
+            let archive = Resource::<Project, User>::new(Project::query)
+                .slug("archive")
+                .authorize_named_participant_using("private", |_, participant: User| async move {
+                    Ok(participant.membership == "blocked")
+                })
+                .authorize_participant_using(|_, _: User| async { Ok(true) })
+                .without_authorize_participant_using()
+                .pages([(
+                    "activity",
+                    Page::route("/activity").content(content.clone()),
+                )]);
+            providers.add(
+                Panel::new("admin")
+                    .login::<User>()
+                    .can_access_panel(|user: &User| user.membership != "external")
+                    .resources([projects, archive])
+                    .pages([
+                        Page::new("outside").content(content.clone()),
+                        Page::new("mismatched-user").content([Timeline::new()
+                            .subject(subject.clone())
+                            .sources([Discussion::<Staff>::for_record::<Project>()])]),
+                        Page::new("override-presence").content([Presence::for_record::<Project>()
+                            .subject(subject.clone())
+                            .authorize_using(|_, _: User| async { Ok(Access::allow()) })]),
+                        Page::new("override-discussion").content([Timeline::new()
+                            .subject(subject)
+                            .sources([Discussion::for_record::<Project>()
+                                .name("private")
+                                .authorize_using(|_, _: User| async { Ok(true) })])]),
+                    ]),
+            );
+            providers.add(
+                Panel::new("missing")
+                    .can_access_panel::<User>(true)
+                    .resources([Resource::<Project, User>::new(Project::query)
+                        .pages([("activity", Page::route("/activity").content(content))])]),
+            );
+        })
+        .create()
+}
+
+async fn resource_audience_users() -> laravel::Result<(User, User)> {
+    db::table("projects")
+        .insert(values! { id: 42, name: "Launch" })
+        .await?;
+    let alice = create!(User {
+        name: "Alice",
+        email: "alice@example.com",
+        password: "password"
+    })
+    .await?;
+    let bob = create!(User {
+        name: "Bob",
+        email: "bob@example.com",
+        password: "password"
+    })
+    .await?;
+    Ok((alice, bob))
+}
+
+#[laravel::test]
+async fn resource_audiences_recheck_each_participant_for_mentions_and_presence()
+-> laravel::Result<()> {
+    let app = resource_audience_app();
+    app.scope(async || {
+        let _broadcasts = laravel::broadcast::fake();
+        let (alice, bob) = resource_audience_users().await?;
+        let path = "/admin/projects/activity";
+        let page = app
+            .get(path)
+            .acting_as(&alice)
+            .await
+            .assert_ok()
+            .assert_inertia();
+        let schema = page.prop("page.schema").unwrap();
+        assert_eq!(schema[0]["props"]["sources"].as_array().unwrap().len(), 2);
+        assert_eq!(schema[0]["props"]["sources"][0]["key"], "discussion");
+        assert!(schema[1]["props"]["subscription"]["scope"].is_string());
+        assert!(schema[2]["props"]["subscription"].is_null());
+        assert!(schema[3]["props"]["subscription"]["scope"].is_string());
+        let scope = schema[0]["props"]["sources"][0]["props"]["scope"].clone();
+        let mentions = json!({"scope":scope,"search":"Bo"});
+        call(
+            &app,
+            &alice,
+            path,
+            "discussion:searchMentions",
+            mentions.clone(),
+        )
+        .await
+        .assert_ok()
+        .assert_json_path("result.0.name", "Bob");
+
+        let heartbeat = async |participant: &User| {
+            let page = app
+                .get(path)
+                .acting_as(participant)
+                .await
+                .assert_ok()
+                .assert_inertia();
+            common::call(
+                "presence",
+                "filament:presence",
+                json!({
+                    "scope":page.prop("page.schema.1.props.subscription.scope").unwrap(),
+                    "tab":format!("{:036x}", participant.id),
+                }),
+                json!({}),
+            )
+        };
+        let alice_heartbeat = heartbeat(&alice).await;
+        let bob_heartbeat = heartbeat(&bob).await;
+        app.post(path)
+            .acting_as(&bob)
+            .json(&bob_heartbeat)
+            .await
+            .assert_ok();
+        app.post(path)
+            .acting_as(&alice)
+            .json(&alice_heartbeat)
+            .await
+            .assert_ok()
+            .assert_json_path("result.0.name", "Bob");
+        for status in ["blocked", "external"] {
+            membership(&app, &bob, status).await;
+            call(
+                &app,
+                &alice,
+                path,
+                "discussion:searchMentions",
+                mentions.clone(),
+            )
+            .await
+            .assert_ok()
+            .assert_json_path("result", json!([]));
+            app.post(path)
+                .acting_as(&alice)
+                .json(&alice_heartbeat)
+                .await
+                .assert_ok()
+                .assert_json_path("result", json!([]));
+        }
+        membership(&app, &alice, "blocked").await;
+        call(&app, &alice, path, "discussion:searchMentions", mentions)
+            .await
+            .assert_not_found();
+        app.post(path)
+            .acting_as(&alice)
+            .json(&alice_heartbeat)
+            .await
+            .assert_forbidden();
+        Ok(())
+    })
+    .await
+}
+
+#[laravel::test]
+async fn resource_audiences_follow_the_saved_subject_and_name_across_the_panel()
+-> laravel::Result<()> {
+    let app = resource_audience_app();
+    app.scope(async || {
+        let (alice, _) = resource_audience_users().await?;
+        for url in [
+            "/admin/override-presence",
+            "/admin/override-discussion",
+            "/admin/mismatched-user",
+        ] {
+            app.get(url).acting_as(&alice).await.assert_server_error();
+        }
+        for url in [
+            "/admin/projects/other",
+            "/admin/projects/create",
+            "/missing/projects/activity",
+        ] {
+            let page = app
+                .get(url)
+                .acting_as(&alice)
+                .await
+                .assert_ok()
+                .assert_inertia();
+            let schema = page.prop("page.schema").unwrap();
+            assert!(schema[1]["props"]["subscription"].is_null(), "{url}");
+            assert!(schema[2]["props"]["subscription"].is_null(), "{url}");
+            let sources = schema[0]["props"]["sources"].as_array().unwrap();
+            if url.ends_with("/create") {
+                assert_eq!(sources.len(), 0, "{url}");
+            } else {
+                assert_eq!(sources.len(), 1, "{url}");
+                assert_eq!(sources[0]["key"], "explicit", "{url}");
+                assert!(
+                    schema[3]["props"]["subscription"]["scope"].is_string(),
+                    "{url}"
+                );
+            }
+        }
+        for (status, key) in [("allowed", "discussion"), ("blocked", "private")] {
+            membership(&app, &alice, status).await;
+            for url in [
+                "/admin/projects/activity",
+                "/admin/outside",
+                "/admin/archive/activity",
+            ] {
+                let page = app
+                    .get(url)
+                    .acting_as(&alice)
+                    .await
+                    .assert_ok()
+                    .assert_inertia();
+                let schema = page.prop("page.schema").unwrap();
+                let sources = schema[0]["props"]["sources"].as_array().unwrap();
+                assert_eq!(sources.len(), 2, "{url}");
+                assert_eq!(sources[0]["key"], key, "{url}");
+                assert_eq!(sources[1]["key"], "explicit", "{url}");
+                assert_eq!(
+                    schema[1]["props"]["subscription"]["scope"].is_string(),
+                    key == "discussion",
+                    "{url}"
+                );
+                assert_eq!(
+                    schema[2]["props"]["subscription"]["scope"].is_string(),
+                    key == "private",
+                    "{url}"
+                );
+                assert!(
+                    schema[3]["props"]["subscription"]["scope"].is_string(),
+                    "{url}"
+                );
+            }
+        }
+        Ok(())
+    })
+    .await
 }
 
 #[laravel::test]
@@ -360,6 +715,44 @@ async fn the_center_finds_mentions_and_replies_without_notifications_and_recheck
         for_bob("mentions").await,
         json!({"counts":case["revoked"],"items":[]})
     );
+}
+
+#[laravel::test]
+async fn the_center_skips_denied_page_origins_but_propagates_page_access_failures() {
+    let (app, alice, mut bob) = setup().await;
+    let details = "/quiet/projects/11";
+    let scope = sources(&app, &alice, details).await[1]["props"]["scope"].clone();
+    call(
+        &app,
+        &alice,
+        details,
+        "staff:post",
+        json!({"scope":scope,"body":"Update"}),
+    )
+    .await
+    .assert_ok();
+    assert_eq!(
+        center(&app, &bob, "/quiet/center", "unread", 1).await["counts"]["unread"],
+        1
+    );
+
+    bob.membership = "restricted".to_owned();
+    app.get(details).acting_as(&bob).await.assert_status(451);
+    let denied = center(&app, &bob, "/quiet/center", "unread", 1).await;
+    assert_eq!(denied["counts"]["unread"], 0);
+    assert_eq!(denied["items"], json!([]));
+
+    bob.membership = "failed".to_owned();
+    app.post("/quiet/center")
+        .acting_as(&bob)
+        .json(common::call(
+            "collaborationCenter",
+            "getDiscussions",
+            json!({"tab":"unread","page":1}),
+            json!({}),
+        ))
+        .await
+        .assert_status(422);
 }
 
 #[laravel::test]
@@ -757,7 +1150,7 @@ async fn a_failing_follower_is_reported_without_failing_the_post_or_skipping_oth
 #[laravel::test]
 async fn page_notifications_require_the_original_page_scope_and_a_surviving_message()
 -> laravel::Result<()> {
-    let (app, alice, bob) = setup().await;
+    let (app, alice, mut bob) = setup().await;
     let url = methods(&app, &alice, "/app/north/projects").await;
     let bob_url = methods(&app, &bob, "/app/north/projects").await;
     let scope = sources(&app, &alice, &url).await[2]["props"]["scope"].clone();
@@ -793,6 +1186,15 @@ async fn page_notifications_require_the_original_page_scope_and_a_surviving_mess
     )
     .await
     .assert_ok();
+    let membership = bob.membership.clone();
+    bob.membership = "restricted".to_owned();
+    assert_eq!(inbox(&app, &bob, "/app/north/edit").await["unreadCount"], 0);
+    bob.membership = "failed".to_owned();
+    app.get("/app/north/edit")
+        .acting_as(&bob)
+        .await
+        .assert_status(422);
+    bob.membership = membership;
     let mailbox = async || inbox(&app, &bob, "/app/north/edit").await;
     assert_eq!(mailbox().await["unreadCount"], 1);
     let center_url = methods(&app, &bob, "/app/north/center").await;

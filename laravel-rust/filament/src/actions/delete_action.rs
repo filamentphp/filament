@@ -27,7 +27,7 @@ type Callback<M, A> = Arc<dyn Fn(&A, M) -> BoxFuture<'_, ()> + Send + Sync>;
 
 const BUILT_IN: HandlerKind =
     HandlerKind::BuiltIn("filament::actions::DeleteAction", ResourceAbility::Delete);
-const FAILURE: &str = "The record could not be deleted.";
+const FAILURE: &str = "filament-actions::delete.single.failure";
 
 /// A registered action that deletes one scoped model after checking its resource policies.
 #[derive(Clone)]
@@ -45,7 +45,7 @@ impl<M: Model, A: 'static> DeleteAction<M, A> {
     #[must_use]
     pub fn new() -> Self {
         let action = Action::new("delete")
-            .label("Delete")
+            .label(Prop::translated("filament-actions::delete.single.label"))
             .color(Color::Danger)
             .icon(|context: Context| async move {
                 Ok(if context.in_menu {
@@ -56,7 +56,9 @@ impl<M: Model, A: 'static> DeleteAction<M, A> {
             })
             .key_bindings(["mod+d"])
             .requires_confirmation(true)
-            .success_notification_title("Deleted")
+            .success_notification_title(Prop::translated(
+                "filament-actions::delete.single.notifications.deleted.title",
+            ))
             .resource_action(true);
         let action = action.with_handler_kind(BUILT_IN);
         Self {
@@ -203,7 +205,7 @@ impl<M: Model, A: 'static> DeleteAction<M, A> {
                     && !error.status().is_client_error()
                 {
                     laravel::report(error);
-                    return laravel::Error::wrap(ActionFailed, FAILURE);
+                    return laravel::Error::wrap(ActionFailed, crate::localization::get(FAILURE));
                 }
                 error
             })?,
@@ -248,9 +250,14 @@ impl<M: Model, A: 'static> DeleteAction<M, A> {
         defaults.modal = Some(
             Modal::new()
                 .icon(Heroicon::OutlinedTrash)
-                .submit_action_label(action.default_submit_label("Delete")),
+                .submit_action_label(action.default_submit_label(
+                    "filament-actions::delete.single.modal.actions.delete.label",
+                )),
         );
-        defaults.heading = Some(heading(resource.get_model_label()).into());
+        defaults.heading = Some(Prop::translated_with(
+            "filament-actions::delete.single.modal.heading",
+            vec![("label", resource.get_model_label().to_owned())],
+        ));
         let identity = Arc::clone(&resource.identity);
         defaults.redirect = Some(Prop::from(move |context: Context| {
             let identity = Arc::clone(&identity);
@@ -402,7 +409,10 @@ impl<M: Model, A> fmt::Debug for DeleteAction<M, A> {
 }
 
 pub(super) fn heading(model_label: &str) -> String {
-    format!("Delete {model_label}")
+    crate::localization::replace(
+        "filament-actions::delete.single.modal.heading",
+        &[("label", model_label.to_owned())],
+    )
 }
 
 fn callback<M: Model, A: 'static>(

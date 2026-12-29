@@ -6,7 +6,7 @@ use serde_json::{Map, Value, json};
 use super::text_lengths::{TextLengths, positive};
 use super::{Affixes, BoxFuture, Field, FieldBase, ResolvedField, RuleShortcut, to_text};
 use crate::expression::Expression;
-use crate::props::{Prop, Props, non_empty};
+use crate::props::{MAX_SAFE_INTEGER, Prop, Props, non_empty};
 use crate::{Attributes, Context};
 
 /// A numeric bound that may be absent. `Kind` is inferred.
@@ -145,7 +145,7 @@ impl TextInput {
             datalist: Prop::fixed(Vec::new()),
             revealable: Prop::fixed(false),
             copyable: Prop::fixed(false),
-            copy_message: Prop::fixed(DEFAULT_COPY_MESSAGE.to_owned()),
+            copy_message: Prop::translated(DEFAULT_COPY_MESSAGE),
             min_value: Prop::fixed(None),
             max_value: Prop::fixed(None),
             step: Prop::fixed(None),
@@ -404,6 +404,17 @@ impl Field for TextInput {
         Box::pin(async move { Ok(self.input_type.resolve(context).await? != InputType::Password) })
     }
 
+    #[cfg(feature = "agents")]
+    fn agent_draft<'a>(&'a self, context: &'a Context) -> BoxFuture<'a, Option<bool>> {
+        Box::pin(async move {
+            let input_type = self.input_type.resolve(context).await?;
+            if input_type == InputType::Password || self.read_only.resolve(context).await? {
+                return Ok(None);
+            }
+            Ok(Some(!input_type.is_number()))
+        })
+    }
+
     fn supports_local_items(&self) -> bool {
         self.input_type.is_local()
             && self.placeholder.is_local()
@@ -472,7 +483,8 @@ impl Field for TextInput {
                 .prop("copyable", &self.copyable, context)
                 .await?
                 .prop_map("copyMessage", &self.copy_message, context, |message| {
-                    non_empty(message).unwrap_or_else(|| DEFAULT_COPY_MESSAGE.to_owned())
+                    non_empty(message)
+                        .unwrap_or_else(|| crate::localization::get(DEFAULT_COPY_MESSAGE))
                 })
                 .await?
                 .prop("minValue", &self.min_value, context)
@@ -603,7 +615,7 @@ impl Field for TextInput {
                     tel_rule(&self.tel_regex.resolve(context).await?)
                         .map_err(laravel::Error::msg)?,
                     "regex",
-                    "The :attribute field must be a valid phone number.",
+                    "filament-forms::validation.tel",
                 )),
                 _ => None,
             };
@@ -691,35 +703,31 @@ impl TextInput {
             }
 
             if number.abs() > MAX_SAFE_INTEGER {
-                return Ok(Some(
-                    field
-                        .validation_message(
-                            "between",
-                            "The :attribute field must be between :min and :max.",
-                        )
-                        .replace(":min", &format!("-{MAX_SAFE_INTEGER}"))
-                        .replace(":max", &MAX_SAFE_INTEGER.to_string()),
-                ));
+                return Ok(Some(field.validation_message_with(
+                    "between",
+                    "The :attribute field must be between :min and :max.",
+                    vec![
+                        ("min", format!("-{MAX_SAFE_INTEGER}")),
+                        ("max", MAX_SAFE_INTEGER.to_string()),
+                    ],
+                )));
             }
         } else if significant_digits(number) > MAX_SIGNIFICANT_DIGITS {
-            return Ok(Some(
-                field
-                    .validation_message(
-                        "significant_digits",
-                        "The :attribute field must not have more than :max significant digits.",
-                    )
-                    .replace(":max", &MAX_SIGNIFICANT_DIGITS.to_string()),
-            ));
+            return Ok(Some(field.validation_message_with(
+                "significant_digits",
+                "filament-forms::validation.significant_digits",
+                vec![("max", MAX_SIGNIFICANT_DIGITS.to_string())],
+            )));
         }
 
         let min = self.min_value.resolve(context).await?;
 
         if let Some(min) = min.filter(|min| number < *min) {
-            return Ok(Some(
-                field
-                    .validation_message("min", "The :attribute field must be at least :min.")
-                    .replace(":min", &min.to_string()),
-            ));
+            return Ok(Some(field.validation_message_with(
+                "min",
+                "The :attribute field must be at least :min.",
+                vec![("min", min.to_string())],
+            )));
         }
 
         if let Some(max) = self
@@ -728,14 +736,11 @@ impl TextInput {
             .await?
             .filter(|max| number > *max)
         {
-            return Ok(Some(
-                field
-                    .validation_message(
-                        "max",
-                        "The :attribute field must not be greater than :max.",
-                    )
-                    .replace(":max", &max.to_string()),
-            ));
+            return Ok(Some(field.validation_message_with(
+                "max",
+                "The :attribute field must not be greater than :max.",
+                vec![("max", max.to_string())],
+            )));
         }
 
         let base = min.unwrap_or(0.0);
@@ -747,18 +752,20 @@ impl TextInput {
             let default = if base == 0.0 {
                 "The :attribute field must be a multiple of :value."
             } else {
-                "The :attribute field must be :min plus a multiple of :value."
+                "filament-forms::validation.multiple_of_with_min"
             };
 
             // `:value` is the step, as in Laravel's `multiple_of` message, so one override words
             // this check and the `multiple_of()` shortcut. `:step` stays for older messages.
-            return Ok(Some(
-                field
-                    .validation_message("multiple_of", default)
-                    .replace(":value", &step.to_string())
-                    .replace(":step", &step.to_string())
-                    .replace(":min", &base.to_string()),
-            ));
+            return Ok(Some(field.validation_message_with(
+                "multiple_of",
+                default,
+                vec![
+                    ("value", step.to_string()),
+                    ("step", step.to_string()),
+                    ("min", base.to_string()),
+                ],
+            )));
         }
 
         // The digits of the number as it's submitted, or `None` with a sign or decimals.
@@ -771,9 +778,6 @@ impl TextInput {
         self.lengths.error(context, field, digits, true).await
     }
 }
-
-/// The largest integer the browser holds exactly, 2⁵³ − 1.
-const MAX_SAFE_INTEGER: f64 = 9_007_199_254_740_991.0;
 
 /// The most significant digits a numeric input's value may have, which the browser holds exactly.
 const MAX_SIGNIFICANT_DIGITS: usize = 15;
@@ -859,7 +863,7 @@ fn tel_rule(regex: &str) -> Result<Rule, String> {
 }
 
 /// The message shown after copying unless [`TextInput::copy_message`] sets another.
-const DEFAULT_COPY_MESSAGE: &str = "Copied";
+const DEFAULT_COPY_MESSAGE: &str = "filament-forms::components.text_input.actions.copy.message";
 
 /// A whole number as a JSON integer, so a bound of `1.0` is described as `1`.
 fn json_number(number: f64) -> Value {

@@ -4,6 +4,10 @@ namespace App\Filament;
 
 use App\Models\Project;
 use App\Models\Task;
+use Filament\Actions\Action;
+use Filament\Actions\ActionGroup;
+use Filament\Forms\Components\TextInput;
+use Filament\Heroicon;
 use Filament\Page;
 use Filament\QueryBuilder\Constraints\TextConstraint;
 use Filament\Resources\Filters\QueryBuilder;
@@ -38,36 +42,97 @@ class Tables extends Page
         return 'Project tables';
     }
 
+    /** @return array<string, array{name: string, status: string, team: string}> */
+    private static function projects(Request $request): array
+    {
+        $projects = self::PROJECTS;
+        $edits = $request->session()->get('project-edits', []);
+
+        foreach (is_array($edits) ? $edits : [] as $key => $changes) {
+            if (! isset($projects[$key]) || ! is_array($changes)) {
+                continue;
+            }
+
+            foreach (['name', 'status'] as $field) {
+                if (is_string($changes[$field] ?? null)) {
+                    $projects[$key][$field] = $changes[$field];
+                }
+            }
+        }
+
+        return $projects;
+    }
+
+    /**
+     * @param  array<string, mixed>  $filters
+     * @param  list<string>  $searchWords
+     * @param  array<string, list<string>>  $columnSearchWords
+     * @return LengthAwarePaginator<string, array{name: string, status: string, team: string}>
+     */
+    private static function projectRecords(Request $request, array $filters, array $searchWords, array $columnSearchWords, string $sortColumn, string $sortDirection, int $page, int $recordsPerPage): LengthAwarePaginator
+    {
+        $projects = collect(self::projects($request));
+
+        foreach ($searchWords as $word) {
+            $projects = $projects->filter(static fn (array $project): bool => stripos($project['name'], $word) !== false || stripos($project['team'], $word) !== false);
+        }
+
+        foreach ($columnSearchWords['team'] ?? [] as $word) {
+            $projects = $projects->filter(static fn (array $project): bool => stripos($project['team'], $word) !== false);
+        }
+
+        if (isset($filters['status'])) {
+            $projects = $projects->where('status', $filters['status']);
+        }
+
+        $projects = $projects->sortBy($sortColumn === 'team_then_name' ? [['team', 'asc'], ['name', 'asc']] : 'name');
+
+        if ($sortDirection === 'desc') {
+            $projects = $projects->reverse();
+        }
+
+        return new LengthAwarePaginator($projects->forPage($page, $recordsPerPage), $projects->count(), $recordsPerPage, $page);
+    }
+
     public function configureContent(Schema $schema): Schema
     {
         return $schema->components([
             Text::make(static function (Request $request): string {
-                $project = self::PROJECTS[$request->string('project')->toString()] ?? null;
+                $project = self::projects($request)[$request->string('project')->toString()] ?? null;
 
-                return $project === null ? 'Select a project to open it.' : 'Selected project: ' . $project['name'];
+                return $project === null ? 'Select a project to edit it.' : 'Selected project: ' . $project['name'];
             }),
             Table::make()->key('recent')
-                ->columns([TextColumn::make('name')->sortable(), StatusColumn::make('status'), TextColumn::make('team')])
+                ->columns([TextColumn::make('name')->sortable()->searchable(), StatusColumn::make('status')->toggleable(), TextColumn::make('team')->toggleable()->searchable(isIndividual: true)])
+                ->reorderableColumns()
+                ->searchPlaceholder('Search projects and teams')
                 ->filters([SelectFilter::make('status')->options(['open' => 'Open', 'closed' => 'Closed'])])
+                ->sort('team_then_name')
                 ->defaultSort('name')
                 ->paginated([5, 10, 25])
                 ->defaultPaginationPageOption(5)
-                ->records(static function (array $filters, string $sortDirection, int $page, int $recordsPerPage): LengthAwarePaginator {
-                    $projects = collect(self::PROJECTS);
-
-                    if (isset($filters['status'])) {
-                        $projects = $projects->where('status', $filters['status']);
-                    }
-
-                    $projects = $projects->sortBy('name');
-
-                    if ($sortDirection === 'desc') {
-                        $projects = $projects->reverse();
-                    }
-
-                    return new LengthAwarePaginator($projects->forPage($page, $recordsPerPage), $projects->count(), $recordsPerPage, $page);
-                })
-                ->recordUrl(static fn (Record $record): string => '/admin/tables?project=' . $record->key),
+                ->records(self::projectRecords(...))
+                ->recordActions([
+                    Action::make('edit')
+                        ->icon(Heroicon::PencilSquare)
+                        ->schema([TextInput::make('name')->required()->maxLength(80)])
+                        ->fillForm(static fn (Record $record): array => ['name' => $record->attributes['name']])
+                        ->action(static function (Request $request, Record $record, array $data): void {
+                            $request->session()->put("project-edits.{$record->key}.name", $data['name']);
+                        })
+                        ->successNotificationTitle('Project updated'),
+                    ActionGroup::make('more')->actions([
+                        Action::make('view')->url(static fn (Record $record): string => '/admin/tables?project=' . $record->key),
+                        Action::make('closeProject')
+                            ->disabled(static fn (Record $record): bool => $record->attributes['status'] === 'closed')
+                            ->requiresConfirmation()
+                            ->action(static function (Request $request, Record $record): void {
+                                $request->session()->put("project-edits.{$record->key}.status", 'closed');
+                            })
+                            ->successNotificationTitle('Project closed'),
+                    ]),
+                ])
+                ->recordAction('edit'),
             Section::make('Your saved project')->contained(false)->schema([
                 ProjectResource::make()->getTableForList('saved'),
             ]),

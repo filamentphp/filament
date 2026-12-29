@@ -194,7 +194,7 @@ While the badges are loading, a small loading indicator will appear in place of 
 
 ## Lazy loading tab content
 
-If the content of a tab is expensive to render, you can pass a `Schema` object to its `schema()` method and use `lazyLoaded()`. The content of the active tab will be loaded when it enters the viewport. The content of an inactive tab will not be loaded until the tab is selected:
+If the content of a tab is expensive to render, you can pass a `Schema` object to its `schema()` method and use `lazyLoaded()`. The content of the active tab will be loaded when it enters the viewport. By default, the content of an inactive tab will not be loaded until the tab is selected:
 
 ```php
 use Filament\Forms\Components\TextInput;
@@ -227,6 +227,8 @@ Tabs::make('Settings')
 ```
 
 Every lazy schema must have a unique key. In this example, the keys on the tabs are inherited by their child schemas, while the key on the `Tabs` component namespaces them from other tabs in the same schema. You can learn more in the [schema overview](overview#lazy-loading-a-child-schema).
+
+To load an inactive tab in advance, such as while the user fills in the first tab of an action modal, you can [load its schema after rendering](overview#loading-a-child-schema-after-rendering). This is not possible for tabs that use `livewireProperty()`, since only the selected tab's content is rendered.
 
 ## Using grid columns within a tab
 

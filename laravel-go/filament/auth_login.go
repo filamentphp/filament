@@ -3,6 +3,7 @@ package filament
 import (
 	"strconv"
 
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"go.laravel.com/auth"
 	"go.laravel.com/validation"
 )
@@ -19,19 +20,19 @@ func (a *PanelLogin[U]) buildLoginPage(brand string) authScreen {
 	login := LoginPage{
 		Email:    authEmail().Autofocus(true),
 		Password: a.passwordInput("password").Autocomplete("current-password"),
-		Remember: NewCheckbox("remember").Label("Remember me"),
+		Remember: NewCheckbox("remember").Label(translated("filament-panels::auth/pages/login.form.remember.label")),
 	}
-	login.AuthFormPage = a.newAuthFormPage(brand, "login", "Sign in", login.Email, login.Password, login.Remember)
+	login.AuthFormPage = a.newAuthFormPage(brand, "login", "filament-panels::auth/pages/login.title", login.Email, login.Password, login.Remember)
 	login.page.isLogin = true
 	login.Form.SubmitUsing(a.authenticate)
 	login.Form.throttlesSubmission = true
 
 	if a.registration {
-		login.RegisterAction = NewAction("register").Link().Label("sign up for an account").URL(a.authURL("register"))
-		login.Header.Schema(Center(NewSchema(NewText("Or"), login.RegisterAction)))
+		login.RegisterAction = NewAction("register").Link().Label(translated("filament-panels::auth/pages/login.actions.register.label")).URL(a.authURL("register"))
+		login.Header.Schema(Center(NewSchema(NewText(translated("filament-panels::auth/pages/login.actions.register.before")), login.RegisterAction)))
 	}
 	if a.passwordReset {
-		login.RequestPasswordResetAction = NewAction("requestPasswordReset").Link().Label("Forgot password?").URL(a.authURL(requestPath))
+		login.RequestPasswordResetAction = NewAction("requestPasswordReset").Link().Label(translated("filament-panels::auth/pages/login.actions.request_password_reset.label")).URL(a.authURL(requestPath))
 		login.Password.HintAction(login.RequestPasswordResetAction)
 	}
 	if a.loginPage != nil {
@@ -42,11 +43,11 @@ func (a *PanelLogin[U]) buildLoginPage(brand string) authScreen {
 }
 
 func (a *PanelLogin[U]) authenticate(ctx *Context, values map[string]any) error {
-	email, err := submittedString(values, "email")
+	email, err := submittedString(ctx, values, "email")
 	if err != nil {
 		return err
 	}
-	password, err := submittedString(values, "password")
+	password, err := submittedString(ctx, values, "password")
 	if err != nil {
 		return err
 	}
@@ -55,9 +56,20 @@ func (a *PanelLogin[U]) authenticate(ctx *Context, values map[string]any) error 
 		return err
 	}
 	if user == nil || !a.allows(user) {
-		return accountError("email", "These credentials do not match our records.")
+		return accountError("email", localization.Get(ctx, "filament-panels::auth/pages/login.messages.failed"))
 	}
 	remember, _ := strconv.ParseBool((validation.Field{Value: values["remember"]}).String())
+	state, err := a.multiFactorState(ctx.Request(), user)
+	if err != nil {
+		return err
+	}
+	target, err := state.requiredScreen()
+	if err != nil {
+		return err
+	}
+	if target == "challenge" {
+		return state.startChallenge(remember)
+	}
 
 	return auth.LoginWithTwoFactor(ctx.Request(), user, remember)
 }

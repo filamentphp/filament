@@ -2,6 +2,7 @@
 
 namespace Filament\Resources;
 
+use Filament\Localization;
 use InvalidArgumentException;
 
 class InvalidSelection extends InvalidArgumentException
@@ -10,11 +11,11 @@ class InvalidSelection extends InvalidArgumentException
         public readonly string $field,
     ) {
         parent::__construct(match ($field) {
-            'sort', 'direction' => 'Invalid sort.',
-            'page' => 'Invalid page.',
-            'cursor' => 'Invalid cursor.',
-            'perPage' => 'Invalid page size.',
-            default => str_starts_with($field, 'filters.') ? 'Invalid filter.' : 'Invalid selection.',
+            'sort', 'direction' => Localization::get('filament-panels::resources/validation.invalid_sort'),
+            'page' => Localization::get('filament-panels::resources/validation.invalid_page'),
+            'cursor' => Localization::get('filament-panels::resources/validation.invalid_cursor'),
+            'perPage' => Localization::get('filament-panels::resources/validation.invalid_page_size'),
+            default => str_starts_with($field, 'filters.') ? Localization::get('filament-panels::resources/validation.invalid_filter') : Localization::get('filament-panels::resources/validation.invalid_selection'),
         });
     }
 }

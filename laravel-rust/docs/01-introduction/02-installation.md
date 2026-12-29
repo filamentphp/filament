@@ -13,7 +13,7 @@ This guide installs Filament into an existing [Laravel Rust](https://laravel.com
 
 Filament for Laravel Rust needs:
 
-- Laravel Rust 0.6 with the `inertia` feature
+- Laravel Rust 0.7 with the `inertia` feature
 - Rust 1.99+
 - An Inertia 3 frontend with React 19 and TypeScript, using `@inertiajs/react` 3.8+
 - Node.js 22+
@@ -33,6 +33,13 @@ Add the checkout's `filament-laravel` crate to the `[dependencies]` section of y
 ```toml
 [dependencies]
 filament-laravel = { path = "../filament/laravel-rust/filament" }
+```
+
+Enable optional features as you need them. `database` adds model-backed features such as resources, `agents` adds [agents](../panels/agents) and includes `database`, and `s3` adds direct uploads to S3:
+
+```toml
+[dependencies]
+filament-laravel = { path = "../filament/laravel-rust/filament", features = ["agents"] }
 ```
 
 ## Preserving form input
@@ -69,7 +76,7 @@ fn preserve_selected_input(middleware: &mut MiddlewareConfig) {
 
 ## Installing the frontend
 
-Follow the [shared frontend setup](../../../ui/docs/01-overview.md#installing-the-frontend) to install the Vite plugin, Tailwind CSS, UI SDK, `dompurify` and `marked`, configure Vite and resolve Filament's Inertia pages.
+Follow the [shared frontend setup](../../../ui/docs/01-overview.md#installing-the-frontend) to install the Vite plugin, Tailwind CSS, UI SDK, `dompurify`, `marked`, `chart.js`, `chartjs-adapter-luxon` and `luxon`, configure Vite and resolve Filament's Inertia pages.
 
 ### Loading the panel's theme
 
@@ -81,6 +88,8 @@ Replace the `vite_react_refresh()` and `vite()` calls in your root view's `<head
 ```
 
 Panel pages load the panel's theme. Only pages outside the panel load your application's stylesheets. See [themes](../panels/themes) for custom themes and dark mode.
+
+For [right-to-left panels](../panels/localization#using-a-right-to-left-layout), set the language and direction on the root view's `<html>` element.
 
 ## Creating a panel
 

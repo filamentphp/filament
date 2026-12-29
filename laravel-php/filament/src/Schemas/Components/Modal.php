@@ -5,10 +5,12 @@ namespace Filament\Schemas\Components;
 use Closure;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
+use Filament\Actions\ResourceAction;
 use Filament\Alignment;
 use Filament\Context;
 use Filament\Expression;
 use Filament\Forms\Components\Form;
+use Filament\Localization;
 use Filament\Schema;
 use Filament\Schemas\Concerns\HasIcon;
 use Filament\Schemas\Method;
@@ -63,6 +65,8 @@ class Modal extends Surface
     protected string | Expression | Closure | null $submitActionLabel = null;
 
     protected ?string $defaultSubmitActionLabel = null;
+
+    protected ?string $defaultSubmitActionColor = null;
 
     /** @var string | Expression<string> | Closure(mixed ...): string | null */
     protected string | Expression | Closure | null $cancelActionLabel = null;
@@ -200,6 +204,21 @@ class Modal extends Surface
         return $this;
     }
 
+    /** @internal */
+    public function withDefaultExtraFooterAction(Action $action): static
+    {
+        return $this->extraFooterActions === [] ? $this->withExtraFooterAction($action) : clone $this;
+    }
+
+    /** @internal */
+    public function withExtraFooterAction(Action $action): static
+    {
+        $modal = clone $this;
+        $modal->extraFooterActions[] = $action;
+
+        return $modal;
+    }
+
     public function submitAction(Closure | false | null $action): static
     {
         $this->submitAction = $action;
@@ -224,24 +243,24 @@ class Modal extends Surface
 
         $cancel = Action::make('cancel')->close()->modalLabel('cancel', $this->defaultCancelLabel())->configureFooterAction($this->cancelAction);
         $submit = $this->hasOperation || $this->applyForm !== null
-            ? Action::make('submit')->submit()->modalLabel('submit', $this->defaultSubmitLabel())->configureFooterAction($this->submitAction)
+            ? Action::make('submit')->submit()->modalLabel('submit', $this->defaultSubmitLabel())->color($this->defaultSubmitActionColor)->configureFooterAction($this->submitAction)
             : null;
 
         return Schema::make()->components([
-            ...($cancel === null ? [] : [$cancel]),
-            ...$this->extraFooterActions,
             ...($submit === null ? [] : [$submit]),
+            ...$this->extraFooterActions,
+            ...($cancel === null ? [] : [$cancel]),
         ]);
     }
 
     protected function defaultCancelLabel(): string
     {
-        return $this->hasOperation || $this->applyForm !== null ? 'Cancel' : 'Close';
+        return $this->hasOperation || $this->applyForm !== null ? Localization::get('filament-actions::modal.actions.cancel.label') : Localization::get('filament-actions::view.single.modal.actions.close.label');
     }
 
     protected function defaultSubmitLabel(): string
     {
-        return $this->defaultSubmitActionLabel ?? ($this->applyForm === null ? 'Confirm' : 'Submit');
+        return $this->defaultSubmitActionLabel ?? ($this->applyForm === null ? Localization::get('filament-actions::modal.actions.confirm.label') : Localization::get('filament-actions::modal.actions.submit.label'));
     }
 
     /**
@@ -257,8 +276,27 @@ class Modal extends Surface
         return $modal;
     }
 
+    /** @internal */
+    public function withDefaultSubmitActionColor(string $color): static
+    {
+        $modal = clone $this;
+        $modal->defaultSubmitActionColor = $color;
+
+        return $modal;
+    }
+
+    /** @internal */
+    public function withDefaultWidth(Closure $width): static
+    {
+        $modal = clone $this;
+        $modal->width ??= $width;
+
+        return $modal;
+    }
+
     /**
      * @internal
+     *
      * @param  string | Closure(Context, string): string  $label
      */
     public function withDefaultSubmitActionLabel(string | Closure $label): static
@@ -278,15 +316,16 @@ class Modal extends Surface
 
     /**
      * @internal
+     *
      * @return array<string, mixed>
      */
     public function confirmation(Context $context, string $label): array
     {
         return [
             'heading' => $context->evaluate($this->heading ?? $label),
-            'description' => $context->evaluate($this->description ?? 'Are you sure you would like to do this?'),
+            'description' => $context->evaluate($this->description ?? Localization::get('filament-actions::modal.confirmation')),
             'submitActionLabel' => $context->evaluate($this->submitActionLabel ?? $this->defaultSubmitActionLabel ?? $label),
-            'cancelActionLabel' => $context->evaluate($this->cancelActionLabel ?? 'Cancel'),
+            'cancelActionLabel' => $context->evaluate($this->cancelActionLabel ?? Localization::get('filament-actions::modal.actions.cancel.label')),
         ];
     }
 
@@ -310,7 +349,8 @@ class Modal extends Surface
     }
 
     /**
-     * @param array<string, mixed> | Closure | null $fill
+     * @param  array<string, mixed> | Closure | null  $fill
+     *
      * @internal
      */
     public function withSubmitForm(Form $form, ?Action $another, string $label, array | Closure | null $fill): static
@@ -319,14 +359,9 @@ class Modal extends Surface
             throw new LogicException('Configure the form on the action or the modal, not both.');
         }
 
-        $modal = clone $this;
+        $modal = $another === null ? clone $this : $this->withExtraFooterAction($another);
         $modal->isLazy ??= true;
         $modal->submitActionLabel ??= $label;
-
-        if ($another !== null) {
-            $modal->extraFooterActions[] = $another;
-        }
-
         $modal->submitForm = $form;
         $modal->fillAction($fill);
 
@@ -381,11 +416,26 @@ class Modal extends Surface
         $form = $this->submitForm === null ? Form::make('form')->schema($schema)->submitAction(false) : clone $this->submitForm;
         $fill = $this->fillActionForm;
 
+        if ($context !== null && $owner instanceof ResourceAction && $owner->requiresExistingRecord()) {
+            $form->subject($context->getSubject() ?? abort(404));
+        }
+
         if ($context !== null && $fill !== null) {
             $form->fillUsing(static fn (): array => $context->inside('')->evaluate($fill, $owner, ['schema' => $schema]));
         }
 
         return Schema::make()->components([$form]);
+    }
+
+    public function prepare(Context $context, ?array $arguments, Component $owner, string $name): array
+    {
+        $content = parent::prepare($context, $arguments, $owner, $name);
+
+        if ($arguments !== null && $this->heading instanceof Closure) {
+            $content['heading'] = $context->withArguments($arguments)->inside('')->evaluate($this->heading);
+        }
+
+        return $content;
     }
 
     public function definition(Context $context, string $name, Component $owner): array
@@ -403,8 +453,8 @@ class Modal extends Surface
         $context = $context->inside('');
         $props = [
             'slideOver' => $context->evaluateBoolean($this->isSlideOver, prop: 'slideOver'),
-            'heading' => $context->prop('heading', $this->heading ?? 'Details'),
-            'description' => $context->prop('description', $this->description ?? ($this->hasOperation ? 'Are you sure you would like to do this?' : null)),
+            'heading' => $context->prop('heading', $this->heading ?? Localization::get('filament::components/modal.details')),
+            'description' => $context->prop('description', $this->description ?? ($this->hasOperation ? Localization::get('filament-actions::modal.confirmation') : null)),
             'submitActionLabel' => $context->prop('submitActionLabel', $this->submitActionLabel ?? $this->defaultSubmitLabel()),
             'cancelActionLabel' => $context->prop('cancelActionLabel', $this->cancelActionLabel ?? $this->defaultCancelLabel()),
             ...$this->getIconProps($context),

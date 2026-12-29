@@ -15,6 +15,7 @@ use Filament\Support\Concerns\HasExtraAttributes;
 use Filament\Support\Concerns\HasLoadingPlaceholder;
 use Filament\Support\Enums\Alignment;
 use Filament\Support\Enums\IconSize;
+use Filament\Support\Enums\LazyLoadTrigger;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Database\Eloquent\Model;
@@ -58,6 +59,8 @@ class Schema extends ViewComponent implements HasEmbeddedView
     protected string $viewIdentifier = 'schema';
 
     protected bool | Closure $isLazyLoaded = false;
+
+    protected LazyLoadTrigger | Closure | null $lazyLoadTrigger = null;
 
     /**
      * @param  (LivewireComponent & HasSchemas) | null  $livewire
@@ -180,6 +183,18 @@ class Schema extends ViewComponent implements HasEmbeddedView
         return $this->isLazyLoaded();
     }
 
+    public function lazyLoadTrigger(LazyLoadTrigger | Closure | null $trigger): static
+    {
+        $this->lazyLoadTrigger = $trigger;
+
+        return $this;
+    }
+
+    public function getLazyLoadTrigger(): LazyLoadTrigger
+    {
+        return $this->evaluate($this->lazyLoadTrigger) ?? LazyLoadTrigger::OnViewportEnter;
+    }
+
     public function toEmbeddedHtml(): string
     {
         return Component::withVisibilityCache(fn (): string => $this->renderEmbeddedHtml());
@@ -294,7 +309,7 @@ class Schema extends ViewComponent implements HasEmbeddedView
         $attributes = $this->getExtraAttributeBag()
             ->merge([
                 'wire:partial' => "schema.{$schemaKey}",
-                'x-data' => 'filamentSchema({ livewireId: ' . Js::from($this->getLivewire()->getId()) . ', schemaKey: ' . Js::from($schemaKey) . ', isLazyLoaded: true })',
+                'x-data' => 'filamentSchema({ livewireId: ' . Js::from($this->getLivewire()->getId()) . ', schemaKey: ' . Js::from($schemaKey) . ', isLazyLoaded: true, shouldLoadAfterRender: ' . Js::from($this->getLazyLoadTrigger() === LazyLoadTrigger::AfterRender) . ' })',
                 'role' => 'status',
                 'x-bind:role' => "hasSchemaLoadingFailed ? 'alert' : 'status'",
                 'aria-busy' => 'true',

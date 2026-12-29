@@ -117,7 +117,7 @@ fn default_country() -> Attribute {
 
 Use `value_type()` and `is_nullable()` to inspect the field. Passing just a name, such as `Attribute::new("total")`, leaves the type unknown.
 
-Filament infers choices for cloneable, serializable Laravel enums that implement `filament::HasLabel`. For a custom field type or an enum without labels, implement `filament::AttributeType`, for example `impl filament::AttributeType for Priority {}`.
+Filament infers [labels, descriptions, colors and icons](enums) for cloneable, serializable Laravel enums that implement `filament::HasLabel`. For a custom field type or an enum without labels, implement `filament::AttributeType`, for example `impl filament::AttributeType for Priority {}`.
 
 Use `options()` to override inferred choices or `without_options()` to restore inference.
 
@@ -148,6 +148,8 @@ TextEntry::from_attribute(OrderAttribute::Total);
 Fields get the attribute's label and rules, and selects and radios get its options, including inferred ones. Callbacks run for each request, as they do when you pass them to the component yourself.
 
 Columns and entries get the attribute's label, and columns are sortable when the attribute's `sortable()` is `true`. A sorting callback isn't copied, so call `sortable()` on the column instead.
+
+Text columns and text entries use the attribute's [enum variants](enums#displaying-enum-values) to label each value. For a list, set `.options(ShippingStatus::VARIANTS)` on the attribute.
 
 Text filters get only the attribute's field name, and select filters also get its options when they're a fixed list of string or integer values without groups, leaving out disabled options. Options callbacks and expressions aren't copied, so call `options()` on the filter instead.
 
@@ -234,7 +236,9 @@ The callback reads the user from `context.request()`, the record with `context.s
 
 A field the caller may not view isn't sent to the browser. A field they may not update is disabled, and a request that changes it anyway fails with the denial's message as the field's error. An entry the caller may not view isn't sent either.
 
-A table column leaves out the value of each record the caller may not view. A table that loads its records with `records()` has no model to check, so only the decision without a record applies to it. When the decision denies access without a record, the table leaves out the column and its sorting, and lists leave out filters built from the attribute.
+A table column leaves out the value of each record the caller may not view. When the decision denies access without a record, the table leaves out the column and its sorting, and lists leave out filters built from the attribute.
+
+A [checkbox column](../tables/checkbox-column) also checks update access before enabling the checkbox and again before saving. With `records()`, its view and update checks can read the row with `context.subject::<Record<String>>()`. Read-only columns check access without a record for this source.
 
 The [resource API](api) checks the declared variant without a record before including it in reads, search, sorts, exact-match filters or OpenAPI. It also checks each record before returning the value. A denial for one record omits that value, not the record.
 
