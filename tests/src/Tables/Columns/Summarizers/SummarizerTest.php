@@ -133,14 +133,6 @@ describe('`Summarizer` base class', function (): void {
         expect($summarizer->formatStateUsing(static fn (): ?string => null)->formatState(4))->toBe('No ratings')
             ->and($summarizer->formatStateUsing(static fn (?int $state): string => $state ?? '?')->formatState(null))->toBe('? / 5');
     });
-
-    it('renders the `placeholder()` without the `suffix()` when there is nothing to summarize', function (): void {
-        Post::factory()->create(['is_published' => false, 'rating' => 4]);
-
-        livewire(TableWithAveragePublishedRating::class)
-            ->assertSee('No ratings')
-            ->assertDontSee('/ 5');
-    });
 });
 
 describe('`Average` summarizer', function (): void {
@@ -155,6 +147,14 @@ describe('`Average` summarizer', function (): void {
         $average = Average::make('avg-rating');
 
         expect($average->getId())->toBe('avg-rating');
+    });
+
+    it('renders the `placeholder()` without the `suffix()` when there is nothing to summarize', function (): void {
+        Post::factory()->create(['is_published' => false, 'rating' => 4]);
+
+        livewire(TableWithAveragePublishedRating::class)
+            ->assertSee('No ratings')
+            ->assertDontSee('/ 5');
     });
 
     it('rejects SQL Server `distinct()` combined with unions or `having()` in a summary query', function (string $method, bool | array $distinct): void {
