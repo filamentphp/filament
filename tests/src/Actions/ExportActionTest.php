@@ -38,6 +38,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Storage;
 use League\Csv\Reader as CsvReader;
+use Livewire\Features\SupportTesting\Testable;
 use OpenSpout\Common\Entity\Cell\FormulaCell;
 use OpenSpout\Reader\XLSX\Reader;
 use OpenSpout\Writer\XLSX\Writer;
@@ -530,6 +531,35 @@ it('keeps bulk selected IDs separate from the full export query', function (): v
     });
     expect(Export::query()->sole()->total_rows)->toBe(1);
 });
+
+it('exports the selected records that no longer match the filters or search with `deselectAllRecordsWhenFiltered(false)`', function (Closure $filterTable): void {
+    Table::configureUsing(static fn (Table $table): Table => $table->deselectAllRecordsWhenFiltered(false));
+
+    $matchingPost = Post::factory()->create(['title' => 'Matching', 'rating' => 4, 'is_published' => true]);
+    $hiddenPost = Post::factory()->create(['title' => 'Hidden', 'rating' => 4, 'is_published' => false]);
+    Post::factory()->create(['title' => 'Not selected', 'rating' => 4, 'is_published' => true]);
+
+    $component = livewire(ExportTable::class)
+        ->selectTableRecords([$matchingPost, $hiddenPost]);
+
+    $filterTable($component);
+
+    $component
+        ->assertCanNotSeeTableRecords([$hiddenPost])
+        ->callAction(TestAction::make('export')->table()->bulk())
+        ->assertHasNoFormErrors();
+
+    $export = Export::query()->sole();
+    expect($export->total_rows)->toBe(2)
+        ->and($export->successful_rows)->toBe(2);
+
+    $files = Storage::disk('local')->allFiles($export->getFileDirectory());
+    $contents = implode('', array_map(static fn (string $file): string => Storage::disk('local')->get($file), $files));
+    expect($contents)->toContain('Matching', 'Hidden')->not->toContain('Not selected');
+})->with([
+    'filter' => [static fn (Testable $component): Testable => $component->filterTable('published')],
+    'search' => [static fn (Testable $component): Testable => $component->searchTable('Matching')],
+]);
 
 it('only exports the selected records that are individually authorized', function (?int $selectedRecordsChunkSize): void {
     config()->set('testing.exports.selected_records_chunk_size', $selectedRecordsChunkSize);
