@@ -558,13 +558,19 @@ export default function fileUploadFormComponent({
                                 !hasFailed(file),
                         )
 
-                // Keep failed files in the field, so their error messages stay visible.
+                // Keep failed files visible without taking up slots needed by stored files.
                 const updateFiles = (files) => {
+                    const remainingSlots =
+                        isMultiple && maxFiles !== null
+                            ? Math.max(0, maxFiles - files.length)
+                            : undefined
+
                     this.pond.files = [
                         ...files,
                         ...this.pond
                             .getFiles()
                             .filter(hasFailed)
+                            .slice(0, remainingSlots)
                             .map(({ source }) => ({ source })),
                     ]
                 }
