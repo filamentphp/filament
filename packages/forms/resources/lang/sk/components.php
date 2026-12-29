@@ -133,7 +133,7 @@ return [
             ],
 
             'select_all' => [
-                'label' => 'Označiť všetko',
+                'label' => 'Vybrať všetko',
             ],
 
         ],

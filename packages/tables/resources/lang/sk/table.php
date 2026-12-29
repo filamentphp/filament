@@ -91,7 +91,7 @@ return [
                 'expand_list' => 'Zobraziť o :count viac',
             ],
 
-            'more_list_items' => 'a ďalších :count',
+            'more_list_items' => 'a 1 ďalší|a :count ďalšie|a :count ďalších',
 
         ],
 

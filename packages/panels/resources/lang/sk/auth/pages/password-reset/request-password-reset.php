@@ -39,7 +39,7 @@ return [
         ],
 
         'throttled' => [
-            'title' => 'Príliš veľa pokusov',
+            'title' => 'Príliš veľa požiadaviek',
             'body' => 'Skúste to prosím znova o :seconds s.',
         ],
 

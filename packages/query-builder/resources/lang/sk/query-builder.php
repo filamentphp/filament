@@ -313,7 +313,7 @@ return [
                 ],
 
                 'sum' => [
-                    'label' => 'Suma',
+                    'label' => 'Súčet',
                     'summary' => 'Súčet :attribute',
                 ],
 
