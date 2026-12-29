@@ -69,7 +69,9 @@ export function createPageResolver(
                     page.url,
                     flash?.map((message) => ({
                         ...message,
-                        scope: panel?.databaseNotifications?.scope,
+                        scope:
+                            panel?.databaseNotifications?.scope ??
+                            panel?.broadcastNotifications?.scope,
                     })),
                 )
 

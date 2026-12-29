@@ -1,5 +1,7 @@
 # Filament conformance cases
 
+The [broadcast notification cases](broadcast-notifications.json) deliver one message to the same recipient in sequence. Check the signals for each step on the recipient's private channel, fetch each popup by its signal ID and check the cumulative unread count. The signals must not include message content. Another user must not be able to join or read the recipient's channel.
+
 The [linked layout cases](linked-layouts.json) submit a parent with a belongs-to section. An `initial` name means the parent already exists and links to that record. Save the submitted `name` when filled, otherwise clear the link. Check the link and the independent record's `stored` name separately. Denied child writes must roll back the parent change too.
 
 For `omitted` cases, submit only the parent title. Use a true condition on create and a false condition on update. Neither should change the link.

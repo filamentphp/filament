@@ -302,12 +302,20 @@ pub async fn broadcast_change<M: Model>(record: &M) -> laravel::Result<()> {
 /// Returns an error for a blank key, invalid configuration or closed transaction.
 pub async fn broadcast_change_for_key(key: impl AsRef<str>) -> laravel::Result<()> {
     let channel = key_channel(key.as_ref())?;
+    after_current_commit(move || send(channel)).await
+}
+
+pub(crate) async fn after_current_commit<F, Fut>(publish: F) -> laravel::Result<()>
+where
+    F: FnOnce() -> Fut + Send + 'static,
+    Fut: Future<Output = laravel::Result<()>> + Send + 'static,
+{
     laravel::__database! {
         if callbacks::current().is_some() {
-            return callbacks::after_commit(move || send(channel)).await;
+            return callbacks::after_commit(publish).await;
         }
     }
-    send(channel).await
+    publish().await
 }
 
 fn key_channel(key: &str) -> laravel::Result<String> {
@@ -370,8 +378,12 @@ async fn after_commit<M: Model>(record: &M, changes: Option<&Changes<M>>) -> lar
 }
 
 pub(crate) async fn send(channel: String) -> laravel::Result<()> {
+    send_with_payload(channel, json!({})).await
+}
+
+pub(crate) async fn send_with_payload(channel: String, payload: Value) -> laravel::Result<()> {
     if let Err(error) = broadcast::private(channel)
-        .send_now("filament.subject.changed", json!({}))
+        .send_now("filament.subject.changed", payload)
         .await
     {
         laravel::report(error);

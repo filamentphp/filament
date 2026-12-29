@@ -65,7 +65,12 @@ func (n *Notification) Tenant[T any](tenant *T) *Notification {
 
 // SendToDatabase stores the content as a new unread notification for each recipient.
 func (n *Notification) SendToDatabase[U auth.Authenticatable](ctx context.Context, users ...U) error {
-	return storeNotifications(ctx, n, users, "notification", n)
+	return storeNotifications(ctx, n, users, "notification", n, false)
+}
+
+// SendToDatabaseAndDispatch stores the notification and signals open pages after commit.
+func (n *Notification) SendToDatabaseAndDispatch[U auth.Authenticatable](ctx context.Context, users ...U) error {
+	return storeNotifications(ctx, n, users, "notification", n, true)
 }
 
 // SendOnNextVisit delivers a popup once, without adding it to the stored list.
@@ -74,7 +79,7 @@ func (n *Notification) SendOnNextVisit(ctx context.Context, user auth.Authentica
 		return err
 	}
 
-	return storeNotifications(ctx, n, []auth.Authenticatable{user}, "popup", n.message)
+	return storeNotifications(ctx, n, []auth.Authenticatable{user}, "popup", n.message, false)
 }
 
 func (n *Notification) scope(ctx context.Context, user auth.Authenticatable) (string, error) {
@@ -117,24 +122,41 @@ func (n *Notification) scope(ctx context.Context, user auth.Authenticatable) (st
 	return hex.EncodeToString(key[:]), nil
 }
 
-func storeNotifications[U auth.Authenticatable](ctx context.Context, notification *Notification, users []U, kind string, data any) error {
+func (n *Notification) scopes[U auth.Authenticatable](ctx context.Context, users []U) ([]string, error) {
+	scopes := make([]string, 0, len(users))
+	for _, user := range users {
+		scope, err := n.scope(ctx, user)
+		if err != nil {
+			return nil, err
+		}
+		scopes = append(scopes, scope)
+	}
+
+	return scopes, nil
+}
+
+func storeNotifications[U auth.Authenticatable](ctx context.Context, notification *Notification, users []U, kind string, data any, dispatch bool) error {
 	encoded, err := json.Marshal(data)
 	if err != nil || len(users) == 0 {
 		return err
 	}
-	rows := make([]db.Values, 0, len(users))
-	for _, user := range users {
-		scope, err := notification.scope(ctx, user)
-		if err != nil {
-			return err
-		}
+	scopes, err := notification.scopes(ctx, users)
+	if err != nil {
+		return err
+	}
+	rows := make([]db.Values, 0, len(scopes))
+	for _, scope := range scopes {
 		rows = append(rows, db.Values{
 			"scope": scope, "id": uuid.NewV7().String(), "kind": kind, "data": string(encoded), "created_at": time.Now().UnixMicro(),
 		})
 	}
 
 	// tenantquery:allow db.Table: Each row carries the destination panel, tenant and recipient scope.
-	return db.Table(notificationsTable).Insert(ctx, rows...)
+	if err := db.Table(notificationsTable).Insert(ctx, rows...); err != nil || !dispatch {
+		return err
+	}
+
+	return signalNotifications(ctx, scopes, nil)
 }
 
 type databaseNotifications struct {
@@ -148,11 +170,11 @@ type databaseNotificationProps struct {
 	UnreadCount int    `json:"unreadCount"`
 }
 
-func (p *Panel) notificationsFor(ctx context.Context) (*databaseNotifications, error) {
+func (p *Panel) notificationsFor(ctx context.Context, condition Prop[bool]) (*databaseNotifications, error) {
 	if p.auth == nil || auth.ID(ctx) == "" || !slices.Contains(p.pages, memoOf(ctx).page) {
 		return nil, nil
 	}
-	if enabled, err := p.databaseNotifications.Resolve(newContext(ctx, nil)); !enabled || err != nil {
+	if enabled, err := condition.Resolve(newContext(ctx, nil)); !enabled || err != nil {
 		return nil, err
 	}
 	user := p.auth.currentUser(ctx).(auth.Authenticatable)
@@ -160,14 +182,23 @@ func (p *Panel) notificationsFor(ctx context.Context) (*databaseNotifications, e
 	if err != nil {
 		return nil, err
 	}
-	encrypter, err := crypt.From(ctx)
+	token, err := notificationToken(ctx, scope)
 	if err != nil {
 		return nil, err
+	}
+
+	return &databaseNotifications{scope: scope, token: token, panel: p}, nil
+}
+
+func notificationToken(ctx context.Context, scope string) (string, error) {
+	encrypter, err := crypt.From(ctx)
+	if err != nil {
+		return "", err
 	}
 	mac := hmac.New(sha256.New, encrypter.Keys()[0])
 	mac.Write([]byte(scope))
 
-	return &databaseNotifications{scope: scope, token: hex.EncodeToString(mac.Sum(nil)), panel: p}, nil
+	return hex.EncodeToString(mac.Sum(nil)), nil
 }
 
 func (d *databaseNotifications) query() *db.Query {
@@ -175,21 +206,28 @@ func (d *databaseNotifications) query() *db.Query {
 	return db.Table(notificationsTable).WhereEq("scope", d.scope)
 }
 
+func (d *databaseNotifications) unreadCount(ctx context.Context) (int, error) {
+	unread := d.query().WhereEq("is_read", false)
+	count, err := unread.WhereEq("kind", "notification").Count(ctx)
+	if err != nil {
+		return 0, err
+	}
+	references, err := d.references(ctx, unread)
+
+	return count + len(references), err
+}
+
 func (p *Panel) notificationProps(ctx context.Context, request *web.Request) (*databaseNotificationProps, []popup, error) {
-	center, err := p.notificationsFor(ctx)
+	center, err := p.notificationsFor(ctx, p.databaseNotifications)
 	if err != nil || center == nil {
 		return nil, nil, err
 	}
-	unread := center.query().WhereEq("is_read", false)
-	count, err := unread.WhereEq("kind", "notification").Count(ctx)
+	ctx = db.Writer(ctx)
+	count, err := center.unreadCount(ctx)
 	if err != nil {
 		return nil, nil, err
 	}
-	references, err := center.references(ctx, unread)
-	if err != nil {
-		return nil, nil, err
-	}
-	props := &databaseNotificationProps{Scope: center.token, UnreadCount: count + len(references)}
+	props := &databaseNotificationProps{Scope: center.token, UnreadCount: count}
 	if request.Method != http.MethodGet || request.Header.Get("X-Inertia-Partial-Component") != "" || strings.EqualFold(request.Header.Get("Purpose"), "prefetch") || strings.Contains(request.Header.Get("Sec-Purpose"), "prefetch") {
 		return props, nil, nil
 	}
@@ -232,13 +270,23 @@ func (d *databaseNotifications) pullPopups(ctx context.Context) ([]popup, error)
 }
 
 func (p *Panel) callDatabaseNotifications(ctx context.Context, request *methodRequest) *web.Response {
-	center, err := p.notificationsFor(ctx)
+	center, err := p.notificationsFor(ctx, p.databaseNotifications)
 	if err != nil {
 		return web.Fail(err)
 	}
 	scope, _ := request.Arguments["scope"].(string)
 	if center == nil || !hmac.Equal([]byte(center.token), []byte(scope)) {
 		return localization.Abort(ctx, http.StatusNotFound)
+	}
+	// The signal can reach a different request before a replica sees the write.
+	ctx = db.Writer(ctx)
+	if request.Method == "getUnreadCount" {
+		count, err := center.unreadCount(ctx)
+		if err != nil {
+			return web.Fail(err)
+		}
+
+		return web.JSON(map[string]any{"result": map[string]int{"unreadCount": count}})
 	}
 	page := 1
 	if value := request.Arguments["page"]; value != nil {

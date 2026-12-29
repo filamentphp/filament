@@ -8,18 +8,40 @@ use Filament\Forms\Components\TextInput;
 use Filament\Forms\Get;
 use Filament\Models\Contracts\HasTenants;
 use Filament\Notifications\DatabaseNotifications;
+use Filament\Notifications\FilamentBroadcastChannel;
 use Filament\Notifications\Notification;
 use Filament\Notifications\ResolvesDatabaseNotifications;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
+use Illuminate\Broadcasting\Broadcasters\NullBroadcaster;
 use Illuminate\Container\Attributes\RouteParameter;
+use Illuminate\Contracts\Broadcasting\Broadcaster;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Auth\User;
+use Illuminate\Notifications\Messages\BroadcastMessage;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use LogicException;
+
+class NotificationBroadcaster extends NullBroadcaster
+{
+    public array $signals = [];
+
+    public function broadcast(array $channels, $event, array $payload = []): void
+    {
+        $this->signals[] = [$channels, $event, $payload];
+    }
+
+    public function validAuthenticationResponse($request, $result): array
+    {
+        return ['auth' => $request->socket_id . ':' . $request->channel_name];
+    }
+}
 
 class Recipient extends User implements HasTenants
 {
@@ -39,6 +61,11 @@ class Recipient extends User implements HasTenants
 class Organization extends Model
 {
     public $timestamps = false;
+
+    public function getMorphClass(): string
+    {
+        return 'organization';
+    }
 }
 
 class Source extends Text implements ResolvesDatabaseNotifications
@@ -81,6 +108,155 @@ beforeEach(function (): void {
     $this->actingAs($this->recipient);
 });
 
+it('delivers the shared broadcast cases only to the intended recipient after commit', function (): void {
+    app()->instance(Broadcaster::class, $broker = new NotificationBroadcaster);
+    $panel = Panel::make('admin')->databaseNotifications();
+    $panel->register();
+    $cases = json_decode(file_get_contents(dirname(__DIR__, 3) . '/conformance/broadcast-notifications.json'), true);
+
+    $visit = fn () => $this->get('/admin/dashboard', ['X-Inertia' => 'true'])->assertOk()->json('props.panel.broadcastNotifications');
+    ['channel' => $channel, 'scope' => $scope] = $visit();
+    $call = fn (string $method, array $arguments = []) => $this->postJson('/admin/dashboard', [
+        'component' => 'filament:broadcastNotifications', 'method' => $method, 'arguments' => $arguments + ['scope' => $scope],
+    ]);
+    $authorize = fn () => $call('filament:authorizeRealtime', ['socketId' => '12.34']);
+    $authorize()->assertOk()->assertJsonPath('result.auth', '12.34:' . $channel);
+
+    $message = Notification::make('assignment')->title('Project assigned')->info()->persistent();
+    DB::beginTransaction();
+    $message->broadcast($this->recipient, panel: 'admin')->sendToDatabase($this->recipient, isEventDispatched: true, panel: 'admin');
+    DB::rollBack();
+
+    expect($broker->signals)->toBeEmpty();
+
+    foreach ($cases['deliveries'] as $delivery) {
+        $broker->signals = [];
+        $this->actingAs($this->other);
+        DB::beginTransaction();
+
+        if ($delivery['popup']) {
+            $message->broadcast([$this->recipient], panel: 'admin');
+        }
+
+        if ($delivery['store']) {
+            $message->sendToDatabase($this->recipient, isEventDispatched: true, panel: 'admin');
+        }
+
+        expect($broker->signals)->toBeEmpty();
+        DB::commit();
+        expect($broker->signals)->toHaveCount($delivery['signals']);
+
+        $this->actingAs($this->recipient);
+
+        foreach ($broker->signals as [$channels, $event, $payload]) {
+            expect($channels)->toBe([$channel])->and($event)->toBe('filament.subject.changed');
+
+            if (isset($payload['popup'])) {
+                $id = $payload['popup'];
+                expect($payload)->toBe(['popup' => $id]);
+                $call('getBroadcastNotification', ['id' => $id])->assertExactJson(['result' => $cases['popup']]);
+            } else {
+                expect($payload)->toBeEmpty();
+            }
+        }
+
+        $this->postJson('/admin/dashboard', [
+            'component' => 'filament:databaseNotifications', 'method' => 'getUnreadCount', 'arguments' => ['scope' => $scope],
+        ])->assertExactJson(['result' => ['unreadCount' => $delivery['unreadCount']]]);
+    }
+
+    $this->actingAs($this->other);
+    $authorize()->assertNotFound();
+    $call('getBroadcastNotification', ['id' => $id])->assertNotFound();
+    $call('getBroadcastNotification', ['id' => $id, 'scope' => $visit()['scope']])->assertExactJson(['result' => null]);
+
+    $this->actingAs($this->recipient);
+    $panel->broadcasting(static fn (): bool => false);
+    $authorize()->assertNotFound();
+    $call('getBroadcastNotification', ['id' => $id])->assertNotFound();
+
+    $panel->broadcasting();
+    $this->travel(61)->seconds();
+    $call('getBroadcastNotification', ['id' => $id])->assertExactJson(['result' => null]);
+});
+
+it('does not queue live notifications against an unrelated transaction', function (): void {
+    Panel::make('admin')->register();
+    config(['database.connections.other' => ['driver' => 'sqlite', 'database' => ':memory:']]);
+    DB::beginTransaction();
+    DB::connection('other')->beginTransaction();
+    $message = Notification::make()->title('Project assigned');
+
+    try {
+        expect(fn () => $message->broadcast($this->recipient, panel: 'admin'))->toThrow(LogicException::class, 'Multiple connections');
+        expect(fn () => $message->sendToDatabase($this->recipient, isEventDispatched: true, panel: 'admin'))->toThrow(LogicException::class, 'Multiple connections');
+    } finally {
+        DB::connection('other')->rollBack();
+        DB::rollBack();
+    }
+});
+
+it('shows live notifications without requiring a polymorphic database relationship', function (): void {
+    app()->instance(Broadcaster::class, $broker = new NotificationBroadcaster);
+    Panel::make('admin')->register();
+    $required = Relation::requiresMorphMap();
+    Relation::requireMorphMap();
+
+    try {
+        $channel = $this->get('/admin/dashboard', ['X-Inertia' => 'true'])->assertOk()->json('props.panel.broadcastNotifications.channel');
+        Notification::make()->title('Ready')->broadcast($this->recipient, panel: 'admin');
+        expect($broker->signals[0][0])->toBe([$channel]);
+    } finally {
+        Relation::requireMorphMap($required);
+    }
+});
+
+it('leaves the panel usable without an encodable notification recipient identifier', function (mixed $id): void {
+    Panel::make('admin')->register();
+    $this->actingAs((new User)->setIncrementing(false)->forceFill(['id' => $id]));
+    $this->get('/admin/dashboard', ['X-Inertia' => 'true'])->assertOk()->assertJsonMissingPath('props.panel.broadcastNotifications');
+})->with(["\xff", [(object) ['id' => 1]]]);
+
+it('uses the same live channel for native and custom notifications without enabling storage', function (): void {
+    app()->instance(Broadcaster::class, $broker = new NotificationBroadcaster);
+    Panel::make('admin')->register();
+    $subscription = $this->get('/admin/dashboard', ['X-Inertia' => 'true'])->assertOk()->assertJsonMissingPath('props.panel.databaseNotifications')->json('props.panel.broadcastNotifications');
+
+    $this->recipient->notify(Notification::make()->title('Ready')->toBroadcast(panel: 'admin'));
+    $this->recipient->notify(new class extends \Illuminate\Notifications\Notification
+    {
+        public function via(): array
+        {
+            return [FilamentBroadcastChannel::class];
+        }
+
+        public function toBroadcast(Recipient $notifiable): BroadcastMessage
+        {
+            return Notification::make()->title('Welcome')->getBroadcastMessage(panel: 'admin');
+        }
+    });
+
+    expect(array_column($broker->signals, 0))->toBe([[$subscription['channel']], [$subscription['channel']]]);
+
+    Notification::make()->title('Silent')->sendToDatabase($this->recipient, panel: 'admin');
+    expect($broker->signals)->toHaveCount(2);
+});
+
+it('rejects a custom `toBroadcast()` message without a Filament destination', function (): void {
+    $this->recipient->notify(new class extends \Illuminate\Notifications\Notification
+    {
+        public function via(): array
+        {
+            return [FilamentBroadcastChannel::class];
+        }
+
+        public function toBroadcast(): BroadcastMessage
+        {
+            return new BroadcastMessage(['title' => 'Welcome']);
+        }
+    });
+})->throws(LogicException::class, 'Return a Filament broadcast message');
+
 it('keeps the popup independent of the stored copy across panel visits', function (): void {
     Panel::make('admin')->databaseNotifications()->register();
     Notification::make('progress')->title('Import finished')->success()->persistent()
@@ -108,12 +284,31 @@ it('runs the shared notification lifecycle in one tenant without changing anothe
     Panel::make('app')->tenant(Organization::class, slugAttribute: 'slug')->databaseNotifications()->register();
     $north = Organization::findOrFail(1);
     $south = Organization::findOrFail(2);
-    Notification::make()->title('Import finished')->sendToDatabase($this->recipient, panel: 'app', tenant: $north);
-    Notification::make()->title('Export ready')->sendToDatabase($this->recipient, panel: 'app', tenant: $north);
+    app()->instance(Broadcaster::class, $broker = new NotificationBroadcaster);
+    Notification::make()->title('Import finished')
+        ->broadcast($this->recipient, panel: 'app', tenant: $north)
+        ->sendToDatabase($this->recipient, isEventDispatched: true, panel: 'app', tenant: $north);
+    // A stored notification must still match when the model now supplies the same alias itself.
+    $map = Relation::morphMap();
+    Relation::morphMap(['organization' => Organization::class]);
+
+    try {
+        Notification::make()->title('Export ready')->sendToDatabase($this->recipient, panel: 'app', tenant: $north);
+    } finally {
+        Relation::morphMap($map, merge: false);
+    }
+
     Notification::make()->title('South only')->sendToDatabase($this->recipient, panel: 'app', tenant: $south);
     $visit = fn (string $slug) => $this->get("/app/{$slug}/dashboard", ['X-Inertia' => 'true']);
     $page = $visit('north')->assertOk()->assertJsonPath('props.panel.databaseNotifications.unreadCount', 2);
     $scope = $page->json('props.panel.databaseNotifications.scope');
+    $channel = $page->json('props.panel.broadcastNotifications.channel');
+    expect(array_column($broker->signals, 0))->toBe([[$channel], [$channel]]);
+    $otherPage = $visit('south')->assertOk();
+    $this->postJson($otherPage->json('props.page.methodsUrl'), [
+        'component' => 'filament:broadcastNotifications', 'method' => 'getBroadcastNotification',
+        'arguments' => ['scope' => $otherPage->json('props.panel.broadcastNotifications.scope'), 'id' => $broker->signals[0][2]['popup']],
+    ])->assertOk()->assertExactJson(['result' => null]);
     $items = [];
 
     foreach (json_decode(file_get_contents($fixtures . 'database-notifications.json'), true) as $case) {

@@ -4,16 +4,20 @@
 mod common;
 
 use std::future::ready;
+use std::time::Duration;
 
 use filament::notifications::Notification;
+use filament::pages::tenancy::EditTenantProfile;
 use filament::schemas::{CustomComponent, Text};
 use filament::{Context, HasTenants, Page, Panel, Schema};
-use laravel::auth;
 use laravel::axum::http::Method;
+use laravel::config::broadcasting::Reverb;
 use laravel::db::{self, values};
 use laravel::hash::PasswordHash;
 use laravel::model::model;
+use laravel::str::{Uuid, uuid};
 use laravel::testing::prelude::*;
+use laravel::{auth, broadcast};
 use serde_json::Value;
 
 db::migrations!(fn migrations = "tests/fixtures/notifications");
@@ -59,6 +63,265 @@ fn call(method: &str, scope: &Value, id: &Value) -> Value {
     )
 }
 
+fn fetch(scope: &Value, id: &Value) -> Value {
+    common::call(
+        "filament:broadcastNotifications",
+        "getBroadcastNotification",
+        json!({"scope": scope, "id": id}),
+        json!({}),
+    )
+}
+
+#[laravel::test]
+async fn only_committed_deliveries_signal_the_recipient_in_the_shared_broadcast_cases()
+-> laravel::Result<()> {
+    let app = common::configure([])
+        .with_migrations(migrations())
+        .with_providers(|providers| {
+            providers.add(panel("admin"));
+        })
+        .create();
+    app.scope(async || {
+        let cases: Value = serde_json::from_str(include_str!(
+            "../../../conformance/broadcast-notifications.json"
+        ))?;
+        let page = app
+            .get(DASHBOARD)
+            .acting_as(&user(1))
+            .await
+            .assert_inertia();
+        let live = page.prop("panel.broadcastNotifications").unwrap();
+        let scope = page.prop("panel.databaseNotifications.scope").unwrap();
+        assert_eq!(&live["scope"], scope);
+        let notification = Notification::new()
+            .id("assignment")
+            .title("Project assigned")
+            .info()
+            .persistent(true);
+
+        let broadcasts = broadcast::fake();
+        notification.send_to_database(&user(2), "admin").await?;
+        let rollback = db::transaction(async |_| {
+            notification.broadcast(&user(1), "admin").await?;
+            notification
+                .send_to_database_and_dispatch(&user(1), "admin")
+                .await?;
+            Err::<(), _>(laravel::abort(409))
+        })
+        .await;
+        assert_eq!(rollback.unwrap_err().status(), 409);
+        broadcasts.assert_nothing_broadcasted();
+
+        for delivery in cases["deliveries"].as_array().unwrap() {
+            let broadcasts = broadcast::fake();
+            db::transaction(async |_| {
+                db::transaction(async |_| {
+                    if delivery["popup"] == true {
+                        notification.broadcast(&[user(1)], "admin").await?;
+                    }
+                    if delivery["store"] == true {
+                        notification
+                            .send_to_database_and_dispatch(&user(1), "admin")
+                            .await?;
+                    }
+                    Ok(())
+                })
+                .await?;
+                broadcasts.assert_nothing_broadcasted();
+                Ok(())
+            })
+            .await?;
+            let signals = broadcasts.broadcast_named("filament.subject.changed");
+            assert_eq!(json!(signals.len()), delivery["signals"]);
+            let popups = signals
+                .iter()
+                .filter(|signal| signal.payload.get("popup").is_some())
+                .count();
+            assert_eq!(popups, usize::from(delivery["popup"] == true));
+            for signal in signals {
+                assert_eq!(signal.channels, [live["channel"].as_str().unwrap()]);
+                assert!(!signal.queued);
+                if let Some(id) = signal.payload.get("popup") {
+                    assert_eq!(signal.payload, json!({"popup":id}));
+                    id.as_str().unwrap().parse::<Uuid>()?;
+                    let response = app
+                        .post(DASHBOARD)
+                        .acting_as(&user(1))
+                        .json(fetch(scope, id))
+                        .await;
+                    assert_eq!(
+                        response.assert_ok().json(),
+                        json!({"result":cases["popup"]})
+                    );
+                } else {
+                    assert_eq!(signal.payload, json!({}));
+                }
+            }
+            let response = app
+                .post(DASHBOARD)
+                .acting_as(&user(1))
+                .json(call("getUnreadCount", scope, &Value::Null))
+                .await;
+            assert_eq!(
+                response.assert_ok().json(),
+                json!({"result":{"unreadCount":delivery["unreadCount"]}})
+            );
+        }
+        Ok(())
+    })
+    .await
+}
+
+#[laravel::test]
+async fn the_popup_cache_is_private_to_each_recipient_and_expires_after_one_minute()
+-> laravel::Result<()> {
+    let app = common::configure([])
+        .with_providers(|providers| {
+            providers.add(Panel::new("admin").can_access_panel::<User>(true));
+        })
+        .create();
+    app.scope(async || {
+        let broadcasts = broadcast::fake();
+        app.freeze_second();
+        Notification::new()
+            .title("Ready")
+            .broadcast(&[user(1), user(2)], "admin")
+            .await?;
+        let signals = broadcasts.broadcast_named("filament.subject.changed");
+        assert_eq!(signals.len(), 2);
+        for (index, recipient) in [user(1), user(2)].iter().enumerate() {
+            let page = app
+                .get(DASHBOARD)
+                .acting_as(recipient)
+                .await
+                .assert_inertia();
+            page.missing("panel.databaseNotifications")
+                .missing_flash("filamentNotifications");
+            let live = page.prop("panel.broadcastNotifications").unwrap();
+            assert_eq!(signals[index].channels, [live["channel"].as_str().unwrap()]);
+            let id = &signals[index].payload["popup"];
+            let other = &signals[1 - index].payload["popup"];
+            let read = |id| {
+                app.post(DASHBOARD)
+                    .acting_as(recipient)
+                    .json(fetch(&live["scope"], id))
+            };
+            read(other)
+                .await
+                .assert_ok()
+                .assert_json_path("result", Value::Null);
+            for _ in 0..2 {
+                read(id)
+                    .await
+                    .assert_ok()
+                    .assert_json_path("result", json!({"title":"Ready", "id":id}));
+            }
+        }
+        let page = app
+            .get(DASHBOARD)
+            .acting_as(&user(1))
+            .await
+            .assert_inertia();
+        let scope = page.prop("panel.broadcastNotifications.scope").unwrap();
+        let request = fetch(scope, &signals[0].payload["popup"]);
+        app.travel(Duration::from_secs(59));
+        app.post(DASHBOARD)
+            .acting_as(&user(1))
+            .json(&request)
+            .await
+            .assert_ok()
+            .assert_json_path("result.title", "Ready");
+        app.travel(Duration::from_secs(1));
+        app.post(DASHBOARD)
+            .acting_as(&user(1))
+            .json(request)
+            .await
+            .assert_ok()
+            .assert_json_path("result", Value::Null);
+        Ok(())
+    })
+    .await
+}
+
+#[laravel::test]
+async fn joining_and_fetching_recheck_the_recipient_page_and_panel_condition() {
+    let app = common::configure([Panel::new("public")])
+        .with_config(|config, _| {
+            config.broadcasting.default = "reverb".to_owned();
+            config
+                .broadcasting
+                .add_connection("reverb", Reverb::new("app", "key", "secret"));
+        })
+        .with_providers(|providers| {
+            providers.add(
+                Panel::new("admin")
+                    .can_access_panel::<User>(true)
+                    .broadcasting(false)
+                    .broadcasting(|context: Context| async move {
+                        Ok(context.request().header("disabled").is_none())
+                    })
+                    .embeddable_schemas([Schema::new([Text::new("Summary")]).name("report")])
+                    .pages([
+                        Page::new("dashboard").authorize_access(|context: Context| async move {
+                            Ok((context.request().header("revoked").is_none()).into())
+                        }),
+                        Page::simple("simple"),
+                    ]),
+            );
+            providers.add(
+                Panel::new("off")
+                    .can_access_panel::<User>(true)
+                    .broadcasting(false),
+            );
+        })
+        .create();
+    for path in ["/public/dashboard", "/off/dashboard", "/admin/simple"] {
+        app.get(path)
+            .acting_as(&user(1))
+            .await
+            .assert_ok()
+            .assert_inertia()
+            .missing("panel.broadcastNotifications");
+    }
+    let page = app
+        .get(DASHBOARD)
+        .acting_as(&user(1))
+        .await
+        .assert_inertia();
+    let scope = page.prop("panel.broadcastNotifications.scope").unwrap();
+    let join = common::call(
+        "filament:broadcastNotifications",
+        "filament:authorizeRealtime",
+        json!({"scope":scope, "socketId":"12.34"}),
+        json!({}),
+    );
+    app.post(DASHBOARD)
+        .acting_as(&user(1))
+        .json(&join)
+        .await
+        .assert_ok()
+        .assert_json_path_where("result.auth", |auth: String| auth.starts_with("key:"));
+    app.post(DASHBOARD)
+        .acting_as(&user(1))
+        .json(fetch(scope, &json!("invalid")))
+        .await
+        .assert_not_found();
+    for request in [join, fetch(scope, &json!(uuid()))] {
+        let post = |path, id| app.post(path).acting_as(&user(id)).json(&request);
+        post(DASHBOARD, 2).await.assert_not_found();
+        post(DASHBOARD, 1)
+            .header("disabled", "1")
+            .await
+            .assert_not_found();
+        post(DASHBOARD, 1)
+            .header("revoked", "1")
+            .await
+            .assert_forbidden();
+        post("/admin/simple", 1).await.assert_not_found();
+        post("/admin/_schemas/report", 1).await.assert_not_found();
+    }
+}
+
 #[laravel::test]
 #[expect(
     clippy::too_many_lines,
@@ -98,6 +361,7 @@ async fn database_notification_methods_follow_the_shared_cases_and_isolate_other
             remember_token: None,
         };
         assert!(private.send_to_database(&customer, "admin").await.is_err());
+        assert!(private.broadcast(&customer, "admin").await.is_err());
         assert!(
             private
                 .send_on_next_visit(&customer, "admin")
@@ -312,18 +576,23 @@ async fn background_and_request_deliveries_share_the_verified_tenant_but_popups_
                 panel("app")
                     .tenant::<Organization>()
                     .tenant_slug_attribute(Organization::handle)
+                    .tenant_profile(EditTenantProfile::new(Organization::handle))
+                    .authorize_tenant_update_using(|_: &User, _: &Organization| true)
                     .pages([
                         Page::new("dashboard").content([CustomComponent::new("sender", ())
                             .key("sender")
                             .write_method("send", |context: Context, _: Value| async move {
                                 let notification = Notification::new().title("Saved").id("saved");
-                                notification.send_to_database(&user(1), &context).await?;
+                                notification
+                                    .send_to_database_and_dispatch(&user(1), &context)
+                                    .await?;
                                 notification.send(context.request())
                             })]),
                     ]),
             );
         })
         .create();
+    let broadcasts = app.scope(async || broadcast::fake()).await;
     app.scope(|| async {
         let cases: Value = serde_json::from_str(include_str!("../../../conformance/tenancy.json"))?;
         for team in cases["organizations"].as_array().unwrap() {
@@ -334,6 +603,8 @@ async fn background_and_request_deliveries_share_the_verified_tenant_but_popups_
         let notification = Notification::new().title("Export ready").id("export").persistent(true);
         assert!(notification.send_to_database(&user(1), "app").await.is_err());
         assert!(notification.send_to_database(&user(1), ("app", &other)).await.is_err());
+        assert!(notification.broadcast(&user(1), ("app", &other)).await.is_err());
+        notification.broadcast(&user(1), ("app", &north)).await?;
         notification.send_to_database(&user(1), ("app", &north)).await?;
         notification.send_on_next_visit(&user(1), ("app", &north)).await
     }).await?;
@@ -384,6 +655,37 @@ async fn background_and_request_deliveries_share_the_verified_tenant_but_popups_
         .await
         .assert_ok()
         .assert_json_path("notifications.0.id", "saved");
+    let signals = broadcasts.broadcast_named("filament.subject.changed");
+    assert_eq!(signals.len(), 2);
+    let channel = page.prop("panel.broadcastNotifications.channel").unwrap();
+    assert_eq!(signals[0].channels, [channel.as_str().unwrap()]);
+    assert_eq!(signals[1].channels, signals[0].channels);
+    let id = &signals[0].payload["popup"];
+    let profile = visit("/app/north/profile")
+        .await
+        .assert_ok()
+        .assert_inertia();
+    profile
+        .missing("page.simple")
+        .missing("panel.broadcastNotifications");
+    app.post(profile.prop("page.methodsUrl").unwrap().as_str().unwrap())
+        .acting_as(&user(1))
+        .json(fetch(scope, id))
+        .await
+        .assert_not_found();
+    let south_scope = south.prop("panel.broadcastNotifications.scope").unwrap();
+    app.post(south_url)
+        .acting_as(&user(1))
+        .json(fetch(south_scope, id))
+        .await
+        .assert_ok()
+        .assert_json_path("result", Value::Null);
+    app.post(url)
+        .acting_as(&user(1))
+        .json(fetch(scope, id))
+        .await
+        .assert_ok()
+        .assert_json_path("result.id", "export");
     let result = app
         .post(url)
         .acting_as(&user(1))

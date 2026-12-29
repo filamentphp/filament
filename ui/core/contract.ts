@@ -109,6 +109,7 @@ export interface Panel {
     brandName: string
     notifications?: NotificationSettings
     databaseNotifications?: DatabaseNotificationsProps
+    broadcastNotifications?: RealtimeSubscription
     agent?: AgentProps
     /** Actions in the top bar or below a simple page. */
     actions?: SchemaComponent[]

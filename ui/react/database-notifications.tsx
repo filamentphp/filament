@@ -1,16 +1,25 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import {
+    useContext,
+    useEffect,
+    useId,
+    useLayoutEffect,
+    useRef,
+    useState,
+} from 'react'
 
 import type {
     DatabaseNotificationList,
     DatabaseNotificationsProps,
 } from '../core/contract'
 import { Badge } from './badge'
+import { DatabaseRefreshContext } from './broadcast-notifications'
 import { Button } from './button'
 import { callMethod } from './call-method'
 import { followFragment } from './follow-fragment'
 import { Icon } from './icon'
 import { Modal } from './modal'
 import { NotificationContent } from './notifications'
+import { denied } from './realtime'
 import { useTranslations } from './translations'
 
 interface Props extends DatabaseNotificationsProps {
@@ -29,6 +38,7 @@ const date = new Intl.DateTimeFormat(undefined, {
 
 function Center({ scope, unreadCount, methodsUrl }: Props) {
     const t = useTranslations()
+    const listeners = useContext(DatabaseRefreshContext)
     const prefix = useId()
     const [count, setCount] = useState(unreadCount)
     const [list, setList] = useState<DatabaseNotificationList>()
@@ -39,6 +49,7 @@ function Center({ scope, unreadCount, methodsUrl }: Props) {
         controller: AbortController
         reading: boolean
         reload: boolean
+        refresh: boolean
     } | null>(null)
     const isOpen = useRef(false)
     const container = useRef<HTMLDivElement>(null)
@@ -46,21 +57,43 @@ function Center({ scope, unreadCount, methodsUrl }: Props) {
     useEffect(() => () => request.current?.controller.abort(), [])
     useEffect(() => setCount(unreadCount), [unreadCount])
 
+    useLayoutEffect(() => {
+        if (!listeners) return
+        function refresh() {
+            if (request.current) request.current.refresh = true
+            else
+                void load(
+                    isOpen.current ? 'getNotifications' : 'getUnreadCount',
+                    page,
+                    undefined,
+                    true,
+                )
+        }
+        listeners.add(refresh)
+        return () => {
+            listeners.delete(refresh)
+        }
+    })
+
     async function load(
         operation = 'getNotifications',
         target = 1,
         id?: string,
+        background = false,
     ) {
         if (request.current) return
         const controller = new AbortController()
         const pending = {
             controller,
-            reading: operation === 'getNotifications',
+            reading:
+                operation === 'getNotifications' ||
+                operation === 'getUnreadCount',
             reload: false,
+            refresh: false,
         }
         request.current = pending
-        setBusy(true)
-        setFailed(false)
+        setBusy(operation !== 'getUnreadCount')
+        if (!background) setFailed(false)
 
         try {
             const { result } = await callMethod<DatabaseNotificationList>(
@@ -71,13 +104,24 @@ function Center({ scope, unreadCount, methodsUrl }: Props) {
                     arguments: { scope, page: target, id },
                     state: {},
                 },
-                controller.signal,
+                background
+                    ? AbortSignal.any([
+                          controller.signal,
+                          AbortSignal.timeout(15000),
+                      ])
+                    : controller.signal,
                 'manual',
             )
             if (controller.signal.aborted) return
             if (!result) throw new Error('Missing notification list')
             setCount(result.unreadCount)
-            if (!isOpen.current || pending.reload) return
+            if (
+                !isOpen.current ||
+                pending.reload ||
+                operation === 'getUnreadCount'
+            )
+                return
+            setFailed(false)
             setList(result)
             setPage(target)
             if (
@@ -87,9 +131,11 @@ function Center({ scope, unreadCount, methodsUrl }: Props) {
             ) {
                 container.current?.focus()
             }
-        } catch {
-            if (controller.signal.aborted || !isOpen.current || pending.reload)
-                return
+        } catch (error) {
+            if (controller.signal.aborted) return
+            if (denied(error)) setCount(0)
+            else if (background) return
+            if (!isOpen.current || pending.reload) return
             setFailed(true)
             setList(undefined)
         } finally {
@@ -100,8 +146,16 @@ function Center({ scope, unreadCount, methodsUrl }: Props) {
                     pending.reload &&
                     isOpen.current &&
                     !controller.signal.aborted
-                )
+                ) {
                     void load()
+                } else if (pending.refresh && !controller.signal.aborted) {
+                    void load(
+                        isOpen.current ? 'getNotifications' : 'getUnreadCount',
+                        target,
+                        undefined,
+                        true,
+                    )
+                }
             }
         }
     }
@@ -141,12 +195,18 @@ function Center({ scope, unreadCount, methodsUrl }: Props) {
             onOpenChange={(open) => {
                 isOpen.current = open
                 if (open) {
+                    if (request.current?.reading) {
+                        request.current.controller.abort()
+                        request.current = null
+                    }
                     if (request.current) request.current.reload = true
                     else void load()
                 } else {
                     if (request.current?.reading) {
                         request.current.controller.abort()
                         request.current = null
+                        if (listeners)
+                            void load('getUnreadCount', 1, undefined, true)
                     }
                     setList(undefined)
                     setFailed(false)

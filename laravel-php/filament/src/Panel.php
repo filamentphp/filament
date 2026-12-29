@@ -608,6 +608,10 @@ class Panel
             $panel['databaseNotifications'] = ['scope' => $database->token(), 'unreadCount' => $database->unreadCount()];
         }
 
+        if (! $page->isSimple() && ($subscription = $this->getBroadcastNotifications($context))) {
+            $panel['broadcastNotifications'] = $subscription;
+        }
+
         if ($conversations = $this->getAgentConversations($context, $page)) {
             $panel['agent'] = $conversations->props();
         }

@@ -68,6 +68,26 @@ function notifyImporter(User $user): void
 }
 ```
 
+## Receiving database notifications
+
+After [setting up WebSockets](broadcast-notifications#setting-up-websockets-in-a-panel), pass `isEventDispatched: true` to refresh the recipient's unread count and open list when the notification is stored. Chain `broadcast()` to show a pop-up too:
+
+```php
+use App\Models\User;
+use Filament\Notifications\Notification;
+
+function assignProject(User $user): void
+{
+    Notification::make()
+        ->title('Project assigned')
+        ->info()
+        ->sendToDatabase($user, isEventDispatched: true)
+        ->broadcast($user);
+}
+```
+
+By default, `sendToDatabase()` stores the notification without signaling open pages. The list and unread count refresh on reconnect, so recipients can still read notifications they missed while offline or with the page closed.
+
 ## Sending notifications from a background job
 
 Outside a panel request, pass the panel ID and, for a tenant panel, the tenant model. Use `send()` with a recipient to show a pop-up on their next full visit to a regular page in that panel and tenant, or chain both methods to keep a copy:

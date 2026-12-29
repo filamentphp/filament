@@ -1,4 +1,7 @@
-//! Popup and database notifications.
+//! Popup, broadcast and database notifications.
+
+pub(crate) mod broadcast;
+mod destination;
 
 use laravel::http::Request;
 use serde::{Serialize, Serializer};
@@ -7,8 +10,8 @@ use serde_json::Value;
 use crate::props::Prop;
 use crate::{Alignment, Color, HtmlString, VerticalAlignment};
 
-#[cfg(feature = "database")]
-pub use crate::database_notifications::{Destination, Recipients};
+pub use destination::{Destination, Recipients};
+pub(crate) use destination::{Recipient, identify, token};
 
 const MAILBOX: &str = "filament.notifications";
 

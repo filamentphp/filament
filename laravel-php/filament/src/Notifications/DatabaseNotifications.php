@@ -8,9 +8,11 @@ use Filament\Schemas\ComponentOrigin;
 use Filament\Schemas\Components\Component;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Contracts\Auth\Authenticatable;
+use Illuminate\Database\ClassMorphViolationException;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
+use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Notifications\DatabaseNotification as StoredNotification;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
@@ -45,7 +47,17 @@ class DatabaseNotifications
             throw new LogicException('A notification recipient needs an authentication identifier.');
         }
 
-        return json_encode([Auth::getDefaultDriver(), $user->getMorphClass(), (string) $id], JSON_THROW_ON_ERROR);
+        return json_encode([Auth::getDefaultDriver(), self::modelType($user), (string) $id], JSON_THROW_ON_ERROR);
+    }
+
+    private static function modelType(Model $model): string | int
+    {
+        try {
+            return $model->getMorphClass();
+        } catch (ClassMorphViolationException) {
+            // Keep custom stored aliases, but don't require a morph map for pop-ups.
+            return Relation::getMorphAlias($model::class);
+        }
     }
 
     public static function scope(?string $panel, ?Model $tenant): string
@@ -69,7 +81,7 @@ class DatabaseNotifications
             throw new LogicException('The notification tenant must match the panel.');
         }
 
-        return hash('sha256', json_encode([Auth::getDefaultDriver(), $panel, $tenant?->getMorphClass(), $tenant?->getKey()], JSON_THROW_ON_ERROR));
+        return hash('sha256', json_encode([Auth::getDefaultDriver(), $panel, $tenant ? self::modelType($tenant) : null, $tenant?->getKey()], JSON_THROW_ON_ERROR));
     }
 
     public static function referenceComponentKey(Context $context): ?string
@@ -100,13 +112,20 @@ class DatabaseNotifications
     private function query(): Builder
     {
         // The native relation constrains both the recipient's morph type and key.
-        return $this->user->morphMany(StoredNotification::class, 'notifiable')->getQuery()
-            ->where('data->scope', $this->scope);
+        $query = $this->user->morphMany(StoredNotification::class, 'notifiable')->getQuery();
+        $query->useWritePdo();
+
+        return $query->where('data->scope', $this->scope);
     }
 
     public function token(): string
     {
-        return hash_hmac('sha256', $this->scope . $this->recipient, Crypt::getKey());
+        return self::tokenFor($this->scope, $this->user);
+    }
+
+    public static function tokenFor(string $scope, Model & Authenticatable $user): string
+    {
+        return hash_hmac('sha256', $scope . self::identity($user), Crypt::getKey());
     }
 
     /** @return list<array<string, mixed>> */
@@ -217,6 +236,11 @@ class DatabaseNotifications
     public function handle(string $method, array $arguments): array
     {
         abort_unless(is_string($arguments['scope'] ?? null) && hash_equals($this->token(), $arguments['scope']), 404);
+
+        if ($method === 'getUnreadCount') {
+            return ['unreadCount' => $this->unreadCount()];
+        }
+
         $page = $arguments['page'] ?? 1;
 
         if (! is_int($page) || $page < 1 || $page > 1000000) {

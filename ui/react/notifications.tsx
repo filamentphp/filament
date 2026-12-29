@@ -11,8 +11,13 @@ import type { ColorMap } from '../core/colors'
 import type {
     NotificationContentProps,
     NotificationSettings,
+    RealtimeSubscription,
 } from '../core/contract'
 import { badgeColors } from './badge'
+import {
+    DatabaseRefreshContext,
+    useBroadcastNotifications,
+} from './broadcast-notifications'
 import { useColor } from './colors'
 import { Icon } from './icon'
 import {
@@ -75,15 +80,28 @@ const Hosted = createContext(false)
 // Sibling embedded schemas share one region, even across React roots.
 const hosts = new Set<() => void>()
 
+interface Props extends NotificationSettings {
+    children?: ReactNode
+    scope?: string
+    methodsUrl?: string
+    broadcastNotifications?: RealtimeSubscription
+}
+
 export function Notifications({
     children,
-    scope,
+    methodsUrl,
+    broadcastNotifications,
+    scope = broadcastNotifications?.scope,
     duration,
     alignment = 'end',
     verticalAlignment = 'start',
-}: NotificationSettings & { children?: ReactNode; scope?: string }) {
+}: Props) {
     const { t, lang, dir } = useLocalization()
     const hosted = useContext(Hosted)
+    const listeners = useBroadcastNotifications(
+        methodsUrl,
+        hosted ? undefined : broadcastNotifications,
+    )
     const [active, setActive] = useState(false)
     useLayoutEffect(() => {
         if (hosted) return
@@ -115,7 +133,9 @@ export function Notifications({
     if (hosted) return children
     return (
         <Hosted.Provider value={true}>
-            {children}
+            <DatabaseRefreshContext.Provider value={listeners}>
+                {children}
+            </DatabaseRefreshContext.Provider>
             {active && (
                 <ToastRegion
                     lang={lang}

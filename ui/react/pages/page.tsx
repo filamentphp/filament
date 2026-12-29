@@ -52,7 +52,9 @@ export default function Page({ panel, page, localization }: PageProps) {
 
     usePageNavigation(page)
 
-    const scope = panel.databaseNotifications?.scope
+    const scope =
+        panel.databaseNotifications?.scope ??
+        panel.broadcastNotifications?.scope
     // Inertia skips the flash event when restoring a page from history.
     useLayoutEffect(
         () =>
@@ -93,7 +95,12 @@ export default function Page({ panel, page, localization }: PageProps) {
 
     const layout = (
         <TranslationProvider {...localization}>
-            <Notifications {...panel.notifications} scope={scope}>
+            <Notifications
+                {...panel.notifications}
+                scope={scope}
+                methodsUrl={page.methodsUrl}
+                broadcastNotifications={panel.broadcastNotifications}
+            >
                 <ErrorNotificationsContext.Provider value={errorNotifications}>
                     <Layout panel={panel} page={page}>
                         <MethodsUrlContext.Provider

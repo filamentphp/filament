@@ -7,6 +7,7 @@ use Filament\Auth\Pages\AuthPage;
 use Filament\Context;
 use Filament\Forms\Components\Form;
 use Filament\Localization;
+use Filament\Notifications\FilamentBroadcastChannel;
 use Filament\Notifications\Notification;
 use Filament\Page;
 use Filament\Panel;
@@ -169,6 +170,13 @@ class MethodController
             $conversations = Panel::fromRequest($request)->getAgentConversations($context, $page) ?? abort(404);
 
             return response()->json(['result' => $conversations->handle($decoded['method'], $decoded['arguments'])]);
+        }
+
+        if ($decoded['component'] === 'filament:broadcastNotifications') {
+            abort_if($page->isSimple(), 404);
+            $subscription = Panel::fromRequest($request)->getBroadcastNotifications($context) ?? abort(404);
+
+            return response()->json(['result' => FilamentBroadcastChannel::handle($subscription, $decoded['method'], $decoded['arguments'])]);
         }
 
         if ($decoded['component'] === 'filament:databaseNotifications') {

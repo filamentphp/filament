@@ -1,6 +1,8 @@
+import { createPageResolver } from '@filament-hq/ui/pages'
 import {
     DatabaseNotifications,
     type DatabaseNotificationList,
+    Notifications,
 } from '@filament-hq/ui/react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 
@@ -16,7 +18,7 @@ export default meta
 
 let items: DatabaseNotificationList['items']
 
-export const Inbox: StoryObj<typeof meta> = {
+export const Inbox = {
     beforeEach() {
         items = [
             {
@@ -64,5 +66,45 @@ export const Inbox: StoryObj<typeof meta> = {
         await userEvent.click(
             canvas.getByRole('button', { name: /Notifications/ }),
         )
+    },
+} satisfies StoryObj<typeof meta>
+
+export const CatchingUpAfterReconnect: StoryObj<typeof meta> = {
+    ...Inbox,
+    args: { unreadCount: 0 },
+    render: (args) => (
+        <Notifications
+            methodsUrl={methodsUrl}
+            broadcastNotifications={{
+                channel: 'private-notifications',
+                scope: args.scope,
+            }}
+        >
+            <DatabaseNotifications {...args} />
+        </Notifications>
+    ),
+    async beforeEach() {
+        Inbox.beforeEach()
+        const resolveAppPage = async () => DatabaseNotifications
+        await createPageResolver(resolveAppPage, {
+            realtime: () => ({
+                connection: { socket_id: '1.2', state: 'connected' },
+                connect() {},
+                disconnect() {},
+                subscribe: () => ({
+                    subscribed: true,
+                    subscriptionPending: false,
+                    bind() {},
+                    unbind() {},
+                }),
+                unsubscribe() {},
+            }),
+        })('filament/Page')
+        return async () => {
+            await createPageResolver(resolveAppPage)('filament/Page')
+        }
+    },
+    play: async ({ canvas }) => {
+        await canvas.findByRole('button', { name: 'Notifications, 1 unread' })
     },
 }

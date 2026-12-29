@@ -91,19 +91,28 @@ registerTenantMenu('admin', WorkspaceMenu)
 
 ### Placing the database notifications trigger
 
-The panel layout shows the notification bell in the topbar. In a custom layout, render `DatabaseNotifications` where you want the trigger, using the current panel and page:
+The panel layout shows the notification bell in the topbar. In a custom layout, wrap the page in `Notifications` to receive [live pop-ups](12-notifications.md#receiving-broadcast-notifications), and place `DatabaseNotifications` where you want the bell:
 
 ```tsx
-import { DatabaseNotifications, type Panel, type Page } from '@filament-hq/ui/react'
+import { DatabaseNotifications, Notifications, type Panel, type Page } from '@filament-hq/ui/react'
+import type { ReactNode } from 'react'
 
-export function NotificationBell({ panel, page }: { panel: Panel; page: Page }) {
-    if (!panel.databaseNotifications) return null
-
+export function Workspace({ panel, page, children }: { panel: Panel; page: Page; children: ReactNode }) {
     return (
-        <DatabaseNotifications
-            {...panel.databaseNotifications}
+        <Notifications
+            {...panel.notifications}
+            scope={panel.databaseNotifications?.scope}
+            broadcastNotifications={panel.broadcastNotifications}
             methodsUrl={page.methodsUrl}
-        />
+        >
+            {panel.databaseNotifications && (
+                <DatabaseNotifications
+                    {...panel.databaseNotifications}
+                    methodsUrl={page.methodsUrl}
+                />
+            )}
+            {children}
+        </Notifications>
     )
 }
 ```

@@ -8,6 +8,7 @@ use Filament\Html;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
+use Illuminate\Notifications\Messages\BroadcastMessage;
 use Illuminate\Support\Facades\Notification as LaravelNotification;
 use Illuminate\Support\Str;
 use LogicException;
@@ -144,10 +145,40 @@ class Notification
     }
 
     /** @param Model | iterable<Model> $users */
-    public function sendToDatabase(Model | iterable $users, ?string $panel = null, ?Model $tenant = null): static
+    public function broadcast(Model | iterable $users, ?string $panel = null, ?Model $tenant = null): static
     {
         foreach (is_iterable($users) ? $users : [$users] as $user) {
-            LaravelNotification::send($user, $this->toDatabase($panel, $tenant));
+            LaravelNotification::send($user, $this->toBroadcast($panel, $tenant));
+        }
+
+        return $this;
+    }
+
+    public function toBroadcast(?string $panel = null, ?Model $tenant = null): BroadcastNotification
+    {
+        return app(BroadcastNotification::class, ['data' => $this->getBroadcastMessage($panel, $tenant)->data]);
+    }
+
+    public function getBroadcastMessage(?string $panel = null, ?Model $tenant = null): BroadcastMessage
+    {
+        return new BroadcastMessage([
+            'format' => 'filament',
+            'scope' => DatabaseNotifications::scope($panel, $tenant),
+            'content' => $this->popup(),
+        ]);
+    }
+
+    /** @param Model | iterable<Model> $users */
+    public function sendToDatabase(Model | iterable $users, bool $isEventDispatched = false, ?string $panel = null, ?Model $tenant = null): static
+    {
+        foreach (is_iterable($users) ? $users : [$users] as $user) {
+            $notification = $this->toDatabase($panel, $tenant);
+
+            if ($isEventDispatched) {
+                $notification->dispatchEvent();
+            }
+
+            LaravelNotification::send($user, $notification);
         }
 
         return $this;
@@ -158,7 +189,7 @@ class Notification
         return new DatabaseNotification($this->getDatabaseMessage($panel, $tenant));
     }
 
-    /** @return array<string, mixed> */
+    /** @return array{format: string, scope: string, content: array<string, mixed>} */
     public function getDatabaseMessage(?string $panel = null, ?Model $tenant = null): array
     {
         return [

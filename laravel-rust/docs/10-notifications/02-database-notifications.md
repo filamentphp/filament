@@ -87,6 +87,29 @@ async fn export_ready(context: &Context) -> laravel::Result<()> {
 }
 ```
 
+## Receiving database notifications
+
+After [setting up WebSockets](broadcast-notifications#setting-up-websockets-in-a-panel), use `send_to_database_and_dispatch()` to refresh each recipient's unread count and open list when the notification is stored. Call `broadcast()` to show a pop-up too:
+
+```rust
+use filament::Context;
+use filament::notifications::Notification;
+use crate::models::User;
+
+async fn assign_project(context: &Context, user: &User) -> laravel::Result<()> {
+    let notification = Notification::new()
+        .title("Project assigned")
+        .info();
+
+    notification.send_to_database_and_dispatch(user, context).await?;
+    notification.broadcast(user, context).await
+}
+```
+
+`send_to_database()` stores the notification without signaling open pages. The list and unread count refresh on reconnect, so recipients can still read notifications they missed while offline or with the page closed.
+
+Inside a transaction, `send_to_database_and_dispatch()` uses a savepoint on the default connection to signal after the write commits. If your transaction guard disallows savepoints, call it after commit.
+
 ## Sending notifications from a background job
 
 Outside a panel request, pass the panel ID instead of the context, as in `notification.send_to_database(user, "admin").await?`. For a [tenant panel](../02-panels/tenancy), pass the panel ID and tenant model together.

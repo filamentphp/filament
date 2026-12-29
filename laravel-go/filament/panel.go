@@ -45,6 +45,7 @@ type Panel struct {
 	notifications            notificationSettings
 	errorNotifications       errorNotifications
 	databaseNotifications    Prop[bool]
+	broadcasting             Prop[bool]
 	agent                    *Agent
 	participantChecks        map[participantAudience]*participantAuthorization
 	viteTheme                string
@@ -104,6 +105,7 @@ func NewPanel(id string) *Panel {
 		id:                          id,
 		path:                        normalizePath(id),
 		panelPages:                  []*Page{NewPage("dashboard")},
+		broadcasting:                fixed(true),
 		simpleProfilePage:           true,
 		emailChangeVerification:     new(fixed(false)),
 		emailChangePrefix:           "email-change-verification",
@@ -630,14 +632,15 @@ func methodsSignature(r *web.Request) (string, bool) {
 }
 
 type panelProps struct {
-	TenantMenu            *tenantMenuProps           `json:"tenantMenu,omitempty"`
-	ID                    string                     `json:"id"`
-	Path                  string                     `json:"path"`
-	BrandName             string                     `json:"brandName"`
-	Notifications         notificationSettings       `json:"notifications,omitzero"`
-	DatabaseNotifications *databaseNotificationProps `json:"databaseNotifications,omitempty"`
-	Agent                 *agentProps                `json:"agent,omitempty"`
-	Actions               []wireNode                 `json:"actions,omitempty"`
+	TenantMenu             *tenantMenuProps           `json:"tenantMenu,omitempty"`
+	ID                     string                     `json:"id"`
+	Path                   string                     `json:"path"`
+	BrandName              string                     `json:"brandName"`
+	Notifications          notificationSettings       `json:"notifications,omitzero"`
+	DatabaseNotifications  *databaseNotificationProps `json:"databaseNotifications,omitempty"`
+	BroadcastNotifications *realtimeSubscription      `json:"broadcastNotifications,omitempty"`
+	Agent                  *agentProps                `json:"agent,omitempty"`
+	Actions                []wireNode                 `json:"actions,omitempty"`
 
 	TopNavigation                    bool              `json:"topNavigation,omitzero"`
 	SidebarCollapsibleOnDesktop      bool              `json:"sidebarCollapsibleOnDesktop,omitzero"`
@@ -718,6 +721,10 @@ func (p *Panel) renderPage(r *web.Request, page *Page, view pageView) *web.Respo
 
 	var pending []popup
 	if view.current != nil {
+		panel.BroadcastNotifications, err = p.broadcastSubscription(ctx)
+		if err != nil {
+			return web.Fail(err)
+		}
 		panel.DatabaseNotifications, pending, err = p.notificationProps(ctx, r)
 		if err != nil {
 			return web.Fail(err)
@@ -1054,6 +1061,10 @@ func (p *Panel) callMethod(page *Page, afterSubmit web.Handler) web.Handler {
 			}
 
 			return p.callAgent(p.withMemo(r, page), &body)
+		}
+
+		if body.Component == "filament:broadcastNotifications" {
+			return p.callBroadcastNotifications(p.withMemo(r, page), &body)
 		}
 
 		if body.Component == "filament:databaseNotifications" {
