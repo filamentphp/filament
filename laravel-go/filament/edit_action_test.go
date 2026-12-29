@@ -37,6 +37,48 @@ func saveEditAction(key, baseline string, state map[string]any) map[string]any {
 	return call(key, "applySurface", map[string]any{"surface": "modal", "key": "modal", "request": request}, nil)
 }
 
+func TestSavingAFormComponentRetriesConflictsThroughTheEditActionWithOnlySelectedData(t *testing.T) {
+	var received []map[string]any
+	edit := actions.NewEditAction().Schema(filament.NewSchema(
+		schemas.NewSection("Details").Key("details").Schema(filament.NewSchema(forms.NewTextInput("name").Required(true))).
+			Footer([]filament.Component{actions.NewAction("save").SaveFormComponentOnly("details").SuccessNotificationTitle("Saved details")}),
+		forms.NewTextInput("status").Required(true),
+	)).SuccessRedirectURL("/all-saved").MutateDataUsing(func(_ *filament.Context, data map[string]any) (map[string]any, error) {
+		received = append(received, data)
+
+		return map[string]any{"name": strings.ToUpper(data["name"].(string))}, nil
+	})
+	projects := filament.NewResource[project]().Actions(edit)
+	button, err := actions.Lookup(projects, "edit")
+	if err != nil {
+		t.Fatal(err)
+	}
+	projects.Pages(map[string]*filament.Page{"view": filament.NewResourcePage("/{record}").HeaderActions(button)})
+	client := newClient(t, filament.NewPanel("admin").Resources(projects)).ActingAs(&projectUser{ID: 7})
+	record := project{ID: 1, Name: "Atlas", Status: "Private"}
+	if err := model.Create(client.Context(), &record); err != nil {
+		t.Fatal(err)
+	}
+	const path = "/admin/projects/1"
+	open := call("headerActions.edit", "prepareSurface", map[string]any{"surface": "modal"}, nil)
+	nested := call("form.details.footer.save", "action", map[string]any{}, map[string]any{"name": "Meridian", "status": ""})
+	nested["editBaseline"] = editActionBaseline(t, client.PostJSON(path, open))
+	if err := model.Update(client.Context(), &record, db.Values{"name": "Other"}); err != nil {
+		t.Fatal(err)
+	}
+	request := call("headerActions.edit", "surface", map[string]any{"surface": "modal", "key": "modal", "request": nested}, nil)
+	conflict := client.PostJSON(path, request).AssertOK().AssertJSONPath("result.conflict.fields.0.saved", "Other").AssertJSONMissingPath("result.savedPaths")
+	fields := conflict.JSON[struct {
+		Result methodConflict `json:"result"`
+	}]().Result.Conflict.Fields
+	nested["resolutions"] = map[string]any{"name": map[string]any{"choice": "draft", "token": fields[0]["token"]}}
+	client.PostJSON(path, request).AssertOK().AssertJSONPath("result.savedPaths", []string{"name"}).
+		AssertJSONPath("result.state.name", "MERIDIAN").AssertJSONMissingPath("result.submitted").AssertJSONMissingPath("result.completion").
+		AssertJSONMissingPath("result.actionSuccess").AssertJSONMissingPath("notifications")
+	assertJSONEqual(t, received, []map[string]any{{"name": "Meridian"}})
+	client.AssertDatabaseHas("projects", db.Values{"name": "MERIDIAN", "status": "Private"})
+}
+
 func TestEditActionRejectsApprovalAtRegistration(t *testing.T) {
 	edit := actions.NewEditAction().RequiresApproval(actions.NewApproval())
 	defer func() {

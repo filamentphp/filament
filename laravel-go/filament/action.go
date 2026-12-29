@@ -96,6 +96,7 @@ type actionComponent interface {
 	authorizer() func(*Context) error
 	validatesParent() bool
 	formToRefresh() any
+	formComponentToSave() string
 	requiresEnabledOwner() bool
 	configuredSurfaces() (surfaceSet, error)
 }
@@ -441,6 +442,25 @@ func (a *ActionBase[Self]) SubmitForm(form string) Self {
 	return a.self
 }
 
+// SaveFormComponentOnly validates and saves the field or layout with this
+// key relative to the enclosing form. Target an entire repeater, not an item.
+func (a *ActionBase[Self]) SaveFormComponentOnly(key string) Self {
+	if strings.TrimSpace(key) == "" {
+		panic("filament: a form component key is required")
+	}
+
+	method := NewWriteMethod(func(ctx *Context, _ struct{}) (any, error) {
+		if ctx.saveFormComponent == nil {
+			return nil, errors.New("filament: saving a form component requires an action inside a form")
+		}
+
+		return nil, ctx.saveFormComponent(ctx, key)
+	}).SettleUpdates(true)
+	method.formComponentToSave = key
+
+	return a.Action(method)
+}
+
 // Refresh refreshes the enclosing form or the modal's primary form, on its own
 // or after a successful action. Pass state paths to limit the refresh.
 func (a *ActionBase[Self]) Refresh(only ...string) Self {
@@ -610,6 +630,9 @@ func (a *ActionBase[Self]) Render(ctx *Context) (Node, error) {
 	}
 	if a.actionSchema == nil && a.handler.call != nil {
 		operation := map[string]any{"method": "action", "writing": a.handler.writes}
+		if a.handler.formComponentToSave != "" {
+			operation["savesFormComponent"] = true
+		}
 		if a.handler.repeaterOperation != "" {
 			operation["repeaterOperation"] = a.handler.repeaterOperation
 		}
@@ -714,6 +737,8 @@ func (a *ActionBase[Self]) hasOperation() bool {
 }
 
 func (a *ActionBase[Self]) formToRefresh() any { return a.refreshForm }
+
+func (a *ActionBase[Self]) formComponentToSave() string { return a.handler.formComponentToSave }
 
 func (a *ActionBase[Self]) opensModal() bool {
 	if a.create != nil && (a.url.dynamic() || a.url.value != "") {

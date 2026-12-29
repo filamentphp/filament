@@ -330,7 +330,13 @@ func (a *ActionBase[Self]) executePrepared(ctx *Context, arguments map[string]an
 	}
 	if a.transaction || check || a.requiresRecordLock || approved != nil {
 		result, err = runActionTransaction(ctx, run)
-		if _, committed := errors.AsType[*db.AfterCommitError](err); (err == nil || committed) && attempt != nil && a.create != nil {
+		_, committed := errors.AsType[*db.AfterCommitError](err)
+		if err != nil && !committed && ctx.saveFormComponent != nil {
+			// An After hook can roll back a component save and its upload moves.
+			request, _ := memoOf(ctx).method.innermost()
+			request.saved = false
+		}
+		if (err == nil || committed) && attempt != nil && a.create != nil {
 			// A failed commit callback or receipt settlement cannot undo the insert or its moved uploads.
 			request, _ := memoOf(ctx).method.innermost()
 			request.saved = true

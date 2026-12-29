@@ -478,7 +478,7 @@ impl Context {
         Ok(())
     }
 
-    pub(crate) fn publish_subject(&self) -> Option<impl FnOnce()> {
+    pub(crate) fn publish_subject(&self) -> Option<impl FnOnce() + use<>> {
         if let Some(scope) = &self.subject
             && let Some(replacement) = &self.replacement
             && let Some(instance) = lock(&replacement.0).take()

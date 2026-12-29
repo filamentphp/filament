@@ -194,7 +194,7 @@ func resolveTableActions(ctx *Context, root string, recordActions bool, actions 
 		return nil, fmt.Errorf("filament: more than one component has the key %q", repeated[0])
 	}
 	if targets := memoOf(ctx).formTargets; targets != nil {
-		if err := resolved.checkRefreshTargets(targets, mode); err != nil {
+		if err := resolved.checkFormTargets(targets, mode); err != nil {
 			return nil, err
 		}
 	}

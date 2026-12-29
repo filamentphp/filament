@@ -349,7 +349,7 @@ func resolveTree(schema *Schema, keys []string, mode resolveMode) (*tree, error)
 		}
 	}
 	if len(keys) == 0 || mode.live && targets != nil {
-		if err := resolved.checkRefreshTargets(targets, mode); err != nil {
+		if err := resolved.checkFormTargets(targets, mode); err != nil {
 			return nil, err
 		}
 	}
@@ -376,22 +376,30 @@ func resolveTree(schema *Schema, keys []string, mode resolveMode) (*tree, error)
 
 // Startup enters forms in place. Live form trees resolve separately but
 // their actions still address only forms on the same page or surface.
-func (t *tree) checkRefreshTargets(targets *tree, mode resolveMode) error {
+func (t *tree) checkFormTargets(targets *tree, mode resolveMode) error {
+	dynamicModal := mode.modal != nil && mode.modal.schema.dynamic()
 	for index := range t.entries {
 		entry := &t.entries[index]
 		action, ok := entry.component.(actionComponent)
-		if !ok || action.formToRefresh() == nil {
+		if !ok {
+			continue
+		}
+		if component := action.formComponentToSave(); !mode.live && component != "" {
+			form := t.enclosingForm(entry.parent)
+			if form == "" {
+				return errors.New("filament: SaveFormComponentOnly requires an enclosing form")
+			}
+			target := join(form, component)
+			if t.indexOf(target) < 0 && !dynamicModal && !t.mayBeDynamic(target) {
+				return fmt.Errorf("filament: SaveFormComponentOnly must target a component in the form: %q", target)
+			}
+		}
+		if action.formToRefresh() == nil {
 			continue
 		}
 		key, explicit := action.formToRefresh().(string)
 		if !explicit {
-			key = strings.Join(t.rootKeys, ".")
-			for parent := entry.parent; parent >= 0; parent = t.entries[parent].parent {
-				if t.entries[parent].form() != nil {
-					key = t.entries[parent].key
-					break
-				}
-			}
+			key = t.enclosingForm(entry.parent)
 			if key == "" && mode.modal != nil {
 				key = mode.modal.applyForm
 			}
@@ -400,7 +408,7 @@ func (t *tree) checkRefreshTargets(targets *tree, mode resolveMode) error {
 			return errors.New("filament: RefreshForm requires a local form key, an enclosing form or a primary modal form")
 		}
 		target := targets.indexOf(key)
-		if !mode.live && target < 0 && (mode.modal != nil && mode.modal.schema.dynamic() || targets.mayBeDynamic(key)) {
+		if !mode.live && target < 0 && (dynamicModal || targets.mayBeDynamic(key)) {
 			continue
 		}
 		if target < 0 || targets.entries[target].form() == nil {
@@ -582,17 +590,14 @@ func (t *tree) push(entry entry) int {
 }
 
 // Startup walks into forms; live form trees already have root keys.
-func (t *tree) inForm(parent int) bool {
-	if len(t.rootKeys) > 0 {
-		return true
-	}
+func (t *tree) enclosingForm(parent int) string {
 	for ancestor := parent; ancestor >= 0; ancestor = t.entries[ancestor].parent {
 		if t.entries[ancestor].form() != nil {
-			return true
+			return t.entries[ancestor].key
 		}
 	}
 
-	return false
+	return strings.Join(t.rootKeys, ".")
 }
 
 func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inherited resolveMode, slots ...*slot) error {
@@ -673,7 +678,7 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 				return fmt.Errorf("filament: a %q component: %s", here.kind(), problems[0])
 			}
 		}
-		if action, ok := component.(actionComponent); ok && action.validatesParent() && !t.inForm(parent) {
+		if action, ok := component.(actionComponent); ok && action.validatesParent() && t.enclosingForm(parent) == "" {
 			return errors.New("filament: ValidateParentForm requires a surrounding form")
 		}
 		surfaces, err := surfacesOf(component)
@@ -799,7 +804,7 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 
 		switch component := component.(type) {
 		case formComponent:
-			if mode.fieldRestriction != nil && t.inForm(parent) {
+			if mode.fieldRestriction != nil && t.enclosingForm(parent) != "" {
 				return errors.New("filament: a form cannot be nested inside another form")
 			}
 			form := component.formBase()
@@ -1164,6 +1169,26 @@ func (t *tree) stateParent(index int) int {
 	}
 
 	return parent
+}
+
+func (t *tree) inItem(index int) bool {
+	for parent := t.stateParent(index); parent >= 0; parent = t.stateParent(parent) {
+		if t.entries[parent].itemSchema() != nil {
+			return true
+		}
+	}
+
+	return false
+}
+
+func (t *tree) inComponent(index, owner int) bool {
+	for current := index; current >= 0; current = t.entries[current].parent {
+		if current == owner {
+			return true
+		}
+	}
+
+	return false
 }
 
 // ancestors returns the components around the entry index, innermost first.

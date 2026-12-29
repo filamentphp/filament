@@ -13,6 +13,197 @@ import {
     surfaceField,
 } from './fixtures/repeater.mjs'
 
+function deliverySection() {
+    const save = {
+        type: 'button',
+        key: 'settings.delivery.footer.save',
+        props: {
+            label: 'Save delivery',
+            action: {
+                method: 'action',
+                writing: true,
+                savesFormComponent: true,
+            },
+        },
+    }
+    return {
+        type: 'section',
+        key: 'settings.delivery',
+        props: { heading: 'Delivery' },
+        schema: [
+            {
+                type: 'text-input',
+                key: 'settings.delivery.city',
+                props: { name: 'city', label: 'City', type: 'text' },
+            },
+            {
+                type: 'slot',
+                key: 'settings.delivery.footer',
+                props: { slot: 'footer' },
+                schema: [save],
+            },
+        ],
+    }
+}
+
+test('saving a section keeps unrelated errors and edits made during the request', async (context) => {
+    const finish = Promise.withResolvers()
+    let rejected = false
+    const page = await renderRepeater(
+        context,
+        async (route) => {
+            const request = route.request().postDataJSON()
+            if (request.method === 'submit')
+                return route.fulfill({
+                    json: {
+                        result: null,
+                        errors: { city: 'Unknown city.', note: 'Check note.' },
+                        formErrors: ['Review the order.'],
+                    },
+                })
+            if (!rejected) {
+                rejected = true
+                return route.fulfill({
+                    json: {
+                        result: null,
+                        errors: { city: 'Delivery paused.' },
+                        formErrors: ['Try delivery again.'],
+                    },
+                })
+            }
+            await finish.promise
+            return route.fulfill({
+                json: {
+                    result: null,
+                    validatedPaths: ['city'],
+                    savedPaths: ['city'],
+                    state: { city: 'PARIS' },
+                },
+            })
+        },
+        {
+            state: { city: 'Paris', note: 'Draft', reference: '' },
+            component: [
+                deliverySection(),
+                {
+                    type: 'text-input',
+                    key: 'settings.note',
+                    props: { name: 'note', label: 'Note', type: 'text' },
+                },
+                {
+                    type: 'text-input',
+                    key: 'settings.reference',
+                    props: {
+                        name: 'reference',
+                        label: 'Reference',
+                        type: 'text',
+                    },
+                },
+            ],
+        },
+    )
+    const city = page.getByRole('textbox', { name: 'City' })
+    const note = page.getByRole('textbox', { name: 'Note' })
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(city).toHaveAttribute('aria-invalid', 'true')
+    const save = page.getByRole('button', { name: 'Save delivery' })
+    await save.click()
+    await expect(city).toHaveAccessibleDescription('Delivery paused.')
+    await expect(note).toHaveAccessibleDescription('Check note.')
+    await expect(page.getByText('Try delivery again.')).toBeVisible()
+    await expect(page.getByText('Review the order.')).toBeVisible()
+    const started = page.waitForRequest(
+        (request) => request.method() === 'POST',
+    )
+    await save.click()
+    assert.equal(
+        (await started).postDataJSON().component,
+        'settings.delivery.footer.save',
+    )
+    const reference = page.getByLabel('Reference')
+    await reference.fill('New reference')
+    finish.resolve()
+    await expect(city).toHaveValue('PARIS')
+    await expect(city).not.toHaveAttribute('aria-invalid', 'true')
+    await expect(page.getByText('Try delivery again.')).toHaveCount(0)
+    await expect(page.getByText('Review the order.')).toBeVisible()
+    await expect(note).toHaveAttribute('aria-invalid', 'true')
+    await expect(note).toHaveValue('Draft')
+    await expect(reference).toHaveValue('New reference')
+})
+
+test('a section saved without a reload warns before another save', async (context) => {
+    const page = await renderRepeater(
+        context,
+        (route) =>
+            route.fulfill({ json: { result: null, savedWithoutReload: true } }),
+        { state: { city: 'Paris' }, component: deliverySection() },
+    )
+    await page.getByRole('button', { name: 'Save delivery' }).click()
+    await expect(page.getByRole('alert')).toContainText(/saved.*reload/i)
+    await expect(
+        page.getByRole('button', { name: 'Save', exact: true }),
+    ).toBeDisabled()
+})
+
+test('reviewing a section conflict retries that action rather than submitting the form', async (context) => {
+    const requests = []
+    const field = {
+        path: 'city',
+        token: 'comparison',
+        draft: 'Nice',
+        saved: 'Lyon',
+    }
+    const page = await renderRepeater(
+        context,
+        (route) => {
+            requests.push(route.request().postDataJSON())
+            return route.fulfill({
+                json:
+                    requests.length === 1
+                        ? { result: null, conflict: { fields: [field] } }
+                        : {
+                              result: null,
+                              savedPaths: ['city'],
+                              validatedPaths: ['city'],
+                              editBaseline: 'next',
+                              state: { city: 'Lyon' },
+                          },
+            })
+        },
+        {
+            inForm: false,
+            direction: 'rtl',
+            component: {
+                type: 'form',
+                key: 'settings',
+                props: {
+                    state: { city: 'Paris' },
+                    submitActionLabel: 'Save all',
+                    editBaseline: 'first',
+                },
+                schema: [deliverySection()],
+            },
+        },
+    )
+    await page.getByRole('textbox').fill('Nice')
+    await page.getByRole('button', { name: 'Save delivery' }).click()
+    const dialog = page.getByRole('dialog')
+    await dialog.getByRole('radio', { name: /Lyon/ }).click()
+    await dialog.getByRole('button', { name: 'Save delivery' }).click()
+    await expect(page.getByRole('textbox')).toHaveValue('Lyon')
+    assert.deepEqual(
+        requests.map(({ component }) => component),
+        ['settings.delivery.footer.save', 'settings.delivery.footer.save'],
+    )
+    assert.deepEqual(requests[1].resolutions, {
+        city: { token: 'comparison', choice: 'saved' },
+    })
+    await expect(
+        page.getByRole('button', { name: 'Review changes' }),
+    ).toHaveCount(0)
+})
+
 test('forms distinguish CSRF token mismatches from permission denials', async (context) => {
     let csrf = true
     const page = await renderRepeater(

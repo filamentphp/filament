@@ -617,6 +617,19 @@ class ConformanceFixture
                         ->emptyState(EmptyState::make('No sales')->footer([Action::make('import')->action(static fn (): string => 'Imported')])),
                 ]),
             ]),
+            Page::make('section-save')->registerNavigation(false)->content([
+                static::recordingForm('order', [
+                    Section::make('Delivery')->key('delivery')->schema([
+                        TextInput::make('city')->required()->same('destination')->submitUsing(static fn (string $state): string => strtoupper($state)),
+                        TextInput::make('check')->required()->submitted(false),
+                        TextInput::make('locked')->disabled(),
+                    ])->footer(Action::make('save')->saveFormComponentOnly('delivery')),
+                    TextInput::make('destination'),
+                    TextInput::make('note')->required(),
+                    Action::make('saveNote')->before(static fn (Context $context) => $context->validateSchema('order.destination'))->saveFormComponentOnly('note'),
+                    Action::make('denied')->saveFormComponentOnly('note')->authorize(false),
+                ]),
+            ]),
             Page::make('wizard')->registerNavigation(false)->content([
                 Form::make('editor')->schema([
                     Wizard::make([

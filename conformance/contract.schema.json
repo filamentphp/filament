@@ -8552,6 +8552,10 @@
                                 "writing": {
                                     "type": "boolean"
                                 },
+                                "savesFormComponent": {
+                                    "type": "boolean",
+                                    "description": "Wait for pending uploads before saving part of the enclosing form."
+                                },
                                 "repeaterOperation": {
                                     "type": "string",
                                     "enum": [
@@ -16405,6 +16409,13 @@
                     },
                     "description": "Replace errors only at these state paths, even when validation succeeded."
                 },
+                "savedPaths": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "description": "Submitted field paths whose values and owned rows are now saved."
+                },
                 "formErrors": {
                     "type": "array",
                     "items": {
@@ -17274,6 +17285,13 @@
                         "type": "string"
                     },
                     "description": "Replace errors only at these state paths, even when validation succeeded."
+                },
+                "savedPaths": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "description": "Submitted field paths whose values and owned rows are now saved."
                 },
                 "formErrors": {
                     "type": "array",

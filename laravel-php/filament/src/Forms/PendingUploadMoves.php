@@ -11,6 +11,10 @@ class PendingUploadMoves
     /** @var list<array{string, string, string, string}> */
     protected array $moves = [];
 
+    public function __construct(
+        public bool $canStore = true,
+    ) {}
+
     public function add(string $sourceDisk, string $source, string $destinationDisk, string $destination): void
     {
         $this->moves[] = [$sourceDisk, $source, $destinationDisk, $destination];

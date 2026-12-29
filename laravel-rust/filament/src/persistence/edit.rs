@@ -268,8 +268,14 @@ impl EditSnapshot {
         }
     }
 
-    pub(crate) fn checked_mapping(&self, tree: &Tree, state: &FormState) -> laravel::Result<bool> {
+    pub(crate) fn checked_mapping(
+        &self,
+        tree: &Tree,
+        state: &FormState,
+        target: Option<&str>,
+    ) -> laravel::Result<bool> {
         let checked = self.checked.get().expect("reconciled edit");
+        let selected = selected_paths(tree, state, target)?;
         #[cfg(feature = "database")]
         if tree.persistent {
             let mut changed = HashSet::new();
@@ -280,15 +286,22 @@ impl EditSnapshot {
                         Some(Inner::Field(field)) => field.base().has_relationship(),
                         _ => false,
                     }
-                    && self.subtree_changed(tree, state, index)?
                 {
-                    changed.insert(path.clone());
+                    if let Some(selected) = &selected
+                        && !selected.contains(&record_path(tree, state, index)?)
+                    {
+                        continue;
+                    }
+                    if self.subtree_changed(tree, state, index)? {
+                        changed.insert(path.clone());
+                    }
                 }
             }
             self.changed.get_or_init(|| changed);
         }
         Ok(entries(tree, state)?.iter().all(|(path, entry)| {
             !entry.persisted
+                || selected.as_ref().is_some_and(|paths| !paths.contains(path))
                 || checked.get(path).is_some_and(|(definition, compared)| {
                     definition == &entry.fingerprint.0 && (*compared || self.adopted(entry.path))
                 })
@@ -558,6 +571,7 @@ impl EditSnapshot {
         state: &FormState,
         tree: &Tree,
         displayed: &Map<String, Value>,
+        previous: Option<(&Self, &[String])>,
     ) -> laravel::Result<String> {
         let scope = scope(context).await?;
         let mut baseline = self.capture(scope, entries(tree, state)?);
@@ -567,6 +581,37 @@ impl EditSnapshot {
                     baseline.manual_lists.insert(path.clone(), list);
                 }
             }
+        }
+        if let Some((previous, paths)) = previous {
+            let mut original = previous
+                .original
+                .as_deref()
+                .expect("protected save")
+                .clone();
+            if original.scope != baseline.scope
+                || original.storage.records[""].identity != baseline.storage.records[""].identity
+            {
+                return Err(laravel::Error::msg(
+                    "the saved form resolved a different subject",
+                ));
+            }
+            let mut roots = HashSet::new();
+            // A saved leaf can create or remove its has-one owner. Keep the owner's
+            // identity in sync without accepting edits to its other fields.
+            #[cfg(feature = "database")]
+            if tree.persistent && !baseline.storage.singular.is_empty() {
+                for (_, (name, binding)) in singulars(tree, state)? {
+                    if original.storage.singular.get(&binding)
+                        != baseline.storage.singular.get(&binding)
+                        && paths.iter().any(|path| in_list(name, path))
+                    {
+                        roots.insert(binding);
+                    }
+                }
+            }
+            roots.extend(paths.iter().cloned());
+            original.replace_subtrees(&roots, baseline);
+            baseline = original;
         }
         crypt::encrypt(baseline)
     }
@@ -794,19 +839,20 @@ impl EditSnapshot {
         current: &Tree,
         draft: &FormState,
         tree: &Tree,
+        target: Option<&str>,
     ) -> laravel::Result<Option<Value>> {
         let Some(original) = &self.original else {
             return Ok(Some(conflict("reload")));
         };
         let current_scope = scope(context).await?;
-        let storage = lock(&self.storage).clone();
+        let mut storage = lock(&self.storage).clone();
         if original.scope != current_scope
             || original.storage.records[""].identity != storage.records[""].identity
         {
             return Ok(Some(conflict("reload")));
         }
         let saved = entries(current, fresh)?;
-        let local = entries(tree, draft)?;
+        let mut local = entries(tree, draft)?;
         for (path, entry) in &local {
             if let Some(rows) = &entry.rows
                 && rows.iter().any(|(id, _)| {
@@ -818,6 +864,15 @@ impl EditSnapshot {
             {
                 return Err(laravel::abort(404).with_header("X-Filament-Edit-Refusal", "operation"));
             }
+        }
+        // Verify every selector, but don't adopt a remote row or reject a changed
+        // owner outside the save. Rules must see the editor's other draft values.
+        if let Some(selected) = selected_paths(tree, draft, target)? {
+            local.retain(|path, _| selected.contains(path));
+            storage
+                .records
+                .retain(|path, _| path.is_empty() || within(path, &selected));
+            storage.singular.retain(|path, _| within(path, &selected));
         }
         let Some(blocked_collections) = original.merge_rows(
             &storage,
@@ -831,8 +886,8 @@ impl EditSnapshot {
         };
         self.blocked_collections.get_or_init(|| blocked_collections);
 
-        // A later field can control whether an earlier one is submitted. Adopt all
-        // remote-only changes before evaluating any of those conditions.
+        // A later field can control whether an earlier one is submitted. Adopt remote-only
+        // changes inside the target before evaluating any of those conditions.
         let mut divergent = Vec::new();
         for (path, entry) in &local {
             let Some(now) = saved.get(path) else {
@@ -1296,6 +1351,7 @@ impl Baseline {
     fn replace_subtrees(&mut self, roots: &HashSet<String>, fresh: Self) {
         let replaced = |path: &str| within(path, roots);
         replace_paths(&mut self.fields, fresh.fields, replaced);
+        replace_paths(&mut self.manual_lists, fresh.manual_lists, replaced);
         replace_paths(&mut self.collections, fresh.collections, replaced);
         replace_paths(
             &mut self.storage.attributes,
@@ -1693,6 +1749,44 @@ fn entries<'a>(tree: &'a Tree, state: &FormState) -> laravel::Result<Entries<'a>
         );
     }
     Ok(entries)
+}
+
+fn selected_paths(
+    tree: &Tree,
+    state: &FormState,
+    target: Option<&str>,
+) -> laravel::Result<Option<HashSet<String>>> {
+    let Some(target) = target else {
+        return Ok(None);
+    };
+    let owner = tree.index_of(target).ok_or_else(|| laravel::abort(404))?;
+    if tree
+        .ancestors(owner)
+        .iter()
+        .any(|&index| tree.entries[index].item.is_some())
+    {
+        return Err(laravel::abort(422));
+    }
+    let mut paths = HashSet::new();
+    for (index, _, path) in tree.fields() {
+        let ancestors = tree.ancestors(index);
+        if index != owner && !ancestors.contains(&owner) {
+            continue;
+        }
+        paths.insert(canonical(tree, state, index, path)?);
+        #[cfg(feature = "database")]
+        for ancestor in ancestors {
+            if let Some(Inner::Node(node)) = tree.entries[ancestor]
+                .component
+                .as_ref()
+                .map(|component| &*component.0)
+                && node.relationship.is_some()
+            {
+                paths.insert(record_path(tree, state, ancestor)?);
+            }
+        }
+    }
+    Ok(Some(paths))
 }
 
 fn record_path(tree: &Tree, state: &FormState, index: usize) -> laravel::Result<String> {

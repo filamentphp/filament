@@ -1031,6 +1031,7 @@ pub(crate) struct ActionNode {
     pub(crate) scoped_subject: Option<Subject>,
     pub(crate) parent_form: Option<ParentForm>,
     pub(crate) refresh_form: Option<RefreshForm>,
+    pub(crate) form_component_to_save: Option<String>,
     /// Whether disabling the owner also blocks reads such as opening the action's form.
     pub(crate) requires_enabled_owner: bool,
     /// For an action group, whether it draws its actions in a dropdown menu, as it does unless

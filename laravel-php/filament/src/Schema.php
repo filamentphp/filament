@@ -384,7 +384,7 @@ class Schema
         $schema = static::from($components);
         $targets ??= new FormTargets(protectsEditorsByDefault: $schema->protectsEditorsByDefault);
         static::validateComponents($schema->getRootComponents(), '', $keys, $targets, allowsUpdates: $isPage);
-        $targets->validate();
+        $targets->validate($keys);
     }
 
     /**
@@ -466,7 +466,7 @@ class Schema
 
             if ($component instanceof Action) {
                 $targets->collect($component, $form);
-            } elseif ($form === null && $component->hasDynamicSchema()) {
+            } elseif ($component->hasDynamicSchema()) {
                 $targets->deferChildren($key);
             }
 

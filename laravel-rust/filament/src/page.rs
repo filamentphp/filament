@@ -657,7 +657,7 @@ impl Page {
 
     pub(crate) async fn tree(&self, context: &Context) -> laravel::Result<Tree> {
         let tree = tree::root(&self.schema, context).await?;
-        tree.validate_refresh_targets(Some(context), None)?;
+        tree.validate_form_targets(Some(context), None)?;
         Ok(tree)
     }
 
@@ -763,7 +763,7 @@ impl Page {
                 ));
             }
         }
-        tree.validate_refresh_targets(None, None)?;
+        tree.validate_form_targets(None, None)?;
         Self::tree_problems(&tree, Some(filesystems)).await
     }
 

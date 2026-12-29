@@ -79,6 +79,7 @@ type (
 type editTransaction struct {
 	afterSave       func(*Context) error
 	original        editProof
+	scope           *submissionScope
 	related         map[relatedKey]any
 	preserved       map[string]bool
 	adopted         map[string]bool
@@ -542,7 +543,7 @@ entries:
 	return snapshot, nil
 }
 
-func (f *formSettings) editBaseline(ctx *Context, key string, state *FormState, resolved *tree, visible map[string]any, original *editProof) (string, *realtimeSubscription, error) {
+func (f *formSettings) editBaseline(ctx *Context, key string, state *FormState, resolved *tree, visible map[string]any, original *editProof, savedPaths []string) (string, *realtimeSubscription, error) {
 	if !f.protectAgainstConflicts || ctx.subjectInstance() == nil {
 		return "", nil, nil
 	}
@@ -550,15 +551,35 @@ func (f *formSettings) editBaseline(ctx *Context, key string, state *FormState, 
 	if err != nil {
 		return "", nil, err
 	}
+	if original != nil && (f.persistence == nil || savedPaths != nil) && snapshot.Identities[""] != original.Identities[""] {
+		return "", nil, errors.New("filament: the reloaded subject does not match the saved subject")
+	}
 	if f.persistence == nil {
-		if original != nil && snapshot.Identities[""] != original.Identities[""] {
-			return "", nil, errors.New("filament: the reloaded subject does not match the saved subject")
-		}
 		for path, index := range snapshot.indexes {
 			if resolved.entries[index].itemSchema() != nil {
 				snapshot.rememberManualList(path, resolved, visible)
 			}
 		}
+	}
+	if savedPaths != nil {
+		saved := map[string]bool{}
+		for _, path := range savedPaths {
+			saved[path] = true
+			// Creating or deleting a has-one changes its membership proof,
+			// which lives beside its fields rather than under any of them.
+			if index, known := snapshot.indexes[path]; known && f.persistence != nil {
+				for owner := resolved.editOwner(index, state); owner != ""; owner = snapshot.Parents[owner] {
+					if !slices.Equal(original.Relationships[owner], snapshot.Relationships[owner]) {
+						saved[owner] = true
+					}
+				}
+			}
+		}
+		original.replace(&snapshot.editProof, saved)
+
+		baseline, err := crypt.Encrypt(ctx, *original)
+
+		return baseline, nil, err
 	}
 	updates, err := subscription(ctx, key, "form", f.realtime, f.subjectKey, nil)
 	if err != nil {
@@ -736,11 +757,25 @@ func (f *formSettings) refreshEditSubject(ctx *Context, key string) error {
 	return nil
 }
 
-func (f *formSettings) submitEdit(ctx *Context, key string, draft *FormState, original editProof, request *methodRequest, surface *surfaceCall, response *methodResponse) error {
+func (f *formSettings) save(ctx *Context, key string, draft *FormState, original *editProof, request *methodRequest, surface *surfaceCall, response *methodResponse, only *submissionScope) error {
+	values := NewFormState(nil)
+	if original == nil {
+		if f.protectAgainstConflicts && ctx.subjectInstance() != nil {
+			response.Conflict = editFailure("reload")
+
+			return nil
+		}
+		var err error
+		response.submissionErrors, err = f.handleSubmit(ctx, key, draft, values, request, surface, response, only)
+
+		return err
+	}
+
 	comparison := func(session context.Context) *Context {
 		here := *ctx
 		edit := &editTransaction{
-			original:        original,
+			original:        *original,
+			scope:           only,
 			related:         map[relatedKey]any{},
 			preserved:       map[string]bool{},
 			adopted:         map[string]bool{},
@@ -751,13 +786,12 @@ func (f *formSettings) submitEdit(ctx *Context, key string, draft *FormState, or
 
 		return &here
 	}
-	values := NewFormState(nil)
 	if f.persistence == nil {
 		candidate, err := f.reconcileEdit(comparison(ctx.Context), key, draft, request, response)
 		if err != nil || response.Conflict != nil {
 			return err
 		}
-		response.submissionErrors, err = f.handleSubmit(ctx, key, candidate, values, request, surface, response, nil)
+		response.submissionErrors, err = f.handleSubmit(ctx, key, candidate, values, request, surface, response, only)
 		if err != nil || response.Conflict == nil {
 			return err
 		}
@@ -788,7 +822,7 @@ func (f *formSettings) submitEdit(ctx *Context, key string, draft *FormState, or
 		if err != nil || response.Conflict != nil {
 			return err
 		}
-		response.submissionErrors, err = f.handleSubmit(here, key, candidate, values, request, nil, response, nil)
+		response.submissionErrors, err = f.handleSubmit(here, key, candidate, values, request, nil, response, only)
 		afterSave = editing(here).afterSave
 
 		return err
@@ -1044,11 +1078,7 @@ func (f *formSettings) refreshEdit(ctx *Context, key string, draft *FormState, r
 		}
 	}
 	if len(displayed) > 0 {
-		replaceProof(original.Fields, fresh.Fields, displayed)
-		replaceProof(original.Identities, fresh.Identities, displayed)
-		replaceProof(original.Records, fresh.Records, displayed)
-		replaceProof(original.Parents, fresh.Parents, displayed)
-		replaceProof(original.Relationships, fresh.Relationships, displayed)
+		original.replace(&fresh.editProof, displayed)
 	}
 	if response.Schema, err = f.renderSchema(ctx, current, state, &response); err != nil {
 		return response, true, err
@@ -1217,6 +1247,20 @@ func (s *editSnapshot) refreshKeys(original *editProof, local *editSnapshot, pat
 	}
 }
 
+func (p *editProof) replace(fresh *editProof, replaced map[string]bool) {
+	replaceProof(p.Fields, fresh.Fields, replaced)
+	replaceProof(p.Identities, fresh.Identities, replaced)
+	replaceProof(p.Records, fresh.Records, replaced)
+	replaceProof(p.Parents, fresh.Parents, replaced)
+	replaceProof(p.Relationships, fresh.Relationships, replaced)
+	if fresh.ManualLists != nil {
+		if p.ManualLists == nil {
+			p.ManualLists = map[string]manualListProof{}
+		}
+		replaceProof(p.ManualLists, fresh.ManualLists, replaced)
+	}
+}
+
 func replaceProof[T any](original, fresh map[string]T, replaced map[string]bool) {
 	for path := range original {
 		if insidePaths(path, replaced) {
@@ -1246,12 +1290,20 @@ func (f *formSettings) reconcileEdit(ctx *Context, key string, draft *FormState,
 	if err != nil {
 		return nil, err
 	}
+	if scope := editing(ctx).scope; scope != nil {
+		if err := localTree.checkScope(ctx, localTree.indexOf(scope.component), true); err != nil {
+			return nil, err
+		}
+	}
 	local, err := f.captureEdit(ctx, key, merged, localTree, true)
 	if err != nil {
 		return nil, err
 	}
 	if f.persistence == nil {
 		for path := range local.Fields {
+			if !editing(ctx).includes(localTree, localTree.entries[local.indexes[path]].path) {
+				continue
+			}
 			if original.Fields[path].Definition == "" || fresh.Fields[path].Definition == "" {
 				return nil, errEditStructure
 			}
@@ -1296,6 +1348,9 @@ func (f *formSettings) reconcileEdit(ctx *Context, key string, draft *FormState,
 			}
 		}
 		for path, field := range final.Fields {
+			if !editing(ctx).includes(final.tree, final.tree.entries[final.indexes[path]].path) {
+				continue
+			}
 			if previous, known := local.Fields[path]; known {
 				if previous.Definition != field.Definition {
 					return nil, errEditStructure
@@ -1321,14 +1376,48 @@ func (f *formSettings) reconcileEdit(ctx *Context, key string, draft *FormState,
 	return candidate, err
 }
 
+// A path may be shared by components in different branches. Compare it if
+// any of those fields belongs to the component being saved.
+func (e *editTransaction) includes(resolved *tree, path string) bool {
+	if e.scope == nil {
+		return true
+	}
+	owner := resolved.indexOf(e.scope.component)
+
+	return slices.ContainsFunc(resolved.fieldsAt(path), func(index int) bool {
+		return resolved.inComponent(index, owner)
+	})
+}
+
 func (s *editSnapshot) reconcile(ctx *Context, original editProof, local *editSnapshot, request *methodRequest) (*editConflict, error) {
+	edit := editing(ctx)
+	// A rule may read unrelated draft rows. Only merge relationships owned
+	// by the selected component, and verify the owners of its fields.
+	var relationships map[string]bool
+	if edit.scope != nil {
+		relationships = map[string]bool{}
+		owner := local.tree.indexOf(edit.scope.component)
+		for _, index := range local.tree.fields() {
+			if !local.tree.inComponent(index, owner) {
+				continue
+			}
+			if local.tree.entries[index].field.relationship != nil {
+				relationships[local.tree.editPath(index, local.state)] = true
+			}
+			for binding := local.tree.editOwner(index, local.state); binding != ""; binding = s.Parents[binding] {
+				relationships[binding] = true
+			}
+		}
+	}
 	for path, identity := range s.Identities {
+		if relationships != nil && path != "" && !relationships[path] && !(s.items[s.Parents[path]] != nil && relationships[s.Parents[path]]) {
+			continue
+		}
 		if before, exists := original.Identities[path]; exists && before != identity {
 			return editFailure("structure"), nil
 		}
 	}
-	edit := editing(ctx)
-	if !s.mergeRelationships(original, local, request, edit) {
+	if !s.mergeRelationships(original, local, request, edit, relationships) {
 		return editFailure("structure"), nil
 	}
 	// A later field may decide whether an earlier field participates. Adopt
@@ -1336,7 +1425,7 @@ func (s *editSnapshot) reconcile(ctx *Context, original editProof, local *editSn
 	for path, mine := range local.Fields {
 		before, existed := original.Fields[path]
 		now, present := s.Fields[path]
-		if local.items[path] != nil {
+		if local.items[path] != nil || !edit.includes(local.tree, local.tree.entries[local.indexes[path]].path) {
 			continue
 		}
 		if (mine.Multiple || before.Multiple || now.Multiple) && (before != now || existed && mine.Definition != before.Definition) {
@@ -1386,7 +1475,7 @@ func (s *editSnapshot) compare(ctx *Context, original editProof, local *editSnap
 		entry := &local.tree.entries[index]
 		path := local.tree.editPath(index, local.state)
 		before, existed := original.Fields[path]
-		if !existed || local.items[path] != nil || local.indexes[path] != index || edit.preserved[entry.path] {
+		if !existed || local.items[path] != nil || local.indexes[path] != index || edit.preserved[entry.path] || !edit.includes(local.tree, entry.path) {
 			continue
 		}
 		mine := local.Fields[path]
@@ -1401,6 +1490,9 @@ func (s *editSnapshot) compare(ctx *Context, original editProof, local *editSnap
 		if !applyingSaved {
 			var submitted bool
 			for _, sibling := range local.tree.fieldsAt(entry.path) {
+				if edit.scope != nil && !local.tree.inComponent(sibling, local.tree.indexOf(edit.scope.component)) {
+					continue
+				}
 				// As in handleSubmit, a field cannot opt back into an excluded subtree.
 				for _, position := range slices.Backward(append([]int{sibling}, local.tree.ancestors(sibling)...)) {
 					field := local.tree.entries[position].field
@@ -1498,8 +1590,11 @@ func (s *editSnapshot) compare(ctx *Context, original editProof, local *editSnap
 	return nil, nil
 }
 
-func (s *editSnapshot) mergeRelationships(original editProof, local *editSnapshot, request *methodRequest, edit *editTransaction) bool {
+func (s *editSnapshot) mergeRelationships(original editProof, local *editSnapshot, request *methodRequest, edit *editTransaction, relationships map[string]bool) bool {
 	for path, now := range s.Relationships {
+		if relationships != nil && !relationships[path] {
+			continue
+		}
 		before, existed := original.Relationships[path]
 		mine, collection := local.Relationships[path]
 		if !collection {

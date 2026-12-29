@@ -189,7 +189,10 @@ class MethodController
         } catch (Throwable $exception) {
             $completed = $request->attributes->get('filament.savedForm') ?? $request->attributes->get('filament.appliedForm');
 
-            if ($target->method === 'submit' && is_string($target->component) && ($exception instanceof AfterSaveException || $completed === $target->component)) {
+            if (is_string($target->component) && (
+                ($target->method === 'submit' && ($exception instanceof AfterSaveException || $completed === $target->component))
+                || ($target->method === 'action' && is_string($completed) && str_starts_with($target->component, $completed . '.'))
+            )) {
                 report($exception instanceof AfterSaveException ? $exception : new RuntimeException("Form [{$target->component}] was saved but could not reload.", previous: $exception));
                 $response = ['result' => null, 'savedWithoutReload' => true];
             } elseif (is_array($feedback = $request->attributes->get('filament.actionFeedback'))) {

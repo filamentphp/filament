@@ -758,6 +758,8 @@ export interface MethodResponse<Result = unknown> {
     errors?: Record<string, string | string[]>
     /** Replace errors only at these state paths, even when validation succeeded. */
     validatedPaths?: string[]
+    /** Submitted field paths whose values and owned rows are now saved. */
+    savedPaths?: string[]
     /** Validation messages that cannot be assigned to a specific field. */
     formErrors?: string[]
     /** Nothing was saved. Only supplied comparisons may be displayed. */
@@ -1190,6 +1192,8 @@ export interface ActionProps extends ActionTriggerProps {
         method: string
         arguments?: Record<string, unknown>
         writing: boolean
+        /** Wait for pending uploads before saving part of the enclosing form. */
+        savesFormComponent?: boolean
         /** Only present while the configured control retains its default operation. */
         repeaterOperation?:
             | 'add'

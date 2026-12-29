@@ -161,6 +161,13 @@ class Context
      */
     public ?Closure $schemaValidator = null;
 
+    /**
+     * @internal
+     *
+     * @var Closure(string): void | null
+     */
+    public ?Closure $formComponentSaver = null;
+
     /** @var list<array<array-key, mixed>> */
     protected array $ancestorDrafts = [];
 

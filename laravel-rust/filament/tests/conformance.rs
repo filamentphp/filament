@@ -236,6 +236,7 @@ fn fixture() -> Panel {
         dynamic_items(),
         section_slots::page(),
         section_slots::labels(),
+        section_slots::save(),
         charts::page(),
         fieldsets::page(),
         tabs::page(),

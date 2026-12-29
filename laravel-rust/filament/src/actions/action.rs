@@ -971,6 +971,7 @@ impl Action {
             self.registration = None;
             self.handler_kind = None;
         }
+        self.component.action_node().form_component_to_save = None;
         self.operation = operation;
     }
 
@@ -1524,6 +1525,31 @@ impl Action {
     #[must_use]
     pub fn action(mut self, method: Method) -> Self {
         self.replace_operation(Some(Operation::Call(method, Call::Method)));
+        self
+    }
+
+    /// Validates and saves one component of the enclosing form, by its key relative
+    /// to the form. Target the whole repeater rather than a component in an item.
+    #[must_use]
+    pub fn save_form_component_only(mut self, key: impl Into<String>) -> Self {
+        let key = key.into();
+        assert!(!key.trim().is_empty(), "a form component key is required");
+        let target = key.clone();
+        self = self.action(
+            Method::write(move |context, arguments: Map<String, Value>| {
+                let key = target.clone();
+                async move {
+                    let form = context.writing_form.as_ref().ok_or_else(|| {
+                        laravel::Error::msg(
+                            "saving a form component requires an action inside a form",
+                        )
+                    })?;
+                    form.save(&key, arguments).await
+                }
+            })
+            .settle_updates(true),
+        );
+        self.component.action_node().form_component_to_save = Some(key);
         self
     }
 
@@ -2265,6 +2291,11 @@ impl From<Action> for Component {
         if let Some(registration) = action.registration {
             action.component.action_node().registration = Some(registration);
         }
+        let saves_form_component = action
+            .component
+            .action_node()
+            .form_component_to_save
+            .is_some();
         let settings = Arc::new((
             action.label,
             action.icon,
@@ -2323,6 +2354,8 @@ impl From<Action> for Component {
                                 json!({"method":"action", "writing":method.mode.writes()});
                             if let Call::Repeater(operation) = call {
                                 action["repeaterOperation"] = json!(operation);
+                            } else if saves_form_component {
+                                action["savesFormComponent"] = json!(true);
                             }
                             props.insert("action", action)
                         }

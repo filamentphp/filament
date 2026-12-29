@@ -54,6 +54,7 @@ func TestActionsRejectConflictingConfigurationBeforeCallingDynamicSchemas(t *tes
 		{actions.NewAction("edit").Refresh(" "), "nonempty state paths"},
 		{actions.NewAction("edit").Refresh(), "requires a local form key"},
 		{actions.NewAction("edit").RefreshForm("missing"), "must address a local form"},
+		{forms.NewForm("editor").Schema(filament.NewSchema(actions.NewAction("save").SaveFormComponentOnly("missing"))), "editor.missing"},
 		{forms.NewForm("editor").Schema(filament.NewSchema(actions.NewAction("edit").Refresh())), "requires ProtectAgainstConflicts"},
 		{actions.NewAction("edit").Before(hook).Modal(schemas.NewModal().Schema(dynamic)), "require an action handler"},
 		{actions.NewAction("edit").Action(handler).After(hook).URL("/admin"), "require an action handler"},
@@ -316,6 +317,56 @@ func TestTriggersRejectTypedNilWhenConfigured(t *testing.T) {
 func TestWithoutActionClearsTheOperationAndKeepsTheTrigger(t *testing.T) {
 	newPage(t, actions.NewAction("edit").Link().URL("/edit").WithoutAction()).Get(editPage).AssertOK().
 		AssertProp("page.schema.0.props.trigger", "link").AssertPropMissing("page.schema.0.props.url")
+}
+
+func TestSavingAFormComponentDefersTheTargetOfADynamicModalFooter(t *testing.T) {
+	modal := schemas.NewModal().Schema(func(*filament.Context) ([]filament.Component, error) {
+		return []filament.Component{forms.NewForm("editor").Schema(filament.NewSchema(forms.NewTextInput("title")))}, nil
+	}).ExtraFooterActions(actions.NewAction("saveTitle").ParentForm("editor").SaveFormComponentOnly("title"))
+	newPage(t, actions.NewAction("edit").Modal(modal)).Get(editPage).AssertOK()
+}
+
+func TestSavingAFormComponentRollsBackTheActionOnSubmitHandlerValidationErrors(t *testing.T) {
+	layout := &schemaValidator{}
+	layout.ComponentBase = filament.NewComponentBase(layout)
+	after := 0
+	client := newPage(t, forms.NewForm("order").Schema(filament.NewSchema(
+		layout.Key("delivery").StatePath("address").Schema(filament.NewSchema(forms.NewTextInput("city").Required(true))),
+		forms.NewTextInput("note").SubmitUsing(func(*filament.Context, any) (any, error) {
+			return nil, errors.New("outside transform ran")
+		}),
+		actions.NewAction("save").SaveFormComponentOnly("delivery").DatabaseTransaction(true).
+			Before(func(ctx *filament.Context) error {
+				return model.Create(ctx, &persistedArticle{Title: "Before"})
+			}).
+			After(func(*filament.Context) error {
+				after++
+
+				return nil
+			}),
+	)).SubmitUsing(func(ctx *filament.Context, data map[string]any) error {
+		city := data["address"].(map[string]any)["city"].(string)
+		assertJSONEqual(t, data, map[string]any{"address": map[string]any{"city": city}})
+		if err := model.Create(ctx, &persistedArticle{Title: city}); err != nil {
+			return err
+		}
+		if city == "Rome" {
+			return &web.InputError{Fields: validation.Errors{{Field: "address.city", Messages: []string{"Outside the delivery area."}}}}
+		}
+
+		return nil
+	}))
+	state := map[string]any{"address.city": "Rome", "note": "Draft"}
+	request := call("order.save", "action", nil, state)
+	response := client.PostJSON(methodsURL, request).AssertOK().AssertJSONPath("validatedPaths", []string{"address.city"}).AssertJSONMissingPath("savedPaths")
+	assertErrors(t, response, "address.city")
+	client.AssertDatabaseCount("persisted_articles", 0)
+	state["address.city"] = "Paris"
+	client.PostJSON(methodsURL, request).AssertOK().AssertJSONPath("savedPaths", []string{"address.city"})
+	client.AssertDatabaseCount("persisted_articles", 2).AssertDatabaseHas("persisted_articles", db.Values{"title": "Paris"})
+	if after != 1 {
+		t.Fatalf("got %d calls to After, want 1", after)
+	}
 }
 
 func TestOnlyAGroupsMenuDrawsItsActionsAsDropdownItems(t *testing.T) {

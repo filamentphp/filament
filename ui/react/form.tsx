@@ -148,7 +148,9 @@ export type FormTransport = (
 
 export interface FormWriteOptions extends WriteOptions {
     menuTrigger?: HTMLElement | null
+    savesFormComponent?: boolean
     validationRoot?: RefObject<HTMLElement | null>
+    retry?: Submitter['retry']
 }
 
 interface FocusRequest {
@@ -646,7 +648,7 @@ export function Form({
     const [errors, setErrors] = useState<
         Partial<Record<string, string | string[]>>
     >({})
-    const [formErrors, setFormErrors] = useState<string[]>([])
+    const [formErrors, setFormErrors] = useState<Record<string, string[]>>({})
     const invalidAction = useRef<string | null>(null)
     const [status, setStatus] = useState<
         'idle' | 'saving' | 'saved' | 'invalid'
@@ -867,6 +869,9 @@ export function Form({
                         }
                     }),
                 baseline: () => baseline.current,
+                onSaved: (next) => {
+                    baseline.current = next
+                },
                 hasChildDraft: () =>
                     uploads.current > 0 ||
                     [...childDrafts].some((dirty) => dirty()),
@@ -926,6 +931,7 @@ export function Form({
                             setStale(undefined)
                         } else if (
                             response?.editBaseline !== undefined &&
+                            !response.savedPaths &&
                             response.state
                         )
                             // Only newly revealed paths get an original value.
@@ -1422,16 +1428,44 @@ export function Form({
                     return pending
                         .write(key, method, methodArguments, options)
                         .then((response) => {
-                            // A hook may reject a step before any of its fields have been validated.
+                            if (response.savedWithoutReload) {
+                                block(componentKey, {
+                                    message: t(
+                                        'filament-forms::form.errors.saved_without_reload',
+                                    ),
+                                })
+                                return response
+                            }
+                            if (
+                                response.conflict &&
+                                !response.conflict.reason
+                            ) {
+                                setRetry(options?.retry)
+                                setReviewOpen(ownsFocus(focus))
+                                return response
+                            }
+                            // A hook can reject an action before it validates any fields.
                             const paths =
                                 response.validatedPaths ??
-                                (options?.validationRoot && response.errors
+                                ((options?.savesFormComponent ||
+                                    options?.validationRoot) &&
+                                hasValidationErrors(response)
                                     ? []
                                     : undefined)
                             if (paths) {
                                 const fresh = response.errors ?? {}
-                                if (response.formErrors)
-                                    setFormErrors(response.formErrors)
+                                setFormErrors((previous) => {
+                                    if (response.formErrors?.length)
+                                        return {
+                                            ...previous,
+                                            [key]: response.formErrors,
+                                        }
+                                    if (!Object.hasOwn(previous, key))
+                                        return previous
+                                    const retained = { ...previous }
+                                    delete retained[key]
+                                    return retained
+                                })
                                 focus.validationRoot = options?.validationRoot
                                 focus.freshErrorKeys = new Set(
                                     Object.keys(fresh),
@@ -1461,7 +1495,9 @@ export function Form({
                                         ? key
                                         : null
                                 setErrors(response.errors ?? {})
-                                setFormErrors(response.formErrors ?? [])
+                                setFormErrors({
+                                    [componentKey]: response.formErrors ?? [],
+                                })
                                 setStatus((previous) =>
                                     previous === 'invalid' ? 'idle' : previous,
                                 )
@@ -1525,7 +1561,7 @@ export function Form({
                             ? null
                             : (submissionBlock?.message ?? failure)
                     }
-                    formErrors={formErrors}
+                    formErrors={Object.values(formErrors).flat()}
                     summarized={status === 'invalid' && !!failureNotification}
                     onInputCapture={() => {
                         pendingFocus.current = null
@@ -1588,7 +1624,10 @@ export function Form({
                                         !!response.savedWithoutReload || stop
                                     invalidAction.current = null
                                     setErrors(response.errors ?? {})
-                                    setFormErrors(response.formErrors ?? [])
+                                    setFormErrors({
+                                        [componentKey]:
+                                            response.formErrors ?? [],
+                                    })
 
                                     if (response.conflict) {
                                         setFailure(null)

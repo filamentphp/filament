@@ -241,6 +241,107 @@ function persistenceTenantContext(int $organizationId): Context
     return new Context($request);
 }
 
+it('saves only the selected component and keeps concurrent edits elsewhere detectable', function (bool $existing): void {
+    $post = PersistedPost::create(['title' => 'Initial', 'subtitle' => 'Original']);
+
+    if ($existing) {
+        $post->metadata()->create(['summary' => 'Old']);
+    }
+    $comment = $post->comments()->create(['body' => 'Keep']);
+    registerPersistenceForm(Form::make('form')->subject(static fn () => $post->fresh())->persistence(postMapping())->schema([
+        Section::make('Details')->key('details')->schema([
+            TextInput::make('title')->required()->submitUsing(static fn (string $state): string => strtoupper($state)),
+            Section::make('Metadata')->relationship('metadata')->schema([TextInput::make('summary')->submitUsing(static fn (string $state): string => strtoupper($state))]),
+        ])->footer(Action::make('save')->saveFormComponentOnly('details')),
+        TextInput::make('subtitle')->required(),
+        Repeater::make('comments')->relationship('comments')->schema([TextInput::make('body')]),
+    ]));
+    $form = loadPersistenceForm();
+    $post->update(['subtitle' => 'Concurrent']);
+    $state = ['title' => 'Draft', 'metadata.summary' => 'New', 'subtitle' => 'Unfinished', 'comments' => []];
+    $response = $this->postJson('/admin/persistence', [
+        ...persistenceEdit($form), 'component' => 'form.details.footer.save', 'method' => 'action', 'state' => $state,
+    ])->assertOk()->assertJsonPath('savedPaths', ['title', 'metadata.summary'])->assertJsonPath('state.title', 'DRAFT')->assertJsonMissingPath('state.subtitle');
+
+    expect($response->json('state')['metadata.summary'])->toBe('NEW')
+        ->and($post->refresh()->title)->toBe('DRAFT')
+        ->and($post->subtitle)->toBe('Concurrent')
+        ->and($post->metadata->summary)->toBe('NEW')
+        ->and($comment->fresh()->body)->toBe('Keep');
+
+    $this->postJson('/admin/persistence', [
+        ...persistenceEdit($response->json()), 'state' => ['title' => 'Another', ...array_slice($state, 1)],
+    ])->assertOk()->assertJsonCount(1, 'conflict.fields')->assertJsonPath('conflict.fields.0.path', 'subtitle');
+})->with([true, false]);
+
+it('compares a section with the draft even when another relationship changes remotely', function (): void {
+    $post = PersistedPost::create(['title' => 'Initial']);
+    registerPersistenceForm(Form::make('form')->subject(static fn () => $post->fresh())->persistence(postMapping())->schema([
+        TextInput::make('title')->required(static fn (Get $get): bool => blank($get('comments'))),
+        Repeater::make('comments')->relationship('comments')->schema([TextInput::make('body')]),
+        Action::make('save')->saveFormComponentOnly('title'),
+    ]));
+    $form = loadPersistenceForm();
+    $post->comments()->create(['body' => 'Remote']);
+    $this->postJson('/admin/persistence', [
+        ...persistenceEdit($form), 'component' => 'form.save', 'method' => 'action', 'state' => ['title' => '', 'comments' => []],
+    ])->assertOk()->assertJsonStructure(['errors' => ['title']]);
+    expect($post->refresh()->title)->toBe('Initial');
+});
+
+it('reflects the section transaction in the record and the form after a halt', function (bool $rollback): void {
+    $post = PersistedPost::create(['title' => 'Initial']);
+    registerPersistenceForm(Form::make('form')->subject(static fn () => $post->fresh())->persistence(postMapping())->schema([
+        TextInput::make('title'),
+        Text::make(static fn (PersistedPost $subject): string => $subject->title),
+        Action::make('save')->saveFormComponentOnly('title')->databaseTransaction()->after(static fn (Action $action) => $action->halt($rollback)),
+    ]));
+
+    $response = $this->postJson('/admin/persistence', [
+        ...persistenceEdit(loadPersistenceForm()), 'component' => 'form.save', 'method' => 'action', 'state' => ['title' => 'New'],
+    ])->assertOk()->assertJsonPath('outcome', 'halt');
+    $expected = $rollback ? 'Initial' : 'New';
+    expect($post->refresh()->title)->toBe($expected);
+    $response->assertJsonPath('schema.1.props.content', $expected);
+    $rollback ? $response->assertJsonMissingPath('savedPaths') : $response->assertJsonPath('savedPaths', ['title'])->assertJsonStructure(['editBaseline']);
+})->with([true, false]);
+
+it('reports a committed section save when the form cannot reload', function (): void {
+    Exceptions::fake();
+    $post = PersistedPost::create(['title' => 'Initial']);
+    registerPersistenceForm(Form::make('form')->subject(static fn () => $post->fresh())
+        ->persistence(postMapping()->afterSave(static fn (): never => throw new RuntimeException('Late failure.')))
+        ->schema([TextInput::make('title'), Action::make('save')->saveFormComponentOnly('title')]));
+
+    $this->postJson('/admin/persistence', [
+        ...persistenceEdit(loadPersistenceForm()), 'component' => 'form.save', 'method' => 'action', 'state' => ['title' => 'New'],
+    ])->assertOk()->assertExactJson(['result' => null, 'savedWithoutReload' => true]);
+    expect($post->refresh()->title)->toBe('New');
+});
+
+it('requires the whole repeater to save owned rows and keeps the next save protected', function (): void {
+    $post = PersistedPost::create(['title' => 'Initial']);
+    $comment = $post->comments()->create(['body' => 'First']);
+    $other = $post->comments()->create(['body' => 'Remove']);
+    registerPersistenceForm(Form::make('form')->subject(static fn () => $post->fresh())->persistence(postMapping())->schema([
+        TextInput::make('title')->required(),
+        Repeater::make('comments')->relationship('comments')->schema([TextInput::make('body')->required()]),
+        Section::make()->schema(static fn (): array => [Action::make('saveRow')->saveFormComponentOnly('comments.0.body')]),
+        Action::make('saveComments')->saveFormComponentOnly('comments'),
+    ]));
+    $form = loadPersistenceForm();
+    $state = ['title' => '', 'comments' => ['0'], 'comments.0._record' => $comment->id, 'comments.0.body' => 'Edited'];
+    $request = ['method' => 'action', 'state' => $state, 'editBaseline' => $form['editBaseline']];
+    $this->postJson('/admin/persistence', $request + ['component' => 'form.saveRow'])->assertUnprocessable();
+    expect($comment->fresh()->body)->toBe('First')->and($other->fresh())->not->toBeNull();
+    $request['component'] = 'form.saveComments';
+    $request['editBaseline'] = $this->postJson('/admin/persistence', $request)->assertOk()->assertJsonPath('savedPaths', ['comments'])->json('editBaseline');
+    expect($post->fresh()->title)->toBe('Initial')->and($comment->fresh()->body)->toBe('Edited')->and($other->fresh())->toBeNull();
+    $request['state']['comments.0.body'] = 'Again';
+    $this->postJson('/admin/persistence', $request)->assertOk()->assertJsonPath('savedPaths', ['comments']);
+    expect($comment->fresh()->body)->toBe('Again');
+});
+
 it('rejects conflict protection on a direct persistence form', function (): void {
     expect(fn () => registerPersistenceForm(Form::make('form')->subject(PersistedPost::class)
         ->persistence(postMapping())->submitDirectly()->protectAgainstConflicts()))

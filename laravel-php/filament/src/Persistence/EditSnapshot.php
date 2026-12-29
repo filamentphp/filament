@@ -633,8 +633,11 @@ class EditSnapshot
         return $this->seal($tree);
     }
 
-    /** @param array<string, mixed> $visible */
-    public function seal(Tree $tree, array $visible = []): string
+    /**
+     * @param  array<string, mixed>  $visible
+     * @param  list<string>  $savedPaths
+     */
+    public function seal(Tree $tree, array $visible = [], ?self $previous = null, array $savedPaths = []): string
     {
         $visibleLists = [];
 
@@ -646,11 +649,35 @@ class EditSnapshot
             }
         }
 
-        return Crypt::encryptString(json_encode([
+        $next = [
             'scope' => $this->scope, 'identities' => $this->identities, 'records' => $this->records, 'parents' => $this->parents,
             'relationships' => $this->relationships, 'fields' => $this->fields, 'attributes' => $this->attributes, 'definitions' => $this->definitions,
             'visibleLists' => $visibleLists,
-        ], JSON_THROW_ON_ERROR));
+        ];
+
+        if ($previous !== null) {
+            if ($previous->original === null || ! $previous->matchesOriginalSubject($this)) {
+                throw new AfterSaveException('The form resolved a different subject after saving.');
+            }
+            $saved = array_fill_keys($savedPaths, true);
+
+            // Creating or removing a singular owner changes its binding, not the baseline of its other fields.
+            foreach ($this->relationships + $previous->original['relationships'] as $binding => $_) {
+                if (str_contains($binding, '.#') && ($this->relationships[$binding] ?? null) !== ($previous->original['relationships'][$binding] ?? null)) {
+                    $prefix = explode('.#', $binding, 2)[0] . '.';
+
+                    if (array_any($savedPaths, static fn (string $path): bool => str_starts_with($path, $prefix))) {
+                        $saved[$binding] = true;
+                    }
+                }
+            }
+
+            foreach (['fields', 'definitions', 'attributes', 'identities', 'records', 'parents', 'relationships', 'visibleLists'] as $group) {
+                $next[$group] = self::replaceSubtrees($previous->original[$group], $next[$group], $saved);
+            }
+        }
+
+        return Crypt::encryptString(json_encode($next, JSON_THROW_ON_ERROR));
     }
 
     /** @param array<string, mixed> $values */
@@ -1106,10 +1133,12 @@ class EditSnapshot
     }
 
     /**
-     * @param  array<string, string | list<string>>  $before
-     * @param  array<string, string | list<string>>  $after
+     * @template TValue
+     *
+     * @param  array<string, TValue>  $before
+     * @param  array<string, TValue>  $after
      * @param  array<string, true>  $adopted
-     * @return array<string, string | list<string>>
+     * @return array<string, TValue>
      */
     private static function replaceSubtrees(array $before, array $after, array $adopted): array
     {
@@ -1142,7 +1171,7 @@ class EditSnapshot
      * @param  Closure(): Tree  $rebuild
      * @return array<string, mixed>
      */
-    public function reconcile(Context $context, FormState $fresh, FormState $draft, Tree $tree, Closure $rebuild): array
+    public function reconcile(Context $context, FormState $fresh, FormState $draft, Tree $tree, Closure $rebuild, ?string $scope = null): array
     {
         $original = $this->original;
 
@@ -1154,8 +1183,32 @@ class EditSnapshot
         $local->capture($context, $draft, $tree);
         $this->checkedDefinitions = $local->definitions;
         $structure = ['fields' => [], 'reason' => 'structure'];
+        $selected = [];
+
+        if ($scope !== null) {
+            $target = $tree->find($scope) ?? abort(404);
+
+            foreach ($local->siblings as $path => $siblings) {
+                foreach ($siblings as $field) {
+                    if ($field !== $target && ! in_array($target, $field->ancestors, true)) {
+                        continue;
+                    }
+                    $selected[$path] = true;
+
+                    foreach ($field->getStateAncestors() as $ancestor) {
+                        if (($binding = self::relationshipBinding($ancestor, $draft)) !== null) {
+                            $selected[$binding] = true;
+                        }
+                    }
+                }
+            }
+        }
 
         foreach ($this->identities as $path => $identity) {
+            if ($scope !== null && ! self::includesPath($selected, $path)) {
+                continue;
+            }
+
             if (isset($original['identities'][$path]) && $original['identities'][$path] !== $identity) {
                 return $structure;
             }
@@ -1164,6 +1217,9 @@ class EditSnapshot
         $changed = $this->changedSubtrees($original);
 
         foreach ($this->relationships as $binding => $now) {
+            if ($scope !== null && ! self::includesPath($selected, $binding)) {
+                continue;
+            }
             $path = explode('.#', $binding, 2)[0];
 
             if (! isset($original['relationships'][$binding])) {
@@ -1236,6 +1292,10 @@ class EditSnapshot
         $divergent = [];
 
         foreach ($local->entries as $path => $entry) {
+            if ($scope !== null && ! isset($selected[$path])) {
+                continue;
+            }
+
             if (isset($this->items[$path])) {
                 continue;
             }

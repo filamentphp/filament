@@ -1025,6 +1025,157 @@ func articleEditor(selected *int64, policy *filament.ModelPersistence[persistedA
 	})).Persistence(policy.AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil })).Schema(fields)
 }
 
+func TestSavingAFormComponentRestoresItsSubjectWhenTheActionRollsBack(t *testing.T) {
+	for _, protected := range []bool{false, true} {
+		article := persistedArticle{Title: "Original"}
+		policy := filament.NewModelPersistence[persistedArticle]().SaveUsing(func(ctx *filament.Context, data map[string]any) (*persistedArticle, error) {
+			record, err := ctx.Subject[persistedArticle]()
+			if err != nil {
+				return nil, err
+			}
+			record.Title = data["title"].(string)
+
+			return record, model.Update(ctx, record, db.Values(data))
+		})
+		client := newPage(t, articleEditor(&article.ID, policy,
+			forms.NewTextInput("title").Label(func(ctx *filament.Context) (string, error) {
+				record, err := ctx.Subject[persistedArticle]()
+
+				return record.Title, err
+			}),
+			actions.NewAction("save").SaveFormComponentOnly("title").DatabaseTransaction(true).
+				After(func(ctx *filament.Context) error {
+					record, err := ctx.Subject[persistedArticle]()
+					if err != nil || record.Title != "Draft" {
+						t.Fatalf("got %v, %v, want the updated subject before rollback", record, err)
+					}
+
+					return filament.ErrHalt
+				}),
+		).ProtectAgainstConflicts(protected))
+		if err := model.Create(client.Context(), &article); err != nil {
+			t.Fatal(err)
+		}
+		request := call("form.save", "action", nil, map[string]any{"title": "Draft"})
+		postEdit(client, request).AssertOK().AssertJSONPath("outcome", "halt").AssertJSONMissingPath("savedPaths").
+			AssertJSONPath("schema.0.props.label", "Original")
+		client.AssertDatabaseHas("persisted_articles", db.Values{"title": "Original"})
+	}
+}
+
+func TestSavingAFormComponentPreservesOtherDraftsAndTheirOriginalEditBaseline(t *testing.T) {
+	var selected int64
+	client := newPage(t, articleEditor(&selected, filament.NewModelPersistence[persistedArticle](),
+		schemas.NewSection("Content").Key("content").Schema(filament.NewSchema(
+			forms.NewTextInput("title").Required(true).SubmitUsing(func(_ *filament.Context, value any) (any, error) {
+				return strings.ToUpper(value.(string)), nil
+			}),
+			schemas.NewSection("Details").StatePath("details").Relationship[persistedArticle, persistedDetails]("Details").
+				Schema(filament.NewSchema(forms.NewTextInput("summary"))),
+		)).Footer([]filament.Component{actions.NewAction("save").SaveFormComponentOnly("content")}),
+		forms.NewTextInput("subtitle").Required(true),
+		forms.NewRepeater("notes").Relationship[persistedArticle, persistedNote]("Notes").Schema(filament.NewSchema(forms.NewTextInput("body"))),
+	))
+	tree := seedRecoveryTree(client.Context(), t, "Original")
+	selected = tree.article.ID
+	baseline := client.Get(editPage).AssertOK().Prop[string]("page.schema.0.props.editBaseline")
+	if err := model.Update(client.Context(), &tree.article, db.Values{"subtitle": "Concurrent"}); err != nil {
+		t.Fatal(err)
+	}
+	state := map[string]any{"title": "Draft", "details.summary": "New", "subtitle": "Unfinished", "notes": []string{}}
+	request := call("form.content.footer.save", "action", nil, state)
+	client.PostJSON(methodsURL, request).AssertOK().AssertJSONPath("conflict.reason", "reload").AssertJSONMissingPath("savedPaths")
+	request["editBaseline"] = baseline
+	response := client.PostJSON(methodsURL, request).AssertOK().AssertJSONPath("savedPaths", []string{"title", "details.summary"}).
+		AssertJSONPath("state.title", "DRAFT").AssertJSONMissingPath("state.subtitle").AssertJSONMissingPath("submitted")
+	client.AssertDatabaseHas("persisted_articles", db.Values{"title": "DRAFT", "subtitle": "Concurrent"}).
+		AssertDatabaseHas("persisted_details", db.Values{"summary": "New"}).AssertDatabaseCount("persisted_notes", 2)
+
+	state["title"], state["details.summary"] = "Another", "Second edit"
+	submitRevealed(client, response, state).AssertOK().AssertJSONCount("conflict.fields", 1).AssertJSONPath("conflict.fields.0.path", "subtitle")
+}
+
+func TestSavingAFormComponentValidatesAgainstTheDraftWithoutAdoptingUnrelatedRelationships(t *testing.T) {
+	article := persistedArticle{Title: "Original"}
+	client := newPage(t, articleEditor(&article.ID, filament.NewModelPersistence[persistedArticle](),
+		forms.NewTextInput("subtitle").Required(filament.State("notes").IsBlank()),
+		forms.NewRepeater("notes").Relationship[persistedArticle, persistedNote]("Notes").Schema(filament.NewSchema(forms.NewTextInput("body"))),
+		schemas.NewSection("Details").StatePath("details").Relationship[persistedArticle, persistedDetails]("Details").
+			Schema(filament.NewSchema(forms.NewTextInput("summary"))),
+		actions.NewAction("save").SaveFormComponentOnly("subtitle"),
+	))
+	if err := model.Create(client.Context(), &article); err != nil {
+		t.Fatal(err)
+	}
+	state := map[string]any{"subtitle": "", "notes": []string{}, "details.summary": "Draft"}
+	request := call("form.save", "action", nil, state)
+	request["editBaseline"] = client.Get(editPage).AssertOK().Prop[string]("page.schema.0.props.editBaseline")
+	if err := model.CreateRelated(client.Context(), &article, &persistedNote{Body: "Concurrent"}, "notes"); err != nil {
+		t.Fatal(err)
+	}
+	assertErrors(t, client.PostJSON(methodsURL, request).AssertOK().AssertJSONMissingPath("savedPaths"), "subtitle")
+	if err := model.CreateRelated(client.Context(), &article, &persistedDetails{Summary: "Concurrent"}, "details"); err != nil {
+		t.Fatal(err)
+	}
+	state["subtitle"] = "Local"
+	client.PostJSON(methodsURL, request).AssertOK().AssertJSONPath("savedPaths", []string{"subtitle"}).AssertJSONMissingPath("state.notes")
+	client.AssertDatabaseHas("persisted_articles", db.Values{"subtitle": "Local"}).
+		AssertDatabaseHas("persisted_details", db.Values{"summary": "Concurrent"}).AssertDatabaseCount("persisted_notes", 1)
+}
+
+func TestSavingAFormComponentCanEditTheOwnedRecordItCreated(t *testing.T) {
+	article := persistedArticle{Title: "Original"}
+	client := newPage(t, articleEditor(&article.ID, filament.NewModelPersistence[persistedArticle](),
+		schemas.NewSection("Details").Key("details").StatePath("details").Relationship[persistedArticle, persistedDetails]("Details").
+			Schema(filament.NewSchema(forms.NewTextInput("summary"))),
+		actions.NewAction("save").SaveFormComponentOnly("details"),
+	))
+	if err := model.Create(client.Context(), &article); err != nil {
+		t.Fatal(err)
+	}
+	request := call("form.save", "action", nil, map[string]any{"details.summary": "First"})
+	response := postEdit(client, request).AssertOK().AssertJSONPath("savedPaths", []string{"details.summary"})
+	request["editBaseline"] = response.JSON[map[string]any]()["editBaseline"]
+	request["state"] = map[string]any{"details.summary": "Second"}
+	client.PostJSON(methodsURL, request).AssertOK().AssertJSONPath("savedPaths", []string{"details.summary"})
+	client.AssertDatabaseCount("persisted_details", 1).AssertDatabaseHas("persisted_details", db.Values{"summary": "Second"})
+}
+
+func TestSavingAFormComponentRequiresTheWholeRepeaterAndProtectsTheNextSave(t *testing.T) {
+	article := persistedArticle{Title: "Original"}
+	client := newPage(t, articleEditor(&article.ID, filament.NewModelPersistence[persistedArticle](),
+		forms.NewTextInput("title").Required(true),
+		forms.NewRepeater("notes").Relationship[persistedArticle, persistedNote]("Notes").Schema(filament.NewSchema(forms.NewTextInput("body").Required(true))),
+		schemas.NewSection("Notes").Schema(func(*filament.Context) ([]filament.Component, error) {
+			return []filament.Component{actions.NewAction("saveRow").SaveFormComponentOnly("notes.first.body")}, nil
+		}),
+		actions.NewAction("saveNotes").SaveFormComponentOnly("notes"),
+	))
+	if err := model.Create(client.Context(), &article); err != nil {
+		t.Fatal(err)
+	}
+	note := persistedNote{Body: "First"}
+	for _, row := range []*persistedNote{&note, {Body: "Remove"}} {
+		if err := model.CreateRelated(client.Context(), &article, row, "notes"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	state := map[string]any{"title": "", "notes": []string{"first"}, "notes.first._record": note.ID, "notes.first.body": "Edited"}
+	request := call("form.saveRow", "action", nil, state)
+	request["editBaseline"] = client.Get(editPage).AssertOK().Prop[string]("page.schema.0.props.editBaseline")
+	client.PostJSON(methodsURL, request).AssertUnprocessable()
+	client.AssertDatabaseCount("persisted_notes", 2).AssertDatabaseHas("persisted_notes", db.Values{"body": "First"})
+
+	request["component"] = "form.saveNotes"
+	response := client.PostJSON(methodsURL, request).AssertOK().AssertJSONPath("savedPaths", []string{"notes"})
+	client.AssertDatabaseHas("persisted_articles", db.Values{"title": "Original"}).AssertDatabaseCount("persisted_notes", 1).
+		AssertDatabaseHas("persisted_notes", db.Values{"id": note.ID, "body": "Edited"})
+	request["editBaseline"] = response.JSON[map[string]any]()["editBaseline"]
+	state["notes.first.body"] = "Again"
+	client.PostJSON(methodsURL, request).AssertOK().AssertJSONPath("savedPaths", []string{"notes"})
+	client.AssertDatabaseHas("persisted_notes", db.Values{"id": note.ID, "body": "Again"})
+}
+
 type editableProject struct {
 	ID   projectID
 	Name string

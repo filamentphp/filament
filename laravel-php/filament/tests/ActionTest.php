@@ -592,6 +592,18 @@ function refreshableActionForm(): Form
         ->submitUsing(static fn (): never => throw new RuntimeException('Unexpected submission'));
 }
 
+it('checks fixed `saveFormComponentOnly()` targets without evaluating dynamic schemas', function (): void {
+    $save = Action::make('save')->saveFormComponentOnly('details.title');
+    expect(static fn () => Schema::validate([Form::make('editor')->schema([$save])]))
+        ->toThrow(LogicException::class, 'editor.details.title');
+
+    Schema::validate([Form::make('editor')->schema([
+        $save,
+        Section::make()->key('details')->schema(static fn (): never => throw new RuntimeException('Resolved during registration')),
+    ])]);
+    Schema::validate([Form::make('editor')->schema([$save->submit()])]);
+});
+
 it('keeps `refreshForm()` independent of handler order and only exposes the configured handler', function (): void {
     $events = [];
     $handler = static function () use (&$events): void {

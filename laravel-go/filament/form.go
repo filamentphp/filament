@@ -1,6 +1,7 @@
 package filament
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -765,7 +766,7 @@ func (f *formSettings) render(ctx context.Context, key string, fill map[string]a
 		return wireNode{}, err
 	}
 
-	baseline, updates, err := f.editBaseline(bound, key, state, resolved, held, nil)
+	baseline, updates, err := f.editBaseline(bound, key, state, resolved, held, nil, nil)
 	if err != nil {
 		return wireNode{}, err
 	}
@@ -841,10 +842,12 @@ func changedValue(sent, held any) bool {
 // SubmitUsing callback, and each repeater's as a list of its
 // items. It returns the validation messages, or nil once the handler succeeded.
 //
-// An item scope collects just one item's values. A component scope validates
-// only descendants, but keeps normalized siblings for comparison rules.
+// An item scope collects just one item's values. A component scope checks
+// the component and its descendants, keeping normalized siblings for comparisons.
 func (f *formSettings) handleSubmit(ctx context.Context, key string, state, values *FormState, request *methodRequest, surface *surfaceCall, response *methodResponse, only *submissionScope) (*submissionErrors, error) {
-	if f.saveAction != nil && f.saveAction.save.beforeValidate != nil && (response != nil || f.submitDirectly) && only == nil {
+	// Direct posts submit without a method response. Parent validation only collects values.
+	submitting := response != nil || f.submitDirectly
+	if f.saveAction != nil && f.saveAction.save.beforeValidate != nil && submitting {
 		if err := f.saveAction.save.beforeValidate(at(ctx, whereOf(ctx), state)); err != nil {
 			if response == nil {
 				return nil, err
@@ -870,8 +873,11 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 			resolved.forget()
 			owner = resolved.indexOf(only.component)
 		}
-		if owner < 0 {
-			return nil, web.Errorf(http.StatusNotFound, "%s", localization.Get(ctx, "filament::errors.not_found"))
+		if err := resolved.checkScope(ctx, owner, submitting); err != nil {
+			return nil, err
+		}
+		if only.validatedPaths == nil {
+			only.validatedPaths = []string{}
 		}
 	}
 
@@ -897,8 +903,6 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 	var leftOut, unvalidated, skipped, repeaters, pending []int
 	repeaterPositions := map[string]int{}
 	transforms := map[string][]int{}
-	// Direct posts submit without a method response. Parent validation only collects values.
-	submitting := response != nil || f.submitDirectly
 	saving := submitting && (f.submitUsing != nil || f.persistence != nil)
 
 	submitField := func(index int, here *Context) error {
@@ -914,7 +918,8 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 				return err
 			}
 			if store {
-				value, err = here.CurrentUpload().storeSubmitted(value, move, save, &request.moves)
+				canStore := owner < 0 || f.persistence != nil || f.fillUsing != nil
+				value, err = here.CurrentUpload().storeSubmitted(value, move, save, &request.moves, canStore)
 				if err != nil {
 					return err
 				}
@@ -945,7 +950,7 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 		if only != nil && only.path != "" && !strings.HasPrefix(entry.path, only.path+".") {
 			continue
 		}
-		inScope := owner < 0 || inside(index, []int{owner})
+		inScope := owner < 0 || resolved.inComponent(index, owner)
 		if owner >= 0 && inScope && !only.seen[entry.path] {
 			hidden, err := resolved.schemaHidden(ctx, index, state)
 			if err != nil {
@@ -1115,7 +1120,7 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 			continue
 		}
 
-		if owner >= 0 {
+		if !inScope || owner >= 0 && !submitting {
 			continue
 		}
 
@@ -1186,7 +1191,7 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 	}
 
 	if len(invalid) > 0 {
-		if owner >= 0 {
+		if owner >= 0 && !submitting {
 			// Keep fields revealed by a hook editable, but not if the hook
 			// removed or hid their scope. Preserve only the draft we validated.
 			only.validationDraft = nil
@@ -1205,7 +1210,20 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 		return &submissionErrors{Errors: invalid}, nil
 	}
 	if owner >= 0 {
-		return nil, nil
+		if !submitting {
+			return nil, nil
+		}
+		seen := map[string]bool{}
+		for _, index := range resolved.fields() {
+			path := resolved.entries[index].path
+			if persisted[index] && !seen[path] && !resolved.inItem(index) {
+				only.savedPaths = append(only.savedPaths, path)
+				seen[path] = true
+			}
+		}
+		if len(only.savedPaths) == 0 {
+			return nil, web.Errorf(http.StatusUnprocessableEntity, "%s", localization.Status(ctx, http.StatusUnprocessableEntity))
+		}
 	}
 
 	// A retry must not store uploads or repeat field transformations. Fingerprint
@@ -1427,7 +1445,19 @@ type submissionScope struct {
 	writingTree     *tree
 	validationDraft *FormState
 	validatedPaths  []string
+	savedPaths      []string
 	seen            map[string]bool
+}
+
+func (t *tree) checkScope(ctx context.Context, owner int, submitting bool) error {
+	if owner < 0 {
+		return web.Errorf(http.StatusNotFound, "%s", localization.Get(ctx, "filament::errors.not_found"))
+	}
+	if submitting && t.inItem(owner) {
+		return web.Errorf(http.StatusUnprocessableEntity, "%s", localization.Status(ctx, http.StatusUnprocessableEntity))
+	}
+
+	return nil
 }
 
 // submittedLists holds the submitted items of each collection, by its browser
@@ -1577,7 +1607,7 @@ func (f *formSettings) requestTree(ctx context.Context, key string, input fieldS
 func (f *formSettings) call(ctx context.Context, key string, request *methodRequest, surface *surfaceCall) (response methodResponse, ok bool, err error) {
 	submitting := request.Component == key && request.Method == submit
 	refreshing := request.Component == key && request.Method == "filament:refreshForm"
-	if submitting || refreshing || request.EditBaseline != "" {
+	if submitting || refreshing || request.Method == "action" || request.EditBaseline != "" {
 		defer func() {
 			for _, finish := range request.moves {
 				finish(request.saved)
@@ -1620,7 +1650,7 @@ func (f *formSettings) call(ctx context.Context, key string, request *methodRequ
 			if response.Conflict != nil {
 				return response, true, nil
 			}
-			if submitting || refreshing {
+			if submitting || refreshing || request.Method == "action" && original != nil {
 				bound.Context = context.WithValue(bound.Context, editProofKey{}, original)
 				ctx = bound
 			}
@@ -1661,7 +1691,7 @@ func (f *formSettings) call(ctx context.Context, key string, request *methodRequ
 
 			return response, true, err
 		}
-		write = &formWrite{}
+		write = &formWrite{original: original, response: &response}
 		if request.Component != key {
 			index := resolved.indexOf(request.Component)
 			write.identities = resolved.itemIdentities(index, state)
@@ -1686,11 +1716,21 @@ func (f *formSettings) call(ctx context.Context, key string, request *methodRequ
 		return response, ok, err
 	}
 
-	response.setResult(applied.result, request.Method)
+	if response.Outcome == "" {
+		response.setResult(applied.result, request.Method)
+	}
 	if write != nil {
 		response.ValidatedPaths = write.scope.validatedPaths
+		if request.saved && len(write.scope.savedPaths) > 0 {
+			response.SavedPaths = write.scope.savedPaths
+			if f.persistence != nil || f.fillUsing != nil {
+				if err := f.reloadComponent(bound, key, applied.state, original, &response); err != nil {
+					return response, true, err
+				}
+			}
+		}
 	}
-	if request.parentValidated && response.submissionErrors == nil {
+	if request.parentValidated && response.submissionErrors == nil && response.ValidatedPaths == nil {
 		response.submissionErrors = &submissionErrors{Errors: map[string]any{}}
 	}
 
@@ -1704,11 +1744,7 @@ func (f *formSettings) call(ctx context.Context, key string, request *methodRequ
 	}
 
 	if submitting {
-		if original != nil {
-			err = f.submitEdit(bound, key, applied.state, *original, request, surface, &response)
-		} else {
-			response.submissionErrors, err = f.handleSubmit(ctx, key, applied.state, NewFormState(nil), request, surface, &response, nil)
-		}
+		err = f.save(bound, key, applied.state, original, request, surface, &response, nil)
 		if err != nil || response.Outcome != "" {
 			return response, true, err
 		}
@@ -1722,7 +1758,7 @@ func (f *formSettings) call(ctx context.Context, key string, request *methodRequ
 		}
 	}
 
-	if original != nil && f.persistence != nil {
+	if original != nil && f.persistence != nil && response.EditBaseline == "" {
 		response.EditBaseline, err = f.extendEdit(bound, key, applied.state, *original)
 		if err != nil {
 			return response, true, err
@@ -1754,6 +1790,8 @@ const MaxHookedChanges = 100
 // A dynamic schema can replace a writer at the same key during pending hooks.
 // Preserve the original validation requirement and item identities until execution.
 type formWrite struct {
+	original         *editProof
+	response         *methodResponse
 	identities       map[string]any
 	pendingMethod    *entry
 	validatesParent  bool
@@ -2127,7 +2165,7 @@ func (f *formSettings) stateAfterChanges(ctx context.Context, key string, input 
 		// A removed step still needs its fields through the after hook. Settle
 		// them on every pass without replacing surviving, protected values.
 		var removed []int
-		if scope != nil && resolved.indexOf(scope.component) < 0 {
+		if scope != nil && scope.writingTree != nil && resolved.indexOf(scope.component) < 0 {
 			writing := scope.writingTree
 			owner := writing.indexOf(scope.component)
 			for _, index := range writing.fields() {
@@ -2305,7 +2343,48 @@ func (f *formSettings) runMethod(ctx *Context, key string, request *methodReques
 	before := copyState(ctx.State)
 	before.written = maps.Clone(ctx.State.written)
 
+	var previousSubject *subjectScope
 	writing := here.writing()
+	writing.saveFormComponent = func(action *Context, target string) error {
+		if f.submitUsing == nil && (f.persistence == nil || ctx.subjectInstance() == nil) {
+			return errors.New("filament: saving a form component requires SubmitUsing or an existing record")
+		}
+		write.scope.component = join(key, target)
+		write.scope.validate = true
+		write.scope.writingTree = nil
+		if write.scope.seen == nil {
+			write.scope.seen = map[string]bool{}
+		}
+		settled, err := write.settleValidation()
+		if err != nil {
+			return err
+		}
+		if !settled {
+			return ErrHalt
+		}
+
+		// Keep the form's subject and paths, but join the action's transaction.
+		saving := *ctx
+		saving.Context = action.Context
+		if ctx.subject != nil {
+			// The saver may replace the subject or update it in place before
+			// the triggering action's After hook decides to roll back.
+			previous := *ctx.subject
+			previous.instance = cloneValue(previous.instance)
+			previousSubject = &previous
+		}
+		response := write.response
+		if err := f.save(&saving, key, ctx.State, write.original, request, nil, response, &write.scope); err != nil {
+			return err
+		}
+		if response.submissionErrors != nil || response.Conflict != nil || response.Outcome != "" {
+			response.Outcome = cmp.Or(response.Outcome, "halt")
+
+			return ErrHalt
+		}
+
+		return nil
+	}
 	var scopedError error
 	var scopedFailure *submissionErrors
 	writing.validateSchema = func(component string) error {
@@ -2315,8 +2394,9 @@ func (f *formSettings) runMethod(ctx *Context, key string, request *methodReques
 			component = strings.TrimRight(join(here.where.key, child), ".")
 		}
 		if write.scope.seen == nil {
-			write.scope = submissionScope{validate: true, writingTree: after, validatedPaths: []string{}, seen: map[string]bool{}}
+			write.scope = submissionScope{validate: true, validatedPaths: []string{}, seen: map[string]bool{}}
 		}
+		write.scope.writingTree = after
 		write.scope.component = component
 		settled, err := write.settleValidation()
 		if err != nil {
@@ -2352,6 +2432,12 @@ func (f *formSettings) runMethod(ctx *Context, key string, request *methodReques
 	}
 	keepDraft := false
 	result, err = method.call(writing, request.Arguments)
+	if previousSubject != nil && !request.saved {
+		*ctx.subject = *previousSubject
+		memoOf(ctx).forget()
+		loaded, _ := ctx.Value(editFillKey{}).(map[relatedKey]any)
+		clear(loaded)
+	}
 	if scopedError != nil && errors.Is(err, scopedError) && web.StatusOf(err) == http.StatusUnprocessableEntity {
 		result = actionOutcome{errors: scopedFailure}
 		if write.scope.validationDraft != nil {
@@ -2476,6 +2562,51 @@ func (f *formSettings) overMaxItemsForProcessing(ctx context.Context, key string
 	return false, nil
 }
 
+func (f *formSettings) refill(ctx *Context, key string, response *methodResponse) (*FormState, error) {
+	if f.persistence == nil && ctx.subject != nil && ctx.subject.revision == 0 && (f.protectAgainstConflicts || response.SavedPaths != nil) {
+		if err := f.refreshEditSubject(ctx, key); err != nil {
+			return nil, err
+		}
+	} else {
+		memoOf(ctx).forget()
+	}
+	if f.persistence != nil {
+		loaded, _ := ctx.Value(editFillKey{}).(map[relatedKey]any)
+		clear(loaded)
+	}
+	if f.saveAction != nil && f.saveAction.create != nil && f.saveAction.retryable && response.ActionSuccess != nil && response.ActionSuccess.RedirectURL == "" {
+		return f.openingState(ctx, key, false)
+	}
+
+	return f.initialState(ctx, key)
+}
+
+func (f *formSettings) reloadComponent(ctx *Context, key string, draft *FormState, original *editProof, response *methodResponse) error {
+	fresh, err := f.refill(ctx, key, response)
+	if err != nil {
+		return err
+	}
+	for _, path := range response.SavedPaths {
+		if value, present := getPath(fresh, path); present {
+			draft.Set(path, value)
+		}
+	}
+	if original == nil {
+		return nil
+	}
+	resolved, err := f.tree(ctx, key, fresh)
+	if err != nil {
+		return err
+	}
+	visible, err := flat(ctx, resolved, fresh)
+	if err != nil {
+		return err
+	}
+	response.EditBaseline, _, err = f.editBaseline(newContext(ctx, nil), key, fresh, resolved, visible, original, response.SavedPaths)
+
+	return err
+}
+
 func (f *formSettings) reload(ctx *Context, key string, reloaded *FormState, original *editProof, surface *surfaceCall, response *methodResponse) (*submittedForm, error) {
 	if surface != nil {
 		response.Completion = &completion{Close: !surface.modal.keepOpen && (surface.modal.applyForm == "" || surface.applying)}
@@ -2486,23 +2617,8 @@ func (f *formSettings) reload(ctx *Context, key string, reloaded *FormState, ori
 	}
 	// An editor kept open also needs a fresh baseline for its next save.
 	if surface == nil || f.persistence != nil || f.protectAgainstConflicts {
-		if f.protectAgainstConflicts && f.persistence == nil && ctx.subject.revision == 0 {
-			if err := f.refreshEditSubject(ctx, key); err != nil {
-				return nil, err
-			}
-		} else {
-			memoOf(ctx).forget()
-		}
-		if f.persistence != nil {
-			loaded, _ := ctx.Value(editFillKey{}).(map[relatedKey]any)
-			clear(loaded)
-		}
 		var err error
-		if f.saveAction != nil && f.saveAction.create != nil && f.saveAction.retryable && response.ActionSuccess != nil && response.ActionSuccess.RedirectURL == "" {
-			reloaded, err = f.openingState(ctx, key, false)
-		} else {
-			reloaded, err = f.initialState(ctx, key)
-		}
+		reloaded, err = f.refill(ctx, key, response)
 		if err != nil {
 			return nil, err
 		}
@@ -2523,7 +2639,7 @@ func (f *formSettings) reload(ctx *Context, key string, reloaded *FormState, ori
 		return nil, err
 	}
 
-	baseline, updates, err := f.editBaseline(newContext(ctx, nil), key, reloaded, reloadedTree, reloadedHeld, original)
+	baseline, updates, err := f.editBaseline(newContext(ctx, nil), key, reloaded, reloadedTree, reloadedHeld, original, nil)
 	if err != nil {
 		return nil, err
 	}

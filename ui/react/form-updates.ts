@@ -23,6 +23,7 @@ type Choice = 'draft' | 'saved'
 
 export interface EditReview {
     reason?: Conflict['reason']
+    component?: string
     fields: (Omit<Conflict['fields'][number], 'token'> & {
         token?: string
         choice?: Choice
@@ -299,6 +300,7 @@ export interface FormUpdatesOptions {
     editBaseline?: string
     onReview?: (review?: EditReview) => void
     baseline?: () => Record<string, FormValue>
+    onSaved?: (baseline: Record<string, FormValue>) => void
     hasChildDraft?: () => boolean
     onStale?: (request: { only?: string[]; scope?: string }) => void
     onRefreshed?: (
@@ -1037,7 +1039,9 @@ export class FormUpdates {
 
         let response: MethodResponse<unknown>
         const resolutions =
-            isSubmit &&
+            (isSubmit ||
+                (method === 'action' &&
+                    component === this.review?.component)) &&
             this.review?.fields.flatMap(({ path, token, choice }) =>
                 token !== undefined && choice
                     ? [[path, { token, choice }] as const]
@@ -1284,6 +1288,7 @@ export class FormUpdates {
                 protectedDraft ||
                 (current !== sent &&
                     (response.conflict ||
+                        response.savedPaths ||
                         (protectedEdit &&
                             (reloaded || hasValidationErrors(response)))))
             ) {
@@ -1316,9 +1321,11 @@ export class FormUpdates {
                         fields: [],
                     }
                     this.setReview(
-                        reloaded ? { ...conflict, refilled: true } : conflict,
+                        reloaded || response.savedPaths
+                            ? { ...conflict, refilled: true }
+                            : conflict,
                     )
-                    return response.conflict
+                    return response.conflict || response.savedPaths
                         ? { ...response, conflict }
                         : response
                 }
@@ -1361,6 +1368,35 @@ export class FormUpdates {
                     this.setReview({ refilled: true, fields })
             } else {
                 this.serverValues = server
+                if (
+                    response.savedPaths &&
+                    this.review?.component === component &&
+                    component
+                )
+                    this.setReview()
+                if (response.savedPaths && this.options.onSaved) {
+                    const paths = new Set(response.savedPaths)
+                    const saved = (name: string) => {
+                        while (!paths.has(name)) {
+                            const separator = name.lastIndexOf('.')
+                            if (separator === -1) return false
+                            name = name.slice(0, separator)
+                        }
+
+                        return true
+                    }
+                    // The acknowledged value can differ from both the opening value and a newer edit.
+                    this.options.onSaved(
+                        Object.fromEntries([
+                            ...Object.entries(
+                                this.options.baseline?.() ?? {},
+                            ).filter(([name]) => !saved(name)),
+                            ...Object.entries(server).filter(([name]) =>
+                                saved(name),
+                            ),
+                        ]),
+                    )
+                }
                 if (isUpdate) {
                     for (const path of changedNames) {
                         if (
@@ -1406,7 +1442,11 @@ export class FormUpdates {
                 for (const { path, token, choice } of previous.values()) {
                     if (token && choice) fields.push({ path, token, choice })
                 }
-                this.setReview({ fields, again: !!this.review })
+                this.setReview({
+                    fields,
+                    again: !!this.review,
+                    ...(component && { component }),
+                })
                 this.invalidateChoices(this.serverValues, currentSchema)
                 return response
             }
@@ -1420,7 +1460,7 @@ export class FormUpdates {
 
             return response
         } catch (error) {
-            if (response.submitted) {
+            if (response.submitted || response.savedPaths) {
                 this.destroyed.abort(error)
                 return { result: response.result, savedWithoutReload: true }
             }

@@ -5,7 +5,7 @@ use filament::actions::Action;
 use filament::expression::state;
 use filament::forms::{Form, Repeater, TextInput};
 use filament::persistence::ModelPersistence;
-use filament::schemas::{Component, Method, Section};
+use filament::schemas::{Component, Method, Modal, Section};
 use filament::{Context, Page, Panel, Subject};
 use laravel::Application;
 use laravel::auth::{Authenticatable, RememberToken};
@@ -13,6 +13,7 @@ use laravel::db;
 use laravel::hash::PasswordHash;
 use laravel::model::{HasMany, model};
 use laravel::testing::prelude::*;
+use laravel::validation::InvalidInput;
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -53,6 +54,412 @@ async fn article() -> Article {
         .owner("Ada")
         .await
         .expect("article")
+}
+
+#[test]
+#[should_panic(expected = "a form component key is required")]
+fn a_section_save_rejects_a_blank_key_when_configured() {
+    let _ = Action::new("save").save_form_component_only(" \t");
+}
+
+#[laravel::test]
+async fn a_section_save_rejects_a_missing_fixed_target_at_startup() {
+    let form =
+        Form::new("settings").schema([Action::new("save").save_form_component_only("missing")]);
+    let error = common::form_app(form)
+        .boot()
+        .await
+        .expect_err("missing target");
+    assert!(error.to_string().contains("settings.missing"), "{error}");
+}
+
+#[laravel::test]
+async fn a_section_save_resolves_the_form_of_a_bound_modal_footer() {
+    let modal = Modal::new()
+        .schema([Form::new("editor").schema([TextInput::new("title")])])
+        .extra_footer_actions([Action::new("saveTitle")
+            .parent_form("editor")
+            .save_form_component_only("title")]);
+    let page = Page::new("settings").content([Action::new("edit").modal(modal)]);
+    common::app([Panel::new("admin").pages([page])])
+        .boot()
+        .await
+        .expect("valid footer target");
+}
+
+#[laravel::test]
+async fn a_section_save_rolls_back_when_its_transactional_footer_action_halts() {
+    let app = application(
+        Form::new("settings")
+            .persistence(mapping())
+            .schema([Section::new("Content")
+                .key("content")
+                .schema([TextInput::new(Article::title)])
+                .footer(
+                    Action::new("save")
+                        .save_form_component_only("content")
+                        .database_transaction(true)
+                        .after(|context| async move { Err(context.halt()) }),
+                )]),
+    );
+    app.scope(async || {
+        let article = article().await;
+        let mut request = edit(&app).await(json!({"title":"Draft"}));
+        request["component"] = json!("settings.content.footer.save");
+        request["method"] = json!("action");
+        let response = app.post(METHODS).json(request).await.assert_ok().json();
+        assert_eq!(
+            Article::find_or_fail(article.id)
+                .await
+                .expect("article")
+                .title,
+            "Original"
+        );
+        assert_eq!(response["outcome"], "halt", "{response}");
+        assert!(response.get("savedWithoutReload").is_none());
+        assert!(response.get("savedPaths").is_none());
+    })
+    .await;
+}
+
+#[laravel::test]
+async fn a_section_save_acknowledges_committed_changes_alongside_footer_feedback() {
+    for (transaction, outcome) in [(true, "partialSuccess"), (false, "halt")] {
+        let persistence =
+            ModelPersistence::<Article>::new().authorize_using(|_, _| async { Ok(()) });
+        let app = application(
+            Form::new("settings").persistence(persistence).schema((
+                Section::new("Content")
+                    .key("content")
+                    .schema([
+                        TextInput::new(Article::title).submit_using(|_, title| async move {
+                            Ok(json!(title.as_str().expect("title").to_uppercase()))
+                        }),
+                    ])
+                    .footer(
+                        Action::new("save")
+                            .save_form_component_only("content")
+                            .database_transaction(transaction)
+                            .after(move |context| async move {
+                                if transaction {
+                                    return context.partial_success("Check the attachment.");
+                                }
+                                assert_eq!(context.get("/owner"), "Still editing");
+                                context.set("/owner", "Discard this change");
+                                Err(context.halt_with_message("Check the attachment."))
+                            }),
+                    ),
+                TextInput::new(Article::owner),
+            )),
+        );
+        app.scope(async || {
+            let article = article().await;
+            let mut request = edit(&app).await(json!({"title":"Draft", "owner":"Still editing"}));
+            request["component"] = json!("settings.content.footer.save");
+            request["method"] = json!("action");
+            let saved = app.post(METHODS).json(request).await.assert_ok().json();
+            assert_eq!(saved["outcome"], outcome, "{saved}");
+            assert_eq!(saved["message"], "Check the attachment.");
+            assert_eq!(saved["savedPaths"], json!(["title"]));
+            assert_eq!(saved["state"]["title"], "DRAFT");
+            assert!(saved["state"].get("owner").is_none(), "{saved}");
+            assert!(saved["editBaseline"].is_string());
+            assert!(saved.get("savedWithoutReload").is_none());
+            app.post(METHODS)
+                .json(submit_revealed(
+                    &saved,
+                    json!({"title":"Next", "owner":"Still editing"}),
+                ))
+                .await
+                .assert_submitted();
+            assert_eq!(
+                Article::find_or_fail(article.id)
+                    .await
+                    .expect("article")
+                    .title,
+                "NEXT"
+            );
+        })
+        .await;
+    }
+}
+
+#[laravel::test]
+async fn a_section_save_reports_a_committed_write_if_the_after_save_hook_fails() {
+    let app = application(
+        Form::new("settings")
+            .persistence(
+                mapping().after_save(|_| async { Err(laravel::Error::msg("late failure")) }),
+            )
+            .schema((
+                TextInput::new(Article::title),
+                Action::new("save").save_form_component_only("title"),
+            )),
+    );
+    app.scope(async || {
+        let article = article().await;
+        let mut request = edit(&app).await(json!({"title":"Committed"}));
+        request["component"] = json!("settings.save");
+        request["method"] = json!("action");
+        app.post(METHODS)
+            .json(request)
+            .await
+            .assert_ok()
+            .assert_exact_json(json!({"result":null, "savedWithoutReload":true}));
+        assert_eq!(
+            Article::find_or_fail(article.id)
+                .await
+                .expect("article")
+                .title,
+            "Committed"
+        );
+    })
+    .await;
+}
+
+#[laravel::test]
+async fn a_section_save_validates_against_the_draft_despite_unrelated_membership_changes() {
+    let persistence = ModelPersistence::<Article>::new().authorize_using(|_, _| async { Ok(()) });
+    let app = application(
+        Form::new("settings").persistence(persistence).schema((
+            Section::new("Delivery")
+                .key("delivery")
+                .schema([
+                    TextInput::new(Article::title).required(|context: Context| async move {
+                        Ok(context
+                            .get("notes")
+                            .as_object()
+                            .is_some_and(serde_json::Map::is_empty))
+                    }),
+                ])
+                .footer(Action::new("save").save_form_component_only("delivery")),
+            Repeater::new("notes")
+                .relationship(Article::notes)
+                .schema([TextInput::new(Note::body)]),
+            Section::new("Details")
+                .relationship(Article::details)
+                .schema([TextInput::new(Details::summary)]),
+        )),
+    );
+    app.scope(async || {
+        let article = article().await;
+        let mut request =
+            edit(&app).await(json!({"title":"", "notes":[], "details.summary":"Draft"}));
+        request["component"] = json!("settings.delivery.footer.save");
+        request["method"] = json!("action");
+        article.notes().create().body("Remote").await.expect("note");
+        let mut forged = request.clone();
+        forged["state"]["notes"] = json!(["other"]);
+        forged["state"]["notes.other._record"] = json!(999);
+        app.post(METHODS).json(forged).await.assert_status(404);
+        let invalid = app
+            .post(METHODS)
+            .json(request.clone())
+            .await
+            .assert_ok()
+            .json();
+        assert!(invalid["errors"]["title"].is_string(), "{invalid}");
+        assert!(invalid.get("savedPaths").is_none());
+        article
+            .details()
+            .create()
+            .summary("Remote")
+            .await
+            .expect("details");
+        request["state"]["title"] = json!("Reason");
+        let saved = app.post(METHODS).json(request).await.assert_ok().json();
+        assert_eq!(saved["savedPaths"], json!(["title"]), "{saved}");
+        assert_eq!(
+            Article::find_or_fail(article.id)
+                .await
+                .expect("article")
+                .title,
+            "Reason"
+        );
+        assert_eq!(
+            article
+                .details()
+                .first_or_fail()
+                .await
+                .expect("details")
+                .summary,
+            "Remote"
+        );
+        assert_eq!(article.notes().count().await.expect("notes"), 1);
+    })
+    .await;
+}
+
+#[laravel::test]
+async fn a_section_save_creates_its_relationship_and_keeps_other_conflicts_detectable() {
+    let persistence = ModelPersistence::<Article>::new().authorize_using(|_, _| async { Ok(()) });
+    let app = application(
+        Form::new("settings").persistence(persistence).schema((
+            Section::new("Content")
+                .key("content")
+                .schema((
+                    TextInput::new(Article::title).required(true).submit_using(
+                        |_, title| async move {
+                            Ok(json!(title.as_str().expect("title").to_uppercase()))
+                        },
+                    ),
+                    Section::new("Details")
+                        .relationship(Article::details)
+                        .schema([TextInput::new(Details::summary)]),
+                ))
+                .footer(Action::new("save").save_form_component_only("content")),
+            TextInput::new(Article::owner).required(true),
+            Repeater::new("notes")
+                .relationship(Article::notes)
+                .schema([TextInput::new(Note::body)]),
+        )),
+    );
+    app.scope(async || {
+        let mut article = article().await;
+        let note = article.notes().create().body("Keep").await.expect("note");
+        let mut state =
+            json!({"title":"Draft", "details.summary":"New", "owner":"Mine", "notes":[]});
+        let mut request = edit(&app).await(state.clone());
+        request["component"] = json!("settings.content.footer.save");
+        request["method"] = json!("action");
+        article.update().owner("Remote").await.expect("update");
+
+        let saved = app.post(METHODS).json(request).await.assert_ok().json();
+        assert_eq!(
+            saved["savedPaths"],
+            json!(["title", "details.summary"]),
+            "{saved}"
+        );
+        assert_eq!(saved["state"]["title"], "DRAFT");
+        assert!(saved["state"].get("owner").is_none());
+        assert!(saved.get("submitted").is_none());
+        let stored = Article::find_or_fail(article.id).await.expect("article");
+        assert_eq!(stored.title, "DRAFT");
+        assert_eq!(stored.owner, "Remote");
+        assert_eq!(
+            article
+                .details()
+                .first_or_fail()
+                .await
+                .expect("details")
+                .summary,
+            "New"
+        );
+        assert_eq!(
+            Note::find_or_fail(note.id).await.expect("note").body,
+            "Keep"
+        );
+
+        state["title"] = json!("Another");
+        state["details.summary"] = json!("Another summary");
+        let next = submit_revealed(&saved, state);
+        let conflict = app.post(METHODS).json(next).await.assert_ok().json();
+        let fields = conflict["conflict"]["fields"].as_array().expect("conflict");
+        assert_eq!(fields.len(), 1);
+        assert_eq!(fields[0]["path"], "owner");
+    })
+    .await;
+}
+
+#[laravel::test]
+async fn a_section_save_retries_only_the_selected_field_through_the_custom_writer() {
+    let persistence = mapping().save_using(|context, input: Value| async move {
+        if input["title"] == "Reserved" {
+            return Err(InvalidInput::new().with("title", "Reserved title.").into());
+        }
+        assert_eq!(input, json!({"title":"Mine"}));
+        let mut article = Article::clone(&context.subject::<Article>()?.expect("article"));
+        article.update().title("Saved").await?;
+        Ok(article)
+    });
+    let app = application(
+        Form::new("settings").persistence(persistence).schema((
+            TextInput::new(Article::title),
+            TextInput::new(Article::owner)
+                .required(true)
+                .submit_using(|_, _| async { panic!("unrelated transform") }),
+            Action::new("save").save_form_component_only("title"),
+        )),
+    );
+    app.scope(async || {
+        let mut article = article().await;
+        let mut request = edit(&app).await(json!({"title":"Mine", "owner":""}));
+        request["component"] = json!("settings.save");
+        request["method"] = json!("action");
+        let mut invalid = request.clone();
+        invalid["state"]["title"] = json!("Reserved");
+        let failed = app.post(METHODS).json(invalid).await.assert_ok().json();
+        assert_eq!(failed["errors"], json!({"title":"Reserved title."}));
+        assert_eq!(failed["validatedPaths"], json!(["title"]));
+        assert!(failed.get("savedPaths").is_none());
+
+        article.update().title("Remote").await.expect("update");
+        let conflict = app
+            .post(METHODS)
+            .json(request.clone())
+            .await
+            .assert_ok()
+            .json();
+        assert!(conflict.get("savedPaths").is_none());
+        let field = &conflict["conflict"]["fields"][0];
+        assert_eq!(field["path"], "title");
+        assert_eq!(field["saved"], "Remote");
+        request["resolutions"] = json!({"title":{"choice":"draft", "token":field["token"]}});
+        let saved = app.post(METHODS).json(request).await.assert_ok().json();
+        assert_eq!(saved["savedPaths"], json!(["title"]));
+        assert_eq!(saved["state"]["title"], "Saved");
+        assert_eq!(
+            Article::find_or_fail(article.id)
+                .await
+                .expect("article")
+                .owner,
+            "Ada"
+        );
+    })
+    .await;
+}
+
+#[laravel::test]
+async fn a_section_save_requires_targeting_the_whole_owned_collection() {
+    let persistence = ModelPersistence::<Article>::new().authorize_using(|_, _| async { Ok(()) });
+    let app = application(
+        Form::new("settings").persistence(persistence).schema((
+            TextInput::new(Article::title).required(true),
+            Repeater::new("notes")
+                .relationship(Article::notes)
+                .schema([TextInput::new(Note::body).required(true)]),
+            Section::new("Notes").schema(|_: Context| async {
+                Ok(vec![Component::from(
+                    Action::new("item").save_form_component_only("notes.mine.body"),
+                )])
+            }),
+            Action::new("save").save_form_component_only("notes"),
+        )),
+    );
+    app.scope(async || {
+        let article = article().await;
+        let note = article.notes().create().body("Before").await.expect("note");
+        article.notes().create().body("Remove").await.expect("other");
+        let mut request = edit(&app).await(json!({"title":"", "notes":["mine"], "notes.mine._record":note.id, "notes.mine.body":"After"}));
+        request["component"] = json!("settings.item");
+        request["method"] = json!("action");
+        app.post(METHODS).json(request.clone()).await.assert_status(422);
+        assert_eq!(Note::find_or_fail(note.id).await.expect("note").body, "Before");
+        assert_eq!(article.notes().count().await.expect("notes"), 2);
+
+        request["component"] = json!("settings.save");
+        let saved = app.post(METHODS).json(request.clone()).await.assert_ok().json();
+        assert_eq!(saved["savedPaths"], json!(["notes"]));
+        assert_eq!(saved["validatedPaths"], json!(["notes", "notes.mine.body"]));
+        assert_eq!(Note::find_or_fail(note.id).await.expect("note").body, "After");
+        assert_eq!(article.notes().count().await.expect("notes"), 1);
+        assert_eq!(Article::find_or_fail(article.id).await.expect("article").title, "Original");
+
+        request["editBaseline"] = saved["editBaseline"].clone();
+        request["state"]["notes.mine.body"] = json!("Again");
+        app.post(METHODS).json(request).await.assert_ok().assert_json_path("savedPaths", json!(["notes"]));
+        assert_eq!(Note::find_or_fail(note.id).await.expect("note").body, "Again");
+    }).await;
 }
 
 #[laravel::test]

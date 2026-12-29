@@ -5,7 +5,9 @@ import {
     button,
     checkbox,
     component,
+    form,
     SchemaStory,
+    section,
     slot,
     text,
     textInput,
@@ -98,6 +100,63 @@ export const Playground: Story = {}
 /** Omitted notifications keep field errors without a popup. */
 export const WithoutNotifications: Story = {
     args: { successNotification: undefined, failureNotification: undefined },
+}
+
+const orderFields = [
+    section(
+        { heading: 'Delivery' },
+        [
+            textInput('city', 'City', { required: true }),
+            slot('footer', [
+                button(
+                    'Save delivery',
+                    {
+                        action: {
+                            method: 'action',
+                            writing: true,
+                            savesFormComponent: true,
+                        },
+                        successNotificationTitle: 'Delivery saved',
+                    },
+                    { key: 'order.delivery.footer.save' },
+                ),
+            ]),
+        ],
+        { key: 'order.delivery' },
+    ),
+    textInput('note', 'Order note', { required: true }),
+]
+
+/** Save the empty order, then save just the city. The order note keeps its error. */
+export const SectionSave: Story = {
+    parameters: {
+        server: (({ method, state }) => {
+            const errors: Record<string, string> = {}
+            if (!state.city) errors.city = 'Enter a city.'
+            if (method === 'action') {
+                return {
+                    result: null,
+                    validatedPaths: ['city'],
+                    ...(state.city ? { savedPaths: ['city'] } : { errors }),
+                }
+            }
+            if (method !== 'submit') return { result: null }
+            if (!state.note) errors.note = 'Enter an order note.'
+            if (Object.keys(errors).length) return { result: null, errors }
+            return { result: null, submitted: { state, schema: orderFields } }
+        }) satisfies Server,
+    },
+    render: () => (
+        <SchemaStory
+            schema={[
+                form(
+                    orderFields,
+                    { city: '', note: '' },
+                    { key: 'order', submitActionLabel: 'Save order' },
+                ),
+            ]}
+        />
+    ),
 }
 
 const projectFields = [

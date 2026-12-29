@@ -39,6 +39,7 @@ type Context struct {
 	itemState         func(path string, validate bool) (map[string]any, error)
 	recordAction      *recordActionTarget
 	validateSchema    func(key string) error
+	saveFormComponent func(ctx *Context, key string) error
 	actionReplacement *actionReplacement
 	actionFeedback    *actionOutcome
 	actionFields      []Component

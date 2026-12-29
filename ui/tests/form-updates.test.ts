@@ -273,6 +273,7 @@ function harness(
     editBaseline?: string,
 ) {
     let values = { ...initial }
+    let baseline = initial
     let schema = initialSchema ?? []
     let review: EditReview | undefined
     const requests: {
@@ -290,6 +291,10 @@ function harness(
             ...(initialSchema ? { schema: () => schema } : {}),
             localItems,
             editBaseline,
+            baseline: () => baseline,
+            onSaved: (next) => {
+                baseline = next
+            },
             onReview: (next) => {
                 review = next
             },
@@ -327,6 +332,7 @@ function harness(
         renders,
         reports,
         review: () => review,
+        baseline: () => baseline,
         values: () => values,
         set: (name: string, value: FormValue) => {
             values = { ...values, [name]: value }
@@ -358,6 +364,57 @@ function harness(
 
 // `setImmediate()`, which tests that mock `setTimeout()` leave alone.
 const tick = () => new Promise((resolve) => setImmediate(resolve))
+
+test('a section save acknowledges only the saved values and leaves later edits queued', async () => {
+    const form = harness({ city: 'Rome', check: '', note: 'First' })
+    form.set('city', 'paris')
+    form.set('check', 'yes')
+    form.set('note', 'Second')
+    const saving = form.updates.write('order.delivery.save', 'action', {})
+    await tick()
+    form.set('city', 'Berlin')
+    form.set('note', 'Third')
+    form.requests[0].resolve({
+        result: null,
+        validatedPaths: ['city', 'check'],
+        savedPaths: ['city'],
+        state: { city: 'Paris' },
+    })
+    await saving
+    assert.deepEqual(form.values(), {
+        city: 'Berlin',
+        check: 'yes',
+        note: 'Third',
+    })
+    assert.deepEqual(form.baseline(), {
+        city: 'Paris',
+        check: '',
+        note: 'First',
+    })
+    assert.deepEqual(await form.nextUpdated(), ['city', 'note'])
+})
+
+test('a section refill keeps late typing on a new row when the server assigns its identity', async () => {
+    const form = harness(
+        { lines: ['a'], 'lines.a.name': 'Draft' },
+        [{ type: 'repeater', props: { name: 'lines', itemIdentity: '_record' } }],
+        undefined,
+        'first',
+    )
+    const saving = form.updates.write('order.saveLines', 'action', {})
+    await tick()
+    form.set('lines.a.name', 'Still typing')
+    form.requests[0].resolve({
+        result: null,
+        savedPaths: ['lines'],
+        editBaseline: 'next',
+        state: { 'lines.a._record': 12, 'lines.a.name': 'Draft' },
+    })
+    await saving
+    assert.equal(form.values()['lines.a.name'], 'Still typing')
+    assert.equal(form.review()?.reason, 'structure')
+    await assert.rejects(form.updates.submit())
+})
 
 for (const remote of ['Remote', 'Draft']) {
     test(`typing Draft during a refresh returning ${remote} keeps its pending hook until submit`, async () => {

@@ -294,6 +294,14 @@ An action with `refreshForm` or a form with `realtime` uses the same queue as th
 
 `filament:refreshForm` sends the draft, pending paths and `editBaseline` without running pending update hooks. A successful refresh returns `state`, `schema` and a new `editBaseline`.
 
+### Saving part of a form
+
+Set `action.savesFormComponent` to `true` on a writing action that saves part of a form so it waits for pending uploads. Return `validatedPaths` with the field paths whose previous errors should be replaced, even when validation succeeds.
+
+On success, return `savedPaths` with only the submitted field paths, using the repeater's path for all its rows. Return any corrected values in `state` and an updated `editBaseline` for a protected form.
+
+Filament marks only those values as saved and keeps newer edits queued. Don't return `submitted`, which reloads the entire form.
+
 ### Returning feedback after a form submission
 
 To use the saved record in a redirect, return `actionSuccess` alongside `submitted` and, for a dialog, `completion`. Return a notification about the saved record in `notifications`; the action then skips its own `successNotification` and `successNotificationTitle`. Keep the application's `result` separate:
@@ -313,7 +321,7 @@ When a submit action sets `resetFormAfterSubmit`, you may return `actionSuccess.
 
 ### Reviewing concurrent edits
 
-Give each field a descriptive `label`. When the backend supplies `FormProps.editBaseline`, Filament sends this opaque value with every queued form write and draft refresh, including inside a modal. Only form submissions include `resolutions`.
+Give each field a descriptive `label`. When the backend supplies `FormProps.editBaseline`, Filament sends this opaque value with every queued form write and draft refresh, including inside a modal. Form submissions and retries of the action that reported a conflict can include `resolutions`.
 
 When a hook reveals a new field, the server can return an extended `MethodResponse.editBaseline` alongside the field's initial value in `state`. Filament uses the extension on the next write without replacing the original values of existing fields or clearing unrelated choices. If the response omits the extension, Filament keeps the current baseline.
 

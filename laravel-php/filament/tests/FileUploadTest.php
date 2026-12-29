@@ -730,6 +730,26 @@ it('can retry `moveFiles()` after `submitUsing()` rejects another field', functi
     $this->disk->assertDirectoryEmpty('filament-uploads');
 });
 
+it('keeps a moved upload available when a section action rolls back', function (): void {
+    $form = Form::make('files')->fillUsing(fn (): array => $this->disk->exists('uploads/cover.png') ? ['cover' => 'uploads/cover.png'] : [])->schema([
+        FileUpload::make('cover')->upload($this->upload)->moveFiles()->getUploadedFileNameForStorageUsing(static fn (): string => 'cover'),
+        Action::make('stop')->saveFormComponentOnly('cover')->databaseTransaction()->after(static fn (Action $action) => $action->halt()),
+        Action::make('retry')->saveFormComponentOnly('cover')->databaseTransaction(),
+    ])->submitUsing(static fn (array $data) => expect($data['cover'])->toBe('uploads/cover.png'));
+    Panel::make('admin')->pages([Page::make('edit')->content([$form])])->register();
+    $file = UploadedFile::fake()->createWithContent('photo.png', $this->png);
+    $reference = $this->post('/admin/edit', ['component' => 'files.cover', 'file' => $file], $this->multipart)->assertCreated()->json('reference');
+    $request = ['method' => 'action', 'state' => ['cover' => $reference]];
+    $this->postJson('/admin/edit', $request + ['component' => 'files.stop'])->assertOk()->assertJsonPath('outcome', 'halt')->assertJsonMissingPath('savedPaths');
+    $this->disk->assertCount('filament-uploads', 1);
+    $this->disk->assertMissing('uploads/cover.png');
+    $saved = $this->postJson('/admin/edit', $request + ['component' => 'files.retry'])->assertOk()->assertJsonPath('savedPaths', ['cover'])
+        ->assertJsonPath('state.cover', 'uploads/cover.png');
+    expect($this->disk->get('uploads/cover.png'))->toBe($this->png);
+    $this->disk->assertDirectoryEmpty('filament-uploads');
+    $this->postJson('/admin/edit', [...$this->submit, 'state' => $saved->json('state')])->assertOk()->assertJsonStructure(['submitted']);
+});
+
 it('undoes only the new copies when a later `moveFiles()` destination exists', function (): void {
     $this->disk->put('uploads/taken.png', 'Existing');
     $names = [];

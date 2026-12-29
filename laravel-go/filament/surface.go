@@ -214,7 +214,7 @@ func (m *modalSettings) resolve(schema *Schema, owner *Context, mode resolveMode
 	}
 	if !mode.live && len(bound) > 0 {
 		resolved.index()
-		if err := resolved.checkRefreshTargets(resolved, mode); err != nil {
+		if err := resolved.checkFormTargets(resolved, mode); err != nil {
 			return nil, err
 		}
 	}

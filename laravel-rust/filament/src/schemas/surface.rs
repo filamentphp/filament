@@ -329,7 +329,7 @@ impl Surface {
         Arc::make_mut(&mut schema.components).push(footer.into());
         let mut tree = tree::resolve(&schema, &[], &[], mode).await?;
         self.validate_tree(&tree)?;
-        tree.validate_refresh_targets(
+        tree.validate_form_targets(
             match mode {
                 Mode::Static(_) => None,
                 Mode::Live { context, .. } => Some(context),

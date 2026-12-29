@@ -46,6 +46,7 @@ use Throwable;
 
 /**
  * @phpstan-import-type EntryScope from Context
+ * @phpstan-import-type SubmissionResponse from Form
  *
  * @phpstan-type LoadedAssociation array{name: string, keys: mixed, value: int|string|list<int|string>|null}
  * @phpstan-type Associations array<string, array{field: Association, context: Context, loaded?: LoadedAssociation}>
@@ -462,8 +463,8 @@ class ModelPersistence
     /**
      * @internal
      *
-     * @param  Closure(): array<string, mixed>  $submit
-     * @return array<string, mixed>
+     * @param  Closure(): SubmissionResponse  $submit
+     * @return SubmissionResponse
      */
     public function edit(Context $context, Closure $submit): array
     {

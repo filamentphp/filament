@@ -780,6 +780,10 @@ class FileUpload extends Field
                     continue;
                 }
 
+                if (! $context->pendingUploadMoves->canStore) {
+                    throw new LogicException('Saving new uploads independently requires fillUsing() or persistence to reload the stored references.');
+                }
+
                 $stored = match (true) {
                     $this->saveUploadedFileUsing !== null => $upload->storeNewUsing($reference, $this->saveUploadedFileUsing),
                     $move => $upload->stageMove($reference, $context->pendingUploadMoves),

@@ -1,0 +1,83 @@
+{
+    "description": "Only a configured component is saved. Its rules see other fields and its transforms run after validation.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/section-save",
+                "json": {
+                    "component": "order.delivery.footer.save",
+                    "method": "action",
+                    "state": { "city": "Paris", "destination": "Rome", "check": "", "note": "" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "validatedPaths": ["city", "check", "locked"],
+                    "errors": { "city": "$any", "check": "$any" },
+                    "schema": [
+                        "$any", "$any", "$any",
+                        { "$etc": true, "props": { "$etc": true, "action": { "method": "action", "writing": true, "savesFormComponent": true } } },
+                        "$any",
+                        { "$etc": true, "props": { "$etc": true, "content": "Nothing received" } }
+                    ]
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/section-save",
+                "json": {
+                    "component": "order.delivery.footer.save",
+                    "method": "action",
+                    "state": { "city": "Paris", "destination": "Paris", "check": "ok", "locked": "forged", "note": "" },
+                    "arguments": { "scope": "note" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "validatedPaths": ["city", "check", "locked"],
+                    "savedPaths": ["city"],
+                    "schema": ["$any", "$any", "$any", "$any", "$any", { "$etc": true, "props": { "$etc": true, "content": "city: \"PARIS\"" } }]
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/section-save",
+                "json": { "component": "order.saveNote", "method": "action", "state": { "note": "Call first" } }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "validatedPaths": ["destination", "note"],
+                    "savedPaths": ["note"],
+                    "schema": ["$any", "$any", "$any", "$any", "$any", { "$etc": true, "props": { "$etc": true, "content": "note: \"Call first\"" } }]
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/section-save",
+                "json": { "component": "order.denied", "method": "action", "state": { "note": "Rejected" } }
+            },
+            "response": { "status": 404 }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/section-save",
+                "json": { "component": "order", "method": "submit", "state": { "note": "Call first" } }
+            },
+            "response": { "status": 200, "json": { "$etc": true, "errors": { "city": "$any", "check": "$any" } } }
+        }
+    ]
+}

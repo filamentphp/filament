@@ -1127,6 +1127,19 @@ func conformanceFixture() *filament.Panel {
 		}),
 		filament.NewPage("validation").Content([]filament.Component{conformanceValidation()}),
 		filament.NewPage("validation-shortcuts").Content([]filament.Component{conformanceValidationShortcuts()}),
+		filament.NewPage("section-save").RegisterNavigation(false).Content([]filament.Component{recordingConformanceForm("order",
+			schemas.NewSection("Delivery").Key("delivery").Schema([]filament.Component{
+				forms.NewTextInput("city").Required(true).Same("destination").SubmitUsing(func(_ *filament.Context, value any) (any, error) {
+					return strings.ToUpper(value.(string)), nil
+				}),
+				forms.NewTextInput("check").Required(true).Submitted(false),
+				forms.NewTextInput("locked").Disabled(true),
+			}).Footer([]filament.Component{actions.NewAction("save").SaveFormComponentOnly("delivery")}),
+			forms.NewTextInput("destination"),
+			forms.NewTextInput("note").Required(true),
+			actions.NewAction("saveNote").Before(func(ctx *filament.Context) error { return ctx.ValidateSchema("order.destination") }).SaveFormComponentOnly("note"),
+			actions.NewAction("denied").SaveFormComponentOnly("note").AuthorizeUsing(func(*filament.Context) error { return auth.Allow(false) }),
+		)}),
 		wizardConformancePage(),
 		filament.NewPage("lazy-entries").Content([]filament.Component{
 			infolists.NewTextEntry("health").LazyLoadedStateGroup(conformanceMetrics).LazyLoadedStateKey("score").Badge(true),

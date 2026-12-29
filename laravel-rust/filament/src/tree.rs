@@ -890,7 +890,7 @@ impl Tree {
         Ok(max)
     }
 
-    pub(crate) fn validate_refresh_targets(
+    pub(crate) fn validate_form_targets(
         &self,
         context: Option<&Context>,
         surface: Option<&Surface>,
@@ -910,30 +910,55 @@ impl Tree {
             Some(context) => context.memo().forms.get_or_init(collect),
             None => &collect(),
         };
+        let deferred = |key: &str| {
+            context.is_none()
+                && (surface.is_some_and(|surface| surface.schema.value().is_none())
+                    || self.may_be_dynamic(key))
+        };
         for (index, entry) in self.entries.iter().enumerate() {
             let Some(Inner::Node(node)) = entry.component.as_ref().map(|component| &*component.0)
             else {
                 continue;
             };
-            let Some(refresh) = node
-                .action
-                .as_ref()
-                .and_then(|action| action.refresh_form.as_ref())
-            else {
+            let Some(action) = &node.action else {
+                continue;
+            };
+            let enclosing = || {
+                context
+                    .and_then(|context| context.form_key.as_deref())
+                    .or_else(|| {
+                        self.with_ancestors(index).into_iter().find_map(|index| {
+                            let ancestor = &self.entries[index];
+                            match &*ancestor.component.as_ref()?.0 {
+                                Inner::Form(_) => ancestor.key.as_deref(),
+                                Inner::Node(node)
+                                    if Some(ancestor.parent?) == self.index_of("footer") =>
+                                {
+                                    surface?.footer_target(node).map(String::as_str)
+                                }
+                                _ => None,
+                            }
+                        })
+                    })
+            };
+            if context.is_none()
+                && let Some(target) = &action.form_component_to_save
+            {
+                let form = enclosing().ok_or_else(|| {
+                    laravel::Error::msg("save_form_component_only() requires an enclosing form")
+                })?;
+                let key = format!("{form}.{target}");
+                if self.index_of(&key).is_none() && !deferred(&key) {
+                    return Err(laravel::Error::msg(format!(
+                        "save_form_component_only() must target a component in the form: `{key}`"
+                    )));
+                }
+            }
+            let Some(refresh) = &action.refresh_form else {
                 continue;
             };
             let key = refresh.form.as_deref()
-                .or_else(|| context.and_then(|context| context.form_key.as_deref()))
-                .or_else(|| self.with_ancestors(index).into_iter().find_map(|index| {
-                    let ancestor = &self.entries[index];
-                    match &*ancestor.component.as_ref()?.0 {
-                        Inner::Form(_) => ancestor.key.as_deref(),
-                        Inner::Node(node) if Some(ancestor.parent?) == self.index_of("footer") => {
-                            surface?.footer_target(node).map(String::as_str)
-                        }
-                        _ => None,
-                    }
-                }))
+                .or_else(enclosing)
                 .or_else(|| surface?.apply.as_ref().map(|(key, _)| key.as_str()))
                 .filter(|key| !key.trim().is_empty())
                 .ok_or_else(|| laravel::Error::msg("refresh_form() requires a local key, an enclosing form or a primary modal form"))?;
@@ -944,9 +969,7 @@ impl Tree {
                         "refresh_form() requires protect_against_conflicts() on form `{key}`"
                     )));
                 }
-                None if context.is_none()
-                    && (surface.is_some_and(|surface| surface.schema.value().is_none())
-                        || self.may_be_dynamic(key)) => {}
+                None if deferred(key) => {}
                 None => {
                     return Err(laravel::Error::msg(format!(
                         "refresh_form() must address a local form `{key}`"

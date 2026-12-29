@@ -605,6 +605,42 @@ forms.NewForm("settings").
 
 For a [repeater](repeater), use positions in the list your handler receives, starting at `0`. For example, `teams.0.members.1.email` is the second member of the first team.
 
+### Saving a part of the form independently
+
+Use `SaveFormComponentOnly()` on an [action](../actions/overview) to save a section, field or custom component. Pass its [key](../schemas/overview#setting-component-keys) relative to the form:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+schemas.NewSection("Delivery").
+	Key("delivery").
+	Schema([]filament.Component{
+		forms.NewTextInput("city").
+			Required(true),
+		forms.NewTextInput("postcode").
+			Required(true),
+	}).
+	Footer([]filament.Component{
+		actions.NewAction("save").
+			Label("Save delivery").
+			SaveFormComponentOnly("delivery").
+			SuccessNotificationTitle("Delivery saved"),
+	})
+```
+
+With [persistence](persistence), show the action only when editing an existing record by checking that `ctx.Subject[models.Order]()` returns a non-nil record in `Visible()`. With `SubmitUsing()`, you don't need a record, but you must use `FillUsing()` to reload any new uploads you store.
+
+Filament submits only the selected fields and their owned relationships. Target the whole [repeater](repeater) to save its items.
+
+In `SubmitUsing()`, `SaveUsing()` and edit action callbacks, update only the keys present. Use a `map[string]any` to distinguish an omitted field from a field cleared to `null`.
+
+Only the selected fields' rules run, but rules like `Same()` can compare them with unsaved values elsewhere in the form. Enforce rules that must hold after every save in the save handler, using stored values for fields outside the section.
+
 ### Adding a header and footer
 
 Use `Header()` and `Footer()` to add text, fields, [actions](../actions/overview) or other schema components above and below the form's fields. The submit button follows the footer content unless you [align](#aligning-extra-content) a row of actions. In an action row, Save comes first at the start and last at the end:
