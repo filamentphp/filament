@@ -428,8 +428,8 @@ func (e *resolvedExport[T]) write(ctx *Context) (*fileResult, error) {
 		return nil, err
 	}
 	result := &fileResult{disk: disk, name: name}
-	result.file, err = writeSpreadsheet(e.input.Format, delimiter, func(write func([]string) error) error {
-		return e.rows(ctx, query, func(row []string) error {
+	result.file, err = writeSpreadsheet(e.input.Format, delimiter, func(write func([]spreadsheetCell) error) error {
+		return e.rows(ctx, query, func(row []spreadsheetCell) error {
 			if err := e.input.Limits.check(ctx, result.rows, "format"); err != nil {
 				return err
 			}
@@ -456,12 +456,13 @@ func (e *resolvedExport[T]) write(ctx *Context) (*fileResult, error) {
 	return result, nil
 }
 
-func (e *resolvedExport[T]) rows(ctx *Context, query *model.Builder[T], write func([]string) error) error {
-	var headers, columns []string
+func (e *resolvedExport[T]) rows(ctx *Context, query *model.Builder[T], write func([]spreadsheetCell) error) error {
+	var headers []spreadsheetCell
+	var columns []string
 	var summaries []*relatedValue
 	related := map[string]resourceField{}
 	for _, column := range e.columns {
-		headers = append(headers, e.input.Headers[column.name])
+		headers = append(headers, spreadsheetCell{value: e.input.Headers[column.name]})
 		if column.summary != nil {
 			summaries = append(summaries, column.summary)
 		}
@@ -507,7 +508,7 @@ func (e *resolvedExport[T]) rows(ctx *Context, query *model.Builder[T], write fu
 				continue
 			}
 			here := recordContext(ctx, record)
-			row := make([]string, len(e.columns))
+			row := make([]spreadsheetCell, len(e.columns))
 			for position, column := range e.columns {
 				if column.parent != nil {
 					allowed, err := resourceAllowed(column.parent.ViewAuthorization(here, record))
@@ -529,9 +530,23 @@ func (e *resolvedExport[T]) rows(ctx *Context, query *model.Builder[T], write fu
 				if !column.hasState() && column.summary == nil && column.field.related == nil {
 					state = displayValue(column.field.Value(reflect.ValueOf(record).Elem()))
 				}
-				row[position], err = column.formatted(here, state)
+				value, err := column.formatted(here, state)
 				if err != nil {
 					return err
+				}
+				if value == nil {
+					continue
+				}
+				row[position].value, err = exportText(value)
+				if err != nil {
+					return err
+				}
+				if e.input.Format == ExportFormatCSV {
+					protect, err := column.ShouldPreventFormulaInjection(here)
+					if err != nil {
+						return err
+					}
+					row[position].unprotected = !protect
 				}
 			}
 			if err := write(row); err != nil {

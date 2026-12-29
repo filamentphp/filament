@@ -1321,7 +1321,10 @@ async fn permanent_names_use_only_known_extensions_from_the_detected_type() {
         (b"GIF89a", "image/gif", ".gif"),
         (b"RIFF0000WEBP", "image/webp", ".webp"),
         (b"%PDF-1.7", "application/pdf", ".pdf"),
-        (b"BM0000", "image/bmp", ""),
+        (b"BM0000", "image/bmp", ".bmp"),
+        (b"\0\0\0\x18ftypavif\0\0\0\0avifmif1", "image/avif", ".avif"),
+        (b"\0\0\x01\0\x01\0", "image/vnd.microsoft.icon", ".ico"),
+        (b"<html><title>Receipt</title></html>", "text/html", ""),
     ];
     let documents =
         upload("documents").accepted_file_types(examples.iter().map(|example| example.1));
@@ -1354,9 +1357,14 @@ async fn permanent_names_use_only_known_extensions_from_the_detected_type() {
             assert_eq!(random.len(), 40);
             assert!(random.bytes().all(|byte| byte.is_ascii_alphanumeric()));
             disk.assert_contents(path, bytes).await;
+            let expected_mime = match extension {
+                "" => None,
+                ".ico" => Some("image/x-icon"),
+                _ => Some(mime_type),
+            };
             assert_eq!(
                 disk.mime_type(path).await.expect("disk MIME").as_deref(),
-                (!extension.is_empty()).then_some(mime_type)
+                expected_mime
             );
         }
     })

@@ -419,7 +419,13 @@ class ExportAction extends FileAction
         $count = 0;
         $rows = $exporter->rows($context, $this->resource(), $source, $headers, $chunkSize, $targets);
         $checked = $this->checkedRows(array_values($headers), $rows, $maximum, 'format', $count);
-        $path = Spreadsheet::write($format, $checked, $this->evaluate($this->csvDelimiter, $context) ?? $exporter::getCsvDelimiter());
+        $selected = array_values(array_intersect_key($columns, $headers));
+        $path = Spreadsheet::write(
+            $format,
+            $checked,
+            $this->evaluate($this->csvDelimiter, $context) ?? $exporter::getCsvDelimiter(),
+            static fn (int $index): bool => $selected[$index]->shouldPreventFormulaInjection($context),
+        );
 
         try {
             return app(FileResult::class, [

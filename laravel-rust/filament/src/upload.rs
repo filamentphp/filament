@@ -1612,6 +1612,9 @@ fn valid_directory(path: &str) -> bool {
 // Laravel's disks infer the content type from the path, not from the bytes passed to `put()`.
 fn extension(mime_type: &str) -> &'static str {
     match mime_type {
+        "image/avif" => ".avif",
+        "image/bmp" => ".bmp",
+        "image/x-icon" | "image/vnd.microsoft.icon" => ".ico",
         "image/png" => ".png",
         "image/jpeg" => ".jpg",
         "image/gif" => ".gif",

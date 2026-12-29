@@ -959,10 +959,14 @@ class Upload
 
         // Some disks infer the content type from the key instead of the write options.
         $extension = match ($file['mimeType']) {
+            'image/avif' => '.avif',
+            'image/bmp' => '.bmp',
+            'image/x-icon', 'image/vnd.microsoft.icon' => '.ico',
             'image/png' => '.png',
             'image/jpeg' => '.jpg',
             'image/gif' => '.gif',
             'image/webp' => '.webp',
+            'application/json' => '.json',
             'application/pdf' => '.pdf',
             'text/plain' => '.txt',
             default => '',

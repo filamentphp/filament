@@ -728,12 +728,17 @@ var (
 	blankUploadURL = regexp.MustCompile(`^[\p{Z}\x09-\x0D\x{FEFF}]*$`)
 	// Laravel Go infers the stored content type from the extension.
 	uploadExtensions = map[string]string{
-		"image/png":       ".png",
-		"image/jpeg":      ".jpg",
-		"image/gif":       ".gif",
-		"image/webp":      ".webp",
-		"application/pdf": ".pdf",
-		"text/plain":      ".txt",
+		"image/avif":               ".avif",
+		"image/bmp":                ".bmp",
+		"image/x-icon":             ".ico",
+		"image/vnd.microsoft.icon": ".ico",
+		"image/png":                ".png",
+		"image/jpeg":               ".jpg",
+		"image/gif":                ".gif",
+		"image/webp":               ".webp",
+		"application/json":         ".json",
+		"application/pdf":          ".pdf",
+		"text/plain":               ".txt",
 	}
 )
 

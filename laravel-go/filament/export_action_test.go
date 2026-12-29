@@ -100,23 +100,25 @@ func (orderExporter) Columns() []*exports.ExportColumn {
 }
 
 type exportFixture struct {
-	Orders       []exportOrder
-	Table, State map[string]any
-	CSV, XLSX    [][]string
-	client       *laraveltest.Client
-	jobs         *queuetest.Fake
+	Orders                []exportOrder
+	Table, State          map[string]any
+	CSV, MachineCSV, XLSX [][]string
+	client                *laraveltest.Client
+	jobs                  *queuetest.Fake
 }
 
 func newExportFixture(t *testing.T, action *actions.Action) *exportFixture {
 	t.Helper()
-	orders := filament.NewResource[exportOrder]().Table(tables.NewTable().Columns(
+	return newOrderExportFixture(t, exportOrders(), action.Exporter(orderExporter{}))
+}
+
+func exportOrders() *filament.Resource[exportOrder] {
+	return filament.NewResource[exportOrder]().Table(tables.NewTable().Columns(
 		tables.NewTextColumn("number").Sortable(true).Searchable(true),
 		tables.NewTextColumn("status").SearchableIsIndividual(true).SearchableIsGlobal(false),
 	).
 		Filters([]filament.ListFilter{filters.NewSelectFilter("status").Options([]forms.SelectOption{forms.NewSelectOption("sent", "Shipped"), forms.NewSelectOption("draft", "Draft")})}).
 		DeselectAllRecordsWhenFiltered(false).Paginated(1))
-
-	return newOrderExportFixture(t, orders, action.Exporter(orderExporter{}))
 }
 
 func newOrderExportFixture(t *testing.T, orders *filament.Resource[exportOrder], action *actions.Action) *exportFixture {
@@ -329,6 +331,31 @@ func TestExportActionUsesTheSharedFilteredTableAndSpreadsheetCases(t *testing.T)
 type exportColumns []*exports.ExportColumn
 
 func (c exportColumns) Columns() []*exports.ExportColumn { return c }
+
+func TestExportActionOnlyDisablesCSVProtectionForOptedOutDataCells(t *testing.T) {
+	columns := exportColumns{
+		exports.NewExportColumn("id"),
+		exports.NewExportColumn("reference").State("+44 1234").PreventFormulaInjection(false),
+		exports.NewExportColumn("number").Prefix("@").PreventFormulaInjection(false).PreventFormulaInjection(true),
+		exports.NewExportColumn("notes").State("@support").PreventFormulaInjection(func(ctx *filament.Context) (bool, error) {
+			record, err := ctx.Subject[exportOrder]()
+			if err != nil {
+				return false, err
+			}
+
+			return record.ID == 1, nil
+		}),
+	}
+	fixture := newOrderExportFixture(t, exportOrders(), actions.NewExportAction().Exporter(columns))
+	fixture.State["columnMap.reference.label"] = "=Reference"
+	fixture.start(t, "export")
+	fixture.process(t)
+	rows, err := csv.NewReader(strings.NewReader(strings.TrimPrefix(fixture.download(t, "csv"), "\ufeff"))).ReadAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertJSONEqual(t, rows, fixture.MachineCSV)
+}
 
 type scopedExporter[Context, Model any] struct{ exportColumns }
 

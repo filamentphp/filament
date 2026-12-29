@@ -66,7 +66,7 @@ forms.NewFileUpload("attachments").
 
 ## Controlling file names
 
-By default, a random file name is generated for each stored file, with an extension based on its detected type.
+By default, Filament generates a random name and adds an extension for detected JPEG, PNG, GIF, WebP, AVIF, BMP, ICO, PDF, JSON and plain text files. Other accepted types are stored without an extension.
 
 ### Generating custom file names
 

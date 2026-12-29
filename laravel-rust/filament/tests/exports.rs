@@ -7,6 +7,7 @@ use std::io::{Cursor, Read};
 
 use filament::actions::exports::{ExportColumn, Exporter};
 use filament::actions::{ActionReceipts, ExportAction, ExportBulkAction};
+use filament::expression::state;
 use filament::resources::filters::SelectFilter;
 use filament::resources::{Attribute as ResourceAttribute, Record, RecordList, Resource};
 use filament::schemas::Modal;
@@ -111,13 +112,35 @@ impl Exporter<Order> for OrderExporter {
     }
 }
 
-fn app() -> laravel::Result<Application> {
-    export_app(false)
+struct MachineOrderExporter;
+
+impl Exporter<Order> for MachineOrderExporter {
+    fn columns(&self) -> Vec<ExportColumn> {
+        vec![
+            ExportColumn::new(Order::id),
+            ExportColumn::new("reference")
+                .state("+44 1234")
+                .prevent_formula_injection(false),
+            ExportColumn::new(Order::number)
+                .prefix("@")
+                .prevent_formula_injection(false)
+                .prevent_formula_injection(true),
+            ExportColumn::new(Order::notes)
+                .state("@support")
+                .prevent_formula_injection(|context: Context| async move {
+                    Ok(context.subject::<Order>()?.or_abort(404)?.id == 1)
+                }),
+        ]
+    }
 }
 
-fn export_app(restricted: bool) -> laravel::Result<Application> {
+fn app() -> laravel::Result<Application> {
+    export_app(OrderExporter, false)
+}
+
+fn export_app(exporter: impl Exporter<Order>, restricted: bool) -> laravel::Result<Application> {
     let export = ExportAction::new()
-        .exporter(OrderExporter)
+        .exporter(exporter)
         .column_mapping(!restricted)
         .column_mapping_columns(4)
         .chunk_size(1)
@@ -368,6 +391,38 @@ async fn filtered_exports_follow_the_shared_cases_and_only_the_requester_can_dow
     Ok(())
 }
 
+#[test]
+#[should_panic(expected = "formula injection protection does not support form expressions")]
+fn csv_protection_rejects_form_expressions() {
+    let _ = ExportColumn::new("phone").prevent_formula_injection(state("protect").is_true());
+}
+
+#[laravel::test]
+async fn csv_protection_only_opts_out_selected_data_cells_and_always_protects_headings()
+-> laravel::Result<()> {
+    let app = export_app(MachineOrderExporter, false)?;
+    app.scope(async || {
+        let (mut fixture, user) = seed().await?;
+        fixture["state"]["columnMap.reference.label"] = json!("=Reference");
+        app.post(PAGE)
+            .acting_as(&user)
+            .json(submit(&fixture, "export"))
+            .await
+            .assert_ok()
+            .assert_json_path("result.outcome", "accepted");
+        work(&app).await?;
+        let response = app.get(link().await?).acting_as(&user).await;
+        let rows = csv::ReaderBuilder::new()
+            .has_headers(false)
+            .from_reader(response.assert_ok().bytes().as_ref())
+            .deserialize::<Vec<String>>()
+            .collect::<Result<Vec<_>, _>>()?;
+        assert_eq!(json!(rows), fixture["machineCsv"]);
+        Ok(())
+    })
+    .await
+}
+
 #[laravel::test]
 async fn export_defaults_follow_the_request_locale_through_queued_delivery() -> laravel::Result<()>
 {
@@ -419,7 +474,7 @@ async fn export_defaults_follow_the_request_locale_through_queued_delivery() -> 
 #[laravel::test]
 async fn named_columns_ignore_case_rules_but_respect_the_registered_list_and_readability()
 -> laravel::Result<()> {
-    let app = export_app(true)?;
+    let app = export_app(OrderExporter, true)?;
     app.scope(async || {
         let (mut fixture, user) = seed().await?;
         fixture["table"] = json!({"component":"orders", "filters":{}});

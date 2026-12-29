@@ -115,6 +115,19 @@ class OrderOptionsExporter extends OrderExporter
     }
 }
 
+class MachineOrderExporter extends Exporter
+{
+    public static function getColumns(): array
+    {
+        return [
+            ExportColumn::make('id'),
+            ExportColumn::make('reference')->state('+44 1234')->preventFormulaInjection(false),
+            ExportColumn::make('number')->prefix('@')->preventFormulaInjection(false)->preventFormulaInjection(null),
+            ExportColumn::make('notes')->state('@support')->preventFormulaInjection(static fn (Order $record): bool => $record->id === 1),
+        ];
+    }
+}
+
 beforeEach(function (): void {
     $this->cases = json_decode(file_get_contents(__DIR__ . '/../../../conformance/exports.json'), true, flags: JSON_THROW_ON_ERROR);
     (require __DIR__ . '/../database/migrations/2026_12_21_000000_create_filament_action_receipts_table.php')->up();
@@ -171,6 +184,17 @@ it('exports the filtered table in chunks through a tracked action', function (st
     $reader->close();
     expect($rows)->toBe($this->cases[$format]);
 })->with(['csv', 'xlsx']);
+
+it('only disables CSV protection for opted-out data cells, keeping renamed headings protected', function (): void {
+    $this->action->exporter(MachineOrderExporter::class);
+    ($this->register)();
+    $this->requestBody['arguments']['request']['state']['columnMap.reference.label'] = '=Reference';
+    $this->postJson('/staff/reports', $this->requestBody)->assertOk()->assertJsonPath('result.outcome', 'accepted');
+    Queue::pop()->fire();
+    $file = $this->disk->get($this->disk->allFiles()[0]);
+    expect(array_map(static fn (string $line): array => str_getcsv($line, escape: ''), explode("\n", trim(substr($file, 3)))))
+        ->toBe($this->cases['machineCsv']);
+});
 
 it('keeps both applied searches when the export runs on the queue', function (): void {
     ($this->register)();

@@ -1115,7 +1115,11 @@ it('uses detected extensions and the default disk, root directory and private vi
     ["RIFF\x10\x00\x00\x00WEBPVP8 ", 'image/webp', '.webp'],
     ["%PDF-1.7\n", 'application/pdf', '.pdf'],
     ['receipt', 'text/plain', '.txt'],
-    ['{"receipt":42}', 'application/json', ''],
+    ['{"receipt":42}', 'application/json', '.json'],
+    ['BM' . pack('VvvVVVVvv', 58, 0, 0, 54, 40, 1, 1, 1, 24) . str_repeat("\0", 28), 'image/bmp', '.bmp'],
+    ["\0\0\0\x18ftypavif\0\0\0\0avifmif1", 'image/avif', '.avif'],
+    ["\0\0\1\0\1\0\x10\x10\0\0\1\0\x20\0" . pack('VV', 16, 22) . str_repeat("\0", 16), 'image/vnd.microsoft.icon', '.ico'],
+    ['<html><title>Receipt</title></html>', 'text/html', ''],
 ]);
 
 it('uses `getUploadedFileNameForStorageUsing()` only for checked new copies and refuses to overwrite a destination', function (): void {

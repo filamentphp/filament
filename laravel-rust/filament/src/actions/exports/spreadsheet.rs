@@ -6,7 +6,8 @@ use csv::{Writer, WriterBuilder};
 use rust_xlsxwriter::Workbook;
 use tempfile::NamedTempFile;
 
-use super::ExportFormat;
+use super::{ExportColumn, ExportFormat};
+use crate::Context;
 
 pub(in crate::actions) enum Spreadsheet {
     Csv(Box<Writer<File>>),
@@ -40,17 +41,29 @@ impl Spreadsheet {
         }
     }
 
-    pub(in crate::actions) fn write(
+    pub(in crate::actions) async fn write(
         &mut self,
+        context: &Context,
         index: usize,
-        row: Vec<String>,
+        mut row: Vec<(&ExportColumn, Option<String>)>,
     ) -> laravel::Result<()> {
         match self {
-            Self::Csv(writer) => writer.write_record(row.into_iter().map(protect))?,
+            Self::Csv(writer) => {
+                for (column, value) in &mut row {
+                    if let Some(value) = value
+                        && (index == 0 || column.prevent_formula_injection.resolve(context).await?)
+                    {
+                        protect(value);
+                    }
+                }
+                writer.write_record(row.into_iter().map(|(_, value)| value.unwrap_or_default()))?;
+            }
             Self::Xlsx(workbook) => {
                 let sheet = workbook.worksheet_from_index(0)?;
-                for (column, value) in row.into_iter().enumerate() {
-                    sheet.write_string(index.try_into()?, column.try_into()?, value)?;
+                for (column, (_, value)) in row.into_iter().enumerate() {
+                    if let Some(value) = value {
+                        sheet.write_string(index.try_into()?, column.try_into()?, value)?;
+                    }
                 }
             }
         }
@@ -66,12 +79,12 @@ impl Spreadsheet {
     }
 }
 
-fn protect(mut value: String) -> String {
+fn protect(value: &mut String) {
     if value.starts_with(['+', '-'])
         && !value.contains('_')
         && value.trim_end().parse::<BigDecimal>().is_ok()
     {
-        return value;
+        return;
     }
     if value
         .trim_start_matches(' ')
@@ -81,5 +94,4 @@ fn protect(mut value: String) -> String {
     {
         value.insert(0, '\'');
     }
-    value
 }
