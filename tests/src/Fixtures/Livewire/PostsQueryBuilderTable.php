@@ -93,6 +93,12 @@ class PostsQueryBuilderTable extends Component implements HasActions, HasSchemas
                                     ->multiple()
                                     ->searchable(),
                             ),
+                        RelationshipConstraint::make('activeAuthorByScore')
+                            ->selectable(
+                                IsRelatedToOperator::make()
+                                    ->titleAttribute('name')
+                                    ->preload(),
+                            ),
                         TextConstraint::make('author_email')
                             ->label('Author Email')
                             ->relationship(name: 'author', titleAttribute: 'email'),

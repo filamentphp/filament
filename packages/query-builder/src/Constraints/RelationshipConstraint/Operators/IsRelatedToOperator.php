@@ -12,7 +12,10 @@ use Filament\QueryBuilder\Constraints\RelationshipConstraint;
 use Filament\Schemas\Components\Component;
 use Filament\Support\Services\RelationshipJoiner;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\Relation;
+use Illuminate\Support\Arr;
 use LogicException;
 use Znck\Eloquent\Relations\BelongsToThrough;
 
@@ -76,12 +79,11 @@ class IsRelatedToOperator extends Operator
 
         $relationshipQuery = $this->getRelationshipQuery();
 
-        $values = $relationshipQuery
+        $values = $this->whereRelatedKey($relationshipQuery, $values)
             ->when(
                 $this->getRelationship() instanceof BelongsToThrough,
                 fn (Builder $query) => $query->distinct(),
             )
-            ->whereKey($values)
             ->pluck($relationshipQuery->qualifyColumn($this->getTitleAttribute()))
             ->join(glue: __('filament-query-builder::query-builder.operators.relationship.is_related_to.summary.values_glue.0'), finalGlue: __('filament-query-builder::query-builder.operators.relationship.is_related_to.summary.values_glue.final'));
 
@@ -217,9 +219,30 @@ class IsRelatedToOperator extends Operator
                     }
                 }
 
-                return $query->whereKey($value);
+                return $this->whereRelatedKey($query, $value);
             },
         );
+    }
+
+    /**
+     * The value contains the keys of the options in the `Select` field, which are not
+     * the primary keys if the relationship has a custom owner key or related key.
+     */
+    protected function whereRelatedKey(Builder $query, mixed $value): Builder
+    {
+        $relationship = filled($this->getConstraint()->getModel()) ? $this->getRelationship() : null;
+
+        $relatedKeyName = match (true) {
+            $relationship instanceof BelongsToMany => $relationship->getRelatedKeyName(),
+            $relationship instanceof BelongsTo => $relationship->getOwnerKeyName(),
+            default => null,
+        };
+
+        if (blank($relatedKeyName) || ($relatedKeyName === $query->getModel()->getKeyName())) {
+            return $query->whereKey($value);
+        }
+
+        return $query->whereIn($query->qualifyColumn($relatedKeyName), Arr::wrap($value));
     }
 
     protected function getValueSetting(): mixed
