@@ -1,6 +1,12 @@
 {
     "first": "Can we confirm the date?",
     "reply": "Friday works.",
+    "agent": {
+        "message": "The order is two days late.",
+        "question": "Draft an apology.",
+        "answer": "We’re sorry your order is two days late.",
+        "withheld": "This must not appear in the discussion."
+    },
     "reader": { "following": true, "read": [true, false] },
     "author": { "following": false, "read": [true, true] }
 }

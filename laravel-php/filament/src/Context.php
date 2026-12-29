@@ -28,11 +28,14 @@ use Filament\Subject\SubjectScope;
 use Filament\Tables\Columns\Column;
 use Filament\Tables\Columns\Layout\Component as ColumnLayout;
 use Filament\Tables\Table;
+use Illuminate\Auth\SessionGuard;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Contracts\Container\BindingResolutionException;
 use Illuminate\Contracts\Container\ContextualAttribute;
+use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Events\NullDispatcher;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Reflector;
@@ -186,6 +189,48 @@ class Context
             : Auth::userResolver()(null);
 
         return $user;
+    }
+
+    /**
+     * @internal
+     *
+     * @template T
+     *
+     * @param  Closure(): T  $callback
+     * @return T
+     */
+    public static function asUser(Authenticatable $user, Closure $callback): mixed
+    {
+        // Policies and callbacks read the caller from both the guard and the request.
+        $guard = Auth::guard();
+        $previous = $guard->hasUser() ? $guard->user() : null;
+        $request = request();
+        $resolver = $request->getUserResolver();
+        // Signing the caller in mustn't run `Authenticated` listeners, which could write.
+        $events = ($guard instanceof SessionGuard) ? $guard->getDispatcher() : null;
+
+        if ($guard instanceof SessionGuard && $events instanceof Dispatcher) {
+            $guard->setDispatcher(new NullDispatcher($events));
+        }
+
+        try {
+            $guard->setUser($user);
+            $request->setUserResolver(static fn (): Authenticatable => $user);
+
+            return $callback();
+        } finally {
+            $request->setUserResolver($resolver);
+
+            if ($previous === null) {
+                Auth::forgetUser();
+            } else {
+                $guard->setUser($previous);
+            }
+
+            if ($guard instanceof SessionGuard && $events instanceof Dispatcher) {
+                $guard->setDispatcher($events);
+            }
+        }
     }
 
     /**

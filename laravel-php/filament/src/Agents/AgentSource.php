@@ -39,32 +39,22 @@ class AgentSource
     /** @var array<string, array<string, array<string, string>>|Closure(): array<string, array<string, string>>> */
     private array $targets = [];
 
-    /** @var array{page: string, route: string, record: ?string, query: array<array-key, mixed>} */
-    public array $location;
-
-    public string $key;
-
     public string $title;
 
     /** @var array<string, Authenticatable> */
     public array $participants;
 
+    /** @param array{page: string, route: string, record: ?string, query: array<array-key, mixed>} $location */
     private function __construct(
         public Agent $agent,
-        string $level,
+        public string $key,
+        public array $location,
         Audience $audience,
         Page $page,
         ?Model $record,
     ) {
         $context = $audience->context;
         $this->participants = $agent->getParticipants($audience, $page, $record);
-        $query = $context->request->query->all();
-        unset($query['_filament']);
-        $this->location = ComponentOrigin::capturePage($context) + ['query' => $query];
-        $this->key = hash('sha256', json_encode([
-            $this->location, $level, $agent->getAgent(), $page instanceof ResourcePage ? $page->getResource()->getModel() : null,
-            $record ? Audience::recordIdentity($record) : null,
-        ], JSON_THROW_ON_ERROR));
         $this->title = $page->getTitle() . ($record ? ' #' . $this->location['record'] : '');
 
         foreach ($agent->getTools($context) as $name => $tool) {
@@ -249,6 +239,14 @@ class AgentSource
 
     public static function resolve(Context $context, Page $page): ?self
     {
+        $registration = self::registration($context, $page);
+
+        return $registration ? new self(...$registration) : null;
+    }
+
+    /** @return array{agent: Agent, key: string, location: array{page: string, route: string, record: ?string, query: array<array-key, mixed>}, audience: Audience, page: Page, record: ?Model}|null */
+    public static function registration(Context $context, Page $page): ?array
+    {
         $panel = Panel::fromRequest($context->request);
         $registration = Agent::forPage($panel, $page);
 
@@ -268,6 +266,18 @@ class AgentSource
         $agent = $registration['agent'];
         $audience = $agent->getAudience($context);
 
-        return $audience?->current() ? new self($agent, $registration['level'], $audience, $page, $record) : null;
+        if (! $audience?->current()) {
+            return null;
+        }
+
+        $query = $context->request->query->all();
+        unset($query['_filament']);
+        $location = ComponentOrigin::capturePage($context) + ['query' => $query];
+        $key = hash('sha256', json_encode([
+            $location, $registration['level'], $agent->getAgent(), $page instanceof ResourcePage ? $page->getResource()->getModel() : null,
+            $record ? Audience::recordIdentity($record) : null,
+        ], JSON_THROW_ON_ERROR));
+
+        return compact('agent', 'key', 'location', 'audience', 'page', 'record');
     }
 }

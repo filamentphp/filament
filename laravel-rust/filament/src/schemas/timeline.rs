@@ -1,3 +1,4 @@
+use std::any::Any;
 use std::collections::{BTreeMap, HashSet};
 use std::fmt::Debug;
 use std::sync::Arc;
@@ -104,7 +105,7 @@ impl From<Timeline> for Component {
 }
 
 /// A source must authorize its page and each method independently for the current request.
-pub trait TimelineSource: Debug + Send + Sync + 'static {
+pub trait TimelineSource: Any + Debug + Send + Sync {
     /// A stable, nonempty key unique within this timeline, without colons.
     fn key(&self) -> &str;
 

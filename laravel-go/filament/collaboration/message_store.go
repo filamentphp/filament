@@ -16,6 +16,9 @@ import (
 	"github.com/filamentphp/filament-laravel-go/internal/localization"
 )
 
+// Participant identities always include the user's model type and a colon.
+const agentAuthor = "agent"
+
 type messageStore struct {
 	key, identity, participant string
 }
@@ -83,6 +86,10 @@ func (s messageStore) hasMessage(ctx context.Context, id any) (bool, error) {
 	return s.messages().WhereEq("id", id).Exists(ctx)
 }
 
+func (s messageStore) body(ctx context.Context, id string) (string, error) {
+	return s.messages().WhereEq("id", id).Value[string](ctx, "body")
+}
+
 func (s messageStore) resolved(ctx context.Context) (bool, error) {
 	return s.discussion().WhereEq("resolved", true).Exists(ctx)
 }
@@ -107,7 +114,7 @@ func (s messageStore) page(ctx context.Context, cursor, focus *string) ([]messag
 	return query.OrderByDesc("id").Limit(26).Get[message](ctx)
 }
 
-func (s messageStore) post(ctx *filament.Context, source, body string, replyTo any, mentions []string) (string, error) {
+func (s messageStore) post(ctx *filament.Context, source, author, body string, replyTo any, mentions []string) (string, error) {
 	encoded, err := json.Marshal(mentions)
 	if err != nil {
 		return "", err
@@ -141,10 +148,10 @@ func (s messageStore) post(ctx *filament.Context, source, body string, replyTo a
 			return err
 		}
 		id, err = s.messages().InsertGetID(transaction, db.Values{
-			"scope": s.key, "origin": origin, "author": s.identity, "body": body, "reply_to": replyTo,
+			"scope": s.key, "origin": origin, "author": author, "body": body, "reply_to": replyTo,
 			"mentions": string(encoded), "created_at": time.Now().UTC(),
 		})
-		if err != nil {
+		if err != nil || author == agentAuthor {
 			return err
 		}
 

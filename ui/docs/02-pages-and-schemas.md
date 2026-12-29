@@ -350,6 +350,14 @@ For sources that can change records or permissions between pages, set `props.sco
 
 The timeline sorts entries by `occurredAt` (newest first), then source key and entry ID. To link to an entry on a page, use a URL fragment such as `#timeline=timeline&source=projects&entry=opened` with the absolute component key, source key and entry ID. The mounted timeline requests the entry from its source and focuses it only if the server returns it.
 
+### Asking an agent in a discussion
+
+For a `discussion` source, set `props.agent` to an opaque key only when the viewer can ask the agent. **Colleagues** calls `post` as usual. **Assistant** calls the source's `askAgent` method with `{ scope, agent, body, replyTo }`, omitting `replyTo` for a new question.
+
+Verify the discussion and agent on the server. Send only the shared question and optional parent message, without tools or private history. Check access again before posting the answer with `data.agent` set to `true`, `author` set to `null` and `replyTo` set to the question's ID.
+
+Return `true` when both messages were posted or `false` when only the question was posted. Either result refreshes the timeline. Switching back to **Colleagues** leaves the request running.
+
 ### Restoring previous values
 
 The `history` renderer shows the source, requester, actor, group, reason and changed fields. When the server omits both `before` and `after`, the renderer shows only that the field changed. A single omitted side is unavailable, while `null` and an empty string are distinct values.

@@ -88,7 +88,14 @@ return [
                 'label' => 'Unfollow',
             ],
         ],
+        'agent' => [
+            'address' => 'Address message to',
+            'colleagues' => 'Colleagues',
+            'question' => 'Everyone here can see your question and the assistant’s reply.',
+            'reply' => 'The assistant also receives the message you’re replying to. Everyone here can see both your question and the answer.',
+        ],
         'errors' => [
+            'answer_failed' => 'Your question was posted, but the assistant couldn’t reply.',
             'check_discussion' => 'Check the discussion before trying again.',
             'check_message' => 'Check your message and any mentions, then try again.',
             'save_failed' => 'Could not save the change. Check your access and try again.',

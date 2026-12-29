@@ -28,6 +28,7 @@ type Discussion[U auth.Authenticatable] struct {
 	authorize                       func(*filament.Context, *U) error
 	search                          func(*filament.Context, *U, string) ([]U, error)
 	readOnly, replyable, resolvable func(*filament.Context, *U) (bool, error)
+	allowAgentParticipation         func(*filament.Context, *U) (bool, error)
 }
 
 // ForRecord shares the conversation across pages displaying the same model.
@@ -83,6 +84,13 @@ func (d *Discussion[U]) ReadOnly[V bool | func(*filament.Context, *U) (bool, err
 // Replyable controls whether a message may refer to an earlier message.
 func (d *Discussion[U]) Replyable[V bool | func(*filament.Context, *U) (bool, error)](condition V) *Discussion[U] {
 	d.replyable = flag[U](condition)
+
+	return d
+}
+
+// AllowAgentParticipation lets participants ask the page's agent for a reply everyone here can read.
+func (d *Discussion[U]) AllowAgentParticipation[V bool | func(*filament.Context, *U) (bool, error)](condition V) *Discussion[U] {
+	d.allowAgentParticipation = flag[U](condition)
 
 	return d
 }
@@ -143,6 +151,7 @@ func (d *Discussion[U]) Methods() map[string]filament.Method {
 	return map[string]filament.Method{
 		"searchMentions": filament.NewMethod(d.request((*conversation[U]).searchMentions)),
 		"post":           filament.NewWriteMethod(d.request((*conversation[U]).post)),
+		"askAgent":       filament.NewWriteMethod(d.request((*conversation[U]).askAgent)),
 		"follow":         filament.NewWriteMethod(d.request((*conversation[U]).follow)),
 		"resolve":        filament.NewWriteMethod(d.request((*conversation[U]).resolve)),
 		"markRead":       filament.NewWriteMethod(d.request((*conversation[U]).markRead)),

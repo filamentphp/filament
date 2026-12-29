@@ -102,6 +102,33 @@ Discussion::forPage()
         ->get());
 ```
 
+## Asking an agent in a discussion
+
+After [registering an agent](../02-panels/10-agents.md), use `allowAgentParticipation()` on a page or record discussion:
+
+```php
+use App\Models\User;
+use Filament\Collaboration\Discussion;
+
+Discussion::forPage()
+    ->authorizeUsing(static fn (User $participant): bool => $participant->can('planProjects'))
+    ->allowAgentParticipation();
+```
+
+<DynamicSetting language="php" methods="allowAgentParticipation()" expressions="none" />
+
+To restrict who can ask the agent without restricting who can read the discussion, pass a callback that checks the participant.
+
+**Colleagues** posts a message without asking the agent. **Assistant** sends the question and, for a reply, the message you're replying to. Switching back doesn't cancel a pending answer.
+
+Everyone who can read the discussion can see the question and answer. The agent receives no private history, page data or tools. Keep its instructions safe for the whole discussion.
+
+Filament hides the option if the agent implements `HasMiddleware` or `HasProviderOptions`.
+
+Filament checks access, including tenant membership, before sending the question and again before posting the answer. If access changes, the agent can't answer or its answer exceeds 5,000 characters, only the question stays in the discussion.
+
+The option requires access to the page's agent and a discussion that allows replies outside a modal or repeater item. Use `allowAgentParticipation(false)` to turn it off.
+
 ## Notifying followers and mentioned users
 
 Use Laravel's `Notifiable` trait on your user model and [set up database notifications](../10-notifications/02-database-notifications.md) on the panel. Each new message or reply notifies followers and mentioned users once, excluding the author.

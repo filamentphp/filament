@@ -2,7 +2,7 @@ import type { TimelineSourcePage } from '@filament-hq/ui/react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 
 import { component, SchemaStory } from './support/schema'
-import type { Server } from './support/server'
+import { delay, type Server } from './support/server'
 
 function discussion(): TimelineSourcePage {
     return {
@@ -35,7 +35,7 @@ function discussion(): TimelineSourcePage {
 }
 
 let source = discussion()
-const server: Server = ({ method, arguments: input }) => {
+const server: Server = async ({ method, arguments: input }) => {
     switch (method) {
         case 'getTimeline':
             return { result: { sources: [source] } }
@@ -48,8 +48,12 @@ const server: Server = ({ method, arguments: input }) => {
             source.props.resolved = input.resolved === true
             break
         case 'team:markRead':
-            source.entries[0].data.read = true
+            for (const entry of source.entries) {
+                if (Array.isArray(input.ids) && input.ids.includes(entry.id))
+                    entry.data.read = true
+            }
             break
+        case 'team:askAgent':
         case 'team:post':
             source.entries.push({
                 id: String(source.entries.length + 1),
@@ -68,6 +72,24 @@ const server: Server = ({ method, arguments: input }) => {
                     read: true,
                 },
             })
+            if (method === 'team:askAgent') {
+                const thread = source
+                const replyTo = String(thread.entries.length)
+                await delay(1800)
+                thread.entries.push({
+                    id: String(thread.entries.length + 1),
+                    occurredAt: new Date().toISOString(),
+                    data: {
+                        agent: true,
+                        author: null,
+                        body: 'I’d ask the launch team to confirm the date before announcing it.',
+                        replyTo,
+                        mentions: [],
+                        read: false,
+                    },
+                })
+                return { result: true }
+            }
     }
     return { result: null }
 }
@@ -83,7 +105,7 @@ const meta = {
             schema={[
                 component(
                     'timeline',
-                    { sources: [discussion()] },
+                    { sources: [source] },
                     { key: 'timeline' },
                 ),
             ]}
@@ -93,3 +115,8 @@ const meta = {
 
 export default meta
 export const Interactive: StoryObj<typeof meta> = {}
+export const WithAssistant: StoryObj<typeof meta> = {
+    beforeEach: () => {
+        source.props.agent = 'planning'
+    },
+}

@@ -7,22 +7,22 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use super::Resource;
-use crate::agents::{RegisteredAgent, Source};
+use crate::agents::Source;
 use crate::collaboration::audience::record_target;
 use crate::forms::BoxFuture;
 use crate::{Context, Page};
 
 impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
-    pub(super) fn agent_source<'a>(
+    pub(super) fn bind_agent<'a>(
         context: &'a Context,
         page: &'a Page,
-        agent: &'a RegisteredAgent,
-    ) -> BoxFuture<'a, Option<Source>> {
+    ) -> BoxFuture<'a, (Context, Value)> {
         Box::pin(async move {
             let slug = context.resource_slug().or_abort(404)?;
-            let resource = context.panel.resource::<M, A>(slug)?;
-            let access = resource.table_access.expect("registered resource page")(context).await?;
             let (context, target) = if page.slug().contains("{record}") {
+                let resource = context.panel.resource::<M, A>(slug)?;
+                let access =
+                    resource.table_access.expect("registered resource page")(context).await?;
                 let key = context.request().route_as("record")?;
                 let record = resource
                     .find_viewable(&access, key, false)
@@ -34,11 +34,18 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
             } else {
                 (context.clone(), Value::Null)
             };
-            let Some(mut source) =
-                Source::new(&context, page, agent, json!([type_name::<M>(), target])).await?
-            else {
-                return Ok(None);
-            };
+            Ok((context, json!([type_name::<M>(), target])))
+        })
+    }
+
+    pub(super) fn populate_agent_source<'a>(
+        context: &'a Context,
+        page: &'a Page,
+        source: &'a mut Source,
+    ) -> BoxFuture<'a, ()> {
+        Box::pin(async move {
+            let slug = context.resource_slug().or_abort(404)?;
+            let resource = context.panel.resource::<M, A>(slug)?;
             let record = context.subject::<M>()?;
             for member in source.participants.values() {
                 // Middleware access cannot be assumed to represent another participant.
@@ -58,9 +65,11 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
                 }
             }
             if let Some(settings) = &page.agent_context {
+                let access =
+                    resource.table_access.expect("registered resource page")(context).await?;
                 if let Some(model) = record {
-                    let defaults = settings.record.defaults.resolve(&context).await?;
-                    let mut fields = settings.record.optional.resolve(&context).await?;
+                    let defaults = settings.record.defaults.resolve(context).await?;
+                    let mut fields = settings.record.optional.resolve(context).await?;
                     fields.extend_from_slice(&defaults);
                     if !fields.is_empty() {
                         let read = resource
@@ -75,8 +84,8 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
                     }
                 }
                 if let Some((keys, fields)) = &settings.selection {
-                    let keys: Vec<M::Key> = serde_json::from_value(keys.resolve(&context).await?)?;
-                    let fields = fields.resolve(&context).await?;
+                    let keys: Vec<M::Key> = serde_json::from_value(keys.resolve(context).await?)?;
+                    let fields = fields.resolve(context).await?;
                     let list = resource.paginate(&access).prepare(None).await?;
                     let mut seen = HashSet::new();
                     for key in keys {
@@ -109,9 +118,8 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
                         }
                     }
                 }
-                source.components(&context, page).await?;
             }
-            Ok(Some(source))
+            Ok(())
         })
     }
 }

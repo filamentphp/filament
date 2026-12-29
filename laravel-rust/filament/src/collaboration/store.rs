@@ -1,10 +1,16 @@
 use std::collections::HashSet;
 
+#[cfg(feature = "agents")]
+use laravel::OrAbort;
 use laravel::db::{self, Builder, Transaction, col, values};
+#[cfg(feature = "agents")]
+use serde_json::json;
 
 use super::directory;
 use crate::Context;
 use crate::panel::auth::digest;
+
+pub(super) const AGENT: &str = "agent";
 
 /// Creates the discussion tables in an application migration.
 ///
@@ -82,6 +88,7 @@ pub(super) struct Message {
     pub created_at: String,
 }
 
+#[derive(Clone)]
 pub(super) struct Store {
     scope: String,
     pub(super) identity: String,
@@ -111,6 +118,27 @@ impl Store {
 
     pub async fn has_message(&self, id: i64) -> laravel::Result<bool> {
         self.messages().filter(col("id").eq(id)).exists().await
+    }
+
+    #[cfg(feature = "agents")]
+    pub async fn prompt(&self, id: i64) -> laravel::Result<String> {
+        let (question, reply) = self
+            .messages()
+            .filter(col("id").eq(id) & col("author").eq(&self.identity))
+            .select(["body", "reply_to"])
+            .first::<(String, Option<i64>)>()
+            .await?
+            .or_abort(404)?;
+        let Some(reply) = reply else {
+            return Ok(question);
+        };
+        let parent = self
+            .messages()
+            .filter(col("id").eq(reply))
+            .value::<String>("body")
+            .await?
+            .or_abort(404)?;
+        Ok(json!({"replyTo": parent, "question": question}).to_string())
     }
 
     pub async fn follower_identities(&self) -> laravel::Result<Vec<String>> {
@@ -181,7 +209,8 @@ impl Store {
         body: &str,
         reply: Option<i64>,
         mentions: &[String],
-    ) -> laravel::Result<String> {
+        agent: bool,
+    ) -> laravel::Result<i64> {
         db::transaction_with_attempts(3, async |_| {
             let discussion = self.scoped("filament_discussions");
             discussion.insert_or_ignore(values! { scope: &self.scope }).await?;
@@ -193,12 +222,15 @@ impl Store {
             }
 
             let origin = directory::save_origin(context, source, &self.scope).await?;
+            let author = if agent { AGENT } else { &self.identity };
             let id = self.messages().insert_get_id(values! {
-                scope: &self.scope, origin: origin, author: &self.identity, body: body, reply_to: reply,
+                scope: &self.scope, origin: origin, author: author, body: body, reply_to: reply,
                 mentions: serde_json::to_string(mentions)?, created_at: format!("{:.6}", laravel::now().timestamp())
             }, "id").await?;
-            self.reads().insert(values! { message_id: id, participant: &self.participant }).await?;
-            Ok(id.to_string())
+            if !agent {
+                self.reads().insert(values! { message_id: id, participant: &self.participant }).await?;
+            }
+            Ok(id)
         }).await
     }
 

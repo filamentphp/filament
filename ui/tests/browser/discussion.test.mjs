@@ -189,6 +189,62 @@ test('a disabled timeline allows reading and copying links but no discussion wri
     )
 })
 
+test('switching back to colleagues keeps the assistant’s reply in the discussion', async (context) => {
+    const source = discussion()
+    source.props.agent = 'planning'
+    const answer = Promise.withResolvers()
+    const page = await schemaPage(
+        context,
+        [{ type: 'timeline', key: 'updates', props: { sources: [source] } }],
+        async (request) => {
+            if (request.method === 'getTimeline')
+                return { result: { sources: [source] } }
+            expect(request.method).toBe('team:askAgent')
+            expect(request.arguments).toEqual({
+                scope: 'project',
+                agent: 'planning',
+                body: 'Draft a reply',
+                replyTo: '7',
+            })
+            await answer.promise
+            source.entries.unshift({
+                ...source.entries[0],
+                id: '9',
+                data: {
+                    agent: true,
+                    author: null,
+                    body: 'Ready for review.',
+                    mentions: [],
+                    read: false,
+                    replyTo: '8',
+                },
+            })
+            return { result: true }
+        },
+    )
+    await page.getByRole('button', { name: 'Reply', exact: true }).click()
+    const entry = page.getByRole('listitem').filter({ hasText: 'Ready?' })
+    const colleagues = entry.getByRole('radio', { name: 'Colleagues' })
+    await expect(colleagues).toBeChecked()
+    await entry.getByRole('textbox').fill('Draft a reply')
+    await colleagues.press('ArrowRight')
+    await expect(entry.getByText(/Everyone here can see/)).toBeVisible()
+    await expect(entry.getByRole('button', { name: '@ Mention' })).toHaveCount(
+        0,
+    )
+    await checkAccessibility(page)
+    await entry.getByRole('button', { name: 'Ask assistant' }).click()
+    await colleagues.click()
+    await expect(colleagues).toBeChecked()
+    await expect(entry.getByText('Waiting for a reply…')).toBeVisible()
+    answer.resolve()
+    const response = page
+        .getByRole('listitem')
+        .filter({ hasText: 'Ready for review.' })
+    await expect(response.getByText('Assistant', { exact: true })).toBeVisible()
+    await expect(response.getByRole('link')).toHaveAttribute('href', /entry=8$/)
+})
+
 test('a read receipt and a rejected mention preserve an older reply draft', async (context) => {
     const older = discussion()
     const first = { ...older, entries: [], nextCursor: '8' }
@@ -276,6 +332,7 @@ test('losing mention access clears selected people without losing the draft', as
 
 test('a discussion routes replies and mentions independently of other activity', async (context) => {
     const source = discussion()
+    source.props.agent = 'planning'
     const activity = {
         type: 'text',
         key: 'activity',
@@ -324,6 +381,11 @@ test('a discussion routes replies and mentions independently of other activity',
     await page.getByRole('combobox').fill('Rob')
     await page.getByRole('option', { name: 'Robin' }).click()
     await page.keyboard.press('Escape')
+    const reply = page.getByRole('listitem').first()
+    await reply.getByRole('radio', { name: 'Assistant' }).click()
+    await expect(reply.getByRole('combobox')).toHaveCount(0)
+    await reply.getByRole('radio', { name: 'Colleagues' }).click()
+    await expect(reply.getByText('Robin', { exact: true })).toBeVisible()
     await button('Post reply').click()
     await expect(button('Post reply')).toHaveCount(0)
     expect(requests.find(({ method }) => method === 'team:post')).toMatchObject(

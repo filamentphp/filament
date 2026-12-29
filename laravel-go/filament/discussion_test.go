@@ -24,7 +24,7 @@ func (*panelUser) GetTenants(context.Context, *filament.Panel) ([]organization, 
 }
 
 func (u *panelUser) CanAccessTenant(_ context.Context, tenant *organization) (bool, error) {
-	return u.Membership != "south" || tenant.ID == 2, nil
+	return tenant.Slug != "suspended" && (u.Membership != "south" || tenant.ID == 2), nil
 }
 
 type discussionViewer struct {

@@ -677,33 +677,23 @@ func (c *agentConversations) prompt(thread *agentThread, input agentInput, acces
 	if len(editable) > 0 {
 		tools = append(tools, changes.edit.tool())
 	}
-	only := func(step *ai.PendingStep) { step.Tools = slices.Clone(tools) }
-	// The hook runs after the advisor's own hooks and decides which tools can run. The step middleware
-	// is the innermost layer, so the advisor's middleware can't offer the model any other tool.
-	pending := source.agent.advisor.Prompt(input.question).OnStepStart(func(_ context.Context, step *ai.PendingStep) error {
-		only(step)
+	only := func(_ context.Context, step *ai.PendingStep) error {
+		step.Tools = slices.Clone(tools)
 
 		return nil
-	}).Use(ai.Middleware{
-		Step: func(ctx context.Context, step *ai.PendingStep, next ai.NextStep) (ai.StepOutcome, error) {
-			only(step)
-
-			return next(ctx, step)
-		},
-		// The innermost tool layer runs right before each application tool, after any SDK approval.
-		Tool: func(ctx context.Context, call ai.ToolCall, next ai.NextTool) (ai.ToolResult, error) {
-			if !isBuiltInAgentTool(call.Name) {
-				offered, err := c.toolOffered(thread, call.Name)
-				if err != nil {
-					laravel.Report(c.ctx, err)
-				}
-				if err != nil || !offered {
-					return ai.ToolResult{}, errAgentToolUnavailable
-				}
+	}
+	pending := guardedPrompt(source.agent.advisor, input.question, only, func(ctx context.Context, call ai.ToolCall, next ai.NextTool) (ai.ToolResult, error) {
+		if !isBuiltInAgentTool(call.Name) {
+			offered, err := c.toolOffered(thread, call.Name)
+			if err != nil {
+				laravel.Report(c.ctx, err)
 			}
+			if err != nil || !offered {
+				return ai.ToolResult{}, errAgentToolUnavailable
+			}
+		}
 
-			return next(ctx, call)
-		},
+		return next(ctx, call)
 	})
 	owner := ai.Owner{UserID: c.userID}
 	if thread.SDK != "" {
@@ -717,6 +707,21 @@ func (c *agentConversations) prompt(thread *agentThread, input agentInput, acces
 	}
 
 	return response, changes, err
+}
+
+// Apply restrictions after the advisor's hooks and again inside its middleware.
+// The innermost tool layer runs immediately before execution, after any SDK approval.
+func guardedPrompt(advisor ai.Definition[string], question string, restrict ai.StepStartHookFn, tool ai.ToolMiddleware) ai.Pending[string] {
+	return advisor.Prompt(question).OnStepStart(restrict).Use(ai.Middleware{
+		Step: func(ctx context.Context, step *ai.PendingStep, next ai.NextStep) (ai.StepOutcome, error) {
+			if err := restrict(ctx, step); err != nil {
+				return ai.StepOutcome{}, err
+			}
+
+			return next(ctx, step)
+		},
+		Tool: tool,
+	})
 }
 
 var errAgentToolUnavailable = errors.New("tool unavailable")

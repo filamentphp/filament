@@ -11,6 +11,8 @@ use Illuminate\Support\Facades\DB;
 /** @internal */
 class MessageStore
 {
+    public const string AGENT = 'agent';
+
     protected string $participant;
 
     public function __construct(
@@ -106,10 +108,17 @@ class MessageStore
         return $this->messages()->where('id', $id)->exists();
     }
 
-    /** @param list<string> $mentions */
-    public function post(string $body, ?string $replyTo, array $mentions): string
+    public function body(string $id): ?string
     {
-        return DB::connection()->transaction(function () use ($body, $replyTo, $mentions): string {
+        $body = $this->messages()->where('id', $id)->value('body');
+
+        return is_string($body) ? $body : null;
+    }
+
+    /** @param list<string> $mentions */
+    public function post(string $body, ?string $replyTo, array $mentions, bool $agent = false): string
+    {
+        return DB::connection()->transaction(function () use ($body, $replyTo, $mentions, $agent): string {
             $this->discussion()->insertOrIgnore(['scope' => $this->scope]);
             abort_if((bool) $this->discussion()->lockForUpdate()->value('resolved'), 409);
 
@@ -120,13 +129,16 @@ class MessageStore
             $id = $this->messages()->insertGetId([
                 'scope' => $this->scope,
                 'origin' => $this->saveOrigin(),
-                'author' => $this->identity,
+                'author' => $agent ? self::AGENT : $this->identity,
                 'body' => $body,
                 'reply_to' => $replyTo,
                 'mentions' => json_encode($mentions, JSON_THROW_ON_ERROR),
                 'created_at' => now('UTC')->format('Y-m-d H:i:s.u'),
             ]);
-            $this->reads()->insert(['message_id' => $id, 'participant' => $this->participant]);
+
+            if (! $agent) {
+                $this->reads()->insert(['message_id' => $id, 'participant' => $this->participant]);
+            }
 
             return (string) $id;
         }, 3);

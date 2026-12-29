@@ -238,6 +238,8 @@ impl<M: Model, A: 'static> Resource<M, A> {
             Some(|resource| Schema::new([resource.get_form_content_component()]));
         self.with_pages(
             pages,
+            #[cfg(feature = "agents")]
+            false,
             |context, slug, creating| {
                 Box::pin(async move {
                     let Some(user) = context.request().user::<A>().await? else {
@@ -286,6 +288,8 @@ impl<M: Model, A: 'static> Resource<M, A> {
         self.pages.create_form = None;
         self.with_pages(
             pages,
+            #[cfg(feature = "agents")]
+            true,
             |context, slug, creating| {
                 Box::pin(async move {
                     let Some(access) = context.request().extension::<A>() else {
@@ -332,6 +336,7 @@ impl<M: Model, A: 'static> Resource<M, A> {
     fn with_pages(
         mut self,
         pages: impl IntoIterator<Item = (impl Into<String>, Page)>,
+        #[cfg(feature = "agents")] uses_extension: bool,
         authorize: AuthorizePage,
         table: ListTable<M, A>,
     ) -> Self
@@ -342,7 +347,11 @@ impl<M: Model, A: 'static> Resource<M, A> {
         self.pages.authorize = Some(authorize);
         #[cfg(feature = "agents")]
         {
-            self.pages.agent_source = Some(Self::agent_source);
+            self.pages.agent_source = Some(ResolveSource {
+                uses_extension,
+                bind: Self::bind_agent,
+                populate: Self::populate_agent_source,
+            });
         }
         self.pages.table = Some(table);
         self.pages.routes.clear();

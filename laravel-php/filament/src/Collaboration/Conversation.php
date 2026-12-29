@@ -3,9 +3,16 @@
 namespace Filament\Collaboration;
 
 use Closure;
+use Filament\Agents\AgentSource;
+use Filament\Agents\Conversations;
+use Filament\Context;
 use Filament\Localization;
 use Filament\Notifications\DatabaseNotifications;
 use Filament\Notifications\Notification;
+use Filament\Panel;
+use Filament\Schemas\ComponentOrigin;
+use Filament\Schemas\Components\Component;
+use Filament\Schemas\Components\Timeline;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
@@ -13,6 +20,11 @@ use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\HtmlString;
+use Laravel\Ai\Contracts\Agent;
+use Laravel\Ai\Contracts\Conversational;
+use Laravel\Ai\Contracts\HasMiddleware;
+use Laravel\Ai\Contracts\HasProviderOptions;
+use Laravel\Ai\Responses\Data\FinishReason;
 use LogicException;
 
 /** @internal */
@@ -28,6 +40,7 @@ class Conversation
         protected bool $replyable,
         protected bool $resolvable,
         protected ?Closure $mentionableUsersUsing,
+        protected Closure $allowAgentParticipation,
     ) {
         $this->store = new MessageStore($audience->key, $identity, $audience->context, $sourceKey);
     }
@@ -40,6 +53,9 @@ class Conversation
     /** @return array<string, bool|string> */
     public function props(): array
     {
+        $resolved = $this->store->isResolved();
+        $agent = $resolved ? null : $this->agent();
+
         return [
             'scope' => $this->scope(),
             'readOnly' => $this->readOnly,
@@ -47,7 +63,8 @@ class Conversation
             'resolvable' => $this->resolvable,
             'mentionable' => ! $this->readOnly && $this->mentionableUsersUsing !== null,
             'following' => $this->store->isFollowing(),
-            'resolved' => $this->store->isResolved(),
+            'resolved' => $resolved,
+            ...($agent ? ['agent' => $agent['key']] : []),
         ];
     }
 
@@ -58,7 +75,7 @@ class Conversation
         $focus = $this->validId($focus) ? $focus : null;
 
         $entries = [];
-        $names = [];
+        $names = [MessageStore::AGENT => null];
 
         foreach ($this->store->page($cursor, $focus, $limit) as $message) {
             $mentions = [];
@@ -83,6 +100,7 @@ class Conversation
                 'occurredAt' => Carbon::parse($message->created_at, 'UTC')->format('Y-m-d\TH:i:s.u\Z'),
                 'data' => [
                     'author' => $names[$message->author],
+                    ...($message->author === MessageStore::AGENT ? ['agent' => true] : []),
                     'body' => $message->body,
                     'replyTo' => $message->reply_to === null ? null : (string) $message->reply_to,
                     'mentions' => $mentions,
@@ -191,8 +209,130 @@ class Conversation
         return $id;
     }
 
+    /** @return array{key: string, class: class-string<Agent>}|null */
+    private function agent(): ?array
+    {
+        $context = $this->audience->context;
+
+        if (! $this->replyable || ComponentOrigin::key($context) === null || ! ($this->allowAgentParticipation)()) {
+            return null;
+        }
+
+        $page = Panel::fromRequest($context->request)->getPage($this->audience->page);
+        $registration = AgentSource::registration(app(Context::class, ['request' => $context->request]), $page);
+
+        if (! $registration) {
+            return null;
+        }
+
+        $class = $registration['agent']->getAgent();
+
+        // Both SDK hooks can replace the messages or tools after `withTools()`.
+        if (is_a($class, HasMiddleware::class, true) || is_a($class, HasProviderOptions::class, true)) {
+            return null;
+        }
+
+        $key = hash('sha256', $this->scope() . $registration['key'] . ComponentOrigin::key($context));
+
+        return compact('key', 'class');
+    }
+
+    private function reauthorize(string $key): ?self
+    {
+        $participant = $this->audience->current();
+
+        if (! $participant || Audience::identity($participant) !== $this->identity) {
+            return null;
+        }
+
+        $context = $this->audience->context;
+        $origin = ComponentOrigin::capture($context, ComponentOrigin::key($context) ?? abort(404), $this->sourceKey);
+        $origin['query'] = $context->request->query->all();
+        unset($origin['query']['_filament']);
+
+        $resolve = function (Context $context, Component $component) use ($key): ?self {
+            if (! $component instanceof Timeline) {
+                return null;
+            }
+
+            foreach ($component->getSources() as $source) {
+                if ($source instanceof Discussion && $source->getKey() === $this->sourceKey) {
+                    $current = $source->getConversation($context);
+
+                    return ($current?->agent()['key'] ?? null) === $key && ! $current->store->isResolved() ? $current : null;
+                }
+            }
+
+            return null;
+        };
+
+        return Context::asUser($participant, static fn (): ?self => ComponentOrigin::resolve($context, $origin, $resolve, write: true));
+    }
+
+    /** @param array<array-key, mixed> $arguments */
+    public function askAgent(array $arguments): bool
+    {
+        $registration = $this->agent() ?? abort(403);
+        abort_unless(($arguments['agent'] ?? null) === $registration['key'], 403);
+        abort_if(! empty($arguments['mentions']), 422);
+        $question = $this->post($arguments);
+
+        // The question has already been posted. Never suggest retrying it when only the answer failed.
+        return rescue(function () use ($registration, $question, $arguments): bool {
+            $current = $this->reauthorize($registration['key']);
+            $prompt = $current?->store->body($question);
+
+            if ($prompt === null) {
+                return false;
+            }
+
+            if (is_string($arguments['replyTo'] ?? null)) {
+                $parent = $current->store->body($arguments['replyTo']);
+
+                if ($parent === null) {
+                    return false;
+                }
+
+                $prompt = json_encode(['replyTo' => $parent, 'question' => $prompt], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
+            }
+
+            $agent = clone app($registration['class']);
+
+            if (
+                ! $agent instanceof Conversational || $agent instanceof HasMiddleware || $agent instanceof HasProviderOptions ||
+                ! method_exists($agent, 'currentConversation') || ! method_exists($agent, 'hasConversationParticipant') || ! method_exists($agent, 'withTools') ||
+                $agent->currentConversation() !== null || $agent->hasConversationParticipant() || iterator_count($agent->messages()) > 0
+            ) {
+                throw new LogicException('Use a fresh conversational agent without a participant or message history.');
+            }
+
+            $agent->withTools([]);
+            $response = Conversations::prompt($agent, $prompt, static fn () => abort(409));
+            $step = $response->steps->sole();
+
+            if (
+                $step->finishReason !== FinishReason::Stop || $step->toolCalls || $step->providerToolCalls || $step->toolResults ||
+                $response->pendingApprovals->isNotEmpty() || $response->conversationId !== null ||
+                blank($response->text) || mb_strlen($response->text) > 5000
+            ) {
+                return false;
+            }
+
+            $current = $this->reauthorize($registration['key']);
+
+            if (! $current) {
+                return false;
+            }
+
+            $id = $current->store->post(trim($response->text), $question, [], agent: true);
+            DB::afterCommit(static fn () => $current->notifyParticipants($id, [], agent: true));
+
+            return true;
+        }, false);
+    }
+
     /** @param list<string> $mentions */
-    protected function notifyParticipants(string $id, array $mentions): void
+    protected function notifyParticipants(string $id, array $mentions, bool $agent = false): void
     {
         $context = $this->audience->context;
 
@@ -205,7 +345,7 @@ class Conversation
         $followers = rescue(fn (): array => $this->store->followerIdentities(), []);
 
         foreach (array_unique([...$mentions, ...$followers]) as $identity) {
-            if ($identity === $this->identity) {
+            if (! $agent && $identity === $this->identity) {
                 continue;
             }
 

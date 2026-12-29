@@ -17679,6 +17679,10 @@
                 "scope": {
                     "type": "string"
                 },
+                "agent": {
+                    "type": "string",
+                    "description": "Identifies the agent available for this participant and discussion."
+                },
                 "readOnly": {
                     "type": "boolean"
                 },
@@ -17718,6 +17722,10 @@
                         "string",
                         "null"
                     ]
+                },
+                "agent": {
+                    "type": "boolean",
+                    "const": true
                 },
                 "body": {
                     "type": "string"

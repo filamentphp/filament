@@ -18,7 +18,7 @@ use serde_json::Value;
 
 pub(crate) use self::conversations::Conversations;
 use self::prompt::{Answer, EDIT, Prompt, READ, SUGGEST};
-pub(crate) use self::source::{ResolveSource, Source};
+pub(crate) use self::source::{DiscussionAgent, ResolveSource, Source};
 pub use self::store::migrate_agent_conversations;
 use crate::Context;
 use crate::collaboration::audience::{Audience, Policy, display_name, identify};
@@ -30,6 +30,7 @@ use crate::subject::Instance;
 type Check = Arc<dyn Fn(Context, String) -> CallbackFuture<Option<Member>> + Send + Sync>;
 type Members = Arc<dyn Fn(Context) -> CallbackFuture<Vec<String>> + Send + Sync>;
 type SendPrompt = Box<dyn Fn(Prompt) -> CallbackFuture<Answer> + Send + Sync>;
+type Discuss = Box<dyn FnOnce(String) -> CallbackFuture<String> + Send + Sync>;
 type Bind = Arc<dyn Fn(Context) -> CallbackFuture<(Vec<String>, SendPrompt)> + Send + Sync>;
 
 pub(crate) struct Member {
@@ -133,10 +134,19 @@ impl<A: ai::Agent<Output = String> + Clone> Agent<A> {
     pub(crate) fn register(self) -> RegisteredAgent {
         let sdk = Arc::new(self.sdk);
         let settings = Arc::new(self.tools);
+        let discussion = Arc::clone(&sdk);
         RegisteredAgent {
             name: type_name::<A>(),
             check: self.check,
             members: self.members,
+            discuss: Arc::new(move || {
+                let agent = discussion.as_ref().clone();
+                // Middleware can bypass the provider or replace its response with a cached answer.
+                if !agent.middleware().is_empty() {
+                    return None;
+                }
+                Some(Box::new(move |text| Box::pin(prompt::discuss(agent, text))))
+            }),
             bind: Arc::new(move |context| {
                 let settings = Arc::clone(&settings);
                 let sdk = Arc::clone(&sdk);
@@ -202,6 +212,7 @@ impl<A: 'static, const N: usize> From<[ai::Tool<A>; N]> for Prop<ai::Tools<A>> {
 pub(crate) struct RegisteredAgent {
     name: &'static str,
     bind: Bind,
+    discuss: Arc<dyn Fn() -> Option<Discuss> + Send + Sync>,
     check: Option<Check>,
     members: Option<Members>,
 }

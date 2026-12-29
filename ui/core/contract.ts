@@ -2319,6 +2319,8 @@ export interface BuilderItemProps extends RepeaterItemProps {
 /** Settings and viewer state for a discussion, including one with no messages. */
 export type DiscussionProps = {
     scope: string
+    /** Identifies the agent available for this participant and discussion. */
+    agent?: string
     readOnly: boolean
     replyable: boolean
     resolvable: boolean
@@ -2330,6 +2332,7 @@ export type DiscussionProps = {
 /** A message after checking the current audience for names and mentions. */
 export type DiscussionMessage = {
     author: string | null
+    agent?: true
     body: string
     replyTo: string | null
     mentions: string[]
