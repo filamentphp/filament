@@ -14,6 +14,9 @@ export default () => ({
         'filament:sidebar:collapsed_groups',
     ),
 
+    // Not persisted: a sidebar opened for a search collapses again on the next page.
+    isOpenForSearch: false,
+
     scrollTop: 0,
 
     previouslyFocusedElement: null,
@@ -74,7 +77,9 @@ export default () => ({
             this.isMobile = !matches
 
             if (this.isMobile) {
-                this.isOpenDesktop = this.isOpen
+                if (!this.isOpenForSearch) {
+                    this.isOpenDesktop = this.isOpen
+                }
 
                 if (this.isOpen) {
                     this.close()
@@ -92,10 +97,11 @@ export default () => ({
 
         if (this.isMobile) {
             if (this.isOpen) {
-                this.isOpenDesktop = true
                 this.close()
             }
         } else {
+            this.isOpenForSearch = false
+            this.previouslyFocusedElement = null
             this.isOpen = this.isOpenDesktop
         }
     },
@@ -126,6 +132,7 @@ export default () => ({
 
     close() {
         this.isOpen = false
+        this.isOpenForSearch = false
 
         const previouslyFocusedElement = this.previouslyFocusedElement
 
@@ -134,11 +141,7 @@ export default () => ({
         if (previouslyFocusedElement) {
             window.Alpine.nextTick(() => {
                 requestAnimationFrame(() => {
-                    if (
-                        this.isMobile &&
-                        !this.isOpen &&
-                        previouslyFocusedElement.isConnected
-                    ) {
+                    if (!this.isOpen && previouslyFocusedElement.isConnected) {
                         previouslyFocusedElement.focus({ preventScroll: true })
                     }
                 })
@@ -150,12 +153,44 @@ export default () => ({
         }
     },
 
+    openForSearch(trigger = document.activeElement) {
+        if (this.isMobile) {
+            this.open(trigger)
+
+            return
+        }
+
+        if (this.isOpen) {
+            return
+        }
+
+        // Leave `isOpenDesktop` collapsed, so that the sidebar only opens for this search.
+        this.isOpen = true
+        this.isOpenForSearch = true
+        this.previouslyFocusedElement = trigger
+    },
+
+    closeAfterSearch({ shouldRestoreFocus = false } = {}) {
+        if (!this.isOpenForSearch) {
+            return false
+        }
+
+        if (!shouldRestoreFocus) {
+            this.previouslyFocusedElement = null
+        }
+
+        this.close()
+
+        return true
+    },
+
     open(trigger = document.activeElement) {
         if (this.isMobile && !this.isOpen) {
             this.previouslyFocusedElement = trigger
         }
 
         this.isOpen = true
+        this.isOpenForSearch = false
 
         if (!this.isMobile) {
             this.isOpenDesktop = true

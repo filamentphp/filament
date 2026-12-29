@@ -141,7 +141,7 @@ export default ({ loadingMessage, failureMessage }) => ({
 
     focusInput() {
         if (this.$refs.input?.closest('.fi-main-sidebar')) {
-            this.$store.sidebar.open()
+            this.$store.sidebar.openForSearch()
         }
 
         // `x-show` reveals a collapsed sidebar in the next animation frame.
@@ -188,6 +188,19 @@ export default ({ loadingMessage, failureMessage }) => ({
         if (event.target !== this.$refs.input && !target) return
 
         if (event.key === 'Escape') {
+            // Once nothing is left to dismiss, collapse a sidebar opened for this search.
+            if (
+                (!this.query || this.isDismissed) &&
+                this.$store.sidebar.closeAfterSearch({
+                    shouldRestoreFocus: true,
+                })
+            ) {
+                event.preventDefault()
+                event.stopPropagation()
+
+                return
+            }
+
             if (!this.query) return
 
             event.preventDefault()
