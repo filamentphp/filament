@@ -14,7 +14,6 @@ use Filament\Support\Services\RelationshipJoiner;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
-use Illuminate\Database\Eloquent\Relations\HasOneOrManyThrough;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Support\Arr;
 use LogicException;
@@ -83,7 +82,8 @@ class IsRelatedToOperator extends Operator
         $values = $this->whereRelatedKey($relationshipQuery, $values)
             ->when(
                 $this->getRelationship() instanceof BelongsToThrough,
-                fn (Builder $query) => $query->distinct(),
+                // PostgreSQL cannot compare the other columns if one of them is `json`.
+                fn (Builder $query) => $query->select($query->qualifyColumn($this->getTitleAttribute()))->distinct(),
             )
             ->pluck($relationshipQuery->qualifyColumn($this->getTitleAttribute()))
             ->join(glue: __('filament-query-builder::query-builder.operators.relationship.is_related_to.summary.values_glue.0'), finalGlue: __('filament-query-builder::query-builder.operators.relationship.is_related_to.summary.values_glue.final'));
@@ -233,7 +233,6 @@ class IsRelatedToOperator extends Operator
 
         $relatedKeyName = match (true) {
             $relationship instanceof BelongsToMany => $relationship->getRelatedKeyName(),
-            $relationship instanceof HasOneOrManyThrough => $relationship->getForeignKeyName(),
             $relationship instanceof BelongsTo => $relationship->getOwnerKeyName(),
             default => null,
         };

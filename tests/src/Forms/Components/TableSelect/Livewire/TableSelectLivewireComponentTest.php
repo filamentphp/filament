@@ -20,6 +20,7 @@ use Filament\Tests\Fixtures\Models\Post;
 use Filament\Tests\Fixtures\Models\Team;
 use Filament\Tests\Fixtures\Models\User;
 use Filament\Tests\Fixtures\Models\UserWithNativeQueryBuilder;
+use Filament\Tests\Fixtures\Tables\PostsTable;
 use Filament\Tests\Fixtures\Tables\PostsTableWithSessionPersistence;
 use Filament\Tests\Fixtures\Tables\UsersTable;
 use Filament\Tests\TestCase;
@@ -111,6 +112,23 @@ it('preserves an unsaved relationship parent on subsequent requests', function (
     ])
         ->set('tableSearch', 'search')
         ->assertSuccessful();
+});
+
+it('selects the related records of a `HasManyThrough` relationship by their own key', function (): void {
+    User::factory()->count(3)->create();
+
+    $team = Team::factory()->create();
+    $author = User::factory()->create(['team_id' => $team->getKey()]);
+    $posts = Post::factory()->count(2)->create(['author_id' => $author->getKey()]);
+
+    $component = livewire(TableSelectLivewireComponent::class, [
+        'record' => $team,
+        'relationshipName' => 'posts',
+        'tableConfiguration' => base64_encode(PostsTable::class),
+        'state' => [],
+    ]);
+
+    expect($component->instance()->getTableRecords()->modelKeys())->toEqualCanonicalizing($posts->modelKeys());
 });
 
 it('excludes attached records using the native relationship without discarding its constraint metadata', function (): void {

@@ -141,8 +141,8 @@ trait HasRelationship
         }
 
         if ($relationship instanceof HasOneOrManyThrough) {
-            return $query?->getModel()->qualifyColumn($relationship->getForeignKeyName()) ??
-                $relationship->getQualifiedForeignKeyName();
+            return $query?->getModel()->getQualifiedKeyName() ??
+                $relationship->getRelated()->getQualifiedKeyName();
         }
 
         if ($relationship instanceof BelongsToThrough) {

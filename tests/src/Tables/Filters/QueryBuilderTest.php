@@ -1406,25 +1406,50 @@ describe('`RelationshipConstraint` operators', function () use ($applyQueryBuild
             ->not->toContain($otherUser->name);
     });
 
-    it('filters by the foreign key of a `HasManyThrough` relationship using `IsRelatedToOperator`', function (): void {
-        $team = Team::factory()->create();
-        $otherTeam = Team::factory()->create();
-        $otherPost = Post::factory()->create(['title' => 'Other post']);
-        $otherAuthor = User::factory()->create(['team_id' => $otherTeam->id, 'score' => $otherPost->id + 1]);
-        $otherPost->update(['sort' => $otherAuthor->score]);
-        $author = User::factory()->create(['team_id' => $team->id, 'score' => $otherPost->id]);
-        Post::factory()->create(['sort' => $author->score, 'title' => 'Selected post']);
+    it('uses the related records of through relationships for `IsRelatedToOperator`', function (string $relationship, string $operation): void {
+        Team::factory()->count(2)->create();
+        User::factory()->count(3)->create();
 
-        // The `Select` field keys `HasManyThrough` options by the foreign key, which is the post's sort here.
+        $team = Team::factory()->create(['name' => 'Related team']);
+        $otherTeam = Team::factory()->create(['name' => 'Other team']);
+        $author = User::factory()->create(['team_id' => $team->id]);
+        $otherAuthor = User::factory()->create(['team_id' => $otherTeam->id]);
+        $posts = Post::factory()->count(2)->sequence(['title' => 'First post'], ['title' => 'Second post'])->create(['author_id' => $author->id]);
+        $otherPost = Post::factory()->create(['title' => 'Other post', 'author_id' => $otherAuthor->id]);
+
+        [$model, $titleAttribute, $options, $values, $summary, $recordKeys] = match ($relationship) {
+            'posts' => [Team::class, 'title', $posts->pluck('title', 'id')->all() + [$otherPost->id => 'Other post'], [$posts[1]->id], 'Second post', [$team->id]],
+            'team' => [Post::class, 'name', [$team->id => 'Related team', $otherTeam->id => 'Other team'], [$team->id], 'Related team', $posts->modelKeys()],
+        };
+
+        $constraint = RelationshipConstraint::make($relationship)
+            ->model($model)
+            ->multiple();
+
         $operator = IsRelatedToOperator::make()
-            ->constraint(RelationshipConstraint::make('postsBySort')->model(Team::class))
-            ->titleAttribute('title')
-            ->settings(['value' => $author->score]);
+            ->constraint($constraint)
+            ->titleAttribute($titleAttribute)
+            ->multiple()
+            ->preload()
+            ->settings(['values' => $values]);
 
-        expect($operator->applyToBaseQuery(Team::query())->pluck('id')->all())->toBe([$team->id])
-            ->and($operator->getSummary())->toContain('Selected post')
-            ->not->toContain('Other post');
-    });
+        if ($operation === 'options') {
+            $schema = Schema::make(TestLivewire::make())->statePath('data')->components($operator->getFormSchema());
+            $operator->constraint(null);
+
+            expect($schema->getComponent('values')->getOptions())->toMatchArray($options);
+
+            return;
+        }
+
+        if ($operation === 'query') {
+            expect($operator->applyToBaseQuery($model::query())->pluck('id')->all())->toEqualCanonicalizing($recordKeys);
+
+            return;
+        }
+
+        expect($operator->getSummary())->toContain($summary);
+    })->with(['`HasManyThrough`' => 'posts', '`BelongsToThrough`' => 'team'])->with(['options', 'query', 'summary']);
 
     it('applies `modifyRelationshipQueryUsing()` inside `IsEmptyOperator` count check', function () use ($applyQueryBuilderFilter): void {
         // Author A has 1 published + 0 unpublished — should NOT match isEmpty under the published-only scope.
