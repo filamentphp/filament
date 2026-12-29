@@ -258,7 +258,7 @@ func (f *formSettings) fillMissing(ctx context.Context, key string, values *Form
 				}
 
 				value, err = field.toBrowser(here, state, value)
-			case item.ok && item.fill || field.ItemSchema() != nil:
+			case field.ItemSchema() != nil:
 				value, err = field.toBrowser(here, state, value)
 			}
 

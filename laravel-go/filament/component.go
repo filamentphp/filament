@@ -8,6 +8,7 @@ import (
 
 	"go.laravel.com/db"
 
+	"github.com/filamentphp/filament-laravel-go/internal/fields"
 	"github.com/filamentphp/filament-laravel-go/internal/slots"
 )
 
@@ -489,36 +490,8 @@ func resolveAttributesWithID(ctx *Context, settings []Prop[map[string]string], i
 	return attributes, nil
 }
 
-// resolveAttributes merges attribute settings in order. A later class joins
-// an earlier one, other names replace earlier values, and an empty value is
-// sent as true, an attribute without a value.
 func resolveAttributes(ctx *Context, settings []Prop[map[string]string]) (map[string]any, error) {
-	merged := map[string]string{}
-	for _, setting := range settings {
-		attributes, err := setting.Resolve(ctx)
-		if err != nil {
-			return nil, err
-		}
-		for name, value := range attributes {
-			if class, ok := merged[name]; ok && name == "class" {
-				value = class + " " + value
-			}
-			merged[name] = value
-		}
-	}
-	if len(merged) == 0 {
-		return nil, nil
-	}
-
-	attributes := make(map[string]any, len(merged))
-	for name, value := range merged {
-		attributes[name] = value
-		if value == "" {
-			attributes[name] = true
-		}
-	}
-
-	return attributes, nil
+	return fields.ResolveAttributes(ctx, settings)
 }
 
 func slotLetter(character byte) bool {

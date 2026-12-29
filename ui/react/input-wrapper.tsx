@@ -113,7 +113,7 @@ function focusInput(event: MouseEvent<HTMLElement>) {
 
     event.currentTarget.parentElement
         ?.querySelector<HTMLElement>(
-            '.fi-input-wrp-content-ctn :is(input, .fi-select-input-btn)',
+            '.fi-input-wrp-content-ctn :is(input, .fi-select-input-btn, .fi-fo-date-time-picker-trigger)',
         )
         ?.focus()
 }

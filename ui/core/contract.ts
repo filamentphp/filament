@@ -519,6 +519,8 @@ export interface SchemaComponentProps {
     'unordered-list': UnorderedListProps
     form: FormProps
     'text-input': TextInputFieldProps
+    'date-time-picker': DateTimePickerFieldProps
+    'date-range-picker': DateRangePickerFieldProps
     textarea: TextareaFieldProps
     hidden: FieldProps
     checkbox: CheckboxFieldProps
@@ -1987,6 +1989,60 @@ export interface AffixProps {
     /** Shows the suffix inside the input, without a divider. */
     inlineSuffix: boolean
 }
+
+interface PickerProps extends FieldProps, AffixProps {
+    placeholder: string | null
+    readOnly: boolean
+    date: boolean
+    time: boolean
+    seconds: boolean
+    minDate: string | null
+    maxDate: string | null
+}
+
+/** The `props` of a `date-range-picker`. Both endpoints and day limits are inclusive. */
+export interface DateRangePickerFieldProps extends CustomPickerProps {
+    displayValue: { start: string; end: string } | null
+    minDays: number | null
+    maxDays: number | null
+    presets: DateRangePreset[]
+}
+
+/** A shortcut relative to the browser's current date or a labeled pair of ISO dates. */
+export type DateRangePreset =
+    | 'today'
+    | 'yesterday'
+    | 'weekToDate'
+    | 'pastSevenDays'
+    | 'pastThirtyDays'
+    | 'monthToDate'
+    | 'previousMonth'
+    | 'yearToDate'
+    | { label: string; start: string; end: string }
+
+interface CustomPickerProps extends PickerProps {
+    native: false
+    locale: string
+    displayText: string | null
+    firstDayOfWeek: number
+    disabledDates: string[]
+    defaultFocusedDate: string | null
+    closeOnDateSelection: boolean
+    hoursStep: number
+    minutesStep: number
+    secondsStep: number
+    loadingPlaceholder: string | null
+    extraTriggerAttributes?: ExtraAttributes
+}
+
+/** The `props` of a `date-time-picker`, including date-only and time-only fields. */
+export type DateTimePickerFieldProps =
+    | (PickerProps & {
+          native: true
+          datalist: string[]
+          step: number | string | null
+      })
+    | (CustomPickerProps & { displayValue: string | null })
 
 /** The `props` of a `textarea` component. */
 export interface TextareaFieldProps extends FieldProps {

@@ -784,6 +784,26 @@ func conformanceFixture() *filament.Panel {
 		keyValueEntriesConformancePage(),
 		keyValueConformancePage(),
 		builderConformancePage(),
+		filament.NewPage("date-time-picker").Content(filament.NewSchema(recordingConformanceForm("pickers",
+			forms.NewDatePicker("day").MinDate("2026-03-01T00:30:00+09:00").MaxDate("2026-03-31").Default("2026-03-01"),
+			forms.NewTimePicker("alarm").Seconds(false).MinDate("09:05").MinutesStep(15).Default("09:20"),
+			forms.NewDateTimePicker("start").Native(false).Seconds(false).MinutesStep(15).
+				Date(func(ctx *filament.Context) (bool, error) { return ctx.String("day") != "2026-03-30", nil }).
+				MinDate("2026-03-05T09:00").MaxDate("2026-11-01T05:30:00Z").
+				Timezone("America/New_York").DisplayFormat("2006-01-02 15:04").Default("2026-03-05 18:30"),
+			forms.NewDateRangePicker("period").Format("02/01/2006").DisplayFormat("02.01.2006").
+				MinDate("2026-03-01").MaxDate("2026-03-31").DisabledDates([]string{"2026-03-12"}).
+				MinDays(2).MaxDays(5).
+				Presets([]forms.DateRangePreset{
+					forms.DateRangePresetToday,
+					forms.NewDateRangePreset("Sale", "2026-03-02", "2026-03-05"),
+					forms.DateRangePresetMonthToDate,
+				}).Default(map[string]string{"start": "01/03/2026", "end": "02/03/2026"}),
+		), recordingConformanceForm("bounds",
+			forms.NewDateTimePicker("window").Timezone("America/New_York").
+				MinDate("2026-11-01T05:15:00Z").MaxDate("2026-11-01T06:05:00Z").MinutesStep(10),
+			forms.NewDateTimePicker("gap").Timezone("America/New_York").MaxDate("2026-03-08T02:30"),
+		))),
 		approvalConformancePage(),
 		tableHeaderConformancePage(),
 		recordActionsConformancePage(),

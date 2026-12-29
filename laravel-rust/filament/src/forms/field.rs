@@ -202,14 +202,20 @@ pub trait Field: fmt::Debug + Send + Sync + 'static {
 
     /// The value the field starts with when the form fills none, in its browser representation.
     /// `null` by default. An app's `fill_using()` may transform it, after which
-    /// [`Field::browser_state`] normalizes the result. A field with [`Field::item_schema`]
+    /// [`Field::filled_state`] normalizes the result. A field with [`Field::item_schema`]
     /// returns its starting items instead, as a list or keyed like a filled value.
     fn default_state<'a>(&'a self, context: &'a Context) -> BoxFuture<'a, Value> {
         let _ = context;
         Box::pin(async { Ok(Value::Null) })
     }
 
-    /// A value the form filled, or a hook's `old` value, converted to the type the field's
+    /// A loaded value or default, after `fill_using()`. Override this when the stored value
+    /// needs a conversion that must not run on edits, even if they have the same shape.
+    fn filled_state<'a>(&'a self, context: &'a Context, value: Value) -> BoxFuture<'a, Value> {
+        self.browser_state(context, value)
+    }
+
+    /// A value written by a hook or method, or a hook's `old` value, converted to the type the field's
     /// React component sends back, such as a number to the text a text input holds. Unchanged
     /// by default.
     fn browser_state<'a>(&'a self, context: &'a Context, value: Value) -> BoxFuture<'a, Value> {
@@ -1196,6 +1202,8 @@ pub struct ResolvedField {
     pub(crate) fixed_inline_label: Option<bool>,
     pub(crate) required: bool,
     pub(crate) disabled: bool,
+    /// The browser can unlock a disabled field only if this expression is present.
+    pub(crate) disabled_when: Option<Value>,
     pub(crate) hidden: bool,
     /// The field's `validation_attribute()`, worked out only while the form validates.
     pub(crate) validation_attribute: Option<String>,
@@ -1356,6 +1364,7 @@ impl dyn Field {
             fixed_inline_label: None,
             required: base.required.resolve_in(context, state).await?,
             disabled: inherited.disabled || own.disabled,
+            disabled_when: None,
             hidden: inherited.hidden || own.hidden,
             validation_attribute: None,
             validation_messages: BTreeMap::new(),
@@ -1526,7 +1535,7 @@ impl dyn Field {
                 if self.base().fill_using.is_some() {
                     return Ok(value);
                 }
-                self.browser_state(&context, value).await
+                self.filled_state(&context, value).await
             }
             None => self.default_state(&context).await,
         }
@@ -1681,6 +1690,7 @@ impl dyn Field {
         if !shared.expressions.contains_key("inlineLabel") {
             resolved.fixed_inline_label = shared.values.get("inlineLabel").and_then(Value::as_bool);
         }
+        resolved.disabled_when = inherited.disabled_expression(&own);
         let mut props = self
             .props(&context.with_state(state.snapshot()), &resolved)
             .await?;
@@ -1692,7 +1702,7 @@ impl dyn Field {
 
         // A field is disabled while any component around it is, so its expression is any of
         // theirs.
-        if let Some(expression) = inherited.disabled_expression(&own) {
+        if let Some(expression) = resolved.disabled_when {
             shared.expressions.insert("disabled".to_owned(), expression);
         }
 

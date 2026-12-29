@@ -223,6 +223,11 @@ The build fails if an alias is already defined. Components in your app pass icon
 | `forms::components.builder.actions.move-down` | `heroicon-m-arrow-down` | Button to move a block down |
 | `forms::components.builder.actions.move-up` | `heroicon-m-arrow-up` | Button to move a block up |
 | `forms::components.builder.actions.reorder` | `heroicon-m-arrows-up-down` | Handle to reorder a block |
+| `forms::components.date-time-picker.calendar` | `heroicon-m-calendar` | Button to open the calendar in a date or date-time picker |
+| `forms::components.date-time-picker.clock` | `heroicon-m-clock` | Button to open the time controls in a time picker |
+| `forms::components.date-time-picker.previous-month` | `heroicon-m-chevron-left` | Button to show the previous month in a date picker |
+| `forms::components.date-time-picker.next-month` | `heroicon-m-chevron-right` | Button to show the next month in a date picker |
+| `forms::components.date-time-picker.clear` | `heroicon-c-x-mark` | Button to clear a date or time picker |
 | `forms::components.file-upload.actions.download` | `heroicon-o-arrow-down-tray` | Button to download a file in a file upload field |
 | `forms::components.file-upload.actions.edit` | `heroicon-o-pencil-square` | Button to edit an image in a file upload field |
 | `forms::components.file-upload.actions.open` | `heroicon-o-arrow-top-right-on-square` | Button to open a file in a file upload field |

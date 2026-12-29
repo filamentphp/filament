@@ -413,7 +413,11 @@ impl Form {
                     set_path(&mut filled, path, value.clone());
                     filled_items.push(path.to_owned());
                 }
-                let value = if normalize || field.item_schema().is_some() {
+                let value = if normalize && field.item_schema().is_none() {
+                    field
+                        .filled_state(&here.with_state(placed.snapshot()), value)
+                        .await?
+                } else if field.item_schema().is_some() {
                     field.to_browser(&here, &placed, value).await?
                 } else if let Some(original) = protected.and_then(|sources| sources.get(path)) {
                     field.to_browser(&here, &placed, original.clone()).await?

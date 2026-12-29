@@ -541,6 +541,11 @@ abstract class Field extends Component implements RendersDisabledState
             }
         }
 
+        return $this->toFilledState($context, $value);
+    }
+
+    protected function toFilledState(Context $context, mixed $value): mixed
+    {
         return $this->toBrowser($context, $value);
     }
 

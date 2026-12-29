@@ -63,8 +63,10 @@ type Field interface {
 	// fills none, which for a field with an ItemSchema is a list of its
 	// items. nil, or no items, by default.
 	DefaultState(ctx *Context) (any, error)
-	// BrowserState converts a value the form filled, decoded with
-	// `json.Number` for numbers, or a hook's old value, to the type the
+	// FilledState converts loaded values and defaults after FillUsing, decoded
+	// with `json.Number` for numbers. It calls BrowserState by default.
+	FilledState(ctx *Context, value any) (any, error)
+	// BrowserState converts edits and hooks' old values to the type the
 	// field's React component sends back. Unchanged by default.
 	BrowserState(ctx *Context, value any) (any, error)
 	// SubmittedState converts the cleaned value to the one additional
@@ -181,6 +183,7 @@ type ResolvedField struct {
 	fixedInlineLabel bool
 	required         bool
 	disabled         bool
+	locked           bool
 	hidden           bool
 	attribute        string
 	messages         map[string]string
@@ -471,6 +474,7 @@ func (f *fieldSettings) fromAttribute(attributeCase HasAttribute, attribute *Att
 
 func init() {
 	fields.DefaultLabel = defaultLabel
+	fields.IsLocked = func(field any) bool { return field.(ResolvedField).locked }
 	fields.DefaultLabelFrom = func(field any, name string) {
 		settings := field.(Field).base()
 		if !settings.hasLabel {
@@ -577,7 +581,7 @@ func (f *FieldBase[Self]) Visible[V bool | func(ctx *Context) (bool, error) | Ex
 	return f.self
 }
 
-// FillUsing transforms a loaded or default value before BrowserState converts
+// FillUsing transforms a loaded or default value before FilledState converts
 // it to the working field value. Its context has an isolated copy of the form's
 // state scoped to the field. It doesn't run on browser or hook-written values.
 // Calling it again replaces the callback.
@@ -935,7 +939,7 @@ func (f *FieldBase[Self]) Node() Node {
 
 // Default sets the value the field starts with when the form has none: a
 // fixed value, a func(ctx *Context) (any, error), or an [Expression] the
-// server evaluates. The form converts it with BrowserState, as it does a
+// server evaluates. The form converts it with FilledState, as it does a
 // filled value, instead of using DefaultState. A custom field with items
 // doesn't support it yet; a repeater has its own Default.
 func (f *FieldBase[Self]) Default(value any) Self {
@@ -954,6 +958,11 @@ func (f *FieldBase[Self]) Default(value any) Self {
 
 // DefaultState returns nil, the value a field starts with by default.
 func (f *FieldBase[Self]) DefaultState(*Context) (any, error) { return nil, nil }
+
+// FilledState uses the field's usual browser conversion unless storage and edits differ.
+func (f *FieldBase[Self]) FilledState(ctx *Context, value any) (any, error) {
+	return any(f.self).(Field).BrowserState(ctx, value)
+}
 
 // BrowserState returns value unchanged, as fields do by default.
 func (f *FieldBase[Self]) BrowserState(_ *Context, value any) (any, error) { return value, nil }
@@ -1338,12 +1347,7 @@ func (f *formField) defaultValue(ctx context.Context, state *FormState) (any, er
 		value = []any{}
 	}
 
-	value, err = f.fillValue(ctx, state, value)
-	if err != nil || f.ItemSchema() != nil {
-		return value, err
-	}
-
-	return f.toBrowser(ctx, state, value)
+	return f.fillValue(ctx, state, value)
 }
 
 // defaultState returns Default's value, if set, or else field's DefaultState.
@@ -1370,20 +1374,22 @@ func (f *formField) fillValue(ctx context.Context, state *FormState, value any) 
 		return nil, err
 	}
 
-	if f.ItemSchema() != nil {
-		if _, isItems := value.(Items); !isItems {
-			value, err = f.FilledItems(value)
-			if err != nil {
-				return nil, err
-			}
-			value = keyedItems(value, f.SimpleItem())
+	if f.ItemSchema() == nil {
+		return f.FilledState(newContext(ctx, state), cloneValue(value))
+	}
+
+	if _, isItems := value.(Items); !isItems {
+		value, err = f.FilledItems(value)
+		if err != nil {
+			return nil, err
 		}
-		if path := f.ItemDataPath(); path != "" {
-			for _, item := range value.(Items) {
-				data, present := getPath(item.Values, path)
-				if _, object := data.(map[string]any); present && !object {
-					return nil, fmt.Errorf("filament: item data at %q must be an object", join(item.Key, path))
-				}
+		value = keyedItems(value, f.SimpleItem())
+	}
+	if path := f.ItemDataPath(); path != "" {
+		for _, item := range value.(Items) {
+			data, present := getPath(item.Values, path)
+			if _, object := data.(map[string]any); present && !object {
+				return nil, fmt.Errorf("filament: item data at %q must be an object", join(item.Key, path))
 			}
 		}
 	}

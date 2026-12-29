@@ -1919,7 +1919,11 @@ impl<M: Model> ModelPersistence<M> {
                     None => field.default(&here, &state).await?,
                 };
                 let value = field.apply_fill(&here, &state, value).await?;
-                let value = if normalize {
+                let value = if normalize && field.item_schema().is_none() {
+                    field
+                        .filled_state(&here.with_state(state.snapshot()), value)
+                        .await?
+                } else if normalize {
                     field.to_browser(&here, &state, value).await?
                 } else {
                     value

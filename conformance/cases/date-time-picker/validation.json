@@ -1,0 +1,191 @@
+{
+    "description": "The host rejects forged calendar and clock values, bounds and steps. A range needs two ordered dates within the allowed dates and inclusive day counts. A disabled date inside the range invalidates the whole field.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/date-time-picker",
+                "json": {
+                    "component": "pickers",
+                    "method": "submit",
+                    "state": { "start": "2026-11-01T01:30" }
+                }
+            },
+            "response": { "status": 200, "json": { "$etc": true, "submitted": "$any" } }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/date-time-picker",
+                "json": {
+                    "component": "pickers",
+                    "method": "submit",
+                    "state": { "start": "2026-11-01T01:30-05:00" }
+                }
+            },
+            "response": { "status": 200, "json": { "$etc": true, "errors": { "start": "$any" } } }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/date-time-picker",
+                "json": {
+                    "component": "bounds",
+                    "method": "submit",
+                    "state": { "window": "2026-11-01T01:45" }
+                }
+            },
+            "response": { "status": 200, "json": { "$etc": true, "submitted": "$any" } }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/date-time-picker",
+                "json": {
+                    "component": "bounds",
+                    "method": "submit",
+                    "state": { "window": "2026-11-01T01:40", "gap": "2026-03-08T03:15" }
+                }
+            },
+            "response": { "status": 200, "json": { "$etc": true, "errors": { "window": "$any", "gap": "$any" } } }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/date-time-picker",
+                "json": {
+                    "component": "pickers",
+                    "method": "submit",
+                    "state": {
+                        "day": "2026-02-28",
+                        "alarm": "09:15",
+                        "start": "2026-03-05T13:31",
+                        "period": { "start": "2026-03-11", "end": "2026-03-13" }
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "errors": {
+                        "day": "$any",
+                        "alarm": "$any",
+                        "start": "$any",
+                        "period": "$any"
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/date-time-picker",
+                "json": {
+                    "component": "pickers",
+                    "method": "submit",
+                    "state": {
+                        "day": "2026-04-01",
+                        "alarm": "08:50",
+                        "start": "2026-02-30T13:30",
+                        "period": { "start": "2026-03-20", "end": "2026-03-20" }
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "errors": {
+                        "day": "$any",
+                        "alarm": "$any",
+                        "start": "$any",
+                        "period": "The minimum number of days is 2."
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/date-time-picker",
+                "json": {
+                    "component": "pickers",
+                    "method": "submit",
+                    "state": {
+                        "period": { "start": "2026-03-20", "end": "2026-03-25" }
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "result": null,
+                    "errors": { "period": "The maximum number of days is 5." }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/date-time-picker",
+                "json": {
+                    "component": "pickers",
+                    "method": "submit",
+                    "state": {
+                        "period": { "start": "2026-03-31", "end": "2026-04-01" }
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "result": null,
+                    "errors": { "period": "$any" }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/date-time-picker",
+                "json": {
+                    "component": "pickers",
+                    "method": "submit",
+                    "state": {
+                        "period": { "start": "2026-03-22", "end": "2026-03-20" }
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "result": null,
+                    "errors": { "period": "$any" }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/date-time-picker",
+                "json": {
+                    "component": "pickers",
+                    "method": "submit",
+                    "state": { "period": { "start": "2026-03-22" } }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "result": null,
+                    "errors": { "period": "$any" }
+                }
+            }
+        }
+    ]
+}

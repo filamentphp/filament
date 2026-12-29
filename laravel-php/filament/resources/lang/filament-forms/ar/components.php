@@ -83,6 +83,54 @@ return [
             'search_prompt' => 'البحث في العناصر',
         ],
     ],
+    'date_range_picker' => [
+        'placeholder' => 'اختر نطاقًا زمنيًا',
+        'validation' => [
+            'min_days' => 'الحد الأدنى لعدد الأيام هو :min.',
+            'max_days' => 'الحد الأقصى لعدد الأيام هو :max.',
+        ],
+        'presets' => [
+            'today' => 'اليوم',
+            'yesterday' => 'أمس',
+            'week_to_date' => 'من بداية الأسبوع حتى اليوم',
+            'past_seven_days' => 'الأيام السبعة الماضية',
+            'past_thirty_days' => 'الأيام الثلاثون الماضية',
+            'month_to_date' => 'من بداية الشهر حتى اليوم',
+            'previous_month' => 'الشهر السابق',
+            'year_to_date' => 'من بداية السنة حتى اليوم',
+        ],
+    ],
+    'date_time_picker' => [
+        'actions' => [
+            'previous_month' => [
+                'label' => 'الشهر السابق',
+            ],
+            'next_month' => [
+                'label' => 'الشهر التالي',
+            ],
+            'clear' => [
+                'label' => 'مسح :label',
+            ],
+        ],
+        'month_select' => [
+            'label' => 'الشهر',
+        ],
+        'year_input' => [
+            'label' => 'السنة',
+        ],
+        'hour_input' => [
+            'label' => 'الساعة',
+        ],
+        'minute_input' => [
+            'label' => 'الدقيقة',
+        ],
+        'second_input' => [
+            'label' => 'الثانية',
+        ],
+        'placeholder' => 'اختر تاريخًا',
+        'time_placeholder' => 'اختر وقتًا',
+        'date_time_placeholder' => 'اختر تاريخًا ووقتًا',
+    ],
     'file_upload' => [
         'actions' => [
             'cancel' => [

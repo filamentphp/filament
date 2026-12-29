@@ -308,6 +308,68 @@ async function visit(page, role, name, url, response, data) {
     }
 }
 
+test('direct submission keeps the range, hidden clock precision and the offset of an unchanged repeated hour', async (context) => {
+    const stay = { start: '2026-10-31', end: '2026-11-02' }
+    const state = {
+        stay,
+        alarm: '08:30:22.125',
+        arrival: '2026-11-01T01:30-05:00',
+    }
+    const initial = account('login', {
+        schema: [
+            form('Save', state, [
+                {
+                    type: 'date-range-picker',
+                    key: 'form.stay',
+                    props: {
+                        name: 'stay',
+                        label: 'Stay',
+                        date: true,
+                        native: false,
+                        displayValue: stay,
+                        presets: [],
+                    },
+                },
+                {
+                    type: 'date-time-picker',
+                    key: 'form.alarm',
+                    props: {
+                        name: 'alarm',
+                        label: 'Alarm',
+                        native: false,
+                        date: false,
+                        time: true,
+                        seconds: false,
+                        locale: 'en',
+                        displayValue: state.alarm,
+                        minutesStep: 15,
+                    },
+                },
+                {
+                    type: 'date-time-picker',
+                    key: 'form.arrival',
+                    props: {
+                        name: 'arrival',
+                        label: 'Arrival',
+                        native: true,
+                        date: true,
+                        time: true,
+                        datalist: [],
+                    },
+                },
+            ]),
+        ],
+    })
+    const page = await start(context, initial)
+    await page.getByRole('button', { name: /^Alarm/ }).click()
+    await page.getByRole('spinbutton', { name: 'Minute' }).press('ArrowUp')
+    await page.keyboard.press('Escape')
+    await visit(page, 'button', 'Save', loginUrl, initial, {
+        ...state,
+        alarm: '08:45:22.125',
+    })
+})
+
 test('direct and ordinary forms isolate edits and errors for the same field name', async (context) => {
     const contact = form('Save', { email: '' }, [
         input('email', 'Contact', 'email'),

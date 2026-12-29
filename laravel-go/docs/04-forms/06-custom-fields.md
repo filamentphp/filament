@@ -158,7 +158,8 @@ For a [custom file picker](upload-policies), implement `filament.UploadComponent
 `FieldBase` gives the `Field` interface's other methods defaults that suit a field holding one value. You may implement them to hold or convert something else:
 
 - `DefaultState()` returns the value the field starts with when the form fills none. `nil` by default.
-- `BrowserState()` converts a filled value, or one a hook set, to the type the React component sends back, such as a number to the text a text input holds.
+- `FilledState()` converts loaded values and defaults after `FillUsing()`. It calls `BrowserState()` unless you override it, for example to convert a stored time to the user's time zone only when filling the form.
+- `BrowserState()` converts a value a hook set, or an existing browser value, to the type the React component sends back, such as a number to the text a text input holds.
 - `SubmittedState()` converts the cleaned value after `ValidateState()` and before additional validation rules, such as empty text to `nil`.
 - `SubmitValue(ctx *filament.Context, value any) (any, error)` converts a scalar field's value after validation and before the field's `SubmitUsing()` callback. For example, a [boolean radio group](radio#setting-boolean-options) validates `"0"` and `"1"` and submits `false` and `true`, and a [select](select#using-typed-values) submits its chosen option's typed value.
 
@@ -174,7 +175,7 @@ Make `BrowserState()` idempotent, since Filament also runs it on values already 
 
 By default, a custom field needs the server to [create or clone a repeater item](repeater#editing-items-without-a-request). Implement `LocalItemSupport() filament.LocalItemSupport` only if the browser can reuse your rendering for any item, and return the zero value for unsupported settings. Set `Component` to the receiver only when rendering needs no application callbacks or server-only data, which `filament.HasCallbacks()` checks without resolving your props.
 
-For a scalar field, set `FixedDefault` to `true` only if `DefaultState()` and `BrowserState()` produce a constant default without application callbacks, since Filament sends it to the browser even when the repeater is empty.
+For a scalar field, set `FixedDefault` to `true` only if `DefaultState()` and `FilledState()` produce a constant default without application callbacks, since Filament sends it to the browser even when the repeater is empty.
 
 For a [collection field](#building-collection-fields) with custom defaults, override `LocalDefaultItemCount() (int, bool)`. The default, `0, true`, tells the browser to start the collection empty when it adds a surrounding item.
 

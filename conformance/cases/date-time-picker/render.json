@@ -1,0 +1,197 @@
+{
+    "description": "A native date and time, a custom date-time and a custom date range use canonical browser values. The host formats both range endpoints, including after an edit. Relative presets stay symbolic and in order around the fixed ISO range.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/date-time-picker",
+                "headers": { "X-Inertia": "true" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "type": "form",
+                                    "key": "pickers",
+                                    "props": {
+                                        "$etc": true,
+                                        "state": {
+                                            "day": "2026-03-01",
+                                            "alarm": "09:20",
+                                            "start": "2026-03-05T13:30",
+                                            "period": {
+                                                "start": "2026-03-01",
+                                                "end": "2026-03-02"
+                                            }
+                                        }
+                                    },
+                                    "schema": [
+                                        {
+                                            "$etc": true,
+                                            "type": "date-time-picker",
+                                            "key": "pickers.day",
+                                            "props": {
+                                                "$etc": true,
+                                                "native": true,
+                                                "date": true,
+                                                "time": false,
+                                                "minDate": "2026-03-01",
+                                                "maxDate": "2026-03-31",
+                                                "step": null
+                                            }
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "type": "date-time-picker",
+                                            "key": "pickers.alarm",
+                                            "props": {
+                                                "$etc": true,
+                                                "native": true,
+                                                "date": false,
+                                                "time": true,
+                                                "seconds": false,
+                                                "minDate": "09:05",
+                                                "step": 900
+                                            }
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "type": "date-time-picker",
+                                            "key": "pickers.start",
+                                            "props": {
+                                                "$etc": true,
+                                                "native": false,
+                                                "date": true,
+                                                "time": true,
+                                                "seconds": false,
+                                                "minutesStep": 15,
+                                                "closeOnDateSelection": false,
+                                                "minDate": "2026-03-05T09:00",
+                                                "maxDate": "2026-11-01T01:30",
+                                                "displayValue": "2026-03-05T13:30",
+                                                "displayText": "2026-03-05 13:30"
+                                            }
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "type": "date-range-picker",
+                                            "key": "pickers.period",
+                                            "props": {
+                                                "$etc": true,
+                                                "native": false,
+                                                "date": true,
+                                                "time": false,
+                                                "closeOnDateSelection": true,
+                                                "minDate": "2026-03-01",
+                                                "maxDate": "2026-03-31",
+                                                "disabledDates": ["2026-03-12"],
+                                                "minDays": 2,
+                                                "maxDays": 5,
+                                                "presets": [
+                                                    "today",
+                                                    {
+                                                        "label": "Sale",
+                                                        "start": "2026-03-02",
+                                                        "end": "2026-03-05"
+                                                    },
+                                                    "monthToDate"
+                                                ],
+                                                "displayValue": {
+                                                    "start": "2026-03-01",
+                                                    "end": "2026-03-02"
+                                                },
+                                                "displayText": "01.03.2026 – 02.03.2026"
+                                            }
+                                        },
+                                        "$any"
+                                    ]
+                                },
+                                {
+                                    "$etc": true,
+                                    "key": "bounds",
+                                    "schema": [
+                                        {
+                                            "$etc": true,
+                                            "props": { "$etc": true, "native": true, "minDate": null, "maxDate": null, "step": "any" }
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "props": { "$etc": true, "maxDate": "2026-03-08T02:30:00" }
+                                        },
+                                        "$any"
+                                    ]
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/date-time-picker",
+                "json": {
+                    "component": "pickers.period",
+                    "method": "format",
+                    "arguments": {
+                        "value": { "start": "2026-03-15", "end": "2026-03-18" }
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": { "$etc": true, "result": "15.03.2026 – 18.03.2026" }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/date-time-picker",
+                "json": {
+                    "component": "pickers",
+                    "method": "afterStateUpdated",
+                    "updated": ["day"],
+                    "state": {
+                        "day": "2026-03-30",
+                        "alarm": "09:20",
+                        "start": "2026-03-05T13:30",
+                        "period": null
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": { "$etc": true, "state": { "$etc": true, "start": "13:30" } }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/date-time-picker",
+                "json": {
+                    "component": "pickers",
+                    "method": "afterStateUpdated",
+                    "updated": ["day"],
+                    "state": {
+                        "day": "2026-03-29",
+                        "alarm": "09:20",
+                        "start": "2026-03-05",
+                        "period": null
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": { "$etc": true, "state": { "$etc": true, "start": "2026-03-05T00:00" } }
+            }
+        }
+    ]
+}

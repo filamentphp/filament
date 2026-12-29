@@ -69,6 +69,10 @@ var SelectFilterValues = func(ctx context.Context, filter any) (context.Context,
 // override only once. Package filters sets it when imported.
 var ShareSelectFilterOptions = func(ctx context.Context, source, override any) context.Context { return ctx }
 
+// IsLocked reports whether the server prevents editing a rendered ResolvedField,
+// as opposed to a disabled expression the browser can reevaluate.
+var IsLocked func(field any) bool
+
 // PropExpression returns a copy of a setting's Expression[T], or nil for
 // callbacks and fixed values, so a component can map its results per request.
 var PropExpression func(setting any) any

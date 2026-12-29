@@ -1,0 +1,83 @@
+{
+    "description": "The native time step starts at the minimum, not midnight. The date and the five-day range include their upper bounds. The handler receives storage formats, not the display or wire values, and clearing a range submits null.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/date-time-picker",
+                "json": {
+                    "component": "pickers",
+                    "method": "submit",
+                    "state": {
+                        "day": "2026-03-31",
+                        "alarm": "10:05",
+                        "start": "2026-03-20T18:45",
+                        "period": { "start": "2026-03-27", "end": "2026-03-31" }
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "submitted": {
+                        "state": "$any",
+                        "schema": [
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            {
+                                "$etc": true,
+                                "key": "pickers.received",
+                                "props": {
+                                    "$etc": true,
+                                    "content": "alarm: \"10:05\", day: \"2026-03-31\", period.end: \"31/03/2026\", period.start: \"27/03/2026\", start: \"2026-03-20 22:45\""
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/date-time-picker",
+                "json": {
+                    "component": "pickers",
+                    "method": "submit",
+                    "state": {
+                        "day": null,
+                        "alarm": null,
+                        "start": null,
+                        "period": null
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "submitted": {
+                        "state": "$any",
+                        "schema": [
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            {
+                                "$etc": true,
+                                "key": "pickers.received",
+                                "props": {
+                                    "$etc": true,
+                                    "content": "alarm: null, day: null, period: null, start: null"
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        }
+    ]
+}

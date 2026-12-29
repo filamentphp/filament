@@ -1987,9 +1987,6 @@ func (p *ModelPersistence[T]) configured(ctx *Context, record *T, values *FormSt
 									state.Set(fieldPath, value)
 									value, err = formField.fillValue(here, state, value)
 								}
-								if err == nil {
-									value, err = formField.toBrowser(here, state, value)
-								}
 							} else {
 								value, err = formField.defaultValue(here, state)
 							}

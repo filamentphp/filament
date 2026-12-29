@@ -23,6 +23,9 @@ use Filament\FontWeight;
 use Filament\Forms\Components\Builder;
 use Filament\Forms\Components\Builder\Block;
 use Filament\Forms\Components\Checkbox;
+use Filament\Forms\Components\DatePicker;
+use Filament\Forms\Components\DateRangePicker;
+use Filament\Forms\Components\DateTimePicker;
 use Filament\Forms\Components\Field;
 use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Form;
@@ -33,7 +36,9 @@ use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\TimePicker;
 use Filament\Forms\Components\Toggle;
+use Filament\Forms\Enums\DateRangePreset;
 use Filament\Forms\FormState;
 use Filament\Forms\Get;
 use Filament\Forms\SelectOption;
@@ -1299,6 +1304,23 @@ class ConformanceFixture
                     ]),
                 ]),
             ]),
+            Page::make('date-time-picker')->content([static::recordingForm('pickers', [
+                DatePicker::make('day')->minDate('2026-03-01T00:30:00+09:00')->maxDate('2026-03-31')->default('2026-03-01'),
+                TimePicker::make('alarm')->seconds(false)->minDate('09:05')->minutesStep(15)->default('09:20'),
+                DateTimePicker::make('start')->native(false)->seconds(false)->minutesStep(15)
+                    ->timezone('America/New_York')->date(static fn (Get $get): bool => $get('day') !== '2026-03-30')
+                    ->minDate('2026-03-05T09:00')->maxDate('2026-11-01T05:30:00Z')
+                    ->displayFormat('Y-m-d H:i')->default('2026-03-05 18:30'),
+                DateRangePicker::make('period')->format('d/m/Y')->displayFormat('d.m.Y')
+                    ->minDate('2026-03-01')->maxDate('2026-03-31')->disabledDates(['2026-03-12'])
+                    ->minDays(2)->maxDays(5)
+                    ->presets([DateRangePreset::Today, 'Sale' => ['2026-03-02', '2026-03-05'], DateRangePreset::MonthToDate])
+                    ->default(['start' => '01/03/2026', 'end' => '02/03/2026']),
+            ]), static::recordingForm('bounds', [
+                DateTimePicker::make('window')->timezone('America/New_York')
+                    ->minDate('2026-11-01T05:15:00Z')->maxDate('2026-11-01T06:05:00Z')->minutesStep(10),
+                DateTimePicker::make('gap')->timezone('America/New_York')->maxDate('2026-03-08T02:30'),
+            ])]),
             Page::make('form-settings')->content([
                 Form::make('draft')->key('shown')->extraAttributes(['class' => 'compact', 'data-step' => 'one'])->schema([TextInput::make('name')]),
                 Form::make('concealed')->hidden()->submitUsing(static fn (): null => null)->schema([TextInput::make('name')]),

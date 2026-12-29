@@ -45,6 +45,9 @@ export type {
     GridSetting,
     Expression,
     CustomSchemaComponent,
+    DateRangePickerFieldProps,
+    DateRangePreset,
+    DateTimePickerFieldProps,
     DisclosureProps,
     EmbeddedSchema,
     EmptyStateProps,
@@ -247,4 +250,8 @@ export { TextInput, type TextInputProps } from './text-input'
 export { CheckboxField } from './checkbox'
 export { ToggleField } from './toggle'
 export { RadioField } from './radio'
-export { FieldWrapper, type FieldWrapperProps } from './field-wrapper'
+export {
+    FieldWrapper,
+    type FieldWrapperProps,
+    useFieldAutofocus,
+} from './field-wrapper'

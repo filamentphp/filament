@@ -84,6 +84,8 @@ const components = { rating }
 
 `FieldWrapper` renders the label, required mark, helper text and error around your control. Pass it the field's props, the renderer's [slots](custom-components#rendering-named-slots) and the result of `useField()`. Give `field.id` to the control that should receive autofocus.
 
+If you load the control after its wrapper mounts, call `useFieldAutofocus(props.autofocus, field.id)` from `@filament-hq/ui/react` inside the lazy component. It leaves focus alone if the user has already moved to another control.
+
 For a group of controls, such as these radios, pass `group`. The wrapper becomes a `fieldset` named by the label. Put `aria-invalid` and `aria-describedby` on each control, so screen readers announce the error and the form can focus the first invalid field after a failed submit.
 
 Groups announce the required mark by default. For a single control that can't expose its own required state, pass `announceRequired` to `FieldWrapper`.
@@ -168,6 +170,21 @@ export function CopyReference({ reference }: { reference: string }) {
 ```
 
 Copying needs HTTPS. Only copy text the user can already see.
+
+## Reusing a date or time picker
+
+If your field sends `DateTimePickerFieldProps` or `DateRangePickerFieldProps`, [reuse the built-in renderer](custom-components#reusing-a-built-in-renderer):
+
+```tsx
+import { builtInRenderers } from '@filament-hq/ui/react'
+
+export const appointment = builtInRenderers['date-time-picker']
+export const reportingPeriod = builtInRenderers['date-range-picker']
+```
+
+Use `null` for an empty field. A date uses `2026-10-14`, a time uses `09:30` or `09:30:00`, and a date-time joins them with `T`. If a stored date-time falls in the second occurrence of a repeated hour, append its offset, as in `2026-11-01T01:30-05:00`. A range uses `{ start: '2026-10-26', end: '2026-11-03' }`.
+
+For the JavaScript picker, send the current value as `displayValue` and its formatted label as `displayText`. Provide a `format` method that takes `{ value }` and returns the new label after an edit. Validate the value on submission, including both endpoints and any disabled days between them.
 
 ## Reusing a select
 

@@ -48,6 +48,7 @@ import {
     retryRefresh,
     visibleWhenEmbedded,
 } from './components'
+import { DateTimePickerField } from './date-time-picker'
 import { EmptyState } from './empty-state'
 import { FileUpload } from './file-upload'
 import { Fieldset } from './fieldset'
@@ -370,6 +371,12 @@ export const builtInRenderers: {
             <TextInputField {...props} slots={slots} />
         )) satisfies ComponentRenderer<SchemaComponentProps['text-input']>,
         { convertValue: convertTextInputValue },
+    ),
+    'date-time-picker': (props, { key, slots }) => (
+        <DateTimePickerField {...props} componentKey={key} slots={slots} />
+    ),
+    'date-range-picker': (props, { key, slots }) => (
+        <DateTimePickerField {...props} componentKey={key} slots={slots} />
     ),
     textarea: ((props, { slots }) => (
         <TextareaField {...props} slots={slots} />

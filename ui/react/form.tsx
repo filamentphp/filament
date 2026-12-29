@@ -500,6 +500,16 @@ function FormContent({
             onSubmit={(event) => {
                 event.preventDefault()
                 event.stopPropagation()
+                // A partial native date or time reads as empty, so the server can't distinguish it from a clear.
+                for (const input of formElements<HTMLInputElement>(
+                    event.currentTarget,
+                    'input:is([type="date"], [type="time"], [type="datetime-local"]):invalid',
+                )) {
+                    if (input.validity.badInput) {
+                        input.reportValidity()
+                        return
+                    }
+                }
                 if (!beforeLast) onSubmit?.(event)
             }}
         >

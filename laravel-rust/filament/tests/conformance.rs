@@ -48,9 +48,10 @@ use filament::collaboration::Discussion;
 use filament::expression::{all, any, case, state, switch, value, when};
 use filament::forms::builder::Block;
 use filament::forms::{
-    BoxFuture, Builder, Checkbox, Field, FieldBase, FileUpload, FileUploadPanelLayout, Form,
-    Hidden, InputType, KeyValue, Radio, Repeater, ResolvedField, Select, SelectOption,
-    SelectOptionPage, SelectOptions, TextInput, Textarea, Toggle,
+    BoxFuture, Builder, Checkbox, DatePicker, DateRangePicker, DateRangePreset, DateTimePicker,
+    Field, FieldBase, FileUpload, FileUploadPanelLayout, Form, Hidden, InputType, KeyValue, Radio,
+    Repeater, ResolvedField, Select, SelectOption, SelectOptionPage, SelectOptions, TextInput,
+    Textarea, TimePicker, Toggle,
 };
 use filament::infolists::{RepeatableEntry, TextEntry};
 use filament::navigation::{NavigationGroup, NavigationItem};
@@ -273,6 +274,7 @@ fn fixture() -> Panel {
         entries::lazy(),
         key_value(),
         builder(),
+        date_time_picker(),
         form_settings(),
         subjects::page(),
         checkout(),
@@ -3763,6 +3765,71 @@ fn builder() -> Page {
             .block_previews(true)
             .block_previews_are_interactive(true)
             .blocks([heading])]),
+    ])
+}
+
+fn date_time_picker() -> Page {
+    let pickers = recording(
+        "pickers",
+        vec![
+            DatePicker::new("day")
+                .min_date("2026-03-01T00:30:00+09:00")
+                .max_date("2026-03-31")
+                .default("2026-03-01")
+                .into(),
+            TimePicker::new("alarm")
+                .seconds(false)
+                .min_date("09:05")
+                .minutes_step(15)
+                .default("09:20")
+                .into(),
+            DateTimePicker::new("start")
+                .native(false)
+                .seconds(false)
+                .minutes_step(15)
+                .display_format("%F %R")
+                .timezone("America/New_York")
+                .min_date("2026-03-05T09:00")
+                .max_date("2026-11-01T05:30:00Z")
+                .date(|context: Context| async move {
+                    Ok(context.get_string("day").as_deref() != Some("2026-03-30"))
+                })
+                .default("2026-03-05 18:30")
+                .into(),
+            DateRangePicker::new("period")
+                .format("%d/%m/%Y")
+                .display_format("%d.%m.%Y")
+                .min_date("2026-03-01")
+                .max_date("2026-03-31")
+                .disabled_dates(["2026-03-12"])
+                .min_days(2)
+                .max_days(5)
+                .presets([
+                    DateRangePreset::Today,
+                    DateRangePreset::custom("Sale", ("2026-03-02", "2026-03-05")),
+                    DateRangePreset::MonthToDate,
+                ])
+                .default(json!({"start": "01/03/2026", "end": "02/03/2026"}))
+                .into(),
+        ],
+    );
+    Page::new("date-time-picker").content([
+        pickers,
+        recording(
+            "bounds",
+            vec![
+                DateTimePicker::new("window")
+                    .timezone("America/New_York")
+                    .min_date("2026-11-01T05:15:00Z")
+                    .max_date("2026-11-01T06:05:00Z")
+                    .minutes_step(10)
+                    .into(),
+                DateTimePicker::new("gap")
+                    .timezone("America/New_York")
+                    .max_date("2026-03-08T02:30")
+                    .into(),
+            ],
+        ),
     ])
 }
 

@@ -541,6 +541,7 @@ func (f *formField) render(ctx *Context) (wireNode, error) {
 		return wireNode{}, err
 	}
 	resolved.fixedInlineLabel = wrapperProps["inlineLabel"] == true && wrapperExprs["inlineLabel"] == nil
+	resolved.locked = where.locked || resolved.updateDenied || ownDisabled && f.disabled.expr == nil
 
 	own, err := f.Props(ctx, resolved)
 	if err != nil {
@@ -564,13 +565,9 @@ func (f *formField) render(ctx *Context) (wireNode, error) {
 		props = map[string]any{}
 	}
 
-	// Whether the user can't change the field whatever they do in the form,
-	// which the browser can't follow.
-	locked := where.locked || resolved.updateDenied || ownDisabled && f.disabled.expr == nil
-
 	var live *liveProps
 
-	if !locked {
+	if !resolved.locked {
 		isLive, err := f.IsLive(ctx)
 		if err != nil {
 			return wireNode{}, err
@@ -651,7 +648,7 @@ func (f *formField) render(ctx *Context) (wireNode, error) {
 
 	// A field is disabled while any component around it is, so its
 	// expression is any of theirs.
-	if !locked {
+	if !resolved.locked {
 		exprs = disabledExpressions(exprs, where.disabledWhen, f.disabled.exprAt(where.container))
 	}
 
