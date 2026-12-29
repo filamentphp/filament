@@ -443,6 +443,14 @@ class ModalTableSelect extends Field implements Contracts\HasNestedRecursiveVali
             if (! str_contains($relationshipTitleAttribute, ' as ')) {
                 $relationshipTitleAttribute .= " as {$relationshipTitleAttribute}";
             }
+
+            $relationshipTitleAttribute = $relationshipQuery->qualifyColumn($relationshipTitleAttribute);
+
+            // `pluck()` only selects the aliased column if no columns are selected yet, but `RelationshipJoiner`
+            // or a `modifyQueryUsing()` function may have selected some already.
+            if (filled($relationshipQuery->getQuery()->columns)) {
+                $relationshipQuery->addSelect($relationshipTitleAttribute);
+            }
         } else {
             $relationshipTitleAttribute = $relationshipQuery->qualifyColumn($relationshipTitleAttribute);
         }
@@ -473,11 +481,15 @@ class ModalTableSelect extends Field implements Contracts\HasNestedRecursiveVali
                 ($relationship instanceof BelongsToMany) ||
                 ($relationship instanceof HasOneOrManyThrough)
             ) {
+                // A `HasOneThrough` relationship returns a single record.
+                $relatedKeys = Collection::wrap($relatedRecords)
+                    ->pluck(($relationship instanceof BelongsToMany) ? $relationship->getRelatedKeyName() : $relationship->getRelated()->getKeyName())
+                    ->map(static fn ($key): string => strval($key));
+
                 $this->state(
-                    $relatedRecords
-                        ->pluck(($relationship instanceof BelongsToMany) ? $relationship->getRelatedKeyName() : $relationship->getRelated()->getKeyName())
-                        ->map(static fn ($key): string => strval($key))
-                        ->all(),
+                    $this->isMultiple()
+                        ? $relatedKeys->all()
+                        : $relatedKeys->first(),
                 );
 
                 return;
@@ -530,18 +542,21 @@ class ModalTableSelect extends Field implements Contracts\HasNestedRecursiveVali
         ) {
             $this->modifyRelationshipQuery($relationship->getQuery());
 
-            /** @var Collection $relatedRecords */
-            $relatedRecords = $relationship->getResults();
+            // A `HasOneThrough` relationship returns a single record.
+            $relatedRecords = Collection::wrap($relationship->getResults());
+
+            // Cast the related keys to a string, otherwise
+            // JavaScript can't handle deselection.
+            //
+            // https://github.com/filamentphp/filament/issues/1111
+            $relatedKeys = $relatedRecords
+                ->pluck(($relationship instanceof BelongsToMany) ? $relationship->getRelatedKeyName() : $relationship->getRelated()->getKeyName())
+                ->map(static fn ($key): string => strval($key));
 
             $this->state(
-                // Cast the related keys to a string, otherwise
-                // JavaScript can't handle deselection.
-                //
-                // https://github.com/filamentphp/filament/issues/1111
-                $relatedRecords
-                    ->pluck(($relationship instanceof BelongsToMany) ? $relationship->getRelatedKeyName() : $relationship->getRelated()->getKeyName())
-                    ->map(static fn ($key): string => strval($key))
-                    ->all(),
+                $this->isMultiple()
+                    ? $relatedKeys->all()
+                    : $relatedKeys->first(),
             );
 
             return;
@@ -835,12 +850,9 @@ class ModalTableSelect extends Field implements Contracts\HasNestedRecursiveVali
             return $relationship->getQualifiedRelatedKeyName();
         }
 
-        if ($relationship instanceof HasOneOrManyThrough) {
-            return $relationship->getQualifiedForeignKeyName();
-        }
-
         if (
             ($relationship instanceof HasOneOrMany) ||
+            ($relationship instanceof HasOneOrManyThrough) ||
             ($relationship instanceof BelongsToThrough)
         ) {
             return $relationship->getRelated()->getQualifiedKeyName();

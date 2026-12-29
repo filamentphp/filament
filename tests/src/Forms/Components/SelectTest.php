@@ -1545,6 +1545,91 @@ describe('relationship options and search', function (): void {
             });
     });
 
+    it('uses the related records of through relationships as options', function (string $relationship, bool $hasOptionLabelFromRecord): void {
+        Company::factory()->count(2)->create();
+        Team::factory()->count(3)->create();
+        User::factory()->count(5)->create();
+
+        $company = Company::factory()->create(['name' => 'Related company']);
+        $team = Team::factory()->create(['name' => 'Related team', 'company_id' => $company->id]);
+        $author = User::factory()->create(['name' => 'Author', 'team_id' => $team->id]);
+        $posts = Post::factory()->count(2)->sequence(['title' => 'First post'], ['title' => 'Second post'])->create(['author_id' => $author->id]);
+
+        [$record, $titleAttribute, $options] = match ($relationship) {
+            'company' => [$author, 'name', [$company->id => 'Related company']],
+            'posts' => [$team, 'title', $posts->pluck('title', 'id')->all()],
+            'teamThroughAuthor' => [$posts->first(), 'name', [$team->id => 'Related team']],
+        };
+        $isMultiple = $relationship === 'posts';
+
+        Schema::make(Livewire::make())
+            ->model($record)
+            ->statePath('data')
+            ->components([
+                $select = Select::make($relationship)
+                    ->relationship($relationship, $titleAttribute)
+                    ->getOptionLabelFromRecordUsing($hasOptionLabelFromRecord ? static fn (Model $record): string => $record->getAttribute($titleAttribute) : null)
+                    ->multiple($isMultiple)
+                    ->preload(),
+            ])
+            ->fill([]);
+
+        expect($select->getState())->toBe($isMultiple ? array_keys($options) : array_key_first($options))
+            ->and($select->getOptions())->toBe($options)
+            ->and($select->getSearchResults(''))->toBe($options)
+            ->and($isMultiple ? $select->getOptionLabels() : $select->getOptionLabel())->toBe($isMultiple ? $options : reset($options));
+    })->with([
+        '`BelongsToThrough`' => 'company',
+        '`HasManyThrough`' => 'posts',
+        '`HasOneThrough`' => 'teamThroughAuthor',
+    ])->with(['title attribute' => false, '`getOptionLabelFromRecordUsing()`' => true]);
+
+    it('uses a JSON-path title attribute of a relationship that joins another table', function (string $relationship): void {
+        $team = Team::factory()->create();
+        $author = User::factory()->create(['team_id' => $team->id, 'json' => ['title' => 'Author']]);
+        $alphaPost = Post::factory()->create(['author_id' => $author->id, 'json' => ['title' => 'Alpha']]);
+        $alphaUser = User::factory()->create(['json' => ['title' => 'Alpha']]);
+        $betaPost = Post::factory()->create(['author_id' => $author->id, 'json' => ['title' => 'Beta']]);
+        $betaUser = User::factory()->create(['json' => ['title' => 'Beta']]);
+        $team->users()->attach([$alphaUser->id, $betaUser->id]);
+
+        [$alphaRecord, $betaRecord] = ($relationship === 'posts') ? [$alphaPost, $betaPost] : [$alphaUser, $betaUser];
+
+        Schema::make(Livewire::make())
+            ->model($team)
+            ->statePath('data')
+            ->components([
+                $select = Select::make($relationship)
+                    ->relationship($relationship, 'json->title')
+                    ->multiple()
+                    ->preload(),
+            ])
+            ->fill([]);
+
+        expect($select->getSearchResults('alp'))->toBe([$alphaRecord->id => 'Alpha'])
+            ->and($select->getOptionLabels())->toBe([$alphaRecord->id => 'Alpha', $betaRecord->id => 'Beta']);
+    })->with(['`HasManyThrough`' => 'posts', '`BelongsToMany`' => 'users']);
+
+    it('can search a `BelongsToMany` relationship when the pivot table has a column with the same name', function (): void {
+        User::resolveRelationUsing('companiesByTeam', static fn (User $user): BelongsToMany => $user->belongsToMany(Company::class, 'teams', 'id', 'company_id', 'team_id'));
+
+        $company = Company::factory()->create(['name' => 'Alpha company']);
+        $otherCompany = Company::factory()->create(['name' => 'Beta company']);
+        Team::factory()->create(['name' => 'Alpha team', 'company_id' => $otherCompany->id]);
+
+        Schema::make(Livewire::make())
+            ->model(User::factory()->create())
+            ->statePath('data')
+            ->components([
+                $select = Select::make('companiesByTeam')
+                    ->relationship('companiesByTeam', 'name')
+                    ->multiple(),
+            ])
+            ->fill([]);
+
+        expect($select->getSearchResults('alpha'))->toBe([$company->id => 'Alpha company']);
+    });
+
     it('can get `getOptions()` from `BelongsTo` relationship', function (): void {
         $users = User::factory()->count(3)->create();
 
