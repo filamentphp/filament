@@ -17,11 +17,13 @@ use Filament\Tests\Fixtures\Enums\StringBackedEnum;
 use Filament\Tests\Fixtures\Livewire\Livewire;
 use Filament\Tests\Fixtures\Models\Company;
 use Filament\Tests\Fixtures\Models\Post;
+use Filament\Tests\Fixtures\Models\PostWithStringKey;
 use Filament\Tests\Fixtures\Models\Team;
 use Filament\Tests\Fixtures\Models\Ticket;
 use Filament\Tests\Fixtures\Models\User;
 use Filament\Tests\Fixtures\Models\UserWithEnumTeam;
 use Filament\Tests\Fixtures\Models\UserWithNativeQueryBuilder;
+use Filament\Tests\Fixtures\Models\UserWithStringKeyPosts;
 use Filament\Tests\Fixtures\Pages\SelectBrowserTest;
 use Filament\Tests\TestCase;
 use Illuminate\Contracts\View\View;
@@ -31,6 +33,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Query\Expression;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Artisan;
@@ -1905,6 +1908,63 @@ describe('relationship state', function (): void {
         expect($existingPost->fresh()->author_id)->toBeNull();
         expect($orphanPost->fresh()->author_id)->toBe($user->id);
     });
+
+    it('loads and saves a `HasMany` relationship by the key of the related model', function (bool $isEagerLoaded): void {
+        $user = UserWithStringKeyPosts::findOrFail(User::factory()->create()->getKey());
+        $existingPost = Post::factory()->create(['author_id' => $user->id, 'title' => 'Existing post']);
+        $orphanPost = Post::factory()->create(['author_id' => null, 'title' => 'Orphan post']);
+
+        if ($isEagerLoaded) {
+            $user->load('posts');
+        }
+
+        Schema::make(Livewire::make())
+            ->model($user)
+            ->statePath('data')
+            ->components([
+                $select = Select::make('posts')
+                    ->relationship('posts', 'title')
+                    ->multiple(),
+            ])
+            ->fill([]);
+
+        expect($select->getState())->toBe(['Existing post']);
+
+        $select->state(['Orphan post']);
+        $select->saveStateToRelationship();
+
+        expect($existingPost->fresh()->author_id)->toBeNull()
+            ->and($orphanPost->fresh()->author_id)->toBe($user->id);
+    })->with(['lazy loaded' => false, 'eager loaded' => true]);
+
+    it('loads and saves a `HasOne` relationship by the key of the related model', function (bool $isEagerLoaded): void {
+        User::resolveRelationUsing('postWithStringKey', static fn (User $user): HasOne => $user->hasOne(PostWithStringKey::class, 'author_id'));
+
+        $user = User::factory()->create();
+        $existingPost = Post::factory()->create(['author_id' => $user->id, 'title' => 'Existing post']);
+        $orphanPost = Post::factory()->create(['author_id' => null, 'title' => 'Orphan post']);
+
+        if ($isEagerLoaded) {
+            $user->load('postWithStringKey');
+        }
+
+        Schema::make(Livewire::make())
+            ->model($user)
+            ->statePath('data')
+            ->components([
+                $select = Select::make('postWithStringKey')
+                    ->relationship('postWithStringKey', 'title'),
+            ])
+            ->fill([]);
+
+        expect($select->getState())->toBe('Existing post');
+
+        $select->state('Orphan post');
+        $select->saveStateToRelationship();
+
+        expect($existingPost->fresh()->author_id)->toBeNull()
+            ->and($orphanPost->fresh()->author_id)->toBe($user->id);
+    })->with(['lazy loaded' => false, 'eager loaded' => true]);
 
     it('applies `modifyQueryUsing` when saving a `HasMany` relationship', function (): void {
         $user = User::factory()->create();

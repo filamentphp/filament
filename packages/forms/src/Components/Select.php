@@ -1274,7 +1274,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
             if ($relationship instanceof HasMany) {
                 $this->state(
                     $relatedRecords
-                        ->pluck($relationship->getLocalKeyName())
+                        ->pluck($relationship->getRelated()->getKeyName())
                         ->all(),
                 );
 
@@ -1284,7 +1284,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
             if ($relationship instanceof HasOne) {
                 $this->state(
                     $relatedRecords?->getAttribute(
-                        $relationship->getLocalKeyName(),
+                        $relationship->getRelated()->getKeyName(),
                     ),
                 );
 
@@ -1350,7 +1350,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
 
             $this->state(
                 $relatedRecords
-                    ->pluck($relationship->getLocalKeyName())
+                    ->pluck($relationship->getRelated()->getKeyName())
                     ->all(),
             );
 
@@ -1366,7 +1366,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
 
             $this->state(
                 $relatedModel?->getAttribute(
-                    $relationship->getLocalKeyName(),
+                    $relationship->getRelated()->getKeyName(),
                 ),
             );
 
@@ -1414,7 +1414,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
             if (! empty($state)) {
                 $relationship = app(RelationshipJoiner::class)->getRelationshipWithoutConstraints(fn () => $this->getRelationship());
 
-                $query = $relationship->getQuery()->whereIn($relationship->getLocalKeyName(), Arr::wrap($state));
+                $query = $relationship->getQuery()->whereIn($relationship->getRelated()->getQualifiedKeyName(), Arr::wrap($state));
 
                 $this->modifyRelationshipQuery($query);
 
