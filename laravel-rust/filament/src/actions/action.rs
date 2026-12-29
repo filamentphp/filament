@@ -622,6 +622,27 @@ super::trigger_methods!(Action);
 crate::component_builders!(@scope Action);
 
 impl Action {
+    /// Resolves just the control's appearance, without registering a method or a modal.
+    pub(crate) async fn trigger_props(&self, context: &Context) -> laravel::Result<Value> {
+        let mut props = Props::new()
+            .prop("label", &self.label, context)
+            .await?
+            .prop_map("icon", &self.icon, context, non_empty)
+            .await?
+            .prop("disabled", &self.component.disabled, context)
+            .await?;
+        if let Some(color) = &self.color {
+            props = props.prop("color", color, context).await?;
+        }
+        let (props, trigger) = self.triggers.render(props, context, false).await?;
+        if trigger == "iconButton" && props.values["icon"].is_null() {
+            return Err(laravel::Error::msg("an icon button needs an icon"));
+        }
+        Ok(Value::Object(
+            self.settings.render(props, context).await?.values,
+        ))
+    }
+
     /// Shows a popup after success, replacing any title-only setting.
     #[must_use]
     pub fn success_notification(mut self, notification: impl Into<Prop<Notification>>) -> Self {

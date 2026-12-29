@@ -1,4 +1,5 @@
 mod column_manager;
+mod grouping;
 #[cfg(feature = "database")]
 mod selection;
 
@@ -52,6 +53,7 @@ use crate::schemas::{
 };
 use crate::{Color, Context, Subject};
 use column_manager::ColumnManager;
+use grouping::GroupingSettings;
 #[cfg(feature = "database")]
 pub(crate) use selection::TableRequest;
 #[cfg(feature = "database")]
@@ -76,6 +78,10 @@ pub struct ListOptions {
     pub sort: Option<String>,
     /// The direction for the sort and primary-key tie-breaker.
     pub direction: Direction,
+    /// The validated grouping ID, or `None` when ungrouped.
+    pub grouping: Option<String>,
+    /// The direction of the grouping before the list sort.
+    pub grouping_direction: Direction,
     /// The pagination mode resolved for this read.
     pub pagination_mode: PaginationMode,
     /// The requested page, starting at one.
@@ -100,6 +106,8 @@ impl ListOptions {
             filters,
             sort,
             direction,
+            grouping: None,
+            grouping_direction: Direction::Asc,
             pagination_mode,
             page,
             per_page,
@@ -299,7 +307,9 @@ pub struct Table<A = Context> {
     persist_columns_in_session: Prop<bool>,
     pub(crate) columns: Vec<Column<A>>,
     pub(super) search: TableSearch<A>,
+    grouping: GroupingSettings,
     pub(crate) defaults: RecordList<A>,
+    standalone_defaults: Option<Box<RecordList<A>>>,
     #[cfg(feature = "database")]
     pub(crate) attributes: Attributes<A>,
     // A resource's lists and its table's list defaults, beneath this table's own settings.
@@ -340,7 +350,9 @@ impl<A> Table<A> {
             persist_columns_in_session: true.into(),
             columns: Vec::new(),
             search: TableSearch::default(),
+            grouping: GroupingSettings::default(),
             defaults: RecordList::new(),
+            standalone_defaults: None,
             #[cfg(feature = "database")]
             attributes: Vec::<Attribute<A>>::new().into(),
             resource_defaults: None,
@@ -390,6 +402,20 @@ impl<A> Table<A> {
         Ok(!self.columns.is_empty() && self.is_embeddable.resolve(context).await?)
     }
 
+    /// Replaces the list defaults for a standalone table, keeping the table's own settings.
+    ///
+    /// # Panics
+    /// Panics on a resource table. Configure the list on the resource instead.
+    #[must_use]
+    pub fn list(mut self, list: RecordList<A>) -> Self {
+        assert!(
+            self.resource_defaults.is_none(),
+            "a resource supplies its table's list"
+        );
+        self.standalone_defaults = Some(Box::new(list));
+        self
+    }
+
     /// Replaces the columns in display order.
     ///
     /// # Panics
@@ -409,7 +435,7 @@ impl<A> Table<A> {
         #[cfg(feature = "database")]
         {
             let bindings = self.columns.iter().filter(|column| column.cell.bound());
-            self.defaults = self.defaults.only(
+            self.defaults.inferred_columns = Some(
                 bindings
                     .clone()
                     .map(|column| column.cell.name)
@@ -597,7 +623,8 @@ impl<A> Table<A> {
     #[cfg(feature = "database")]
     pub(crate) fn validate_definition(&self) {
         assert!(
-            self.named.is_none()
+            self.standalone_defaults.is_none()
+                && self.named.is_none()
                 && self.default_list.is_none()
                 && self.query.is_none()
                 && self.records.is_none(),
@@ -612,7 +639,10 @@ impl<A> Table<A> {
             page: Some(&self.defaults),
             named,
             default,
-            table: default.and(self.resource_defaults.as_deref()),
+            table: self
+                .standalone_defaults
+                .as_deref()
+                .or(default.and(self.resource_defaults.as_deref())),
         }
     }
 }
@@ -898,7 +928,7 @@ impl<A> Table<A> {
                 }
             }
         }
-        if let Some(allowed) = layers.sorts() {
+        for allowed in layers.sorts() {
             list.sortable
                 .retain(|name| allowed.iter().any(|field| field.name == *name));
         }
@@ -916,7 +946,7 @@ impl<A> Table<A> {
 
         // Searches, filters and sorts can target a column by name alone.
         for column in &self.columns {
-            if !column.cell.can_view_column().await? {
+            if !layers.selects(column.cell.name.name) || !column.cell.can_view_column().await? {
                 fields.remove(column.cell.name.name);
                 list.deny_column(column);
             }
@@ -935,6 +965,7 @@ impl<A> Table<A> {
         }
         list.retain_viewable_filters(access, |target| Ok(fields.contains(target.name)))
             .await?;
+        list.fields = Some(fields);
         Ok(list)
     }
 
@@ -1129,14 +1160,9 @@ impl<A> Table<A> {
             arguments.search()?,
             &column_searches(arguments.column_searches.as_ref())?,
         )?;
-        let sort = arguments
-            .sort
-            .clone()
-            .or_else(|| list.sort.map(|sort| sort.name.to_owned()));
-        let direction = if arguments.sort.is_some() {
-            arguments.direction()?
-        } else {
-            list.direction
+        let (sort, direction) = match &arguments.sort {
+            Some(name) => (Some(name.clone()), arguments.direction()?),
+            None => (list.sort.map(|sort| sort.name.to_owned()), list.direction),
         };
         let mut options = ListOptions::new(
             &list.search,
@@ -1147,6 +1173,7 @@ impl<A> Table<A> {
             arguments.page,
             list.size,
         );
+        self.provider_grouping(access, &mut list, arguments, &mut options)?;
         let source = json!([
             "table",
             context.request().uri().path(),
@@ -1189,6 +1216,8 @@ impl<A> Table<A> {
                 record.attributes.remove(*name);
             }
         }
+        self.describe_groups(access, &list, &mut records.rows)
+            .await?;
         Ok(Selection {
             records,
             list,
@@ -1226,6 +1255,7 @@ impl<A> Table<A> {
             let mut query = Paginate::new(
                 ListSource::Query {
                     table: self,
+                    resource: resource.as_ref().map(|source| source.resource),
                     query: Box::new(source.clone()),
                     named,
                     tab,
@@ -1341,6 +1371,7 @@ impl<A> Table<A> {
                 key: record.key.to_string(),
                 read_identifier: record.read_identifier,
                 attributes: record.attributes,
+                group: record.group,
             })
             .collect();
         let records = Records {
@@ -1533,6 +1564,10 @@ struct Arguments {
     column_searches: Option<Value>,
     sort: Option<String>,
     direction: String,
+    #[serde(deserialize_with = "explicit_value")]
+    grouping: Option<Value>,
+    #[serde(deserialize_with = "explicit_value")]
+    grouping_direction: Option<Value>,
     page: u64,
     cursor: Option<String>,
     per_page: Option<u64>,
@@ -1555,7 +1590,9 @@ impl Arguments {
         &self,
         mut query: Paginate<'a, M, A>,
     ) -> laravel::Result<Paginate<'a, M, A>> {
-        query = query.direction(self.direction()?);
+        query = query
+            .direction(self.direction()?)
+            .with_grouping(self.grouping_request()?);
         if let Some(sort) = &self.sort {
             query = query.sort(sort);
         }
@@ -1657,6 +1694,8 @@ impl Default for Arguments {
             column_searches: None,
             sort: None,
             direction: "asc".to_owned(),
+            grouping: None,
+            grouping_direction: None,
             page: 1,
             cursor: None,
             per_page: None,
@@ -1741,6 +1780,7 @@ struct Display<'a, A> {
     cells: Vec<&'a Cell>,
     actions: &'a RecordActions,
     search: &'a TableSearch<A>,
+    grouping: &'a GroupingSettings,
     url: &'a RecordUrl,
 }
 
@@ -1752,6 +1792,7 @@ impl<'a, A> Display<'a, A> {
             cells: table.columns.iter().map(|column| &column.cell).collect(),
             actions: &table.record_actions,
             search: &table.search,
+            grouping: &table.grouping,
             url: table.url.as_ref().unwrap_or(&RecordUrl::Disabled),
         }
     }
@@ -1825,6 +1866,9 @@ impl<'a, A> Display<'a, A> {
             });
         }
         let mut result = json!({"key": record.key, "cells": cells});
+        if let Some(group) = &record.group {
+            result["group"] = json!(group);
+        }
         #[cfg(feature = "database")]
         if let Some(selectable) = row.as_ref().and_then(|row| row.selectable) {
             result["selectable"] = selectable.into();
@@ -1928,6 +1972,9 @@ impl<'a, A> Display<'a, A> {
             result["cursor"] = Value::String(cursor);
         }
         self.append_sorts(&mut result, &list, &manager);
+        self.grouping
+            .render(context, access, &list.grouping, &mut result)
+            .await?;
         self.search
             .render(context, access, &list.search, &mut result)
             .await?;

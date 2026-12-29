@@ -29,27 +29,29 @@ const (
 
 var (
 	dataAttributeName       = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]*(?:\.[a-zA-Z_][a-zA-Z0-9_]*)?$`)
-	dataInputs              = []string{"key", "list", "attributes", "filters", "search", "columnSearches", "sort", "direction", "page", "perPage", "cursor", "options", "optionLabels"}
+	dataInputs              = []string{"key", "list", "attributes", "filters", "search", "columnSearches", "sort", "direction", "grouping", "groupingDirection", "page", "perPage", "cursor", "options", "optionLabels"}
 	errNotFound       error = &web.Error{Status: http.StatusNotFound}
 )
 
 // dataRequest is a validated POST body for a data source.
 type dataRequest struct {
-	key            string
-	lookup         bool
-	list           string
-	attributes     []string
-	filters        map[string]any
-	search         *string
-	columnSearches map[string]string
-	sort           string
-	direction      string
-	page           int
-	perPage        int
-	cursor         string
-	options        bool
-	optionSearch   *string
-	optionLabels   []string
+	key               string
+	lookup            bool
+	list              string
+	attributes        []string
+	filters           map[string]any
+	search            *string
+	columnSearches    map[string]string
+	sort              string
+	direction         string
+	grouping          *string
+	groupingDirection string
+	page              int
+	perPage           int
+	cursor            string
+	options           bool
+	optionSearch      *string
+	optionLabels      []string
 }
 
 func (d dataRequest) listOptions() ListOptions {
@@ -59,6 +61,7 @@ func (d dataRequest) listOptions() ListOptions {
 
 	return ListOptions{
 		List: d.list, Filters: d.filters, Search: d.search, ColumnSearches: d.columnSearches,
+		Grouping: d.grouping, GroupingDirection: d.groupingDirection,
 		Sort: d.sort, Direction: d.direction, Page: d.page, PerPage: d.perPage, Cursor: d.cursor,
 	}
 }
@@ -122,12 +125,12 @@ func parseDataRequest(r *web.Request) (dataRequest, error) {
 		if request.key, ok = dataKeyInput(body["key"]); !ok {
 			return request, InvalidSelection("key")
 		}
-		if name := present("list", "filters", "search", "columnSearches", "sort", "direction", "page", "perPage", "cursor"); name != "" {
+		if name := present("list", "filters", "search", "columnSearches", "sort", "direction", "grouping", "groupingDirection", "page", "perPage", "cursor"); name != "" {
 			return request, InvalidSelection(name)
 		}
 	}
 	if request.options || labels {
-		if name := present("attributes", "filters", "search", "columnSearches", "sort", "direction", "page", "perPage", "cursor"); name != "" {
+		if name := present("attributes", "filters", "search", "columnSearches", "sort", "direction", "grouping", "groupingDirection", "page", "perPage", "cursor"); name != "" {
 			return request, InvalidSelection(name)
 		}
 	}
@@ -174,6 +177,10 @@ func parseDataRequest(r *web.Request) (dataRequest, error) {
 		if !unmarshalData(input, &request.direction) || request.direction != "asc" && request.direction != "desc" {
 			return request, InvalidSelection("direction")
 		}
+	}
+	request.grouping, request.groupingDirection, err = parseGrouping(body["grouping"], body["groupingDirection"])
+	if err != nil {
+		return request, err
 	}
 	if input := value("page"); input != nil {
 		if request.page, err = dataPositive(input, "page"); err != nil {
@@ -295,6 +302,19 @@ func emptyDataObject(input jsontext.Value) bool {
 
 func unmarshalData(input jsontext.Value, target any) bool {
 	return input.Kind() != 'n' && json.Unmarshal(input, target) == nil
+}
+
+func parseGrouping(grouping, direction jsontext.Value) (*string, string, error) {
+	var name *string
+	var order string
+	if grouping != nil && !unmarshalData(grouping, &name) {
+		return nil, "", InvalidSelection("grouping")
+	}
+	if direction != nil && (!unmarshalData(direction, &order) || order == "") {
+		return nil, "", InvalidSelection("groupingDirection")
+	}
+
+	return name, order, nil
 }
 
 // dataInteger accepts only an integer literal, as a JSON decoder that keeps
@@ -516,8 +536,9 @@ func (v dataValues) MarshalJSONTo(encoder *jsontext.Encoder) error {
 }
 
 type dataRecord struct {
-	Key        string     `json:"key"`
-	Attributes dataValues `json:"attributes"`
+	Key        string       `json:"key"`
+	Attributes dataValues   `json:"attributes"`
+	Group      *RecordGroup `json:"group,omitzero"`
 }
 
 type dataRecordResponse struct {
@@ -525,11 +546,13 @@ type dataRecordResponse struct {
 }
 
 type dataListResponse struct {
-	Records []dataRecord `json:"records"`
-	Page    int          `json:"page,omitzero"`
-	PerPage int          `json:"perPage"`
-	Total   *int         `json:"total,omitzero"`
-	HasMore *bool        `json:"hasMore,omitzero"`
+	Records           []dataRecord `json:"records"`
+	Grouping          string       `json:"grouping,omitzero"`
+	GroupingDirection string       `json:"groupingDirection,omitzero"`
+	Page              int          `json:"page,omitzero"`
+	PerPage           int          `json:"perPage"`
+	Total             *int         `json:"total,omitzero"`
+	HasMore           *bool        `json:"hasMore,omitzero"`
 	*dataCursors
 }
 
@@ -563,16 +586,21 @@ func dataRow(key any, attributes map[string]any, names []string) dataRecord {
 		}
 	}
 
-	return dataRecord{text, values}
+	return dataRecord{Key: text, Attributes: values}
 }
 
 func dataPageResponse(rows []Record, names []string, selection *resolvedList, total int) dataListResponse {
 	records := make([]dataRecord, len(rows))
 	for index, row := range rows {
 		records[index] = dataRow(row.Key, row.Attributes, names)
+		records[index].Group = row.Group
 	}
 
 	response := dataListResponse{Records: records, PerPage: selection.options.PerPage}
+	if selection.grouping != nil {
+		response.Grouping = selection.grouping.id
+		response.GroupingDirection = selection.options.GroupingDirection
+	}
 	switch selection.mode {
 	case PaginationModeCursor:
 		response.dataCursors = &dataCursors{selection.previousCursor, selection.nextCursor}

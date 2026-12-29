@@ -75,7 +75,7 @@ use crate::schemas::presence::Participants;
 use crate::subject::Instance;
 #[cfg(feature = "database")]
 use crate::tables::{Caller, ResolveAccess, Table};
-use crate::tables::{Direction, PaginationMode};
+use crate::tables::{Direction, PaginationMode, RecordGroup};
 #[cfg(feature = "database")]
 use crate::{Context, Page, Schema};
 #[cfg(feature = "database")]
@@ -102,7 +102,8 @@ pub(crate) use pagination::{CursorScope, Pagination};
 pub(crate) use reads::DefaultList;
 #[cfg(feature = "database")]
 pub use record_list::Paginate;
-pub use record_list::{IntoDefaultSort, RecordList};
+pub(crate) use record_list::{Grouping, GroupingRequest};
+pub use record_list::{IntoDefaultGroup, IntoDefaultSort, IntoGroups, RecordList};
 pub(crate) use record_list::{ListLayers, ResolvedList, Sort};
 #[cfg(feature = "database")]
 pub(crate) use record_list::{ListQuery, ListSource};
@@ -182,6 +183,19 @@ impl<A, T> fmt::Debug for Rule<A, T> {
 impl<A> From<bool> for Rule<A, bool> {
     fn from(value: bool) -> Self {
         Self(Box::new(move |_| value), Some(value))
+    }
+}
+
+impl<A> From<String> for Rule<A, String> {
+    fn from(value: String) -> Self {
+        let fixed = value.clone();
+        Self(Box::new(move |_| value.clone()), Some(fixed))
+    }
+}
+
+impl<A> From<&str> for Rule<A, String> {
+    fn from(value: &str) -> Self {
+        value.to_owned().into()
     }
 }
 
@@ -708,7 +722,7 @@ impl<M: Model, A> Resource<M, A> {
     /// receives a table without columns.
     ///
     /// # Panics
-    /// Panics when the table supplies its own records.
+    /// Panics when the table supplies its own records or list.
     #[must_use]
     pub fn table(mut self, configure: impl Fn(Table<A>) -> Table<A> + Send + Sync + 'static) -> Self
     where
@@ -818,6 +832,7 @@ impl<M: Model, A> Resource<M, A> {
             Some((_, configure)) => configure(Table::default()),
             None => Table::default(),
         };
+        table.validate_definition();
         table.component.key.get_or_insert_with(|| match list {
             Some(name) => format!("{}:{name}", self.slug),
             None => self.slug.clone(),
@@ -1505,6 +1520,9 @@ pub struct Record<K> {
     /// The scoped record revision, when configured.
     #[serde(skip_serializing_if = "Option::is_none", rename = "readIdentifier")]
     pub read_identifier: Option<String>,
+    /// The active grouping's identity and heading on a grouped list.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub group: Option<RecordGroup>,
 }
 
 impl<K> Record<K> {
@@ -1518,6 +1536,7 @@ impl<K> Record<K> {
                 .map(|(name, value)| (name.into(), value))
                 .collect(),
             read_identifier: None,
+            group: None,
         }
     }
 }
@@ -1546,6 +1565,7 @@ fn project<M: Model + Serialize>(
         key,
         attributes,
         read_identifier: None,
+        group: None,
     })
 }
 

@@ -33,6 +33,8 @@ export async function callMethod<Result>(
                   | 'perPage'
                   | 'sort'
                   | 'direction'
+                  | 'grouping'
+                  | 'groupingDirection'
                   | 'search'
                   | 'columnSearches'
               > & {

@@ -1089,8 +1089,10 @@ class Resource
         ?string $cursor = null,
         ?string $search = null,
         array $columnSearches = [],
+        ?string $grouping = null,
+        ?string $groupingDirection = null,
     ): LengthAwarePaginator | Paginator | CursorPaginator {
-        [$query, $selection] = $this->listQuery($list, $filters, $sort, $direction, $page, $perPage, search: $search, columnSearches: $columnSearches);
+        [$query, $selection] = $this->listQuery($list, $filters, $sort, $direction, $page, $perPage, search: $search, columnSearches: $columnSearches, grouping: $grouping, groupingDirection: $groupingDirection);
 
         return $this->paginateQuery($query, $selection, $page, false, $cursor, ['resource', $this->getSlug(), $list]);
     }
@@ -1113,8 +1115,10 @@ class Resource
         ?string $searchTerm = null,
         ?string $cursor = null,
         array $columnSearches = [],
+        ?string $grouping = null,
+        ?string $groupingDirection = null,
     ): LengthAwarePaginator | Paginator | CursorPaginator {
-        [$query, $selection] = $this->withoutTableDefaults(fn (): array => $this->listQuery($list, $filters, $sort, $direction, $page, $perPage, $api, search: $searchTerm, columnSearches: $columnSearches));
+        [$query, $selection] = $this->withoutTableDefaults(fn (): array => $this->listQuery($list, $filters, $sort, $direction, $page, $perPage, $api, search: $searchTerm, columnSearches: $columnSearches, grouping: $grouping, groupingDirection: $groupingDirection));
 
         return $this->paginateQuery($query, $selection, $page, true, $cursor, ['api', $this->getSlug(), $list]);
     }
@@ -1161,7 +1165,7 @@ class Resource
      * @param  array<string, string>  $columnSearches
      * @return array{Builder<Model>, ListSelection}
      */
-    private function listQuery(?string $list, array $filters, ?string $sort = null, string $direction = 'asc', int $page = 1, ?int $perPage = null, Api | DataSource | null $reads = null, ?array $attributes = null, array $declared = [], ?string $search = null, array $columnSearches = [], bool $forOptions = false): array
+    private function listQuery(?string $list, array $filters, ?string $sort = null, string $direction = 'asc', int $page = 1, ?int $perPage = null, Api | DataSource | null $reads = null, ?array $attributes = null, array $declared = [], ?string $search = null, array $columnSearches = [], bool $forOptions = false, ?string $grouping = null, ?string $groupingDirection = null): array
     {
         $this->authorizeViewAny();
 
@@ -1189,7 +1193,30 @@ class Resource
                 }
             }
 
-            $selection = $definition->select($attributes, $prepared, $sort, $direction, $page, $perPage, $reads?->getOnly(), table: $table, model: $model, fromApi: $reads instanceof Api, declared: $declared, search: $search, columnSearches: $columnSearches);
+            $selection = $definition->select(
+                $attributes,
+                $prepared,
+                $sort,
+                $direction,
+                $page,
+                $perPage,
+                $reads?->getOnly(),
+                table: $table,
+                model: $model,
+                fromApi: $reads instanceof Api,
+                declared: $declared,
+                search: $search,
+                columnSearches: $columnSearches,
+                grouping: $grouping,
+                groupingDirection: $groupingDirection,
+                groupAttributes: fn (array $requested): array => $this->groupingAttributes(
+                    $model,
+                    $this,
+                    array_intersect_key($attributes, $requested) + $requested,
+                    $reads instanceof DataSource ? $attributes : null,
+                ),
+                forOptions: $forOptions,
+            );
 
             return [$query, $selection];
         } finally {

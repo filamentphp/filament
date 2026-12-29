@@ -733,6 +733,174 @@ async fn data_source_list_searches_are_scoped_and_separate_from_title_searches()
     .assert_json_path("parameter", "columnSearches.budget");
 }
 
+#[derive(Clone, Copy, Serialize, Deserialize, Enum)]
+enum GroupingColumn {
+    Name,
+    Budget,
+}
+
+impl Attributes for GroupingColumn {
+    fn attribute(self) -> Attribute {
+        match self {
+            Self::Name => {
+                Attribute::new(Project::name).authorize_view(|context: Context| async move {
+                    Ok(Access::from(
+                        context
+                            .subject::<Project>()?
+                            .is_none_or(|project| project.id != 1),
+                    ))
+                })
+            }
+            Self::Budget => {
+                Attribute::new(Project::budget).authorize_view(|context: Context| async move {
+                    Ok(Access::from(is_auditor(&context).await?))
+                })
+            }
+        }
+    }
+}
+
+#[laravel::test]
+async fn grouping_honors_both_the_column_and_the_resource_attribute_on_each_row() {
+    let projects = scoped()
+        .attributes(ProjectAttribute::VARIANTS)
+        .table(|table| {
+            table.columns([
+                TextColumn::from_attribute(GroupingColumn::Name),
+                TextColumn::from_attribute(GroupingColumn::Budget),
+            ])
+        })
+        .list(RecordList::new().groups(["name", "budget"]));
+    let page = Page::new("settings").content([projects.get_table()]);
+    let app = data_app(
+        Panel::new("admin").resources([projects]).pages([page]),
+        None,
+    );
+    app.scope(seed).await.unwrap();
+    for caller in [1, 2] {
+        let body = app
+            .post(common::PAGE)
+            .acting_as(&member(caller, 7))
+            .json(common::call(
+                "projects",
+                "getRecords",
+                json!({"grouping":"name"}),
+                json!({}),
+            ))
+            .await
+            .assert_ok()
+            .json();
+        assert_eq!(
+            body["result"]["groups"],
+            json!([{"id":"name","label":"Name"}])
+        );
+        for record in body["result"]["records"].as_array().unwrap() {
+            let denied = record["key"] == "1" || caller == 2 && record["key"] == "4";
+            assert_eq!(record["group"]["key"].is_null(), denied);
+            assert_eq!(record["group"]["title"] == "", denied);
+        }
+    }
+}
+
+#[laravel::test]
+async fn grouping_for_sources_requires_an_offered_attribute_even_on_sparse_reads() {
+    let countries = fixture()["countries"].as_object().unwrap().clone();
+    let source = DataSource::new("countries")
+        .attributes(CountryAttribute::VARIANTS)
+        .list(
+            RecordList::new()
+                .groups(["region", "population"])
+                .default_group("region")
+                .default_group_direction(Direction::Desc),
+        )
+        .records(move |_, options: DataSourceOptions| {
+            let mut rows = country_rows(&countries, &options);
+            if let Some(group) = &options.list.grouping {
+                assert_eq!(group, "region");
+                assert_eq!(options.list.grouping_direction, Direction::Desc);
+                rows.sort_by(|left, right| {
+                    right.attributes["region"]
+                        .as_str()
+                        .cmp(&left.attributes["region"].as_str())
+                });
+            }
+            async { Ok(rows) }
+        });
+    let resource = projects().list(
+        RecordList::new()
+            .groups(["organization.name", "budget"])
+            .default_group("organization.name")
+            .default_group_direction(Direction::Desc),
+    );
+    let app = data_app(
+        Panel::new("admin").pages([]).resources([resource]),
+        Some(source),
+    );
+    app.scope(async || {
+        seed().await?;
+        seed_organizations().await
+    })
+    .await
+    .unwrap();
+    for (path, group, value) in [
+        ("/_data/countries", "region", "europe"),
+        ("/admin/_data/projects", "organization.name", "North"),
+    ] {
+        let read = async |body: Value| {
+            app.post(path)
+                .acting_as(&member(1, 7))
+                .json(body)
+                .await
+                .assert_ok()
+                .json()
+        };
+        let body =
+            read(json!({"grouping":group,"groupingDirection":"desc","attributes":["name"]})).await;
+        assert_eq!(body["grouping"], group);
+        assert_eq!(body["groupingDirection"], "desc");
+        let first = &body["records"][0];
+        assert_eq!(
+            first["group"],
+            json!({"id":group,"key":value,"title":value})
+        );
+        assert_eq!(first["attributes"].as_object().unwrap().len(), 1);
+        let empty = read(json!({"page":10})).await;
+        assert_eq!(empty["records"], json!([]));
+        assert_eq!(empty["grouping"], group);
+        assert_eq!(empty["groupingDirection"], "desc");
+        let cleared = read(json!({"grouping":""})).await;
+        assert!(cleared.get("grouping").is_none());
+        assert!(cleared.get("groupingDirection").is_none());
+        assert!(cleared["records"][0].get("group").is_none());
+    }
+    let auditor = app
+        .post("/_data/countries")
+        .acting_as(&member(2, 7))
+        .json(json!({"attributes":["name"]}))
+        .await
+        .assert_ok()
+        .json();
+    let japan = auditor["records"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["key"] == "jp")
+        .unwrap();
+    assert_eq!(japan["group"], json!({"id":"region","key":null,"title":""}));
+    assert_eq!(auditor["records"][0]["group"]["key"], "europe");
+    for (path, group) in [
+        ("/_data/countries", "population"),
+        ("/admin/_data/projects", "budget"),
+    ] {
+        app.post(path)
+            .acting_as(&member(2, 7))
+            .json(json!({"grouping":group}))
+            .await
+            .assert_status(422)
+            .assert_json_path("parameter", "grouping");
+    }
+}
+
 #[laravel::test]
 async fn a_standalone_list_narrows_the_values_and_title_it_offers() {
     let fixture = fixture();

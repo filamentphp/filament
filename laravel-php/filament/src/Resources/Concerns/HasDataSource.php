@@ -178,12 +178,27 @@ trait HasDataSource
             ];
         }
 
-        [$query, $selection] = $this->listQuery($request->list, $request->filters, $request->sort, $request->direction, $request->page, $request->perPage, $source, $offered, $declared, $request->search, $request->columnSearches);
+        [$query, $selection] = $this->listQuery(
+            $request->list,
+            $request->filters,
+            $request->sort,
+            $request->direction,
+            $request->page,
+            $request->perPage,
+            $source,
+            $offered,
+            $declared,
+            $request->search,
+            $request->columnSearches,
+            grouping: $request->grouping,
+            groupingDirection: $request->groupingDirection,
+        );
         $selection->attributes = $request->selectAttributes($selection->attributes);
         $page = $this->paginateQuery($query, $selection, $request->page, true, $request->cursor, ['data', $this->getSlug(), $request->list]);
 
         return [
             'records' => array_map($this->dataRecord(...), $page->items()),
+            ...$selection->dataGrouping(),
             ...ListSelection::pagination($page),
         ];
     }
@@ -225,9 +240,13 @@ trait HasDataSource
         return array_filter($attributes, static fn (string $name): bool => ! (isset($columns[$name]) && $columns[$name]->hasAggregate()), ARRAY_FILTER_USE_KEY);
     }
 
-    /** @return array{key: string, attributes: object} */
+    /** @return array{key: string, attributes: object, group?: array{id: string, key: ?string, title: string, description?: string}} */
     private function dataRecord(Record $record): array
     {
-        return ['key' => (string) $record->key, 'attributes' => (object) $record->attributes];
+        return [
+            'key' => (string) $record->key,
+            'attributes' => (object) $record->attributes,
+            ...($record->group === null ? [] : ['group' => $record->group]),
+        ];
     }
 }

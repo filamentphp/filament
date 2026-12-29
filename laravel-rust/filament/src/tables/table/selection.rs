@@ -70,6 +70,8 @@ impl TableRequest {
                 "tab"
                     | "sort"
                     | "direction"
+                    | "grouping"
+                    | "groupingDirection"
                     | "filters"
                     | "search"
                     | "columnSearches"
@@ -102,6 +104,7 @@ impl TableRequest {
         let plan = DisplayPlan::new(context, Some(&display), access, table, &layers).await?;
         let source = ListSource::Query {
             table,
+            resource: Some(resource),
             query: Box::new(source),
             named,
             tab,
@@ -197,6 +200,7 @@ impl TableRequest {
         .await?;
         let source = ListSource::Query {
             table,
+            resource: Some(resource),
             query: Box::new(source),
             named,
             tab,

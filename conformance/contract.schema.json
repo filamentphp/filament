@@ -7668,6 +7668,9 @@
                                             "$ref": "#/definitions/SchemaComponent"
                                         }
                                     },
+                                    "group": {
+                                        "$ref": "#/definitions/RecordGroup"
+                                    },
                                     "selectable": {
                                         "type": "boolean"
                                     },
@@ -7805,6 +7808,63 @@
                                 ],
                                 "additionalProperties": false
                             }
+                        },
+                        "groups": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "id": {
+                                        "type": "string"
+                                    },
+                                    "label": {
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "id",
+                                    "label"
+                                ],
+                                "additionalProperties": false
+                            }
+                        },
+                        "grouping": {
+                            "type": "string",
+                            "description": "The applied grouping ID, or an empty string for no grouping."
+                        },
+                        "groupingDirection": {
+                            "type": "string",
+                            "enum": [
+                                "asc",
+                                "desc"
+                            ]
+                        },
+                        "collapsible": {
+                            "type": "boolean",
+                            "const": true
+                        },
+                        "collapsedGroupsByDefault": {
+                            "type": "boolean",
+                            "const": true
+                        },
+                        "titlePrefixedWithLabel": {
+                            "type": "boolean",
+                            "const": false
+                        },
+                        "groupingSettingsHidden": {
+                            "type": "boolean",
+                            "const": true
+                        },
+                        "groupingDirectionSettingHidden": {
+                            "type": "boolean",
+                            "const": true
+                        },
+                        "groupingSettingsInDropdownOnDesktop": {
+                            "type": "boolean",
+                            "const": true
+                        },
+                        "groupRecordsTriggerAction": {
+                            "$ref": "#/definitions/ActionTriggerProps"
                         },
                         "sorts": {
                             "type": "array",
@@ -8046,6 +8106,9 @@
                                             "$ref": "#/definitions/SchemaComponent"
                                         }
                                     },
+                                    "group": {
+                                        "$ref": "#/definitions/RecordGroup"
+                                    },
                                     "selectable": {
                                         "type": "boolean"
                                     },
@@ -8183,6 +8246,63 @@
                                 ],
                                 "additionalProperties": false
                             }
+                        },
+                        "groups": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "id": {
+                                        "type": "string"
+                                    },
+                                    "label": {
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "id",
+                                    "label"
+                                ],
+                                "additionalProperties": false
+                            }
+                        },
+                        "grouping": {
+                            "type": "string",
+                            "description": "The applied grouping ID, or an empty string for no grouping."
+                        },
+                        "groupingDirection": {
+                            "type": "string",
+                            "enum": [
+                                "asc",
+                                "desc"
+                            ]
+                        },
+                        "collapsible": {
+                            "type": "boolean",
+                            "const": true
+                        },
+                        "collapsedGroupsByDefault": {
+                            "type": "boolean",
+                            "const": true
+                        },
+                        "titlePrefixedWithLabel": {
+                            "type": "boolean",
+                            "const": false
+                        },
+                        "groupingSettingsHidden": {
+                            "type": "boolean",
+                            "const": true
+                        },
+                        "groupingDirectionSettingHidden": {
+                            "type": "boolean",
+                            "const": true
+                        },
+                        "groupingSettingsInDropdownOnDesktop": {
+                            "type": "boolean",
+                            "const": true
+                        },
+                        "groupRecordsTriggerAction": {
+                            "$ref": "#/definitions/ActionTriggerProps"
                         },
                         "sorts": {
                             "type": "array",
@@ -8424,6 +8544,9 @@
                                             "$ref": "#/definitions/SchemaComponent"
                                         }
                                     },
+                                    "group": {
+                                        "$ref": "#/definitions/RecordGroup"
+                                    },
                                     "selectable": {
                                         "type": "boolean"
                                     },
@@ -8562,6 +8685,63 @@
                                 "additionalProperties": false
                             }
                         },
+                        "groups": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "id": {
+                                        "type": "string"
+                                    },
+                                    "label": {
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "id",
+                                    "label"
+                                ],
+                                "additionalProperties": false
+                            }
+                        },
+                        "grouping": {
+                            "type": "string",
+                            "description": "The applied grouping ID, or an empty string for no grouping."
+                        },
+                        "groupingDirection": {
+                            "type": "string",
+                            "enum": [
+                                "asc",
+                                "desc"
+                            ]
+                        },
+                        "collapsible": {
+                            "type": "boolean",
+                            "const": true
+                        },
+                        "collapsedGroupsByDefault": {
+                            "type": "boolean",
+                            "const": true
+                        },
+                        "titlePrefixedWithLabel": {
+                            "type": "boolean",
+                            "const": false
+                        },
+                        "groupingSettingsHidden": {
+                            "type": "boolean",
+                            "const": true
+                        },
+                        "groupingDirectionSettingHidden": {
+                            "type": "boolean",
+                            "const": true
+                        },
+                        "groupingSettingsInDropdownOnDesktop": {
+                            "type": "boolean",
+                            "const": true
+                        },
+                        "groupRecordsTriggerAction": {
+                            "$ref": "#/definitions/ActionTriggerProps"
+                        },
                         "sorts": {
                             "type": "array",
                             "items": {
@@ -8648,6 +8828,133 @@
                 }
             ],
             "description": "One page of a `table`, also returned by its `getRecords` method."
+        },
+        "RecordGroup": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string"
+                },
+                "key": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "title": {
+                    "type": "string"
+                },
+                "description": {
+                    "type": "string"
+                }
+            },
+            "required": [
+                "id",
+                "key",
+                "title"
+            ],
+            "additionalProperties": false
+        },
+        "ActionTriggerProps": {
+            "type": "object",
+            "properties": {
+                "label": {
+                    "type": "string"
+                },
+                "extraAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes"
+                },
+                "trigger": {
+                    "$ref": "#/definitions/TriggerKind"
+                },
+                "icon": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "color": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/Color"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "disabled": {
+                    "type": "boolean"
+                },
+                "size": {
+                    "type": "string",
+                    "enum": [
+                        "xs",
+                        "sm",
+                        "md",
+                        "lg",
+                        "xl"
+                    ]
+                },
+                "outlined": {
+                    "type": "boolean"
+                },
+                "hiddenLabel": {
+                    "type": "boolean"
+                },
+                "iconPosition": {
+                    "type": "string",
+                    "enum": [
+                        "before",
+                        "after"
+                    ]
+                },
+                "iconSize": {
+                    "type": "string",
+                    "enum": [
+                        "sm",
+                        "md",
+                        "lg"
+                    ]
+                },
+                "labeledFrom": {
+                    "type": "string",
+                    "enum": [
+                        "sm",
+                        "md",
+                        "lg",
+                        "xl",
+                        "2xl"
+                    ]
+                },
+                "tooltip": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "badge": {
+                    "type": [
+                        "string",
+                        "number",
+                        "null"
+                    ]
+                },
+                "badgeColor": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/Color"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                }
+            },
+            "required": [
+                "label"
+            ],
+            "additionalProperties": false
         },
         "TextColumnProps": {
             "type": "object",
@@ -12226,6 +12533,18 @@
                     ],
                     "description": "Only with `sort`."
                 },
+                "grouping": {
+                    "type": "string",
+                    "description": "An empty string clears the list's default grouping."
+                },
+                "groupingDirection": {
+                    "type": "string",
+                    "enum": [
+                        "asc",
+                        "desc"
+                    ],
+                    "description": "Only with a nonempty `grouping`."
+                },
                 "cursor": {
                     "type": "string",
                     "description": "A previous or next cursor returned by the same list."
@@ -12299,6 +12618,9 @@
                 "attributes": {
                     "type": "object",
                     "additionalProperties": {}
+                },
+                "group": {
+                    "$ref": "#/definitions/RecordGroup"
                 }
             },
             "required": [
@@ -12331,6 +12653,16 @@
                                 "$ref": "#/definitions/DataRecord"
                             }
                         },
+                        "grouping": {
+                            "type": "string"
+                        },
+                        "groupingDirection": {
+                            "type": "string",
+                            "enum": [
+                                "asc",
+                                "desc"
+                            ]
+                        },
                         "perPage": {
                             "type": "integer"
                         },
@@ -12358,6 +12690,16 @@
                                 "$ref": "#/definitions/DataRecord"
                             }
                         },
+                        "grouping": {
+                            "type": "string"
+                        },
+                        "groupingDirection": {
+                            "type": "string",
+                            "enum": [
+                                "asc",
+                                "desc"
+                            ]
+                        },
                         "perPage": {
                             "type": "integer"
                         },
@@ -12384,6 +12726,16 @@
                             "items": {
                                 "$ref": "#/definitions/DataRecord"
                             }
+                        },
+                        "grouping": {
+                            "type": "string"
+                        },
+                        "groupingDirection": {
+                            "type": "string",
+                            "enum": [
+                                "asc",
+                                "desc"
+                            ]
                         },
                         "perPage": {
                             "type": "integer"
@@ -13040,107 +13392,6 @@
                 "result"
             ],
             "description": "Application results and successful UI completion have separate meanings."
-        },
-        "ActionTriggerProps": {
-            "type": "object",
-            "properties": {
-                "label": {
-                    "type": "string"
-                },
-                "extraAttributes": {
-                    "$ref": "#/definitions/ExtraAttributes"
-                },
-                "trigger": {
-                    "$ref": "#/definitions/TriggerKind"
-                },
-                "icon": {
-                    "type": [
-                        "string",
-                        "null"
-                    ]
-                },
-                "color": {
-                    "anyOf": [
-                        {
-                            "$ref": "#/definitions/Color"
-                        },
-                        {
-                            "type": "null"
-                        }
-                    ]
-                },
-                "disabled": {
-                    "type": "boolean"
-                },
-                "size": {
-                    "type": "string",
-                    "enum": [
-                        "xs",
-                        "sm",
-                        "md",
-                        "lg",
-                        "xl"
-                    ]
-                },
-                "outlined": {
-                    "type": "boolean"
-                },
-                "hiddenLabel": {
-                    "type": "boolean"
-                },
-                "iconPosition": {
-                    "type": "string",
-                    "enum": [
-                        "before",
-                        "after"
-                    ]
-                },
-                "iconSize": {
-                    "type": "string",
-                    "enum": [
-                        "sm",
-                        "md",
-                        "lg"
-                    ]
-                },
-                "labeledFrom": {
-                    "type": "string",
-                    "enum": [
-                        "sm",
-                        "md",
-                        "lg",
-                        "xl",
-                        "2xl"
-                    ]
-                },
-                "tooltip": {
-                    "type": [
-                        "string",
-                        "null"
-                    ]
-                },
-                "badge": {
-                    "type": [
-                        "string",
-                        "number",
-                        "null"
-                    ]
-                },
-                "badgeColor": {
-                    "anyOf": [
-                        {
-                            "$ref": "#/definitions/Color"
-                        },
-                        {
-                            "type": "null"
-                        }
-                    ]
-                }
-            },
-            "required": [
-                "label"
-            ],
-            "additionalProperties": false
         },
         "EntryLabelProps": {
             "type": "object",

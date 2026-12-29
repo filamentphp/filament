@@ -108,7 +108,20 @@ trait HasApi
             $declared = [];
             $attributes = $this->getReadableAttributes($model, $list->getSourceOnly(), $declared);
 
-            return $list->select($attributes, [], null, 'asc', 1, null, $api->getOnly(), describe: true, model: $model, fromApi: true, declared: $declared);
+            return $list->select(
+                $attributes,
+                [],
+                null,
+                'asc',
+                1,
+                null,
+                $api->getOnly(),
+                describe: true,
+                model: $model,
+                fromApi: true,
+                declared: $declared,
+                groupAttributes: fn (array $requested): array => $this->groupingAttributes($model, $this, $requested),
+            );
         });
     }
 }

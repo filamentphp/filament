@@ -49,6 +49,8 @@ This example lets every caller read all projects. [Restrict the resource](../res
 
 Use a [checkbox column](checkbox-column) to let users change a boolean value directly in the table.
 
+You may [group rows](grouping) by a shared value, such as a status, customer or date.
+
 ## Displaying a resource table
 
 [Add a list page](../resources/listing-records) before [registering the resource](../resources/overview#registering-a-resource-on-a-panel), or place its `getTable()` on a [custom page](../panels/pages). To display a [named list](../resources/overview#defining-named-lists), use `getTableForList()`:

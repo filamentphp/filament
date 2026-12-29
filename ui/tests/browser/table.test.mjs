@@ -554,6 +554,39 @@ function report(key, name, state = false, disabled = false) {
     }
 }
 
+test('editing a grouping value moves the record under its new heading', async (context) => {
+    const row = (key, approved) => ({
+        ...report(key, key, approved),
+        group: {
+            id: 'approved',
+            key: approved ? '1' : '0',
+            title: approved ? 'Yes' : 'No',
+        },
+    })
+    const props = {
+        ...table.props,
+        columns: reportColumns,
+        groups: [{ id: 'approved', label: 'Approved' }],
+        grouping: 'approved',
+        groupingDirection: 'asc',
+        records: [row('Travel', false), row('Food', false), row('Rent', true)],
+        total: 3,
+    }
+    const page = await schemaPage(context, [{ ...table, props }], (request) => {
+        const updated = row('Travel', true)
+        return {
+            result: request.method === 'updateTableColumnState'
+                ? { columns: ['name', 'approved'], record: updated }
+                : { ...props, records: [props.records[1], updated, props.records[2]] },
+        }
+    })
+    await page.getByRole('checkbox', { name: /Travel/ }).click()
+    const sections = page.locator('tbody.fi-ta-records')
+    await expect(sections.nth(1)).toContainText('Travel')
+    await expect(sections.nth(1)).toContainText('Rent')
+    await expect(sections).toHaveCount(2)
+})
+
 test('an editable cell saves independently, restores rejected input and refreshes just its row', async (context) => {
     const requests = []
     const pending = Promise.withResolvers()
@@ -1458,6 +1491,8 @@ test('list tabs restore the linked records when history contains the initial tab
 test('list tabs drop only settings the destination list rejects', async (context) => {
     const props = {
         ...table.props,
+        groups: [{ id: 'status', label: 'Status' }],
+        grouping: '',
         searchable: true,
         search: 'Elm',
         columnSearches: { name: 'Oak', status: 'open' },
@@ -1485,7 +1520,15 @@ test('list tabs drop only settings the destination list rejects', async (context
         requests.push(selection)
         if (selection.tab === 'active')
             return route.fulfill({
-                json: { result: { ...props, activeTab: 'active' } },
+                json: {
+                    result: {
+                        ...props,
+                        activeTab: 'active',
+                        grouping: selection.grouping ?? 'status',
+                        groupingDirection: 'desc',
+                        groupingSettingsHidden: true,
+                    },
+                },
             })
         const field = selection.sort
             ? 'sort'
@@ -1530,6 +1573,8 @@ test('list tabs drop only settings the destination list rejects', async (context
     await expect(sort).toHaveCount(0)
     expect(requests).toHaveLength(6)
     for (const request of requests.slice(0, 2)) {
+        expect(request).not.toHaveProperty('grouping')
+        expect(request).not.toHaveProperty('groupingDirection')
         expect(request.sort).toBe('lastActivity')
         expect(request.direction).toBe('desc')
     }
@@ -2595,6 +2640,316 @@ test('sorting, pagination and opening a record use the displayed selection, not 
         method: 'openRecord',
         state: {},
     })
+})
+
+const groups = [
+    { id: 'status', label: 'Status' },
+    { id: 'owner.name', label: 'Owner' },
+]
+
+test('grouping resets the page, retains selection and keeps an explicit clear through reads and actions', async (context) => {
+    const calls = []
+    const action = {
+        type: 'button',
+        key: 'projects.recordActions-31.archive',
+        props: {
+            label: 'Archive',
+            action: { method: 'action', writing: true },
+        },
+    }
+    const schema = [
+        {
+            type: 'slot',
+            props: { slot: 'toolbarActions' },
+            schema: [
+                {
+                    ...action,
+                    key: 'projects.toolbarActions.archive',
+                    props: {
+                        ...action.props,
+                        label: 'Archive selected',
+                        bulk: true,
+                    },
+                },
+            ],
+        },
+    ]
+    const props = ({
+        grouping = 'status',
+        groupingDirection,
+        page,
+        sort,
+        direction,
+        filters,
+    }) => ({
+        ...table.props,
+        groups,
+        grouping,
+        groupingDirection,
+        page,
+        sort,
+        direction,
+        appliedFilters: filters,
+        recordSelection: { token: 'frozen', count: 1, all: false, excluded: 0 },
+        recordActionsPosition: 'before_cells',
+        records: [
+            {
+                ...record(String(page), page === 1 ? 'Oak' : 'Elm', 'open'),
+                selected: page === 1,
+                recordActions: [action],
+                group: grouping
+                    ? { id: grouping, key: 'open', title: 'Open' }
+                    : undefined,
+            },
+        ],
+    })
+    const selection = {
+        page: 2,
+        sort: 'name',
+        direction: 'desc',
+        filters: { status: 'open' },
+        groupingDirection: 'asc',
+    }
+    const page = await schemaPage(
+        context,
+        [
+            {
+                ...table,
+                props: props(selection),
+                schema,
+                columnSpan: { default: 'full' },
+            },
+        ],
+        (request) => {
+            calls.push(request)
+            if (request.method === 'openRecord') return { result: '#project' }
+            if (request.method === 'action') return { result: null }
+            return { result: props(request.arguments) }
+        },
+    )
+    const groupBy = page.getByRole('combobox', { name: 'Group by' })
+    const direction = page.getByRole('combobox', { name: 'Group direction' })
+    await expect(groupBy).toHaveText('Status')
+    await expect(
+        page.getByRole('button', { name: 'Group', exact: true }),
+    ).toHaveCount(0)
+    await expect(page.locator('.fi-ta-group-header-cell')).toHaveAttribute(
+        'colspan',
+        '4',
+    )
+    await direction.click()
+    await page.getByRole('option', { name: 'Descending' }).click()
+    await expect(direction).toHaveText('Descending')
+    await expect(
+        page.getByRole('checkbox', { name: 'Select record 1' }),
+    ).toBeChecked()
+    expect(calls[0].arguments).toEqual({
+        ...selection,
+        page: 1,
+        perPage: 1,
+        grouping: 'status',
+        groupingDirection: 'desc',
+        selection: 'frozen',
+    })
+    await page.getByRole('button', { name: 'Next' }).click()
+    await expect(page.getByText('Elm')).toBeVisible()
+    await groupBy.click()
+    await page.getByRole('option', { name: 'No grouping' }).click()
+    await expect(groupBy).toHaveText('No grouping')
+    await expect(direction).toHaveCount(0)
+    await expect(page.locator('.fi-ta-group-header-row')).toHaveCount(0)
+    await page.getByRole('button', { name: 'Next' }).click()
+    await expect(page.getByText('Elm')).toBeVisible()
+    await page.getByRole('button', { name: 'Name', exact: true }).click()
+    await expect(page.getByText('Oak')).toBeVisible()
+    await page.getByRole('button', { name: 'Filters', exact: true }).click()
+    await page.getByLabel('Project name').fill('Oak')
+    await page.getByRole('button', { name: 'Apply' }).click()
+    await page.getByRole('button', { name: 'Archive for Oak (1)' }).click()
+    await expect.poll(() => calls.length).toBe(8)
+    await page.getByRole('button', { name: 'Open record: Oak' }).click()
+    await expect(page).toHaveURL(/#project$/)
+    expect(calls.slice(2).map(({ method }) => method)).toEqual([
+        'getRecords',
+        'getRecords',
+        'getRecords',
+        'getRecords',
+        'action',
+        'getRecords',
+        'openRecord',
+    ])
+    expect(
+        calls.slice(2).map((call) => (call.table ?? call.arguments).page),
+    ).toEqual([1, 2, 1, 1, 1, 1, 1])
+    for (const call of calls.slice(2)) {
+        const input = call.table ?? call.arguments
+        expect(input.grouping).toBe('')
+        expect(input).not.toHaveProperty('groupingDirection')
+        if (!call.table) expect(input.selection).toBe('frozen')
+    }
+})
+
+test('grouping collapses by ID and nullable key, not title, without requesting rows', async (context) => {
+    const calls = []
+    const props = (grouping) => ({
+        ...table.props,
+        filters: [],
+        paginationPageOptions: [],
+        groups,
+        grouping,
+        groupingDirection: 'asc',
+        collapsible: true,
+        collapsedGroupsByDefault: true,
+        titlePrefixedWithLabel: grouping === 'owner.name' ? false : undefined,
+        records: ['Oak', 'Elm', 'Ash'].map((name, index) => ({
+            ...record(String(index), name, 'open'),
+            group: {
+                id: grouping,
+                key: index === 2 ? 'null' : null,
+                title: index === 1 ? 'Same key' : 'Shared title',
+                description: index === 0 ? 'Unassigned' : undefined,
+            },
+        })),
+    })
+    const page = await schemaPage(
+        context,
+        [{ ...table, props: props('status'), columnSpan: { default: 'full' } }],
+        (request) => {
+            calls.push(request.arguments)
+            return { result: props(request.arguments.grouping) }
+        },
+    )
+    const headings = page.getByRole('button', { name: 'Status: Shared title' })
+    await expect(headings).toHaveCount(2)
+    await expect(headings.first()).toHaveAttribute('aria-expanded', 'false')
+    await expect(page.getByText('Unassigned')).toBeVisible()
+    await expect(page.getByText('Oak')).toBeHidden()
+    await headings.first().press('Space')
+    await expect(headings.first()).toHaveAttribute('aria-expanded', 'true')
+    await expect(page.getByText('Oak')).toBeVisible()
+    await expect(page.getByText('Elm')).toBeVisible()
+    await expect(page.getByText('Ash')).toBeHidden()
+    await headings.last().press('Enter')
+    await expect(page.getByText('Ash')).toBeVisible()
+    await headings.last().press('Enter')
+    expect(calls).toEqual([])
+    await checkAccessibility(page)
+    const groupBy = page.getByRole('combobox', { name: 'Group by' })
+    await groupBy.click()
+    await page.getByRole('option', { name: 'Owner' }).click()
+    await expect(page.locator('.fi-ta-group-heading')).toHaveText([
+        'Shared title',
+        'Shared title',
+    ])
+    await expect(page.getByText('Oak')).toBeHidden()
+    expect(calls[0]).toMatchObject({
+        grouping: 'owner.name',
+        groupingDirection: 'asc',
+    })
+})
+
+test('grouping uses a mobile dropdown and honors fixed and customized settings', async (context) => {
+    const props = {
+        ...table.props,
+        filters: [],
+        groups,
+        grouping: 'status',
+        groupingDirection: 'asc',
+        records: [
+            {
+                ...table.props.records[0],
+                group: { id: 'status', key: 'open', title: 'Open' },
+            },
+        ],
+    }
+    const page = await schemaPage(
+        context,
+        [
+            { ...table, props, columnSpan: { default: 'full' } },
+            {
+                ...table,
+                key: 'custom',
+                props: {
+                    ...props,
+                    groupingSettingsInDropdownOnDesktop: true,
+                    groupingDirectionSettingHidden: true,
+                    groupRecordsTriggerAction: {
+                        label: 'Group projects',
+                        trigger: 'button',
+                        badge: 2,
+                        tooltip: 'Change grouping',
+                    },
+                },
+                columnSpan: { default: 'full' },
+            },
+            {
+                ...table,
+                key: 'fixed',
+                props: { ...props, groupingSettingsHidden: true },
+            },
+        ],
+        ({ arguments: selection }) => ({
+            result: {
+                ...props,
+                groupingDirection: selection.groupingDirection,
+            },
+        }),
+        (page) =>
+            page.addInitScript(() => {
+                window.exampleLocalization = {
+                    locale: 'ar',
+                    direction: 'rtl',
+                    translations: {
+                        'filament-tables::table.actions.group.label': 'مجموعة',
+                        'filament-tables::table.grouping.fields.group.label':
+                            'تجميع حسب',
+                        'filament-tables::table.grouping.fields.group.options.none':
+                            'بدون تجميع',
+                        'filament-tables::table.grouping.fields.direction.label':
+                            'اتجاه التجميع',
+                        'filament-tables::table.grouping.fields.direction.options.asc':
+                            'تصاعدي',
+                        'filament-tables::table.grouping.fields.direction.options.desc':
+                            'تنازلي',
+                    },
+                }
+            }),
+    )
+    const tables = page.locator('.fi-ta')
+    await expect(tables.last().locator('.fi-ta-header-toolbar')).toHaveCount(0)
+    await expect(tables.last().locator('.fi-ta-group-heading')).toHaveText(
+        'Status: Open',
+    )
+    await expect(
+        tables.last().locator('.fi-ta-group-header button'),
+    ).toHaveCount(0)
+    const custom = page.getByRole('button', { name: 'Group projects 2' })
+    await custom.press('Enter')
+    const dialog = page.getByRole('dialog')
+    await expect(
+        dialog.getByRole('combobox', { name: 'تجميع حسب' }),
+    ).toBeVisible()
+    await expect(
+        dialog.getByRole('combobox', { name: 'اتجاه التجميع' }),
+    ).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    await expect(custom).toBeFocused()
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.evaluate(() => {
+        document.documentElement.dir = 'rtl'
+    })
+    const trigger = page.getByRole('button', { name: 'مجموعة', exact: true })
+    await expect(page.getByRole('combobox', { name: 'تجميع حسب' })).toHaveCount(
+        0,
+    )
+    await trigger.press('Enter')
+    const direction = dialog.getByRole('combobox', { name: 'اتجاه التجميع' })
+    await expect(direction).toHaveText('تصاعدي')
+    await direction.click()
+    await page.getByRole('option', { name: 'تنازلي' }).click()
+    await expect(direction).toHaveText('تنازلي')
+    await page.keyboard.press('Escape')
+    await expect(trigger).toBeFocused()
 })
 
 test('named sorts share the displayed order with column headers and reset the page without clearing filters', async (context) => {

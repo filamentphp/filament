@@ -29,6 +29,10 @@ type ListOptions struct {
 	SearchColumns     []string
 	Sort              string
 	Direction         string
+	// Grouping is nil for the list default and points to "" to clear it.
+	// Records callbacks receive nil when the resolved list is ungrouped.
+	Grouping          *string
+	GroupingDirection string
 	Page              int
 	PerPage           int
 	Cursor            string
@@ -53,6 +57,12 @@ type RecordList struct {
 	sortQueries      []listSort
 	sort             func(context.Context) (string, error)
 	direction        func(context.Context) (db.Direction, error)
+	groups           func(context.Context, []*Group) ([]*Group, error)
+	dynamicGroups    bool
+	inheritedGroups  *RecordList
+	restrictGroups   bool
+	defaultGroup     func(context.Context) (*Group, error)
+	groupDirection   func(context.Context) (db.Direction, error)
 	sizes            func(context.Context) ([]int, error)
 	defaultSize      func(context.Context) (int, error)
 	paginationMode   func(context.Context) (PaginationMode, error)
@@ -329,6 +339,14 @@ func (r RecordList) withDefaults(defaults *RecordList) *RecordList {
 	if r.sort == nil && r.direction == nil {
 		r.sort, r.direction = defaults.sort, defaults.direction
 	}
+	if r.groups == nil {
+		r.groups, r.inheritedGroups, r.dynamicGroups = defaults.groups, defaults.inheritedGroups, defaults.dynamicGroups
+	} else if r.dynamicGroups {
+		r.inheritedGroups = defaults
+	}
+	if r.defaultGroup == nil && r.groupDirection == nil {
+		r.defaultGroup, r.groupDirection = defaults.defaultGroup, defaults.groupDirection
+	}
 	if r.sizes == nil {
 		r.sizes = defaults.sizes
 	}
@@ -361,6 +379,10 @@ func (r *RecordList) narrowedBy(override *RecordList, declarations ...*RecordLis
 	}
 
 	list := override.withDefaults(r)
+	list.restrictGroups = true
+	list.groups, list.inheritedGroups = override.groups, r
+	// Resolve the source default once, before intersecting the route's choices.
+	list.defaultGroup = override.defaultGroup
 	// Keep the original columns until the default sort has been validated.
 	list.only = r.only
 	list.sorts = intersectAllowed(override.sorts, r.sorts)
@@ -535,6 +557,7 @@ type listRead struct {
 	// checkModel rejects filters whose queries use another model.
 	checkModel  func([]ListFilter) error
 	modelColumn func(string) (db.Field, error)
+	groupFields func([]string) (map[string]resourceField, error)
 	// A data source offers its attribute cases instead of the resource's attributes.
 	offered map[string]resourceField
 }
@@ -566,6 +589,10 @@ type resolvedList struct {
 	sortable           map[string]bool
 	namedSorts         []string
 	sortQuery          any
+	groups             []*Group
+	grouping           *Group
+	groupField         resourceField
+	fixedGrouping      bool
 	mode               PaginationMode
 	source             any
 	position           cursorPosition
@@ -583,6 +610,11 @@ func (r *RecordList) resolve(ctx context.Context, request ListOptions, fields ma
 	}
 	if err := r.resolveOrder(ctx, selection, read); err != nil {
 		return nil, err
+	}
+	if !read.optionRead {
+		if err := r.resolveGrouping(ctx, selection, read); err != nil {
+			return nil, err
+		}
 	}
 	if read.controls && read.table != nil && read.table.hasToolbar {
 		selection.activeFilters = map[string]listCondition{}
@@ -1069,16 +1101,35 @@ func (s *resolvedList) pageQuery[T any](ctx context.Context, query *model.Builde
 		if err != nil {
 			return nil, err
 		}
-		if ownership != nil {
+		if ownership != nil || len(s.definition.modifiers) > 0 {
 			// WhereGroup starts a clean builder retaining On and With. Keep the
 			// source joins available to filters but all union branches inside the tenant scope.
 			query.WhereGroup(func(group *model.Builder[T]) *model.Builder[T] {
-				outer = ownership.scope(group)
+				outer = group
+				if ownership != nil {
+					outer = ownership.scope(group)
+				}
 
 				return group
 			})
 			// Scope groups the source's WHERE clauses under the tenant condition, keeping its joins.
 			query = outer.Scope(func(*model.Builder[T]) *model.Builder[T] { return query })
+			if len(s.definition.modifiers) > 0 {
+				// A modifier can replace its builder or add an OR. Intersect its
+				// keys with the original source, including every union branch.
+				allowed := restrictQuery(outer, query.Reorder().Select(key), key, s.mode)
+				for _, modifier := range s.definition.modifiers {
+					modify, ok := modifier.(func(context.Context, *model.Builder[T]) *model.Builder[T])
+					if !ok {
+						return nil, errors.New("filament: list query must use the table model")
+					}
+					scope := modify(ctx, allowed)
+					if scope == nil {
+						return nil, errors.New("filament: expected a list query, not nil")
+					}
+					outer = restrictQuery(outer, scope.Reorder().Select(key), key, s.mode)
+				}
+			}
 		}
 	}
 	query, err := s.filteredQuery(ctx, query, key, s.mode)
@@ -1098,6 +1149,12 @@ func (s *resolvedList) pageQuery[T any](ctx context.Context, query *model.Builde
 	if (options.Direction == "desc") != s.position.Before {
 		direction = db.Desc
 	}
+	if s.grouping != nil {
+		query, err = s.orderGroup(ctx, query.Reorder())
+		if err != nil {
+			return nil, err
+		}
+	}
 	keyOrdered := false
 	switch sort := s.sortQuery.(type) {
 	case nil:
@@ -1116,6 +1173,11 @@ func (s *resolvedList) pageQuery[T any](ctx context.Context, query *model.Builde
 		ordered := sort(ctx, new(*query), direction)
 		if ordered == nil || !reflect.DeepEqual(ordered.Reorder(), query.Reorder()) {
 			return nil, errors.New("filament: a sort query may only change the ordering")
+		}
+		if s.grouping != nil {
+			if err := checkGroupOrder(ctx, query, ordered); err != nil {
+				return nil, err
+			}
 		}
 		query = ordered
 	default:

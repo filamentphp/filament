@@ -55,6 +55,7 @@ class ResourceController
                 'perPage' => 'page[size]',
                 'searchTerm' => 'searchTerm',
                 'sort', 'direction' => 'sort',
+                'grouping', 'groupingDirection' => 'groupBy',
                 default => str_starts_with($exception->field, 'columnSearches.')
                     ? 'columnSearches[' . substr($exception->field, strlen('columnSearches.')) . ']'
                     : 'filter[' . substr($exception->field, strlen('filters.')) . ']',
@@ -97,21 +98,25 @@ class ResourceController
 
     /**
      * @param  array<string, true> | null  $fields
-     * @return array{type: string, id: string, attributes: object, meta?: array{readIdentifier: string}}
+     * @return array{type: string, id: string, attributes: object, meta?: array{readIdentifier?: string, group?: array{id: string, key: ?string, title: string, description?: string}}}
      */
     private function record(Record $record, string $slug, ?array $fields): array
     {
         $attributes = $fields === null ? $record->attributes : array_intersect_key($record->attributes, $fields);
+        $meta = [
+            ...($record->readIdentifier === null ? [] : ['readIdentifier' => $record->readIdentifier]),
+            ...($record->group === null ? [] : ['group' => $record->group]),
+        ];
 
         return [
             'type' => $slug,
             'id' => (string) $record->key,
             'attributes' => (object) array_filter($attributes, JsonApi::isAttribute(...), ARRAY_FILTER_USE_KEY),
-            ...($record->readIdentifier === null ? [] : ['meta' => ['readIdentifier' => $record->readIdentifier]]),
+            ...($meta === [] ? [] : ['meta' => $meta]),
         ];
     }
 
-    /** @return array{array<string, true> | null, array{filters: array<string, string | array<string, string | list<string>>>, sort?: string, direction?: string, page?: int, perPage?: int, searchTerm?: string, cursor?: string, columnSearches?: array<string, string>}} */
+    /** @return array{array<string, true> | null, array{filters: array<string, string | array<string, string | list<string>>>, sort?: string, direction?: string, grouping?: string, groupingDirection?: string, page?: int, perPage?: int, searchTerm?: string, cursor?: string, columnSearches?: array<string, string>}} */
     private function selection(string $query, string $slug, bool $lookup): array
     {
         // PHP's parsed query has already collapsed duplicates and normalized parameter names.
@@ -211,6 +216,22 @@ class ResourceController
 
                 $options['sort'] = $sort;
                 $options['direction'] = $descending ? 'desc' : 'asc';
+            } elseif ($field === 'groupBy') {
+                if ($value === '') {
+                    $options['grouping'] = '';
+
+                    continue;
+                }
+
+                $descending = str_starts_with($value, '-');
+                $grouping = $descending ? substr($value, 1) : $value;
+
+                if (! array_all(explode('.', $grouping), JsonApi::isMember(...))) {
+                    throw new InvalidSelection($field);
+                }
+
+                $options['grouping'] = $grouping;
+                $options['groupingDirection'] = $descending ? 'desc' : 'asc';
             } else {
                 throw new InvalidSelection($field);
             }

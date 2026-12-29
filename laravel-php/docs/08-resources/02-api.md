@@ -63,7 +63,7 @@ public function configureApi(Api $api): Api
 }
 ```
 
-`only()` limits the result, search, attribute sorts and attribute filters, including aliases. If it removes the list's default sort, the API orders by ascending primary key. Use `only([])` for keys alone or `only(null)` to remove the API restriction.
+`only()` limits the result, search, groupings, attribute sorts and attribute filters, including aliases. If it removes the list's default sort, the API orders by ascending primary key. Use `only([])` for keys alone or `only(null)` to remove the API restriction.
 
 `only()` and `readable()` don't limit [named conditions](../tables/filters), which can query hidden attributes, so register them only for callers who may filter by them. Enable one with `?filter[featured]=true` or pass its form values with `?filter[cost][from]=0&filter[cost][until]=60`.
 
@@ -391,7 +391,7 @@ Panel::make('staff')
     ->register();
 ```
 
-On a panel with tenancy, fetch the document from the tenant's URL, such as `GET /api/staff/{tenant}/openapi.json`. The document describes the caller's available routes, attributes, filters, sorts and page sizes, and the [input and result](#describing-inputs-and-results) of each exposed action. Enabling the document doesn't enable any reads or actions.
+On a panel with tenancy, fetch the document from the tenant's URL, such as `GET /api/staff/{tenant}/openapi.json`. The document describes the caller's available routes, attributes, filters, sorts, groupings and page sizes, and the [input and result](#describing-inputs-and-results) of each exposed action. Enabling the document doesn't enable any reads or actions.
 
 Filament checks resource access and resolves settings, including select filter options, without running the resource query. Your callbacks may still query the database.
 
@@ -467,7 +467,7 @@ JSON:API reserves `type` for the resource slug and `id` for the record key as a 
 
 Use `fields[projects]=name,status` on a lookup or list to request specific attributes. Filament ignores unknown field names and returns only attributes you can read. Invalid names and fieldsets for other resource types return `400`. Use `fields[projects]=` for an empty `attributes` object.
 
-Selecting fields doesn't change search, filters, sorts or pagination. With the [status filter](overview#filtering-and-sorting-a-list), `GET /api/staff/projects?filter[status]=open&fields[projects]=name` filters by status without returning it.
+Selecting fields doesn't change search, filters, sorting, grouping or pagination. With the [status filter](overview#filtering-and-sorting-a-list), `GET /api/staff/projects?filter[status]=open&fields[projects]=name` filters by status without returning it.
 
 ## Reading a list
 
@@ -492,6 +492,40 @@ The API also offers [named sorts](overview#defining-a-named-sort) defined on the
 Set the [pagination mode](overview#choosing-a-pagination-mode) on the resource list or the API route. With simple pagination, `meta.hasMore` replaces `meta.total`.
 
 With cursor pagination, `meta.previousCursor` and `meta.nextCursor` replace `meta.page` and `meta.total`. Pass a non-null cursor as `page[cursor]` instead of `page[number]`, keeping the same list, `searchTerm`, `columnSearches`, filters, sort and page size. An invalid cursor returns `400`.
+
+### Grouping records
+
+Use `groups()` on the resource list to let API clients group records. An API route can narrow those choices, but can't add groupings or inherit them from a table.
+
+```php
+use Filament\Resources\RecordList;
+
+public function configureList(RecordList $list): RecordList
+{
+    return $list
+        ->groups(['status'])
+        ->defaultGroup('status', direction: 'desc');
+}
+```
+
+Pass `groupBy=status` for ascending order or `groupBy=-status` for descending order. For a relationship, use the declared path, such as `groupBy=organization.name`.
+
+Omit `groupBy` to use the list's default. To clear the grouping instead, send `groupBy=`.
+
+`GET /api/staff/projects?groupBy=status&sort=name&fields[projects]=name` sorts projects by name within each status. Each record includes `meta.group` even though `attributes` omits `status`:
+
+```json
+{
+    "type": "projects",
+    "id": "3",
+    "attributes": { "name": "Elm" },
+    "meta": { "group": { "id": "status", "key": "open", "title": "open" } }
+}
+```
+
+Identify a group by its `id` and nullable `key`. Use `title` and the optional `description` for display. Pagination counts records, so a group may span pages.
+
+An unavailable grouping, including one requested with cursor pagination, returns `400` with `errors[0].source.parameter` set to `groupBy`.
 
 ### Searching and sorting by attribute
 

@@ -120,6 +120,8 @@ interface Selection {
     filters: Record<string, FormValue>
     search?: string
     columnSearches?: Record<string, string>
+    grouping?: 'status' | 'owner' | ''
+    groupingDirection?: 'asc' | 'desc'
     sort: string | null
     direction: 'asc' | 'desc'
     page: number
@@ -148,6 +150,13 @@ function page(selection: Selection, source = projects) {
             return selection.direction === 'desc' ? -order : order
         })
     }
+    const { grouping, groupingDirection } = selection
+    if (grouping) {
+        matching.sort((first, second) => {
+            const order = first[grouping].localeCompare(second[grouping])
+            return groupingDirection === 'desc' ? -order : order
+        })
+    }
     const start = (selection.page - 1) * selection.perPage
 
     return {
@@ -157,6 +166,26 @@ function page(selection: Selection, source = projects) {
             .map((project) => ({
                 key: project.key,
                 cells: cells(project),
+                ...(grouping && {
+                    group: {
+                        id: grouping,
+                        key: project[grouping],
+                        title:
+                            grouping === 'owner'
+                                ? project.owner
+                                : project.status[0].toUpperCase() +
+                                  project.status.slice(1),
+                        description:
+                            grouping === 'status'
+                                ? {
+                                      active: 'Work is underway.',
+                                      archived:
+                                          'Completed projects kept for reference.',
+                                      paused: 'Work is on hold until the next review.',
+                                  }[project.status]
+                                : undefined,
+                    },
+                }),
                 recordAction: `actions.duplicate-${project.key}`,
                 recordActions: [
                     confirmedButton(
@@ -627,6 +656,82 @@ export const NamedSorts: Story = {
         />
     ),
 }
+
+function groupingStory(settings: Partial<TableProps> = {}): Story {
+    const grouped = ({
+        grouping = 'status',
+        groupingDirection,
+        ...selection
+    }: Selection): TableProps => ({
+        ...page(
+            { ...selection, grouping, groupingDirection },
+            projects.slice(0, 9),
+        ),
+        groups: [
+            { id: 'status', label: 'Status' },
+            { id: 'owner', label: 'Owner' },
+        ],
+        grouping,
+        groupingDirection: grouping ? (groupingDirection ?? 'asc') : undefined,
+        collapsible: true,
+        ...settings,
+    })
+    return {
+        parameters: {
+            server: (({ method, arguments: selection }) => ({
+                result:
+                    method === 'getRecords'
+                        ? grouped(selection as unknown as Selection)
+                        : null,
+            })) satisfies Server,
+        },
+        render: () => <SchemaStory wide schema={[table(grouped(firstPage))]} />,
+    }
+}
+
+export const Grouping = groupingStory()
+export const GroupingArabic: Story = {
+    ...Grouping,
+    globals: { direction: 'rtl' },
+    decorators: [
+        (Story) => (
+            <TranslationProvider
+                locale="ar"
+                direction="rtl"
+                translations={{
+                    'filament-tables::table.actions.group.label': 'مجموعة',
+                    'filament-tables::table.grouping.fields.group.label':
+                        'تجميع حسب',
+                    'filament-tables::table.grouping.fields.group.options.none':
+                        'بدون تجميع',
+                    'filament-tables::table.grouping.fields.direction.label':
+                        'اتجاه التجميع',
+                    'filament-tables::table.grouping.fields.direction.options.asc':
+                        'تصاعدي',
+                    'filament-tables::table.grouping.fields.direction.options.desc':
+                        'تنازلي',
+                }}
+            >
+                <Story />
+            </TranslationProvider>
+        ),
+    ],
+}
+export const GroupingDropdown = groupingStory({
+    groupingSettingsInDropdownOnDesktop: true,
+    groupingDirectionSettingHidden: true,
+    groupRecordsTriggerAction: {
+        trigger: 'button',
+        label: 'Group projects',
+        icon: 'tables::actions.group',
+    },
+    titlePrefixedWithLabel: false,
+    collapsedGroupsByDefault: true,
+})
+export const FixedGrouping = groupingStory({
+    groups: [{ id: 'status', label: 'Status' }],
+    groupingSettingsHidden: true,
+})
 
 function searchedPage(selection: Selection): TableProps {
     const { search, columnSearches } = selection

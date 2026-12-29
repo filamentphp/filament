@@ -40,7 +40,7 @@ Follow the [installation guide](docs/01-introduction/02-installation.md) to add 
 - [Panel inspection](docs/02-panels/08-inspection.md) of which interfaces expose each read and action, and the restrictions each applies
 - [Localization](docs/02-panels/09-localization.md) with English and Arabic translations and right-to-left layouts
 - Opt-in [data sources](docs/08-resources/04-data-sources.md) that answer records, lists and options for views built in the browser
-- [Tables](docs/09-tables/01-overview.md) with resource lists, Eloquent queries or application records, text and custom columns, [global and individual search](docs/09-tables/01-overview.md#searching-records), [filters](docs/09-tables/02-filters.md), a [query builder](docs/09-tables/03-query-builder.md), record links and [bulk actions on resource tables](docs/09-tables/04-actions.md)
+- [Tables](docs/09-tables/01-overview.md) with resource lists, Eloquent queries or application records, text and custom columns, [global and individual search](docs/09-tables/01-overview.md#searching-records), [filters](docs/09-tables/02-filters.md), a [query builder](docs/09-tables/03-query-builder.md), [grouping](docs/09-tables/06-grouping.md), record links and [bulk actions on resource tables](docs/09-tables/04-actions.md)
 - [Database notifications](docs/10-notifications/02-database-notifications.md) with an unread count and optional pop-ups
 - Testing [pages and forms](docs/11-testing/01-overview.md), [tables](docs/11-testing/03-testing-tables.md) and [actions](docs/11-testing/05-testing-actions.md) with Laravel HTTP tests
 

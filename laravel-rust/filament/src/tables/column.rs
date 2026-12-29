@@ -280,7 +280,7 @@ impl<A> fmt::Debug for Column<A> {
 
 pub(crate) struct Cell {
     pub name: AttributeName,
-    pub(super) attribute_case: Option<Arc<Attribute>>,
+    pub(crate) attribute_case: Option<Arc<Attribute>>,
     pub(super) text: Option<Box<TextSettings>>,
     pub(super) editable: Option<Box<EditableColumn>>,
     pub(super) toggleable: Prop<bool>,

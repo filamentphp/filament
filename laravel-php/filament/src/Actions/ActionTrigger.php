@@ -249,6 +249,16 @@ abstract class ActionTrigger extends Component implements RendersDisabledState
 
     public function getProps(Context $context): array
     {
+        return $this->getTriggerProps($context);
+    }
+
+    /**
+     * @internal
+     *
+     * @return array<string, mixed>
+     */
+    public function getTriggerProps(Context $context): array
+    {
         $color = $context->prop('color', $this->color, $this);
 
         $props = [

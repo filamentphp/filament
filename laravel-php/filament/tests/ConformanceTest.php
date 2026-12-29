@@ -57,6 +57,7 @@ use Filament\Persistence\ModelPersistence;
 use Filament\Resources\Attribute;
 use Filament\Resources\Filters\SelectFilter;
 use Filament\Resources\Record;
+use Filament\Resources\RecordList;
 use Filament\Resources\Resource;
 use Filament\Schema;
 use Filament\Schemas\Components\Button;
@@ -95,6 +96,7 @@ use Filament\Support\State\LazyLoadedStateGroup;
 use Filament\Tables\Columns\CheckboxColumn;
 use Filament\Tables\Columns\Column;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Grouping\Group;
 use Filament\Tables\Table;
 use Filament\TextSize;
 use Filament\Upload;
@@ -719,13 +721,19 @@ class ConformanceFixture
             ]),
             Page::make('enum-presentation')->content([
                 Table::make()->key('orders')
+                    ->list(RecordList::make()->groups([Group::make('status')->collapsible()]))
+                    ->collapsedGroupsByDefault()
                     ->columns([TextColumn::make('status')->badge()->toggleable()->sortable(), TextColumn::make('history'), TextColumn::make('reference')->state('A42')->toggleable(isToggledHiddenByDefault: true)])
                     ->reorderableColumns()
                     ->filters([SelectFilter::make('status')->options(ShippingStatus::class)])
-                    ->records(static fn (array $filters): array => array_filter([
-                        'first' => ['status' => ShippingStatus::AwaitingPickup, 'history' => [ShippingStatus::AwaitingPickup]],
-                        'second' => ['status' => ShippingStatus::Shipped, 'history' => ShippingStatus::cases()],
-                    ], static fn (array $order): bool => ! isset($filters['status']) || $order['status']->value === $filters['status'])),
+                    ->records(static function (array $filters, ?string $grouping, string $groupingDirection): array {
+                        $orders = array_filter([
+                            'first' => ['status' => ShippingStatus::AwaitingPickup, 'history' => [ShippingStatus::AwaitingPickup]],
+                            'second' => ['status' => ShippingStatus::Shipped, 'history' => ShippingStatus::cases()],
+                        ], static fn (array $order): bool => ! isset($filters['status']) || $order['status']->value === $filters['status']);
+
+                        return $grouping === 'status' && $groupingDirection === 'desc' ? array_reverse($orders, true) : $orders;
+                    }),
                 TextEntry::make('status')->state(ShippingStatus::Shipped)->badge(),
                 TextEntry::make('history')->state(ShippingStatus::cases()),
                 Form::make('edit')->schema([

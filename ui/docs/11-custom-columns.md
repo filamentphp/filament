@@ -47,3 +47,17 @@ Check each name against the current user's permissions before loading data. When
 For an order that doesn't correspond to a column, include its `name` and `label` in `TableProps.sorts`. Include a hidden column's sort only while it's active. The table shows these choices alongside visible sortable columns in the **Sort by** dropdown.
 
 The table sends the chosen name as `sort` and `asc` or `desc` as `direction` to `getRecords()`. Choosing **Default** sends `null` for `sort`.
+
+## Grouping rows
+
+List each grouping's `id` and `label` in `TableProps.groups`. Set `grouping` to the active ID and `groupingDirection` to `asc` or `desc`. Choosing **No grouping** sends `grouping: ''` without a direction, overriding the default on subsequent reads.
+
+Order records by group before applying the sort and pagination. Include a `group` on each grouped record, with its grouping `id`, a string or `null` `key`, a `title` and an optional `description`. The table starts a heading when the ID or key changes, even if two groups have the same title. The grouping doesn't need a visible column.
+
+Set `titlePrefixedWithLabel: false` to show the title without the grouping label. Set `collapsible: true` to let users collapse groups and `collapsedGroupsByDefault: true` to start them collapsed.
+
+### Customizing the grouping controls
+
+The controls appear in a dropdown on narrow tables. Set `groupingSettingsInDropdownOnDesktop: true` to use the dropdown on wider tables too. To customize the trigger, pass action trigger props such as `groupRecordsTriggerAction: { trigger: 'button', label: 'Group projects' }`.
+
+Set `groupingDirectionSettingHidden: true` to hide only the direction. For a fixed grouping, include its label in `groups` and set `groupingSettingsHidden: true` to hide both controls.

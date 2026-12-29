@@ -8,6 +8,9 @@ return [
         'filter' => [
             'label' => 'Filters',
         ],
+        'group' => [
+            'label' => 'Group',
+        ],
         'open' => [
             'label' => 'Open record',
         ],
@@ -111,6 +114,23 @@ return [
             'only_trashed' => 'Only deleted records',
             'with_trashed' => 'With deleted records',
             'without_trashed' => 'Without deleted records',
+        ],
+    ],
+    'grouping' => [
+        'fields' => [
+            'direction' => [
+                'label' => 'Group direction',
+                'options' => [
+                    'asc' => 'Ascending',
+                    'desc' => 'Descending',
+                ],
+            ],
+            'group' => [
+                'label' => 'Group by',
+                'options' => [
+                    'none' => 'No grouping',
+                ],
+            ],
         ],
     ],
     'load_failed' => 'Could not load records. Try again.',

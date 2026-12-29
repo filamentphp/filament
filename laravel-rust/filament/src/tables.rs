@@ -4,6 +4,7 @@ mod aggregate;
 mod checkbox_column;
 mod column;
 mod editable_column;
+mod group;
 mod record_actions;
 mod search;
 mod table;
@@ -14,6 +15,7 @@ pub use checkbox_column::CheckboxColumn;
 #[cfg(feature = "database")]
 pub(crate) use column::Cell;
 pub use column::{Column, ColumnState, IntoColumns, IntoSortable};
+pub use group::{Group, RecordGroup};
 #[cfg(feature = "database")]
 pub use laravel::db::Direction;
 pub use record_actions::RecordActionsPosition;

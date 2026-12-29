@@ -311,6 +311,10 @@ export interface DataListRequest {
     sort?: string
     /** Only with `sort`. */
     direction?: 'asc' | 'desc'
+    /** An empty string clears the list's default grouping. */
+    grouping?: string
+    /** Only with a nonempty `grouping`. */
+    groupingDirection?: 'asc' | 'desc'
     /** A previous or next cursor returned by the same list. */
     cursor?: string
     /** @asType integer */
@@ -335,9 +339,17 @@ export interface DataOptionLabelsRequest {
     optionLabels: string[]
 }
 
+export interface RecordGroup {
+    id: string
+    key: string | null
+    title: string
+    description?: string
+}
+
 export interface DataRecord {
     key: string
     attributes: Record<string, unknown>
+    group?: RecordGroup
 }
 
 export interface DataRecordResponse {
@@ -360,6 +372,8 @@ type Pagination =
 
 export type DataListResponse = Pagination & {
     records: DataRecord[]
+    grouping?: string
+    groupingDirection?: 'asc' | 'desc'
     /** @asType integer */
     perPage: number
 }
@@ -1364,6 +1378,7 @@ export type TableProps = Pagination & {
     records: {
         key: string
         cells: SchemaComponent[]
+        group?: RecordGroup
         selectable?: boolean
         selected?: true
         recordActions?: SchemaComponent[]
@@ -1398,6 +1413,17 @@ export type TableProps = Pagination & {
         removeField: string | null
         color: string | null
     }[]
+    groups?: { id: string; label: string }[]
+    /** The applied grouping ID, or an empty string for no grouping. */
+    grouping?: string
+    groupingDirection?: 'asc' | 'desc'
+    collapsible?: true
+    collapsedGroupsByDefault?: true
+    titlePrefixedWithLabel?: false
+    groupingSettingsHidden?: true
+    groupingDirectionSettingHidden?: true
+    groupingSettingsInDropdownOnDesktop?: true
+    groupRecordsTriggerAction?: ActionTriggerProps
     /** Additional sort choices that have no matching column. */
     sorts?: { name: string; label: string }[]
     /** The requested column or named sort, or `null` to use the server's default order. */

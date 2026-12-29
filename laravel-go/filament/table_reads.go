@@ -186,6 +186,9 @@ func tablePage[T any](ctx *Context, query *model.Builder[T], resource *Resource[
 	public := projection.public
 	read.checkModel = checkFilterModels[T]
 	read.modelColumn = persistenceColumn[T]
+	read.groupFields = func(names []string) (map[string]resourceField, error) {
+		return resource.groupingFields(ctx, names, only, projection.definitions, table)
+	}
 	selection, err := read.resolveTable(ctx, &table.defaults, request, public)
 	if err != nil || read.controlsOnly {
 		return nil, selection, err
@@ -259,11 +262,8 @@ func tablePage[T any](ctx *Context, query *model.Builder[T], resource *Resource[
 			group = []string{sort, key.Column}
 		}
 		query = query.Reorder().GroupBy(group...)
-		projection := *selection
-		projection.fields = fields
-		page, _, err := paginateModels(ctx, query, key, &projection, nil)
 
-		return page, selection, err
+		return paginateModels(ctx, query, key, selection, fields, nil)
 	}
 	query, err = selection.pageQuery(ctx, query, key.Column)
 	if err != nil {
@@ -316,6 +316,8 @@ func tablePage[T any](ctx *Context, query *model.Builder[T], resource *Resource[
 			fields[name] = resourceField{Field: field, related: read}
 		}
 	}
+	output := fields
+	fields = selection.groupInputs(fields)
 	columns := readColumns(key.Column, fields)
 	if read.withSubjects || checksRecords(fields) {
 		// Actions and an attribute's view decision get the whole record.
@@ -352,7 +354,11 @@ func tablePage[T any](ctx *Context, query *model.Builder[T], resource *Resource[
 			}
 		}
 
-		return rows, loadRelated(ctx, models, rows, fields)
+		if err := loadRelated(ctx, models, rows, fields); err != nil {
+			return nil, err
+		}
+
+		return rows, selection.describeGroups(ctx, rows, output)
 	}
 	selected := query.Select(columns...)
 	if selection.mode != PaginationModeDefault {

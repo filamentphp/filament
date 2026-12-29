@@ -156,6 +156,40 @@ For a standalone source, apply the searches in `Records()` before counting or pa
 
 `options.Search` is only for matching option titles and is `nil` for list requests. An option request sends `options.search` and leaves `options.ListOptions.Search` unset.
 
+## Grouping a list
+
+Call `Groups()` on the list to offer a choice of groupings. Use `DefaultGroup()` to group records when the request omits `grouping`:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"go.laravel.com/db"
+)
+
+filament.NewRecordList().
+	Groups([]string{"status"}).
+	DefaultGroup("status").
+	DefaultGroupDirection(db.Desc)
+```
+
+The data source may narrow the list's groupings by ID, including a fixed default set with `DefaultGroup()` alone. It can't add a grouping or replace a source definition.
+
+With numbered or simple pagination, send the group ID in `grouping` and `asc` or `desc` in `groupingDirection`:
+
+```json
+{ "grouping": "status", "groupingDirection": "asc", "attributes": ["name"] }
+```
+
+When grouping is active, the response includes `grouping` and `groupingDirection` alongside `records`, even on an empty page.
+
+Each grouped record includes `group` alongside `attributes`, even when you don't request the grouping attribute. Use `id` and the nullable `key` to identify the group, and `title` and the optional `description` to display it.
+
+Send `{"grouping": ""}` to clear a selectable default and receive records without `group`.
+
+For a standalone source, use `options.Grouping` and `options.GroupingDirection` in `Records()`. `options.Grouping` is `nil` for ungrouped lists, options and key lookups.
+
+Order by the selected group first, then apply the list sort before paginating. Return the grouping attribute with each row so Filament can describe the group.
+
 ## Sending a data request
 
 Send a JSON object with `Content-Type: application/json`. Use the [React data helpers](../../../ui/docs/02-pages-and-schemas.md#building-a-schema-in-the-browser) rather than calling the route yourself. Each request reads one thing:

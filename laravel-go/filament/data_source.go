@@ -284,6 +284,9 @@ func (s *DataSource) read(ctx context.Context, request dataRequest) (any, error)
 	if request.options {
 		return dataOptions(page.items, title, page.HasMorePages()), nil
 	}
+	if err := selection.describeGroups(ctx, page.items, selection.fields); err != nil {
+		return nil, err
+	}
 
 	return dataPageResponse(page.items, names, selection, page.total), nil
 }
@@ -293,6 +296,8 @@ func (s *DataSource) fetch(ctx context.Context, offered map[string]resourceField
 	options.PaginationMode = PaginationModeSimple
 	if selection != nil {
 		options.Cursor, options.PaginationMode = selection.position.Native, selection.mode
+	} else {
+		options.GroupingDirection = "asc"
 	}
 	results, paginator, err := s.records(newContext(ctx, nil), options)
 	if err != nil {

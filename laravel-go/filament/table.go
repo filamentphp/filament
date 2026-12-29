@@ -26,11 +26,13 @@ type Table struct {
 	ComponentBase[*Table]
 	listTabs
 	selectionSettings
+	groupingSettings
 	search           tableSearch
 	keySet           bool
 	embeddable       Prop[bool]
 	columns          []Column
 	defaults         RecordList
+	standaloneList   *RecordList
 	resource         func(*Context) (ResourceReader, error)
 	query            func(*Context, listRead, ListOptions) (*RecordPage, *resolvedList, error)
 	checkFilters     func([]ListFilter) error
@@ -154,6 +156,40 @@ func (t *Table) WithoutRecords() *Table {
 	t.records, t.paginatedRecords = nil, false
 
 	return t
+}
+
+// List replaces the standalone list without changing explicit table settings.
+func (t *Table) List(list *RecordList) *Table {
+	if list == nil || t.list != nil {
+		panic("filament: configure a resource's list on the resource, or pass a list to a standalone table")
+	}
+	t.standaloneList = new(*list)
+
+	return t
+}
+
+func (t *Table) withStandaloneList() *Table {
+	if t.standaloneList == nil {
+		return t
+	}
+	table := *t
+	table.defaults = *t.defaults.withDefaults(t.standaloneList)
+	// A table can override just the direction of its list's default sort.
+	if table.defaults.sort == nil {
+		table.defaults.sort = t.standaloneList.sort
+	}
+	table.standaloneList = nil
+
+	return &table
+}
+
+func (t *Table) validateResourceDefinition() {
+	if t == nil || t.query != nil || t.records != nil {
+		panic("filament: a resource supplies its table's records")
+	}
+	if t.standaloneList != nil {
+		panic("filament: configure the list on the resource")
+	}
 }
 
 // Columns replaces the columns in display order.
@@ -355,6 +391,7 @@ func (t *Table) Validate() error {
 	if t.hasToolbar && t.resource == nil {
 		return errors.New("filament: bulk actions require a resource table")
 	}
+	t = t.withStandaloneList()
 	if t.records != nil && t.paginatedRecords != (t.defaults.sizes != nil) {
 		return errors.New("filament: return a paginator for a paginated table and a slice otherwise")
 	}
@@ -392,17 +429,19 @@ const (
 )
 
 type tableArguments struct {
-	Tab            json.RawMessage `json:"tab,omitempty"`
-	Filters        map[string]any  `json:"filters,omitempty"`
-	Search         any             `json:"search,omitempty"`
-	ColumnSearches any             `json:"columnSearches,omitempty"`
-	Sort           *string         `json:"sort"`
-	Direction      *string         `json:"direction"`
-	Page           *int            `json:"page"`
-	PerPage        *int            `json:"perPage"`
-	Cursor         *string         `json:"cursor"`
-	Key            string          `json:"key,omitempty"`
-	Selection      *string         `json:"selection"`
+	Tab               json.RawMessage `json:"tab,omitempty"`
+	Filters           map[string]any  `json:"filters,omitempty"`
+	Search            any             `json:"search,omitempty"`
+	ColumnSearches    any             `json:"columnSearches,omitempty"`
+	Sort              *string         `json:"sort"`
+	Direction         *string         `json:"direction"`
+	Grouping          jsontext.Value  `json:"grouping,omitempty"`
+	GroupingDirection jsontext.Value  `json:"groupingDirection,omitempty"`
+	Page              *int            `json:"page"`
+	PerPage           *int            `json:"perPage"`
+	Cursor            *string         `json:"cursor"`
+	Key               string          `json:"key,omitempty"`
+	Selection         *string         `json:"selection"`
 	// An explicit null is a malformed selection change, not an omitted one.
 	Select    jsontext.Value `json:"select,omitempty"`
 	Deselect  jsontext.Value `json:"deselect,omitempty"`
@@ -499,6 +538,15 @@ func (t *Table) boundAttributes() []ResourceAttribute {
 
 func (a tableArguments) options() (ListOptions, error) {
 	options := ListOptions{Filters: a.Filters}
+	var err error
+	// Laravel's ConvertEmptyStrings middleware turns the explicit “no grouping” choice into null.
+	if a.Grouping.Kind() == 'n' {
+		a.Grouping = jsontext.Value(`""`)
+	}
+	options.Grouping, options.GroupingDirection, err = parseGrouping(a.Grouping, a.GroupingDirection)
+	if err != nil {
+		return options, err
+	}
 	if a.Cursor != nil {
 		if *a.Cursor == "" {
 			return options, InvalidSelection("cursor")
@@ -725,6 +773,8 @@ func (t *Table) recordKey(key any) (string, error) {
 }
 
 func (t *Table) load(ctx *Context, request ListOptions, read listRead) (*RecordPage, *resolvedList, error) {
+	t = t.withStandaloneList()
+	read.table = t
 	if t.query != nil {
 		return t.query(ctx, read, request)
 	}
@@ -742,6 +792,22 @@ func (t *Table) load(ctx *Context, request ListOptions, read listRead) (*RecordP
 		}
 	}
 	defaults := t.defaults
+	read.only = intersectAllowed(read.only, defaults.only)
+	read.groupFields = func(names []string) (map[string]resourceField, error) {
+		available := make(map[string]resourceField)
+		for _, name := range names {
+			if read.denied[name] {
+				continue
+			}
+			field, bound := fields[name]
+			if !bound {
+				field.attribute = NewAttribute(name)
+			}
+			available[name] = field
+		}
+
+		return available, nil
+	}
 	if defaults.sizes == nil {
 		if request.Page > 1 {
 			return nil, nil, InvalidSelection("page")
@@ -756,6 +822,36 @@ func (t *Table) load(ctx *Context, request ListOptions, read listRead) (*RecordP
 		return nil, nil, err
 	}
 	page, err := t.records(ctx.Clone(), selection)
+	if err == nil && selection.grouping != nil {
+		page.items = slices.Clone(page.items)
+		options := selection.groupField.attribute.displayOptions(selection.groupField.columnType)
+		// Project only the heading. Edit and action checks still need the original record.
+		for index, row := range page.items {
+			input := selection.groupRecord(row)
+			for _, column := range t.columns {
+				name := column.columnBase().name
+				field, bound := fields[name]
+				if _, present := input.Attributes[name]; !present || !bound || !field.attribute.checksView() {
+					continue
+				}
+				var subject any = row.Attributes
+				if _, editable := column.(editableColumn); editable {
+					subject = row
+				}
+				allowed, err := resourceAllowed(field.attribute.ViewAuthorization(ctx, subject))
+				if err != nil {
+					return nil, nil, err
+				}
+				if !allowed {
+					delete(input.Attributes, name)
+				}
+			}
+			page.items[index].Group, err = selection.grouping.describe(ctx, input, options)
+			if err != nil {
+				return nil, nil, err
+			}
+		}
+	}
 	if !t.paginatedRecords {
 		selection.sizes = []int{}
 	}
@@ -848,6 +944,9 @@ func (t *Table) renderRecord(ctx, here *Context, selected *selectedTablePage, in
 	}
 	key := selected.identities[index]
 	record := map[string]any{"key": key, "cells": cells}
+	if selection.grouping != nil {
+		record["group"] = selected.rows[index].Group
+	}
 	if here != nil && len(t.recordActions) > 0 {
 		if err := t.renderRecordActions(here, key, record); err != nil {
 			return nil, err
@@ -948,6 +1047,9 @@ func (t *Table) props(ctx *Context, arguments tableArguments, selected *selected
 		}
 	}
 	if err := t.searchProps(ctx, selection, props); err != nil {
+		return nil, err
+	}
+	if err := t.groupingProps(ctx, selection, props); err != nil {
 		return nil, err
 	}
 	if len(selection.filterDrafts) > 0 {

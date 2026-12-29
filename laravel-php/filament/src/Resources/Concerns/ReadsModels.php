@@ -190,6 +190,34 @@ trait ReadsModels
             }
         }
 
+        if ($selection->grouping !== null) {
+            // Neither callback may replace the other's order or change which rows the caller can read.
+            $groupQuery = clone $query;
+            $groupQuery->reorder();
+            $grouped = $selection->grouping->orderQuery($groupQuery, $selection->groupingDirection)->getQuery();
+            $ordered = $query->getQuery();
+            // SQL Server rejects a second order on the same column, even in the opposite direction.
+            $orders = [];
+            $columns = [];
+
+            foreach ([...($grouped->orders ?? []), ...($ordered->orders ?? [])] as $order) {
+                if (is_array($order) && is_string($order['column'] ?? null)) {
+                    $column = $model->qualifyColumn($order['column']);
+
+                    if (isset($columns[$column])) {
+                        continue;
+                    }
+
+                    $columns[$column] = true;
+                }
+
+                $orders[] = $order;
+            }
+
+            $ordered->orders = $orders;
+            $ordered->setBindings([...$grouped->getRawBindings()['order'], ...$ordered->getRawBindings()['order']], 'order');
+        }
+
         $orderedColumns = array_column($query->getQuery()->orders ?? [], 'column');
 
         if (! in_array($key, $orderedColumns, true) && ! in_array($model->getKeyName(), $orderedColumns, true)) {
@@ -207,6 +235,18 @@ trait ReadsModels
         $key = $model->getQualifiedKeyName();
         $direction = $position?->pointsToPreviousItems() ? ($selection->direction === 'asc' ? 'desc' : 'asc') : $selection->direction;
         $this->applyListOrder($query, $selection, $direction);
+        $output = $selection->attributes;
+
+        if ($selection->grouping !== null) {
+            $column = $selection->grouping->getColumn();
+            $selection = clone $selection;
+            $selection->attributes[$column] = $selection->groupingInputs[$column];
+
+            if ($selection->groupingColumn?->getAttributeCase()?->getAttribute()->hasViewAuthorizationCallback() && $query->getQuery()->columns === null) {
+                $query->select($query->qualifyColumn('*'));
+            }
+        }
+
         $aliases = $this->selectDisplayAttributes($query, $selection);
 
         if ($selection->paginationMode === PaginationMode::Cursor) {
@@ -268,7 +308,26 @@ trait ReadsModels
             ]);
         }
 
-        $project = fn (Model $record): Record => $this->toRecord($record, $selection->attributes, $aliases);
+        $project = function (Model $record) use ($selection, $aliases, $output): Record {
+            $attributes = $selection->attributes;
+
+            if ($selection->groupingColumn !== null && ! $selection->groupingColumn->canViewAttribute($record)) {
+                unset($attributes[$selection->groupingColumn->getName()]);
+            }
+
+            $item = $this->toRecord($record, $attributes, $aliases);
+
+            if ($selection->grouping === null) {
+                return $item;
+            }
+
+            return app(Record::class, [
+                'key' => $item->key,
+                'attributes' => array_intersect_key($item->attributes, $output),
+                'readIdentifier' => $item->readIdentifier,
+                'group' => $selection->describeGroup($item->key, $item->attributes),
+            ]);
+        };
 
         if ($selection->paginationMode === PaginationMode::Simple) {
             $results = $query->simplePaginate($selection->perPage, page: $page);
@@ -421,6 +480,45 @@ trait ReadsModels
         }
 
         return $aliases;
+    }
+
+    /**
+     * @param  array<string, Attribute>  $requested
+     * @param  array<string, Attribute> | null  $offered
+     * @return array<string, Attribute>
+     */
+    private function groupingAttributes(Model $model, ?Resource $resource, array $requested, ?array $offered = null): array
+    {
+        $attributes = match (true) {
+            $offered !== null => array_intersect_key($offered, $requested),
+            $resource?->hasDeclaredAttributes() => $resource->readableDisplayAttributes($model, array_keys($requested)),
+            default => $this->visibleAttributes($model, $requested),
+        };
+        $relationships = null;
+
+        foreach ($attributes as $path => $attribute) {
+            if (! str_contains($path, '.')) {
+                continue;
+            }
+
+            [$name, $field] = explode('.', $path, 2);
+            $relationships ??= $resource?->getRelationships() ?? [];
+
+            if (! in_array($name, $relationships, true) || str_contains($field, '.')) {
+                unset($attributes[$path]);
+
+                continue;
+            }
+
+            $this->validateDisplayRelationship($model, $name);
+            $relation = Relation::noConstraints(static fn () => $model->{$name}());
+
+            if ((! $relation instanceof BelongsTo && ! $relation instanceof HasOne) || $relation instanceof MorphTo || ! $this->visibleAttributes($relation->getRelated(), [$field => $attribute])) {
+                unset($attributes[$path]);
+            }
+        }
+
+        return $this->viewableAttributes($attributes);
     }
 
     private function validateDisplayRelationship(Model $model, string $name): void

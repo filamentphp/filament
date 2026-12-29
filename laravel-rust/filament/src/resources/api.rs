@@ -285,13 +285,18 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
             record.attributes.retain(|name, _| {
                 is_json_api_attribute(name) && fields.as_ref().is_none_or(|set| set.contains(name))
             });
+            let mut meta = Map::new();
+            if let Some(identifier) = record.read_identifier {
+                meta.insert("readIdentifier".to_owned(), identifier.into());
+            }
+            if let Some(group) = record.group {
+                meta.insert("group".to_owned(), serde_json::json!(group));
+            }
             ResourceObject {
                 r#type: &self.slug,
                 id: record.key.to_string(),
                 attributes: record.attributes,
-                meta: record
-                    .read_identifier
-                    .map(|identifier| serde_json::json!({"readIdentifier": identifier})),
+                meta: (!meta.is_empty()).then_some(Value::Object(meta)),
             }
         };
         if let Some(list) = list {
@@ -561,15 +566,19 @@ fn selection<'a, M: Model, A>(
         }
         list = Some(match name.as_ref() {
             "searchTerm" => current.search(value.into_owned()),
-            "sort" => {
+            "groupBy" if value.is_empty() => current.grouping(""),
+            "sort" | "groupBy" => {
                 let (field, direction) = match value.strip_prefix('-') {
                     Some(field) => (field, Direction::Desc),
                     None => (value.as_ref(), Direction::Asc),
                 };
-                if !is_json_api_member(field) {
+                if name == "groupBy" && field.split('.').all(is_json_api_member) {
+                    current.grouping(field).grouping_direction(direction)
+                } else if name == "sort" && is_json_api_member(field) {
+                    current.sort(field).direction(direction)
+                } else {
                     return Err(invalid());
                 }
-                current.sort(field).direction(direction)
             }
             "page[cursor]" => current.cursor(value),
             "page[number]" | "page[size]" => {
@@ -651,6 +660,7 @@ fn selection_error(error: laravel::Error) -> laravel::Error {
     }
     invalid_parameter(match field.as_str() {
         "search" => "searchTerm",
+        "grouping" | "groupingDirection" => "groupBy",
         "page" => "page[number]",
         "cursor" => "page[cursor]",
         "perPage" => "page[size]",

@@ -290,6 +290,21 @@ it('tests table records as the signed-in member in each tenant', function (): vo
     page($this, '/app/west/projects')->response->assertNotFound();
 });
 
+it('groups only records in the active tenant when the grouping is not displayed', function (): void {
+    DB::statement('create table projects (id integer primary key, organization_id integer, sponsor_id integer)');
+    DB::table('projects')->insert($this->tenancy['projects']);
+    $projects = Resource::make(Project::class)
+        ->list(RecordList::make()->groups(['sponsor_id'])->defaultGroup('sponsor_id', direction: 'desc'))
+        ->table(Table::make()->columns([TextColumn::make('id')]))
+        ->pages(['index' => ListRecords::route('/')]);
+    Panel::make('app')->tenant(Organization::class, 'slug')->resources([$projects])->register();
+
+    $this->get('/app/north/projects', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.props.records.*.group.key', ['3', '2']);
+    $this->get('/app/south/projects', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.props.records.*.group.key', ['1']);
+});
+
 it('tests table records across pages in the active tenant', function (PaginationMode $mode): void {
     DB::statement('create table projects (id integer primary key, organization_id integer, sponsor_id integer)');
     DB::table('projects')->insert($this->tenancy['projects']);

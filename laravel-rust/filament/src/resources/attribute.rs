@@ -4,6 +4,10 @@ use std::fmt;
 use std::sync::Arc;
 
 use laravel::model::{Field, Model};
+use laravel::numeric::Decimal;
+use laravel::str::{Ulid, Uuid};
+use laravel::time::civil::{Date, DateTime, Time};
+use laravel::time::{Timestamp, ZonedDateTime};
 use serde_json::{Map, Value};
 
 use super::{AttributeName, Rule};
@@ -403,4 +407,54 @@ where
             })),
         }
     }
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Scalar {
+    String,
+    Decimal,
+    Boolean,
+    Integer,
+    Float,
+}
+
+impl Scalar {
+    pub(super) fn classify(value_type: TypeId) -> Option<(Self, bool)> {
+        for (kind, direct, optional) in [
+            scalar::<String>(Self::String),
+            scalar::<char>(Self::String),
+            scalar::<Decimal>(Self::Decimal),
+            scalar::<Uuid>(Self::String),
+            scalar::<Ulid>(Self::String),
+            scalar::<Date>(Self::String),
+            scalar::<DateTime>(Self::String),
+            scalar::<Time>(Self::String),
+            scalar::<Timestamp>(Self::String),
+            scalar::<ZonedDateTime>(Self::String),
+            scalar::<bool>(Self::Boolean),
+            scalar::<i8>(Self::Integer),
+            scalar::<i16>(Self::Integer),
+            scalar::<i32>(Self::Integer),
+            scalar::<i64>(Self::Integer),
+            scalar::<i128>(Self::Integer),
+            scalar::<isize>(Self::Integer),
+            scalar::<u8>(Self::Integer),
+            scalar::<u16>(Self::Integer),
+            scalar::<u32>(Self::Integer),
+            scalar::<u64>(Self::Integer),
+            scalar::<u128>(Self::Integer),
+            scalar::<usize>(Self::Integer),
+            scalar::<f32>(Self::Float),
+            scalar::<f64>(Self::Float),
+        ] {
+            if optional == value_type || direct == value_type {
+                return Some((kind, optional == value_type));
+            }
+        }
+        None
+    }
+}
+
+fn scalar<T: 'static>(kind: Scalar) -> (Scalar, TypeId, TypeId) {
+    (kind, TypeId::of::<T>(), TypeId::of::<Option<T>>())
 }

@@ -32,6 +32,7 @@ use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Enums\PaginationMode;
+use Filament\Tables\Grouping\Group;
 use Filament\Tables\Table;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\Access\Response;
@@ -259,6 +260,132 @@ it('keeps the model, attributes and query declared on a resource class', functio
         ->and($projects->paginate(list: 'closed', filters: ['name' => 'Fir'])->pluck('key')->all())->toBe([4])
         ->and($projects->paginate(list: 'closed', filters: ['name' => 'Ash'])->total())->toBe(0)
         ->and(ActiveProjectResource::make(ProjectBrief::class)->getModel())->toBe(ProjectBrief::class);
+});
+
+it('groups by day before sorting and keeps undated records separate', function (): void {
+    DB::statement('alter table projects add column ordered_at datetime');
+    DB::table('projects')->where('id', 1)->update(['ordered_at' => '2026-02-01 08:00:00']);
+    DB::table('projects')->where('id', 3)->update(['ordered_at' => '2026-02-01 18:00:00']);
+    DB::table('projects')->where('id', 4)->update(['ordered_at' => '2026-02-02 12:00:00']);
+    $projects = Resource::make(Project::class)
+        ->modifyQueryUsing(static fn (Builder $query) => $query->where('organization_id', 7))
+        ->table(Table::make()->columns([TextColumn::make('name')]))
+        ->list(RecordList::make()
+            ->groups(static fn (): array => [Group::make('day')->column('ordered_at')->date()])
+            ->defaultGroup(static fn (): string => 'day', static fn (): string => 'DESC')
+            ->defaultSort('name'))
+        ->lists([
+            'plain' => RecordList::make()->defaultGroup(null),
+            'cursor' => RecordList::make()->paginationMode(PaginationMode::Cursor),
+        ]);
+
+    $page = $projects->paginate();
+    expect($page->pluck('key')->all())->toBe([4, 3, 1, 6, 5, 8])
+        ->and($page->pluck('group.key')->all())->toBe(['2026-02-02', '2026-02-01', '2026-02-01', null, null, null])
+        ->and($page->first()->attributes)->toBe(['name' => 'Fir'])
+        ->and($projects->paginate(grouping: '')->first()->group)->toBeNull()
+        ->and($projects->paginate(list: 'plain')->first()->group)->toBeNull()
+        ->and(static fn () => $projects->paginate(list: 'cursor'))->toThrow(InvalidArgumentException::class);
+});
+
+it('orders SQL Server groups by day without repeating a custom group column in the sort', function (): void {
+    $connection = DB::connection();
+    $connection->setQueryGrammar(new SqlServerGrammar($connection));
+    $projects = Resource::make(Project::class)
+        ->attributes([Attribute::make('status')->sortable(), Attribute::make('ordered_at')])
+        ->list(RecordList::make()->paginationMode(PaginationMode::Simple)->groups([
+            Group::make('ordered_at')->date(),
+            Group::make('status')->orderQueryUsing(static fn (Builder $query) => $query->orderByDesc('status')),
+        ]));
+
+    $queries = $connection->pretend(static function () use ($projects): void {
+        $projects->paginate(grouping: 'ordered_at');
+        $projects->paginate(sort: 'status', grouping: 'status');
+    });
+
+    expect($queries[0]['query'])->toContain('cast([projects].[ordered_at] as date)')
+        ->and(str($queries[1]['query'])->afterLast('order by')->substrCount('[status]'))->toBe(1);
+});
+
+it('keeps blank values together and separates case-sensitive group keys across pages', function (): void {
+    DB::statement('alter table projects add column region text collate nocase');
+
+    foreach ([1 => 'a', 2 => 'A', 3 => 'a', 4 => "\u{00A0}\u{2003}", 5 => null, 6 => '', 8 => '!'] as $key => $region) {
+        DB::table('projects')->where('id', $key)->update(['region' => $region]);
+    }
+    $projects = Resource::make(Project::class)
+        ->list(RecordList::make()->defaultGroup('region')->paginated([2]));
+
+    $rows = collect(range(1, 4))->flatMap(static fn (int $page): array => $projects->paginate(page: $page)->items());
+    expect($rows->pluck('group.key')->all())->toBe([null, null, null, '!', 'A', 'a', 'a'])
+        ->and($rows->pluck('key')->all())->toBe([4, 5, 6, 8, 2, 1, 3]);
+});
+
+it('keeps fractional group keys distinct for pivot values supplied by a custom source', function (): void {
+    $table = Table::make()
+        ->paginated([2])
+        ->list(RecordList::make()->defaultGroup('pivot_rate', direction: 'desc')->paginationMode(PaginationMode::Simple))
+        ->columns([TextColumn::make('name')])
+        ->records(static fn (string $grouping, string $groupingDirection, int $recordsPerPage): Paginator => new Paginator(collect([
+            1 => ['name' => 'Oak', 'pivot_rate' => 1.25],
+            2 => ['name' => 'Ash', 'pivot_rate' => 1.75],
+        ])->sortBy($grouping, descending: $groupingDirection === 'desc'), $recordsPerPage));
+    Panel::make('admin')->pages([Page::make('overview')->content([$table])])->register();
+
+    $this->get('/admin/overview', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.props.groupingSettingsHidden', true)
+        ->assertJsonPath('props.page.schema.0.props.perPage', 2)
+        ->assertJsonPath('props.page.schema.0.props.hasMore', false)
+        ->assertJsonPath('props.page.schema.0.props.records.*.group.key', ['1.75', '1.25']);
+});
+
+it('preserves group order and the scoped result when custom orders replace each other', function (): void {
+    $projects = Resource::make(Project::class)
+        ->modifyQueryUsing(static fn (Builder $query) => $query->where('organization_id', 7))
+        ->attributes([Attribute::make('status'), Attribute::make('name')])
+        ->list(RecordList::make()
+            ->groups([Group::make('status')
+                ->getKeyFromRecordUsing(static fn (Record $record, string $column): string => strtoupper($record->attributes[$column]))
+                ->getTitleFromRecordUsing(static fn (): string => 'Orders')
+                ->getDescriptionFromRecordUsing(static fn (string $title): string => "{$title} by status")
+                ->orderQueryUsing(static fn (Builder $query) => $query->orWhere('organization_id', 9)->orderByRaw('status = ? desc', ['open']))])
+            ->sort('priority', static fn (Builder $query) => $query->reorder()->orderByRaw('name = ? desc', ['Oak'])));
+
+    $page = $projects->paginate(sort: 'priority', grouping: 'status');
+    expect($page->pluck('key')->all())->toBe([1, 5, 8, 3, 6, 4])
+        ->and($page->first()->group)->toBe(['id' => 'status', 'key' => 'OPEN', 'title' => 'Orders', 'description' => 'Orders by status'])
+        ->and($page->last()->group['key'])->toBe('CLOSED');
+});
+
+it('presents the list grouping without exposing hidden fields or changing the columns', function (): void {
+    $table = Table::make()
+        ->query(Project::query()->where('organization_id', 7))
+        ->list(RecordList::make()->groups([
+            Group::make('status')->label(static fn (): string => 'Stage')->collapsible()->titlePrefixedWithLabel(false)
+                ->getTitleFromRecordUsing(static fn (Record $record): string => implode(':', $record->attributes)),
+            'organization_id',
+        ])->defaultGroup('status')->modifyQueryUsing(static fn (Builder $query) => $query->whereKey([1, 2, 4])))
+        ->columns([TextColumn::make('funded')->requires(['budget'])->state(static fn (Record $record): bool => $record->attributes['budget'] > 50)])
+        ->collapsedGroupsByDefault(static fn (): bool => true)
+        ->groupingSettingsInDropdownOnDesktop()
+        ->groupingDirectionSettingHidden()
+        ->groupRecordsTriggerAction(static fn (Action $action): Action => $action->button()->label('Group projects'));
+    Panel::make('admin')->pages([Page::make('overview')->content([$table])])->register();
+    $read = static fn (array $arguments = []): array => ['component' => 'table', 'method' => 'getRecords', 'arguments' => (object) $arguments];
+
+    $this->postJson('/admin/overview', $read())->assertOk()
+        ->assertJsonPath('result.groups', [['id' => 'status', 'label' => 'Stage']])
+        ->assertJsonPath('result.groupRecordsTriggerAction.label', 'Group projects')
+        ->assertJsonPath('result.groupingDirectionSettingHidden', true)
+        ->assertJsonPath('result.collapsedGroupsByDefault', true)
+        ->assertJsonPath('result.titlePrefixedWithLabel', false)
+        ->assertJsonPath('result.records.*.key', ['4', '1'])
+        ->assertJsonPath('result.records.0.group.key', 'closed')
+        ->assertJsonPath('result.records.0.group.title', 'closed')
+        ->assertJsonCount(1, 'result.records.0.cells');
+    $this->postJson('/admin/overview', $read(['grouping' => '']))->assertOk()->assertJsonMissingPath('result.records.0.group');
+    $this->postJson('/admin/overview', $read(['grouping' => 'organization_id']))->assertJsonValidationErrors('arguments.grouping');
+    $this->postJson('/admin/overview', $read(['grouping' => []]))->assertJsonValidationErrors('arguments.grouping');
 });
 
 it('seeks both ways through matching records without counting or skipping ties', function (): void {
@@ -512,6 +639,7 @@ it('can disable an inherited `recordUrl()` on one table without disabling its si
 it('reads a resource table through the resource registered on the panel', function (): void {
     $registered = Resource::make(Project::class)
         ->modifyQueryUsing(static fn (Builder $query) => $query->where('organization_id', 7))
+        ->list(RecordList::make()->defaultGroup('status')->paginated([2]))
         ->table(Table::make()->columns([TextColumn::make('name')]));
     $unregistered = Resource::make(Project::class)->table(Table::make()->columns([TextColumn::make('name')]));
     Panel::make('admin')->resources([$registered])->pages([Page::make('overview')->content([$unregistered->getTable()])])->register();
@@ -519,7 +647,22 @@ it('reads a resource table through the resource registered on the panel', functi
 
     expect($restricted)->toBeGreaterThan(0)->toBeLessThan(Project::query()->count());
     $this->postJson('/admin/overview', ['component' => 'projects', 'method' => 'getRecords', 'arguments' => ['page' => 1]])
-        ->assertOk()->assertJsonPath('result.total', $restricted);
+        ->assertOk()->assertJsonPath('result.total', $restricted)
+        ->assertJsonPath('result.perPage', 2)
+        ->assertJsonPath('result.grouping', 'status');
+});
+
+it('rejects a standalone list when the table query resolves to a resource', function (): void {
+    $resource = Resource::make(Project::class)->table(Table::make()->columns([TextColumn::make('name')]));
+    $table = Table::make()
+        ->query(static fn (): Resource => $resource)
+        ->list(RecordList::make()->defaultGroup('status'))
+        ->columns([TextColumn::make('name')]);
+    Panel::make('admin')->resources([$resource])->pages([Page::make('overview')->content([$table])])->register();
+
+    $this->withoutExceptionHandling();
+    expect(fn () => $this->get('/admin/overview', ['X-Inertia' => 'true']))
+        ->toThrow(LogicException::class, 'Define the list on the resource.');
 });
 
 it('rejects a resource table when the panel registers another resource under its slug', function (): void {
@@ -554,9 +697,15 @@ it('supports `onlyTrashed()` in a search on a table that includes archived recor
 
 it('filters, sorts and pages a standalone `query()` without mutating the builder', function (bool $dynamic): void {
     $query = Project::query()->where('organization_id', 7)->orderBy('budget');
+    $list = RecordList::make()->groups(['status', 'active']);
     $table = Table::make()
         ->records(static fn (): array => [])->records(null)
-        ->query($dynamic ? static fn (Table $table): Builder => $query : $query)
+        ->query($dynamic ? static fn (Table $table): Builder => $query : $query);
+
+    if ($dynamic) {
+        $table->list($list);
+    }
+    $table
         ->columns([TextColumn::make('name')->sortable()->searchable(isIndividual: true), TextColumn::make('status')->sortable(['status', 'budget'])->searchable(), TextColumn::make('organization_id')])
         ->sort('status_then_name', query: static fn (Builder $query, string $direction) => $query->orderBy('status', $direction)->orderBy('name', $direction))
         ->searchable(['budget', static fn (Builder $query, string $search) => is_numeric($search) ? $query->whereKey($search) : $query])
@@ -579,6 +728,10 @@ it('filters, sorts and pages a standalone `query()` without mutating the builder
         ])
         ->defaultSort('name')->paginated([2, 5])
         ->recordUrl(static fn (Record $record): string => '/projects/' . $record->key);
+
+    if (! $dynamic) {
+        $table->list($list);
+    }
     Panel::make('admin')->pages([Page::make('overview')->content([$table])])->register();
 
     $cases = json_decode(file_get_contents(__DIR__ . '/../../../conformance/query-table.json'), flags: JSON_THROW_ON_ERROR);

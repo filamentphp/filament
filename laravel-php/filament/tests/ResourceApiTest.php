@@ -23,6 +23,7 @@ use Filament\Resources\RecordList;
 use Filament\Resources\Resource;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Enums\PaginationMode;
+use Filament\Tables\Grouping\Group;
 use Filament\Tables\Table;
 use Illuminate\Auth\Access\Response;
 use Illuminate\Auth\GenericUser;
@@ -31,6 +32,7 @@ use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Foundation\Auth\User;
 use Illuminate\Http\Request;
 use Illuminate\JsonSchema\JsonSchema;
@@ -45,7 +47,14 @@ use Symfony\Component\HttpFoundation\Response as HttpResponse;
 class ApiProject extends Model
 {
     protected $table = 'projects';
+
+    public function organization(): BelongsTo
+    {
+        return $this->belongsTo(ApiOrganization::class);
+    }
 }
+
+class ApiOrganization extends Model {}
 
 class CatalogProject extends ApiProject
 {
@@ -212,6 +221,100 @@ it('shares a named sort with its column and the API without publishing table sor
         ->assertJsonPath('result.sorts', [['name' => 'internal', 'label' => 'Internal']])
         ->assertJsonPath('result.records.*.key', ['3', '4', '5', '6', '1', '8']);
     expect($calls)->toBe(3);
+});
+
+it('groups API records before sorting and preserves sparse fields and read identifiers', function (): void {
+    $projects = Resource::make(ApiProject::class)->slug('projects')
+        ->modifyQueryUsing(static fn (Builder $query) => $query->where('organization_id', 7))
+        ->attributes([Attribute::make('name')->sortable(), Attribute::make('status')])
+        ->list(RecordList::make()->groups(['status'])->defaultGroup('status', direction: 'desc'))
+        ->readIdentifierUsing(static fn (ApiProject $record): string => $record->status)
+        ->api();
+    Panel::make('staff')->openApi()->resources([$projects])->register();
+    $this->actingAs(new GenericUser(['id' => 1]));
+
+    $path = '/api/staff/projects';
+    $operation = $this->get('/api/staff/openapi.json')->assertOk()->json("paths.{$path}.get");
+    $parameter = collect($operation['parameters'])->firstWhere('name', 'groupBy');
+    $schema = $operation['responses'][200]['content']['application/vnd.api+json']['schema'];
+    $meta = $schema['properties']['data']['items']['properties']['meta']['properties'];
+    expect($parameter['allowEmptyValue'])->toBeTrue()
+        ->and($parameter['schema']['enum'])->toEqualCanonicalizing(['', 'status', '-status'])
+        ->and($parameter['schema']['default'])->toBe('-status')
+        ->and($meta['readIdentifier']['type'])->toBe('string')
+        ->and($meta['group']['required'])->toBe(['id', 'key', 'title'])
+        ->and($meta['group']['properties']['key']['type'])->toBe(['string', 'null']);
+
+    $identifier = $this->get("{$path}/1")->assertOk()->assertJsonMissingPath('data.meta.group')->json('data.meta.readIdentifier');
+    expect($identifier)->toBeString();
+    $this->get("{$path}?fields[projects]=name")->assertOk()
+        ->assertJsonPath('data.*.id', ['1', '3', '5', '6', '8', '4'])
+        ->assertJsonPath('data.0.attributes', ['name' => 'Oak'])
+        ->assertJsonPath('data.0.meta.readIdentifier', $identifier)
+        ->assertJsonPath('data.0.meta.group', ['id' => 'status', 'key' => 'open', 'title' => 'open'])
+        ->assertJsonPath('meta.total', 6)->assertJsonMissingPath('meta.group');
+    $this->get("{$path}?groupBy=status&sort=name")->assertOk()
+        ->assertJsonPath('data.*.id', ['4', '6', '3', '1', '5', '8'])
+        ->assertJsonPath('data.0.meta.group.key', 'closed');
+    $this->get("{$path}?groupBy=-status&sort=name")->assertOk()
+        ->assertJsonPath('data.*.id', ['6', '3', '1', '5', '8', '4']);
+    $this->get("{$path}?groupBy=")->assertOk()->assertJsonPath('data.*.id', ['1', '3', '4', '5', '6', '8'])
+        ->assertJsonPath('data.0.meta', ['readIdentifier' => $identifier]);
+
+    foreach (['?groupBy=-', '?groupBy=--status', '?groupBy=status,name', '?groupBy=status&groupBy=', '/1?groupBy=status'] as $suffix) {
+        $this->get($path . $suffix)->assertBadRequest()->assertJsonPath('errors.0.source.parameter', 'groupBy');
+    }
+});
+
+it('restricts `groupBy` and its OpenAPI choices to the caller, list and API route', function (): void {
+    $projects = Resource::make(ApiProject::class)->slug('projects')
+        ->attributes([
+            Attribute::make('name'), Attribute::make('active'), Attribute::make('budget'),
+            Attribute::make('status')->readable(static fn (GenericUser $user): bool => $user->manager),
+        ])
+        ->list(RecordList::make()->groups(['status', 'budget', 'name']))
+        ->api(Api::make()->only(['name', 'status', 'active'])->defaultList(
+            static fn (RecordList $list) => $list->groups(['status', 'budget', 'active']),
+        ));
+    Panel::make('staff')->openApi()->resources([$projects])->register();
+    $this->actingAs(new GenericUser(['id' => 1, 'manager' => true]));
+    $path = '/api/staff/projects';
+    $parameters = $this->get('/api/staff/openapi.json')->assertOk()->json("paths.{$path}.get.parameters");
+    expect(array_column($parameters, 'schema', 'name')['groupBy']['enum'])->toEqualCanonicalizing(['', 'status', '-status']);
+    $this->get("{$path}?groupBy=status")->assertOk()->assertJsonPath('data.0.meta.group.key', 'closed');
+
+    foreach (['name', 'budget', 'active'] as $group) {
+        $this->get("{$path}?groupBy={$group}")->assertBadRequest()->assertJsonPath('errors.0.source.parameter', 'groupBy');
+    }
+
+    $this->actingAs(new GenericUser(['id' => 2, 'manager' => false]));
+    $operation = $this->get('/api/staff/openapi.json')->assertOk()->json("paths.{$path}.get");
+    $schema = $operation['responses'][200]['content']['application/vnd.api+json']['schema'];
+    expect(array_column($operation['parameters'], 'name'))->not->toContain('groupBy')
+        ->and($schema['properties']['data']['items']['properties'])->not->toHaveKey('meta');
+    $this->get($path)->assertOk()->assertJsonMissingPath('data.0.meta')->assertJsonMissingPath('data.0.attributes.status');
+    $this->get("{$path}?groupBy=-status")->assertBadRequest()->assertJsonPath('errors.0.source.parameter', 'groupBy');
+});
+
+it('describes and accepts dotted API groups without exposing relationship attributes', function (): void {
+    DB::statement('create table api_organizations (id integer primary key, name text)');
+    DB::statement("insert into api_organizations values (7, 'North'), (9, 'South')");
+    $projects = Resource::make(ApiProject::class)->slug('projects')
+        ->relationships(['organization'])
+        ->attributes([Attribute::make('name'), Attribute::make('organization.name')])
+        ->list(RecordList::make()->defaultGroup(Group::make('organization.name')
+            ->getDescriptionFromRecordUsing(static fn (string $title): string => "Team: {$title}")))
+        ->api(Api::make()->defaultList(static fn (RecordList $list) => $list->paginated([5])));
+    Panel::make('staff')->openApi()->resources([$projects])->register();
+    $this->actingAs(new GenericUser(['id' => 1]));
+
+    $parameters = $this->get('/api/staff/openapi.json')->assertOk()->json('paths./api/staff/projects.get.parameters');
+    $schemas = array_column($parameters, 'schema', 'name');
+    expect($schemas['groupBy']['enum'])->toEqualCanonicalizing(['', 'organization.name', '-organization.name'])
+        ->and($schemas['fields[projects]']['items']['enum'])->toBe(['name']);
+    $this->get('/api/staff/projects?groupBy=-organization.name')->assertOk()
+        ->assertJsonPath('data.0.attributes', ['name' => 'Ash'])
+        ->assertJsonPath('data.0.meta.group', ['id' => 'organization.name', 'key' => 'South', 'title' => 'South', 'description' => 'Team: South']);
 });
 
 function registerProjectApis(): void
@@ -804,6 +907,7 @@ it('describes and validates cursors for the requested API list independently of 
         ->table(Table::make()->columns([TextColumn::make('name')->sortable(), TextColumn::make('status')])
             ->paginationMode(PaginationMode::Simple))
         ->lists(['recent' => RecordList::make()->paginated([2, 5])->paginationMode(PaginationMode::Cursor)
+            ->groups(['status'])
             ->individuallySearchable(['status'])
             ->filters([SelectFilter::make('status')->options(['open' => 'Open', 'closed' => 'Closed'])])])
         ->api(Api::make()->lists(['recent']));
@@ -814,8 +918,9 @@ it('describes and validates cursors for the requested API list independently of 
     $path = '/api/staff/projects/lists/recent';
     $operation = $this->get('/api/staff/openapi.json')->assertOk()->json("paths.{$path}.get");
     $schema = $operation['responses'][200]['content']['application/vnd.api+json']['schema'];
-    expect(array_column($operation['parameters'], 'name'))->toContain('page[cursor]')->not->toContain('page[number]')
+    expect(array_column($operation['parameters'], 'name'))->toContain('page[cursor]')->not->toContain('page[number]', 'groupBy')
         ->and($schema['properties']['meta']['required'])->toBe(['perPage', 'previousCursor', 'nextCursor']);
+    $this->get("{$path}?groupBy=status")->assertBadRequest()->assertJsonPath('errors.0.source.parameter', 'groupBy');
 
     $url = $path . '?filter[status]=open&sort=name&fields[projects]=status';
     $cursor = $this->get($url)->assertOk()->assertJsonMissingPath('meta.total')->assertJsonMissingPath('meta.page')

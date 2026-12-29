@@ -36,6 +36,32 @@
         border-block-end: var(--fi-border-width) solid var(--fi-divider-color);
     }
 
+    & .fi-ta-grouping-settings {
+        @apply me-auto max-w-full min-w-0;
+
+        & > .fi-ta-grouping-settings-fields {
+            @apply gap-fi-action flex flex-wrap items-center;
+
+            & > .fi-fo-select {
+                @apply w-36 max-w-full;
+
+                &:first-child {
+                    @apply w-64;
+                }
+            }
+
+            @container fi-table (width < 40rem) {
+                @apply hidden;
+            }
+        }
+
+        @container fi-table (width >= 40rem) {
+            &:has(> .fi-ta-grouping-settings-fields) > .fi-btn {
+                @apply hidden;
+            }
+        }
+    }
+
     & .fi-ta-sorting-settings {
         @apply contents;
 
@@ -140,6 +166,7 @@
     }
 }
 
+.fi-ta-grouping-dropdown,
 .fi-ta-col-manager-dropdown,
 .fi-ta-filters-dropdown {
     @apply rounded-fi-overlay bg-fi-surface text-fi-text m-0 w-80 overflow-y-auto p-0;
@@ -165,6 +192,7 @@
     }
 }
 
+.fi-ta-grouping-dropdown > .fi-ta-grouping-settings-fields,
 .fi-ta-col-manager,
 .fi-ta-filters {
     @apply gap-fi-group p-fi-group grid;
@@ -310,6 +338,73 @@
 
     & .fi-ta-header-cell-sort-btn {
         @apply flex w-full items-center gap-1;
+    }
+
+    & .fi-ta-group-header-cell {
+        @apply p-0 text-start;
+
+        border-block-start: var(--fi-border-width) solid var(--fi-divider-color);
+        background-color: var(--fi-track-fill);
+    }
+
+    & .fi-ta-group-header {
+        @apply gap-fi-action px-fi-section py-fi-control-block sticky start-0 flex items-center justify-between;
+
+        max-inline-size: 100cqi;
+        min-height: calc(
+            var(--fi-control-min-height) + var(--fi-control-padding-block) * 2
+        );
+
+        @container fi-table (width < 40rem) {
+            @apply px-fi-group;
+        }
+
+        &.fi-collapsible:hover {
+            @apply bg-fi-hover;
+        }
+
+        & .fi-ta-group-heading {
+            @apply text-fi-body wrap-anywhere;
+
+            font-weight: var(--font-weight-semibold, 600);
+        }
+
+        & .fi-ta-group-description {
+            @apply text-fi-label text-fi-tight m-0 text-pretty wrap-anywhere;
+
+            font-weight: var(--font-weight-normal, 400);
+        }
+
+        & .fi-icon-btn {
+            @apply text-fi-muted flex shrink-0 cursor-pointer items-center justify-center bg-transparent p-0;
+
+            border: 0;
+
+            &::after {
+                @apply absolute inset-0;
+
+                content: '';
+            }
+
+            &:focus-visible {
+                outline: none;
+
+                &::after {
+                    outline: var(--fi-focus-width) solid
+                        var(--fi-focus-ring-color);
+                    outline-offset: calc(-1 * var(--fi-focus-width));
+                }
+            }
+
+            & .fi-icon {
+                transition: transform var(--fi-motion-duration)
+                    var(--fi-motion-easing);
+            }
+        }
+
+        &.fi-collapsed .fi-icon {
+            transform: rotate(180deg);
+        }
     }
 
     & .fi-ta-cell {

@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use laravel::OrAbort;
 use laravel::auth::Authenticatable;
-use laravel::db::{self, Builder, FromRow};
+use laravel::db::{self, Builder, Expr, FromRow};
 use laravel::model::{Eager, Model, Relation};
 use laravel_database::db::{BuilderInternals, ConditionInternals, Operator, Test};
 use serde::Serialize;
@@ -28,11 +28,14 @@ use crate::tree::{Tree, lock};
 use crate::{Context, Subject};
 
 type With<M> = dyn Fn(&Context, Builder<M>) -> laravel::Result<Builder<M>> + Send + Sync;
-type Load<M> = dyn for<'a> Fn(&'a Context, &'a [M]) -> BoxFuture<'a, Vec<Value>> + Send + Sync;
+pub(super) type Load<M> =
+    dyn for<'a> Fn(&'a Context, &'a [M]) -> BoxFuture<'a, Vec<Value>> + Send + Sync;
+type GroupValue = dyn Fn(&Context, &str) -> laravel::Result<Expr> + Send + Sync;
 type ProjectItem<M> = dyn Fn(&M, &dyn Any) -> laravel::Result<Value> + Send + Sync;
 
 struct Relationship<M> {
     load: Box<Load<M>>,
+    group_value: Box<GroupValue>,
     has_field: Box<dyn Fn(&str) -> bool + Send + Sync>,
     fields: fn() -> BTreeSet<&'static str>,
     project_item: Box<ProjectItem<M>>,
@@ -216,6 +219,19 @@ impl<M: Model + Serialize> Relationships<M> {
                 load: Box::new(move |context, parents| {
                     Box::pin(related(context, parents, relation))
                 }),
+                group_value: Box::new(move |context, field| {
+                    let column = R::Related::META
+                        .columns
+                        .iter()
+                        .find(|column| column.field == field)
+                        .ok_or_else(|| laravel::Error::msg("unknown related grouping field"))?;
+                    // Laravel supplies the correlation and relationship constraints. Scope the
+                    // scalar read to the same verified tenant as the projected relationship.
+                    Ok(relation.__relation().aggregate_subquery(
+                        context.new_query::<R::Related>()?.limit(1),
+                        db::col(format!("{}.{}", R::Related::META.table, column.name)),
+                    ))
+                }),
                 has_field: Box::new(move |field| {
                     relation.__relation().holds_one()
                         && R::Related::META
@@ -240,6 +256,16 @@ impl<M: Model + Serialize> Relationships<M> {
 }
 
 impl<M> Relationships<M> {
+    pub(super) fn group_input(
+        mut self,
+        context: &Context,
+        path: &'static str,
+    ) -> laravel::Result<(Expr, Box<Load<M>>)> {
+        let (name, field) = path.split_once('.').expect("authorized relationship path");
+        let relation = self.0.remove(name).expect("authorized relationship");
+        Ok(((relation.group_value)(context, field)?, relation.load))
+    }
+
     /// Whether a value such as `organization.name` names a field of an allowed relationship.
     pub(super) fn allows_path(&self, path: &str) -> bool {
         path.split_once('.').is_some_and(|(relationship, column)| {
@@ -786,7 +812,7 @@ impl<M: Model, A> Resource<M, A> {
         self
     }
 
-    fn allowed_relationships(&self, access: &A) -> Relationships<M> {
+    pub(super) fn allowed_relationships(&self, access: &A) -> Relationships<M> {
         self.relationships
             .as_ref()
             .map_or_else(|| Relationships(BTreeMap::new()), |rule| (rule.0)(access))

@@ -1,6 +1,8 @@
 package filament_test
 
 import (
+	"slices"
+
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/actions"
 	"github.com/filamentphp/filament-laravel-go/filters"
@@ -190,6 +192,8 @@ func enumPresentationConformancePage() *filament.Page {
 
 	return filament.NewPage("enum-presentation").Content(filament.NewSchema(
 		tables.NewTable().Key("orders").
+			List(filament.NewRecordList().Groups([]*filament.Group{filament.NewGroup("status").Collapsible(true)})).
+			CollapsedGroupsByDefault(true).
 			Columns(
 				tables.NewTextColumn("status").Badge(true).Toggleable(true).Sortable(true),
 				tables.NewTextColumn("history"),
@@ -203,6 +207,9 @@ func enumPresentationConformancePage() *filament.Page {
 					if selected := options.Filters["status"]; selected == nil || selected == statuses[index] {
 						records = append(records, filament.Record{Key: key, Attributes: map[string]any{"status": statuses[index], "history": statuses[:index+1]}})
 					}
+				}
+				if options.Grouping != nil && *options.Grouping == "status" && options.GroupingDirection == "desc" {
+					slices.Reverse(records)
 				}
 
 				return records, nil

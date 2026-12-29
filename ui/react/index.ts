@@ -69,6 +69,7 @@ export type {
     Page,
     Panel,
     RadioFieldProps,
+    RecordGroup,
     RepeatableEntryProps,
     RepeaterFieldProps,
     RepeaterItemProps,

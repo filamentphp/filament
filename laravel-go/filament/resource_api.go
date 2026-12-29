@@ -185,10 +185,10 @@ func (a resourceAPI) list(name string) web.Handler {
 }
 
 type apiObject struct {
-	Type       string            `json:"type"`
-	ID         string            `json:"id"`
-	Attributes map[string]any    `json:"attributes"`
-	Meta       map[string]string `json:"meta,omitempty"`
+	Type       string         `json:"type"`
+	ID         string         `json:"id"`
+	Attributes map[string]any `json:"attributes"`
+	Meta       map[string]any `json:"meta,omitempty"`
 }
 
 func (a resourceAPI) object(record Record, fields map[string]bool) (apiObject, error) {
@@ -202,9 +202,12 @@ func (a resourceAPI) object(record Record, fields map[string]bool) (apiObject, e
 		return apiObject{}, err
 	}
 
-	object := apiObject{Type: a.resource.resourceSlug(), ID: id, Attributes: record.Attributes}
+	object := apiObject{Type: a.resource.resourceSlug(), ID: id, Attributes: record.Attributes, Meta: map[string]any{}}
 	if record.ReadIdentifier != "" {
-		object.Meta = map[string]string{"readIdentifier": record.ReadIdentifier}
+		object.Meta["readIdentifier"] = record.ReadIdentifier
+	}
+	if record.Group != nil {
+		object.Meta["group"] = record.Group
 	}
 
 	return object, nil
@@ -213,6 +216,16 @@ func (a resourceAPI) object(record Record, fields map[string]bool) (apiObject, e
 type apiSelection struct {
 	ListOptions
 	fields map[string]bool
+}
+
+func isAPIGrouping(name string) bool {
+	for part := range strings.SplitSeq(name, ".") {
+		if !isJSONAPIMember(part) {
+			return false
+		}
+	}
+
+	return true
 }
 
 func (a resourceAPI) selection(query string, list bool) (apiSelection, string) {
@@ -261,6 +274,15 @@ func (a resourceAPI) selection(query string, list bool) (apiSelection, string) {
 			}
 			if selection.Sort != value {
 				selection.Direction = "desc"
+			}
+		case "groupBy":
+			name := strings.TrimPrefix(value, "-")
+			if value != "" && !isAPIGrouping(name) {
+				return selection, field
+			}
+			selection.Grouping = &name
+			if name != value {
+				selection.GroupingDirection = "desc"
 			}
 		case "page[cursor]":
 			if value == "" {
@@ -339,6 +361,8 @@ func apiParameter(field string) string {
 		return "searchTerm"
 	case "direction":
 		return "sort"
+	case "grouping", "groupingDirection":
+		return "groupBy"
 	case "page":
 		return "page[number]"
 	case "perPage":

@@ -4,9 +4,11 @@ use filament::actions::{Action, ActionGroup, ActionGroupItem};
 use filament::forms::{Form, Radio, Select, TextInput};
 use filament::infolists::TextEntry;
 use filament::resources::filters::SelectFilter;
-use filament::resources::{AttributeName, Record};
+use filament::resources::{AttributeName, Record, RecordList};
 use filament::schemas::Method;
-use filament::tables::{CheckboxColumn, Column, RecordActionsPosition, Table, TextColumn};
+use filament::tables::{
+    CheckboxColumn, Column, Direction, Group, RecordActionsPosition, Table, TextColumn,
+};
 use filament::{Attribute, Attributes, Color, Context, HasLabel, Page};
 use laravel::pagination::Paginator;
 use laravel::validation::Rule;
@@ -90,6 +92,8 @@ pub(super) fn enum_presentation() -> Page {
     Page::new("enum-presentation").content((
         Table::new()
             .key("orders")
+            .list(RecordList::new().groups([Group::new("status").collapsible(true)]))
+            .collapsed_groups_by_default(true)
             .columns([
                 TextColumn::from_attribute(OrderAttribute::Status)
                     .badge(true)
@@ -122,6 +126,14 @@ pub(super) fn enum_presentation() -> Page {
                 ];
                 if let Some(status) = options.filters.get("status") {
                     orders.retain(|order| order.attributes["status"] == *status);
+                }
+                if options.grouping.as_deref() == Some("status") {
+                    orders.sort_by_key(|order| {
+                        order.attributes["status"].as_str().unwrap().to_owned()
+                    });
+                    if matches!(options.grouping_direction, Direction::Desc) {
+                        orders.reverse();
+                    }
                 }
                 Ok(orders)
             }),

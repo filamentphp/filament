@@ -33,6 +33,8 @@ class DataRequest
         public readonly ?string $search = null,
         public readonly ?array $optionLabels = null,
         public readonly array $columnSearches = [],
+        public readonly ?string $grouping = null,
+        public readonly ?string $groupingDirection = null,
     ) {}
 
     /** @throws InvalidSelection */
@@ -45,7 +47,7 @@ class DataRequest
         }
 
         foreach (array_keys($body) as $name) {
-            if (! in_array($name, ['key', 'list', 'attributes', 'filters', 'search', 'columnSearches', 'sort', 'direction', 'page', 'perPage', 'cursor', 'options', 'optionLabels'], true)) {
+            if (! in_array($name, ['key', 'list', 'attributes', 'filters', 'search', 'columnSearches', 'sort', 'direction', 'grouping', 'groupingDirection', 'page', 'perPage', 'cursor', 'options', 'optionLabels'], true)) {
                 throw new InvalidSelection((string) $name);
             }
         }
@@ -73,7 +75,7 @@ class DataRequest
                 throw new InvalidSelection('key');
             }
 
-            foreach (['list', 'filters', 'sort', 'direction', 'page', 'perPage'] as $name) {
+            foreach (['list', 'filters', 'sort', 'direction', 'grouping', 'groupingDirection', 'page', 'perPage'] as $name) {
                 if (array_key_exists($name, $body)) {
                     throw new InvalidSelection($name);
                 }
@@ -81,7 +83,7 @@ class DataRequest
         }
 
         if ($hasOptions || $hasLabels) {
-            foreach (['attributes', 'filters', 'sort', 'direction', 'page', 'perPage'] as $name) {
+            foreach (['attributes', 'filters', 'sort', 'direction', 'grouping', 'groupingDirection', 'page', 'perPage'] as $name) {
                 if (array_key_exists($name, $body)) {
                     throw new InvalidSelection($name);
                 }
@@ -128,6 +130,14 @@ class DataRequest
 
         if ((array_key_exists('direction', $body) && ($sort === null)) || ! in_array($direction, ['asc', 'desc'], true)) {
             throw new InvalidSelection('direction');
+        }
+
+        if (array_key_exists('grouping', $body) && ! is_string($body['grouping'])) {
+            throw new InvalidSelection('grouping');
+        }
+
+        if (array_key_exists('groupingDirection', $body) && ! is_string($body['groupingDirection'])) {
+            throw new InvalidSelection('groupingDirection');
         }
 
         $page = $body['page'] ?? 1;
@@ -217,6 +227,8 @@ class DataRequest
             search: $search,
             optionLabels: $labels,
             columnSearches: $columnSearches,
+            grouping: $body['grouping'] ?? null,
+            groupingDirection: $body['groupingDirection'] ?? null,
         );
     }
 

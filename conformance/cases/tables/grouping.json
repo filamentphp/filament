@@ -1,0 +1,41 @@
+{
+    "description": "Grouping orders by stored status keeps the key separate from the title and follows the chosen direction.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/enum-presentation",
+                "json": {
+                    "component": "orders",
+                    "method": "getRecords",
+                    "arguments": { "grouping": "status", "groupingDirection": "desc" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": {
+                        "$etc": true,
+                        "groups": [{ "id": "status", "label": "Status" }],
+                        "grouping": "status",
+                        "groupingDirection": "desc",
+                        "collapsible": true,
+                        "collapsedGroupsByDefault": true,
+                        "records": [
+                            {
+                                "$etc": true,
+                                "key": "second",
+                                "group": { "id": "status", "key": "sent", "title": "Shipped" }
+                            },
+                            {
+                                "$etc": true,
+                                "key": "first",
+                                "group": { "id": "status", "key": "pending", "title": "Awaiting pickup" }
+                            }
+                        ]
+                    }
+                }
+            }
+        }
+    ]
+}

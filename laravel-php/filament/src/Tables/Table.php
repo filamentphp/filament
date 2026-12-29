@@ -33,6 +33,7 @@ use Filament\Schemas\Slot;
 use Filament\Subject\SubjectScope;
 use Filament\Tables\Columns\Column;
 use Filament\Tables\Columns\EditableColumn;
+use Filament\Tables\Concerns\CanGroupRecords;
 use Filament\Tables\Concerns\CanSearchRecords;
 use Filament\Tables\Concerns\HasBulkActions;
 use Filament\Tables\Concerns\HasRecordActions;
@@ -48,6 +49,7 @@ use Throwable;
 
 class Table extends Component
 {
+    use CanGroupRecords;
     use CanSearchRecords;
     use HasBulkActions;
     use HasRecordActions;
@@ -64,6 +66,8 @@ class Table extends Component
     protected ?array $tableColumns = null;
 
     protected ?RecordList $defaults = null;
+
+    private ?RecordList $standaloneList = null;
 
     private ?string $listName = null;
 
@@ -311,6 +315,25 @@ class Table extends Component
         return $this;
     }
 
+    public function list(RecordList $list): static
+    {
+        if ($this->resourceSlug !== null) {
+            throw new LogicException('Define the list on the resource.');
+        }
+
+        $this->standaloneList = clone $list;
+        $this->isPaginated = $this->defaults?->hasPaginationPageOptions() || $list->hasPaginationPageOptions();
+
+        return $this;
+    }
+
+    private function resolveList(): RecordList
+    {
+        $overrides = $this->defaults ?? RecordList::make();
+
+        return $this->standaloneList === null ? clone $overrides : $overrides->withDefaults($this->standaloneList);
+    }
+
     public function sort(string $name, ?Closure $query = null): static
     {
         ($this->defaults ??= RecordList::make())->sort($name, $query);
@@ -334,7 +357,7 @@ class Table extends Component
 
     public function getPaginationMode(): PaginationMode
     {
-        return $this->defaults?->getPaginationMode() ?? PaginationMode::Default;
+        return $this->resolveList()->getPaginationMode();
     }
 
     /** @param array<int, mixed> | Closure $condition */
@@ -346,7 +369,7 @@ class Table extends Component
     /** @param array<int, mixed> | Closure | null $options */
     public function paginationPageOptions(array | Closure | null $options): static
     {
-        $this->isPaginated = $options !== null;
+        $this->isPaginated = $options !== null || $this->standaloneList?->hasPaginationPageOptions();
         ($this->defaults ??= RecordList::make())->paginationPageOptions($options);
 
         return $this;
@@ -440,6 +463,10 @@ class Table extends Component
     /** @internal */
     public function getListDefaults(): RecordList
     {
+        if ($this->standaloneList !== null) {
+            throw new LogicException('Define the list on the resource.');
+        }
+
         if (($this->query !== null) || ($this->records !== null)) {
             throw new LogicException('A resource owns its table data source.');
         }
@@ -759,6 +786,7 @@ class Table extends Component
                 ...($checkboxes[$record->key] ?? []),
             ], array_values($records)),
             ...$this->renderFilters($context, $selection),
+            ...$this->renderGrouping($context, $selection),
             ...($sorts ? ['sorts' => $sorts] : []),
             'sort' => $arguments['sort'] ?? null, 'direction' => $arguments['direction'] ?? 'asc',
             ...$pagination,
@@ -825,6 +853,7 @@ class Table extends Component
         return [
             'key' => (string) $record->key,
             'cells' => $cells,
+            ...($record->group === null ? [] : ['group' => $record->group]),
             ...($subject !== null && $actions !== null ? $this->renderRecordActions($context, (string) $record->key, $subject, $actions) : []),
         ];
     }
@@ -869,7 +898,7 @@ class Table extends Component
      */
     private function resolveQuery(Context $context, array $filters, ?string $sort, string $direction, int $page, ?int $perPage, array $arguments, ?ListTab $tab): array
     {
-        $list = $this->defaults === null ? RecordList::make() : clone $this->defaults;
+        $list = $this->resolveList();
         $listName = $tab === null ? $this->listName : $tab->getList();
         $source = $context->evaluate($this->query, $this);
         $resource = $source instanceof Resource ? $source : null;
@@ -878,11 +907,12 @@ class Table extends Component
         $registeredList = null;
 
         if ($resource !== null) {
-            [$registeredTable, $registeredList] = $resource->resolveTableList($listName);
-
-            if ($tab !== null) {
-                $list = $list->withDefaults($registeredList);
+            if ($this->standaloneList !== null) {
+                throw new LogicException('Define the list on the resource.');
             }
+
+            [$registeredTable, $registeredList] = $resource->resolveTableList($listName);
+            $list = $list->withDefaults($registeredList);
         }
 
         $mode = $list->getPaginationMode();
@@ -903,6 +933,18 @@ class Table extends Component
         if ($resource === null) {
             // Apply ownership outside the source's grouped conditions, including raw `OR` clauses.
             $context->scopeToTenant($query);
+
+            foreach ($list->resolveQueryModifiers() as $modify) {
+                $base ??= clone $query;
+                $scope = clone $base;
+                $result = $context->evaluate($modify, $this, ['query' => $scope]);
+
+                if ($result !== null && $result !== $scope) {
+                    throw new LogicException('Modify the supplied table query instead of replacing it.');
+                }
+
+                $this->restrictQuery($query, $scope, $mode);
+            }
         }
 
         $bound = $this->getBoundAttributes();
@@ -917,7 +959,39 @@ class Table extends Component
             $attributes = array_intersect_key($attributes, array_flip($only));
         }
 
-        $selection = $list->select($attributes, $prepared, $sort, $direction, $page, $perPage, table: $this, tableContext: $context, model: $model, declared: $declared);
+        $selection = $list->select(
+            $attributes,
+            $prepared,
+            $sort,
+            $direction,
+            $page,
+            $perPage,
+            table: $this,
+            tableContext: $context,
+            model: $model,
+            declared: $declared,
+            grouping: $this->groupingInput($arguments, 'grouping'),
+            groupingDirection: $this->groupingInput($arguments, 'groupingDirection'),
+            groupAttributes: function (array $requested) use ($model, $resource, $bound): array {
+                foreach ($requested as $name => $attribute) {
+                    if (($this->getColumns()[$name] ?? null)?->hasAggregate() || (isset($bound[$name]) && ! $bound[$name]->canViewAttribute())) {
+                        unset($requested[$name]);
+                    }
+                }
+
+                return $this->groupingAttributes($model, $resource, array_intersect_key($bound, $requested) + $requested);
+            },
+        );
+
+        if ($selection->grouping !== null) {
+            $column = $selection->grouping->getColumn();
+            $binding = $bound[$column] ?? null;
+
+            if ($binding?->getAttributeCase() !== null && $binding->getAttributeCase() !== $selection->groupingInputs[$column]->getAttributeCase()) {
+                $selection->groupingColumn = $binding;
+            }
+        }
+
         $searchable = array_diff_key($readable, array_diff_key($bound, $selection->attributes));
         $selection->search = $this->resolveSearch($context, $selection->attributes, $searchable, $arguments);
 
@@ -1036,7 +1110,7 @@ class Table extends Component
             return [array_values($results->items()), ListSelection::pagination($results), $selection, $models, $resource, $source, $manager];
         }
 
-        $list = $this->defaults === null ? RecordList::make() : clone $this->defaults;
+        $list = $this->resolveList();
 
         if (! $this->isPaginated) {
             if ($page !== 1) {
@@ -1045,7 +1119,21 @@ class Table extends Component
             $list->paginated([10])->paginationMode(PaginationMode::Default);
         }
 
-        $selection = $list->select($this->getBoundAttributes(), $filters, $sort, $direction, $page, $perPage, table: $this, tableContext: $context, useDefaults: ! array_key_exists('filters', $arguments));
+        $selection = $list->select(
+            $this->getBoundAttributes(),
+            $filters,
+            $sort,
+            $direction,
+            $page,
+            $perPage,
+            $list->getOnly(),
+            table: $this,
+            tableContext: $context,
+            useDefaults: ! array_key_exists('filters', $arguments),
+            grouping: $this->groupingInput($arguments, 'grouping'),
+            groupingDirection: $this->groupingInput($arguments, 'groupingDirection'),
+            groupAttributes: fn (array $requested): array => $this->viewableAttributes(array_intersect_key($this->getBoundAttributes(), $requested) + $requested),
+        );
         $search = $selection->search = $this->resolveSearch($context, $selection->attributes, [], $arguments);
         $manager = $rendering ? app(ColumnManager::class, compact('context', 'selection', 'arguments') + ['table' => $this]) : null;
 
@@ -1064,6 +1152,8 @@ class Table extends Component
             'sort' => [$selection->sort, $selection->direction],
             'sortColumn' => $selection->sort,
             'sortDirection' => $selection->direction,
+            'grouping' => $selection->grouping?->getId(),
+            'groupingDirection' => $selection->groupingDirection,
             'page' => $position?->encode() ?? $page,
             'paginationMode' => $selection->paginationMode,
             'recordsPerPage' => $selection->perPage,
@@ -1089,7 +1179,18 @@ class Table extends Component
                 $values[$name] = $value;
             }
 
-            $rows[] = app(Record::class, ['key' => $key, 'attributes' => $values]);
+            $group = null;
+
+            if ($selection->grouping !== null) {
+                $visible = array_filter($selection->groupingInputs, fn (Attribute $attribute): bool => $attribute->canViewAttribute(
+                    ($this->getColumns()[$attribute->getName()] ?? null) instanceof EditableColumn
+                        ? app(Record::class, ['key' => $key, 'attributes' => $values])
+                        : $values,
+                ));
+                $group = $selection->describeGroup($key, array_intersect_key($values, $visible));
+            }
+
+            $rows[] = app(Record::class, ['key' => $key, 'attributes' => $values, 'group' => $group]);
         }
 
         return [$rows, $this->isPaginated ? $selection->customPagination($results) : ['page' => 1, 'perPage' => $selection->perPage, 'total' => count($rows)], $selection, [], null, null, $manager];

@@ -11,6 +11,7 @@ use Filament\Resources\Filters\QueryFilter;
 use Filament\Resources\Filters\SelectFilter;
 use Filament\Resources\Filters\TextFilter;
 use Filament\Tables\Enums\PaginationMode;
+use Filament\Tables\Grouping\Group;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -22,6 +23,7 @@ use ReflectionMethod;
 class RecordList
 {
     use Concerns\EvaluatesResourceCallbacks;
+    use Concerns\GroupsRecords;
 
     private ?RecordList $defaults = null;
 
@@ -74,6 +76,14 @@ class RecordList
 
     public function __clone(): void
     {
+        if (is_array($this->groups)) {
+            $this->groups = array_map(static fn ($group) => is_string($group) ? $group : clone $group, $this->groups);
+        }
+
+        if (($this->defaultGroup[0] ?? null) instanceof Group) {
+            $this->defaultGroup[0] = clone $this->defaultGroup[0];
+        }
+
         if (is_array($this->filters)) {
             $this->filters = array_map(static fn (BaseFilter $filter): BaseFilter => clone $filter, $this->filters);
         }
@@ -281,6 +291,12 @@ class RecordList
         $this->paginationPageOptions = is_array($options) ? $this->validatePageOptions($options) : $options;
 
         return $this;
+    }
+
+    /** @internal */
+    public function hasPaginationPageOptions(): bool
+    {
+        return $this->paginationPageOptions !== null || $this->overrides('getPaginationPageOptions') || $this->defaults?->hasPaginationPageOptions();
     }
 
     /** @return non-empty-list<positive-int> */
@@ -590,6 +606,7 @@ class RecordList
      * @param  list<string> | null  $only
      * @param  array<string, true>  $declared
      * @param  array<string, string>  $columnSearches
+     * @param  (Closure(array<string, Attribute>): array<string, Attribute>) | null  $groupAttributes
      *
      * @internal
      */
@@ -610,6 +627,10 @@ class RecordList
         array $declared = [],
         ?string $search = null,
         array $columnSearches = [],
+        ?string $grouping = null,
+        ?string $groupingDirection = null,
+        ?Closure $groupAttributes = null,
+        bool $forOptions = false,
     ): ListSelection {
         $options = $this->validatePageOptions($this->getPaginationPageOptions());
         $perPage = $this->resolvePageSize($options, $perPage);
@@ -789,6 +810,10 @@ class RecordList
         }
 
         $selection = new ListSelection($attributes, $available, $values, $sorts, $sort, $direction, $options, $perPage, $comparisons, array_intersect_key($filters, $values), $prepared->schemas, $prepared->drafts, $mode);
+
+        if (! $forOptions) {
+            $this->selectGrouping($selection, $grouping, $groupingDirection, $groupAttributes, $only);
+        }
 
         if (($query = $queries[$sort] ?? null) !== null) {
             $column = $columns[$sort] ?? null;

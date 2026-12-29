@@ -86,6 +86,7 @@ import {
     MethodTransportContext,
     SurfaceActivityContext,
 } from './surface-context'
+import { TableGrouping, TableRecords } from './table-grouping'
 import { ListTabs } from './tabs'
 import { textColors } from './text'
 import { useTranslations, type Translate, withDetails } from './translations'
@@ -141,7 +142,13 @@ export function TextColumn({
 type Filters = Record<string, FormValue>
 type Selection = Pick<
     TableProps,
-    'cursor' | 'sort' | 'direction' | 'search' | 'columnSearches'
+    | 'cursor'
+    | 'sort'
+    | 'direction'
+    | 'grouping'
+    | 'groupingDirection'
+    | 'search'
+    | 'columnSearches'
 > & {
     page?: number
     perPage?: number
@@ -154,6 +161,10 @@ type Selection = Pick<
 
 type SelectionChange =
     { select: string[] } | { deselect: string[] } | { selectAll: true }
+
+function groupDirection(table: TableProps) {
+    return table.grouping ? (table.groupingDirection ?? 'asc') : undefined
+}
 
 function selectionSummary(
     t: Translate,
@@ -849,6 +860,7 @@ function TableRow({
     componentKey,
     table,
     record,
+    hidden,
     selection,
     selectionCell,
     loading,
@@ -862,6 +874,7 @@ function TableRow({
     componentKey: string
     table: TableProps
     record: TableProps['records'][number]
+    hidden: boolean
     selection: Selection
     selectionCell: ReactNode
     loading: boolean
@@ -961,6 +974,7 @@ function TableRow({
     return (
         <tr
             className={clickable ? 'fi-ta-row fi-clickable' : 'fi-ta-row'}
+            hidden={hidden}
             data-selected={record.selected ? '' : undefined}
             onFocus={() => setFocused(true)}
             onBlur={() => setFocused(false)}
@@ -1243,6 +1257,8 @@ export function Table({
                 selection.cursor !== initial.cursor ||
                 selection.tab !== initial.activeTab ||
                 selection.perPage !== initial.perPage ||
+                selection.grouping !== initial.grouping ||
+                selection.groupingDirection !== groupDirection(initial) ||
                 selection.sort !== initial.sort ||
                 selection.direction !== initial.direction)
         ) {
@@ -1254,15 +1270,27 @@ export function Table({
 
     const { cursor, perPage, sort, direction, columns, records } = table
     const page = 'page' in table ? table.page : undefined
-    const { search, columnSearches } = table
+    const { grouping, search, columnSearches } = table
+    const groupingDirection = groupDirection(table)
     const columnSearchKey = JSON.stringify(columnSearches)
     useLayoutEffect(() => {
         rangeAnchor.current = null
-    }, [page, cursor, perPage, table.activeTab, search, columnSearchKey])
+    }, [
+        page,
+        cursor,
+        perPage,
+        table.activeTab,
+        search,
+        columnSearchKey,
+        grouping,
+        groupingDirection,
+    ])
     const searching =
         pending &&
         pending !== 'openRecord' &&
         pending.tab === table.activeTab &&
+        pending.grouping === grouping &&
+        pending.groupingDirection === groupingDirection &&
         pending.sort === sort &&
         pending.direction === direction &&
         (pending.search !== search || pending.columnSearches !== columnSearches)
@@ -1272,6 +1300,8 @@ export function Table({
         columnSearches,
         sort,
         direction,
+        grouping,
+        groupingDirection,
         page,
         cursor,
         perPage,
@@ -1580,7 +1610,10 @@ export function Table({
         if (request.current) {
             if (reloading) return
             const sorting = next.sort !== sort || next.direction !== direction
-            if (searching && (switching || sorting)) {
+            const regrouping =
+                next.grouping !== grouping ||
+                next.groupingDirection !== groupingDirection
+            if (searching && (switching || sorting || regrouping)) {
                 wanted.current = selection
             } else if (!interrupted) return
             request.current.abort()
@@ -1710,6 +1743,8 @@ export function Table({
                         filters: applied,
                         search: page.search,
                         columnSearches: page.columnSearches,
+                        grouping: page.grouping,
+                        groupingDirection: groupDirection(page),
                         columnState: columnState(page.columnManager),
                         selection: page.recordSelection?.token,
                     }
@@ -1866,7 +1901,7 @@ export function Table({
     ) {
         void requestRecords(
             {
-                // Blur can start a search just before a sort or tab click.
+                // Blur can start a search just before another control changes.
                 ...(searching ? pending : selection),
                 cursor: undefined,
                 page: page === undefined ? undefined : 1,
@@ -2157,8 +2192,9 @@ export function Table({
         if (node.type === 'action-group') return !!node.schema?.some(hasTrigger)
         return !('hiddenTrigger' in node.props && node.props.hiddenTrigger)
     }
+    const reordering = 'reordering' in table && table.reordering === true
     const showActions =
-        !('reordering' in table && table.reordering === true) &&
+        !reordering &&
         records.some((record) => record.recordActions?.some(hasTrigger))
     const before = table.recordActionsPosition?.startsWith('before_') ?? false
     const actionsHeading = showActions && (
@@ -2172,12 +2208,16 @@ export function Table({
             )}
         </th>
     )
-    const rows = records.map((record) => (
+    const renderRow = (
+        record: TableProps['records'][number],
+        hidden: boolean,
+    ) => (
         <TableRow
             key={record.key}
             componentKey={componentKey}
             table={table}
             record={record}
+            hidden={hidden}
             loading={loading}
             selection={displayed}
             selectionCell={selectionCell(record)}
@@ -2186,9 +2226,13 @@ export function Table({
             open={() => void requestRecords(selection, { key: record.key })}
             beginSave={() => holdRefresh('save')}
             replace={(row, label, reload) => {
+                const moved = row && (
+                    row.group?.id !== record.group?.id ||
+                    row.group?.key !== record.group?.key
+                )
                 setLoaded((previous) => {
                     const current = previous ?? initial
-                    if (!current.records.includes(record)) return previous
+                    if (moved || !current.records.includes(record)) return previous
                     return {
                         ...current,
                         records: row
@@ -2207,6 +2251,7 @@ export function Table({
                     })
                 if (
                     reload ||
+                    moved ||
                     (!row && (table.paginationPageOptions.length || selected))
                 )
                     queued.current = true
@@ -2224,7 +2269,7 @@ export function Table({
                     })
             }}
         />
-    ))
+    )
 
     const retryRead =
         retry ??
@@ -2234,6 +2279,11 @@ export function Table({
             }))
     const hasFilters = table.filters.length > 0 || !!table.filterForms
     const hasSorts = !!table.sorts?.length
+    const showGrouping =
+        !!table.groups?.length &&
+        !table.groupingSettingsHidden &&
+        !reordering &&
+        page !== undefined
     const slots = visibleActions(toolbar).filter(isVisible)
     const toolbarActions = slots.length > 0 && (
         <MethodTransportContext.Provider value={actionTransport}>
@@ -2288,13 +2338,21 @@ export function Table({
                     activeTab={table.activeTab}
                     badgeVersion={badgeVersion}
                     loading={loading && !searching}
-                    select={(tab) => load({ tab, selection: undefined })}
+                    select={(tab) =>
+                        load({
+                            tab,
+                            selection: undefined,
+                            grouping: undefined,
+                            groupingDirection: undefined,
+                        })
+                    }
                 />
             )}
             <div className="fi-ta-ctn">
                 {retryRead && <RefreshNotice retry={retryRead} />}
                 {(selectable ||
                     toolbarActions ||
+                    showGrouping ||
                     hasSorts ||
                     hasFilters ||
                     table.columnManager ||
@@ -2362,6 +2420,13 @@ export function Table({
                             <div className="fi-ta-actions">
                                 {toolbarActions}
                             </div>
+                        )}
+                        {showGrouping && (
+                            <TableGrouping
+                                table={table}
+                                loading={loading && !searching}
+                                load={load}
+                            />
                         )}
                         {hasSorts && (
                             <TableSorting
@@ -2600,7 +2665,16 @@ export function Table({
                                 </tr>
                             )}
                         </thead>
-                        <tbody className="fi-ta-records">{rows}</tbody>
+                        <TableRecords
+                            key={componentKey}
+                            table={table}
+                            colSpan={
+                                columns.length +
+                                Number(selectable) +
+                                Number(showActions)
+                            }
+                            renderRow={renderRow}
+                        />
                     </table>
                 </div>
                 {!records.length &&

@@ -44,6 +44,8 @@ The `defaults` cases share forms across projects and the catalogue. Projects ena
 
 The [standalone query table cases](query-table.json) use the same projects with no registered resource. The query selects organization 7. The table displays name and status, sorts by name by default and offers page sizes 2 and 5. The status filter matches exactly, `activeOnly` restricts the base query and `cost` accepts inclusive integer budget bounds. The `queryBuilder` filter offers text constraints on name and status, with blank and filled checks on name only. It allows three rules and two levels of groups, including the root. Each case configures the table's `mode` (counted by default), calls `getRecords` and checks the page of keys, pagination fields and any expected indicators or the error status and optional `errorField`.
 
+The list offers `status` and `active` as groupings, with no default. `active` isn't displayed. The [grouping case](cases/tables/grouping.json) uses the orders on `enum-presentation` with a collapsible `status` group, initially collapsed. Pass the chosen direction to the records callback and order by stored status, displaying the enum label as the title.
+
 The status column orders by status then budget. The standalone `status_then_name` query orders both fields in the requested direction, breaking ties by key. Cursor pagination excludes both sorts. The standalone `countries` provider below also accepts `region_then_name` by name.
 
 The [list search cases](list-search.json) use that table. Global search matches name, status and the undisplayed budget. Only name is individually searchable. Each `getRecords` call checks keys and total, or a 422 with `errorField`.
