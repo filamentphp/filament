@@ -639,7 +639,7 @@ class ModalTableSelect extends Field implements Contracts\HasNestedRecursiveVali
             if (! empty($state)) {
                 $relationship = app(RelationshipJoiner::class)->getRelationshipWithoutConstraints(fn () => $this->getRelationship());
 
-                $query = $relationship->getQuery()->whereKey(Arr::wrap($state));
+                $query = $relationship->getQuery()->whereIn($relationship->getRelated()->getQualifiedKeyName(), Arr::wrap($state));
 
                 $this->modifyRelationshipQuery($query);
 

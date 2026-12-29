@@ -268,7 +268,7 @@ class TableSelect extends Field implements Contracts\HasNestedRecursiveValidatio
                 $relationship = app(RelationshipJoiner::class)->getRelationshipWithoutConstraints(fn () => $this->getRelationship());
 
                 $relationship->getQuery()
-                    ->whereKey(Arr::wrap($state))
+                    ->whereIn($relationship->getRelated()->getQualifiedKeyName(), Arr::wrap($state))
                     ->update([
                         $relationship->getForeignKeyName() => $record->getAttribute($relationship->getLocalKeyName()),
                     ]);
