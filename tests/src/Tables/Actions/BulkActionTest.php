@@ -241,6 +241,44 @@ describe('action lifecycle and configuration', function (): void {
         }
     });
 
+    it('passes selected records found by filter base queries with `deselectAllRecordsWhenFiltered(false)`', function (string $mode, ?bool $trashedFilterValueWhenCalling): void {
+        $unpublishedPost = Post::factory()->create(['is_published' => false]);
+        $trashedPost = Post::factory()->create(['is_published' => true]);
+        $trashedPost->delete();
+        Post::factory()->create(['is_published' => true]);
+
+        $expectedKeys = [$unpublishedPost->getKey(), $trashedPost->getKey()];
+        $receivedKeys = collect();
+
+        Table::configureUsing(
+            static fn (Table $table): Table => $table->deselectAllRecordsWhenFiltered(false),
+            during: static fn () => BulkAction::configureUsing(
+                static fn (BulkAction $action): BulkAction => $action
+                    ->fetchSelectedRecords($mode !== 'ids')
+                    ->chunkSelectedRecords($mode === 'chunked' ? 1 : null)
+                    ->action(function (Collection | LazyCollection $records, BulkAction $action) use ($mode, $receivedKeys): void {
+                        $receivedKeys->put('records', ($mode === 'ids') ? $records->all() : $records->pluck('id')->all());
+                        $receivedKeys->put('total', $action->getTotalSelectedRecordsCount());
+                        $receivedKeys->put('query', $action->getSelectedRecordsQuery()->pluck('posts.id')->all());
+                    }),
+                during: static fn () => livewire(PostsTable::class)
+                    ->filterTable('trashed', true)
+                    ->selectTableRecords($expectedKeys)
+                    ->filterTable('trashed', $trashedFilterValueWhenCalling)
+                    ->filterTable('is_published')
+                    ->assertCanNotSeeTableRecords([$unpublishedPost])
+                    ->callAction(TestAction::make('exists')->table()->bulk()),
+            ),
+        );
+
+        expect($receivedKeys->get('records'))->toEqualCanonicalizing($expectedKeys)
+            ->and($receivedKeys->get('total'))->toBe(2)
+            ->and($receivedKeys->get('query'))->toEqualCanonicalizing($expectedKeys);
+    })->with(['eager', 'ids', 'chunked'])->with([
+        'with trashed' => [true],
+        'without trashed' => [null],
+    ]);
+
     it('can call a bulk action with data', function (): void {
         $posts = Post::factory()->count(10)->create();
 

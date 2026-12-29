@@ -102,6 +102,8 @@ trait HasRecords
         if ($this->shouldFilterTableQueryForExport) {
             $this->applyFiltersToTableQuery($query);
             $this->applySearchToTableQuery($query);
+        } else {
+            $this->applyFilterBaseQueriesToTableQuery($query);
         }
 
         foreach ($this->getTable()->getVisibleColumns() as $column) {

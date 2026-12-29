@@ -561,6 +561,35 @@ it('exports the selected records that no longer match the filters or search with
     'search' => [static fn (Testable $component): Testable => $component->searchTable('Matching')],
 ]);
 
+it('exports the selected records found by filter base queries with `deselectAllRecordsWhenFiltered(false)`', function (?bool $trashedFilterValueWhenExporting): void {
+    Table::configureUsing(static fn (Table $table): Table => $table->deselectAllRecordsWhenFiltered(false));
+
+    $hiddenPost = Post::factory()->create(['title' => 'Hidden', 'rating' => 4, 'is_published' => false]);
+    $trashedPost = Post::factory()->create(['title' => 'Trashed', 'rating' => 4, 'is_published' => true]);
+    $trashedPost->delete();
+    Post::factory()->create(['title' => 'Not selected', 'rating' => 4, 'is_published' => true]);
+
+    livewire(ExportTable::class)
+        ->filterTable('trashed', true)
+        ->selectTableRecords([$hiddenPost, $trashedPost])
+        ->filterTable('trashed', $trashedFilterValueWhenExporting)
+        ->filterTable('published')
+        ->assertCanNotSeeTableRecords([$hiddenPost])
+        ->callAction(TestAction::make('export')->table()->bulk())
+        ->assertHasNoFormErrors();
+
+    $export = Export::query()->sole();
+    expect($export->total_rows)->toBe(2)
+        ->and($export->successful_rows)->toBe(2);
+
+    $files = Storage::disk('local')->allFiles($export->getFileDirectory());
+    $contents = implode('', array_map(static fn (string $file): string => Storage::disk('local')->get($file), $files));
+    expect($contents)->toContain('Hidden', 'Trashed')->not->toContain('Not selected');
+})->with([
+    'with trashed' => [true],
+    'without trashed' => [null],
+]);
+
 it('only exports the selected records that are individually authorized', function (?int $selectedRecordsChunkSize): void {
     config()->set('testing.exports.selected_records_chunk_size', $selectedRecordsChunkSize);
     $authorizedPost = Post::factory()->create(['title' => 'Authorized', 'rating' => 4]);
