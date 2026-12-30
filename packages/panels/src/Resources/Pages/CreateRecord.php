@@ -158,8 +158,6 @@ class CreateRecord extends Page
 
         $this->commitDatabaseTransaction();
 
-        $this->rememberData();
-
         $this->getCreatedNotification()?->send();
 
         if ($another) {
@@ -178,7 +176,11 @@ class CreateRecord extends Page
             $hydratedDefaultState = null;
             $this->form->hydrateState($hydratedDefaultState, shouldCallHydrationHooks: false);
             $this->form->dispatchClientSideStateReset();
+        }
 
+        $this->rememberData();
+
+        if ($another) {
             $this->isCreating = false;
 
             return;
