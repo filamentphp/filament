@@ -17,6 +17,9 @@ class ColorEntry extends Entry
     use CanBeCopied;
     use HasSeparatedEntryList;
 
+    /** @var bool | Expression<bool> | Closure(mixed ...): (bool | null) */
+    protected bool | Expression | Closure $canWrap = true;
+
     protected bool | Closure $isDistinctList = false;
 
     public function getType(): string
@@ -76,17 +79,18 @@ class ColorEntry extends Entry
             return $this->resolvePalette($context);
         }
 
-        $segments = explode('.', $path);
-        $attribute = array_pop($segments);
+        $attribute = explode('.', $path);
         $records = [$subject];
         $multiple = false;
 
-        foreach ($segments as $relationship) {
+        // The remaining segments may point inside a cast attribute on the related model.
+        while (count($attribute) > 1 && $records) {
+            $relationship = $attribute[0];
             $related = [];
 
             foreach ($records as $record) {
                 if ($record->hasAttribute($relationship) || (! $record->relationLoaded($relationship) && ! $record->isRelation($relationship))) {
-                    return $this->resolvePalette($context);
+                    break 2;
                 }
 
                 $value = $record->getAttribute($relationship);
@@ -99,13 +103,18 @@ class ColorEntry extends Entry
                 }
             }
 
+            array_shift($attribute);
             $records = $related;
         }
 
         if (! $multiple) {
             $resolved = $this->resolvePalette($context);
 
-            if ($records && is_array($resolved[0])) {
+            if (! $records || $records[0] === $subject) {
+                return $resolved;
+            }
+
+            if (is_array($resolved[0])) {
                 $records = array_fill(0, count($resolved[0]), $records[0]);
             }
 
@@ -116,7 +125,7 @@ class ColorEntry extends Entry
         $items = $relatedRecords = [];
 
         foreach ($records as $record) {
-            $item = $this->normalizeItem($record->getAttribute($attribute));
+            $item = $this->normalizeItem(data_get($record, $attribute));
 
             if ($item === null || ($distinct && in_array($item, $items, true))) {
                 continue;
@@ -139,8 +148,14 @@ class ColorEntry extends Entry
             $context->setEntryStateExpression(null);
         }
 
+        $wrap = $this->canWrap;
+
+        if ($wrap instanceof Closure) {
+            $wrap = $this->evaluate($wrap, $context->inside(''), $parameters) ?? true;
+        }
+
         $props = [
-            'wrap' => $this->evaluateBoolean($this->canWrap, $context, 'wrap', $parameters),
+            'wrap' => $this->evaluateBoolean($wrap, $context, 'wrap', $parameters),
             'openUrlInNewTab' => $this->evaluateBoolean($this->shouldOpenUrlInNewTab, $context, 'openUrlInNewTab', $parameters),
             'url' => $this->evaluateText($this->url, $context, 'url', $parameters),
             'tooltip' => null,

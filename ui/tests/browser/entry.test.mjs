@@ -134,6 +134,11 @@ test('`ColorEntry` copies each value with keyboard feedback and keeps linked swa
                 tooltip: 'Website color',
                 url: '#site',
             }),
+            color('Contact', 'var(--brand)', {
+                copyable: true,
+                url: 'mailto:help@example.org',
+            }),
+            color('Invalid URL', '#111', { url: 'javascript:alert(1)' }),
         ],
         { secure: true },
     )
@@ -151,15 +156,64 @@ test('`ColorEntry` copies each value with keyboard feedback and keeps linked swa
     await link.locator('.fi-in-color-item').click()
     await expect.poll(clipboard).toBe('red;position:fixed')
     await expect(page).toHaveURL(/#site$/)
+    await expect(page.getByRole('link', { name: 'Contact' })).toHaveAttribute(
+        'href',
+        'mailto:help@example.org',
+    )
+    await expect(page.getByRole('link')).toHaveCount(2)
 })
 
-test('`ColorEntry` announces unavailable copying on an insecure page', async (context) => {
+test('`ColorEntry` clears copy errors when the preview changes', async (context) => {
     const page = await renderEntries(context, [
-        color('Brand', '#123456', { copyable: true }),
+        {
+            type: 'form',
+            key: 'edit',
+            props: { state: { accent: '#123456' }, submitActionLabel: 'Save' },
+            schema: [
+                {
+                    type: 'text-input',
+                    key: 'edit.accent',
+                    props: { name: 'accent', label: 'Accent', type: 'text' },
+                },
+                {
+                    ...color('Brand', '#123456', { copyable: true }),
+                    expressions: {
+                        state: {
+                            entryState: [{ state: 'accent' }, { value: null }],
+                        },
+                    },
+                },
+            ],
+        },
     ])
+    const feedback = page
+        .getByRole('group', { name: 'Brand' })
+        .getByRole('status')
     await page.getByRole('button', { name: 'Copy #123456' }).click()
     await expect(page.getByRole('tooltip')).toContainText('Could not copy')
-    await expect(page.getByRole('status')).toContainText('Could not copy')
+    await expect(feedback).toContainText('Could not copy')
+    await page.getByRole('textbox', { name: 'Accent' }).fill('#def')
+    await expect(page.getByRole('button', { name: 'Copy #def' })).toBeVisible()
+    await expect(feedback).toBeEmpty()
+})
+
+test('`ColorEntry` fits the palette on one line when wrapping is off', async (context) => {
+    const items = Array.from({ length: 10 }, () => ({ state: '#036' }))
+    const page = await renderEntries(context, [
+        color('Wrapped', null, { items }),
+        color('Single row', null, { items, wrap: false }),
+    ])
+    await page.setViewportSize({ width: 220, height: 500 })
+    const rows = page.getByRole('group', { name: 'Wrapped' }).getByRole('img')
+    const row = page.getByRole('group', { name: 'Single row' }).getByRole('img')
+    const first = await row.first().boundingBox()
+    const last = await row.last().boundingBox()
+    assert.equal(first.y, last.y)
+    assert.ok(last.x + last.width <= 220)
+    assert.ok(
+        (await rows.last().boundingBox()).y >
+            (await rows.first().boundingBox()).y,
+    )
 })
 
 test('`IconEntry` names each status and keeps false and hidden icons distinct from an empty value', async (context) => {

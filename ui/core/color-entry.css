@@ -21,7 +21,7 @@
     }
 
     & > .fi-in-color-item {
-        @apply rounded-fi size-6 shrink-0;
+        @apply rounded-fi size-6;
 
         outline: var(--fi-border-width) solid var(--fi-surface-ring-color);
 

@@ -1,4 +1,5 @@
 import type { ColorEntryItem, ColorEntryProps } from '../../core/contract'
+import { navigationUrl } from '../action-effects'
 import { useClipboard, useFeedbackTooltip } from '../clipboard'
 import { withTooltip } from '../tooltip'
 import { useTranslations } from '../translations'
@@ -6,7 +7,6 @@ import {
     EntryLayout,
     EntryPlaceholder,
     EntryValue,
-    isSafeUrl,
     type EntryComponentProps,
 } from './entry'
 
@@ -35,7 +35,7 @@ function ColorSwatch({
         colorPattern.test(value) && CSS.supports('color', value)
             ? value
             : undefined
-    const name = tooltip?.trim() || color
+    const name = tooltip?.trim() || color || (linked ? label : undefined)
     const message = feedback || tooltip
     const attributes = {
         className: `fi-in-color-item${copyable ? ' fi-copyable' : ''}`,
@@ -86,7 +86,7 @@ function ColorSwatch({
 
 export function ColorEntry(props: EntryComponentProps & ColorEntryProps) {
     const { items, state, label, url, openUrlInNewTab, slots } = props
-    const linked = isSafeUrl(url) || !!slots?.action
+    const linked = navigationUrl(url) !== null || !!slots?.action
     const colors = (
         <span
             className={
@@ -95,7 +95,11 @@ export function ColorEntry(props: EntryComponentProps & ColorEntryProps) {
         >
             {(items ?? [props]).map((item, index) => (
                 <ColorSwatch
-                    key={index}
+                    key={JSON.stringify([
+                        index,
+                        item.state,
+                        item.copyableState,
+                    ])}
                     {...item}
                     label={label}
                     linked={linked}
