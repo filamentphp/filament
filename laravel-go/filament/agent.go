@@ -20,6 +20,7 @@ import (
 type Agent struct {
 	advisor   ai.Definition[string]
 	tools     func(*Context) ([]ai.Tool, error)
+	views     func(*Context) ([]*AgentView, error)
 	authorize func(*Context, any) error
 	audience  func(*Context) ([]string, error)
 }
@@ -42,6 +43,32 @@ func (a *Agent) Tools[V []ai.Tool | func(ctx *Context) ([]ai.Tool, error)](tools
 	a.tools = agentSetting[[]ai.Tool](tools, "Tools")
 
 	return a
+}
+
+// Views offers live views and saved results in private conversations on the original page.
+func (a *Agent) Views[V []*AgentView | func(ctx *Context) ([]*AgentView, error)](views V) *Agent {
+	if fixed, ok := any(views).([]*AgentView); ok {
+		views = any(slices.Clone(fixed)).(V)
+	}
+	a.views = agentSetting[[]*AgentView](views, "Views")
+
+	return a
+}
+
+func (a *Agent) agentViews(ctx *Context) (map[string]*AgentView, error) {
+	definitions, err := resolveAgentSetting(ctx, a.views)
+	if err != nil || len(definitions) == 0 {
+		return nil, err
+	}
+	views := make(map[string]*AgentView, len(definitions))
+	for _, view := range definitions {
+		if view == nil || view.name == "" || views[view.name] != nil {
+			return nil, errors.New("filament: each agent view needs a unique name")
+		}
+		views[view.name] = view
+	}
+
+	return views, nil
 }
 
 // agentTools returns the offered tools by SDK name.

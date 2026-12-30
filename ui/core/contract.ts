@@ -71,6 +71,12 @@ export interface AgentProps {
     }
 }
 
+export interface AgentView {
+    name: string
+    inputs: Record<string, string>
+    result: boolean
+}
+
 export interface AgentConversation {
     id: string
     revision: number
@@ -88,6 +94,7 @@ export interface AgentConversation {
             ran?: boolean
         })[]
         suggestions?: AgentSuggestion[]
+        views?: (AgentView | null)[]
     }[]
 }
 

@@ -214,11 +214,44 @@ var _ = agents.NewAgent(ai.Agent("project-assistant")).
 
 <DynamicSetting language="go" methods="Tools()" expressions="none" />
 
-Give each tool a unique, nonblank name other than `readContext`, `suggestChange` or `editDraft`. Use `Tools([]ai.Tool{})` to remove all application tools.
+Give each tool a unique, nonblank name other than `readContext`, `suggestChange`, `editDraft` or `showView`. Use `Tools([]ai.Tool{})` to remove all application tools.
 
 Only register trusted, read-only tools that check permissions each time they run. Use the original page's context in a `Tools()` callback to offer a tool only while the caller may read its results. Removing a tool hides conversations that used it, even after deselection.
 
 Don't add tools or private history through the agent's instructions or middleware. Filament withholds answers pending SDK tool approval, which doesn't confirm a suggestion or grant business approval.
+
+## Offering views
+
+Use `Views()` to let the agent show a view in a private answer. For example, offer a searchable projects table and a summary the agent writes from the user's notes:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go/agents"
+	"go.laravel.com/ai"
+)
+
+agents.NewAgent(ai.Agent("project-assistant")).
+	Views([]*agents.View{
+		agents.NewView("projects").
+			Input("direction", "asc", "desc"),
+		agents.NewResult("summary").
+			Input("text"),
+	})
+```
+
+<DynamicSetting language="go" methods="Views()" expressions="none" />
+
+[Register the matching views in React](../../../ui/docs/03-custom-components.md#rendering-conversation-views). Give each view a unique name. View and input names can't be blank or numeric.
+
+Each `Input()` requires a string of up to 8,000 bytes. Pass allowed values after the name to restrict it. An empty list allows free text.
+
+The `showView` tool returns no records to the model. The model sees the names and allowed values, so don't include private data in them. If the agent requests the same view more than once in an answer, Filament uses the last valid inputs.
+
+Use `agents.NewView()` with a [data source](../resources/data-sources). When filtering, searching, sorting or paging, the browser checks access on the original page before requesting records, without asking the agent again. Always authorize each read at the data source, since callers can request it directly.
+
+Use `agents.NewResult()` for the agent's own analysis. It has no connection to the original records, so reopening shows the saved result without repeating the calculation or any action.
+
+Use `Views([]*agents.View{})` to remove all views. If a view or its inputs are no longer allowed, the answer stays readable without that view.
 
 ## Sharing answers
 

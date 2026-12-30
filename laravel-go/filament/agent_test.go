@@ -61,6 +61,11 @@ type agentCases struct {
 		Question, Tool, Answer string
 		Arguments              map[string]any
 	}
+	Views struct {
+		Question, Tool, Answer string
+		Live, Result           map[string]any
+		Invalid, Expected      []map[string]any
+	}
 	Read struct{ Tool, Question, Answer, Result string }
 }
 
@@ -1166,6 +1171,7 @@ func TestAgentRechecksPageAccessBeforeReadsAndDistinguishesPolicyFailuresFromDen
 func TestAgentSeparatesPrivateHistoryFromSharedAnswersAndRechecksTheFixedAudience(t *testing.T) {
 	app := newAgentApp(t, func(projects *filament.Resource[project]) {
 		projects.Agent(agents.NewAgent(projectAssistant).
+			Views([]*agents.View{agents.NewView("projects")}).
 			AuthorizeUsing(func(_ *filament.Context, participant *panelUser) error {
 				return auth.Allow(participant.Name != "Revoked")
 			}).
@@ -1201,6 +1207,9 @@ func TestAgentSeparatesPrivateHistoryFromSharedAnswersAndRechecksTheFixedAudienc
 	page.ask("send", shared(map[string]any{"id": private, "revision": 1})).AssertStatus(422)
 	page.ask("send", shared(map[string]any{"choices": []any{source.Choices[0].Key}})).AssertStatus(422)
 	id := result(page.ask("send", shared(map[string]any{}))).Result.ID
+	if names := toolNames(app.fake.Requests()[1]); len(names) != 0 {
+		t.Fatalf("got tools %q, want none in a shared conversation", names)
+	}
 	bob := app.visit(app.as(2), "home")
 	listed := bob.ask("list", map[string]any{})
 	if items := result(listed).Result.Items; len(items) != 1 || items[0].ID != id || !items[0].Shared || items[0].Preview != "Shared answer" || strings.Contains(listed.Body, "Private") {
@@ -1348,7 +1357,7 @@ func TestAgentRejectsReservedAndDuplicateToolNames(t *testing.T) {
 	tool := func(name string) ai.Tool {
 		return ai.Function(name, "A tool.", func(context.Context, struct{}) (string, error) { return "", nil }).WithSchema(ai.NoInput)
 	}
-	for _, tools := range [][]ai.Tool{{tool("readContext")}, {tool("suggestChange")}, {tool("editDraft")}, {tool("projectSummary"), tool("projectSummary")}} {
+	for _, tools := range [][]ai.Tool{{tool("readContext")}, {tool("suggestChange")}, {tool("editDraft")}, {tool("showView")}, {tool("projectSummary"), tool("projectSummary")}} {
 		app := newAgentApp(t, func(projects *filament.Resource[project]) {
 			projects.Agent(agents.NewAgent(projectAssistant).Tools(tools))
 		})
@@ -1356,6 +1365,154 @@ func TestAgentRejectsReservedAndDuplicateToolNames(t *testing.T) {
 			t.Fatalf("got %d %v, want a tool name error", response.Status, response.Cause)
 		}
 	}
+}
+
+func TestAgentRejectsBlankNumericAndDuplicateViewNames(t *testing.T) {
+	for _, name := range []string{"", " ", "0", "-1.25", " 1e3 "} {
+		for kind, configure := range map[string]func(){
+			"view":  func() { agents.NewView(name) },
+			"input": func() { agents.NewResult("summary").Input(name) },
+		} {
+			t.Run(kind+"/"+name, func(t *testing.T) {
+				defer func() {
+					if recover() == nil {
+						t.Fatalf("accepted %q as a %s name", name, kind)
+					}
+				}()
+				configure()
+			})
+		}
+	}
+	app := newAgentApp(t, func(projects *filament.Resource[project]) {
+		projects.Agent(agents.NewAgent(projectAssistant).Views([]*agents.View{agents.NewView("summary"), agents.NewResult("summary")}))
+	})
+	if response := app.as(1).Get("/admin/projects/1"); response.Status != 500 || !strings.Contains(fmt.Sprint(response.Cause), "unique name") {
+		t.Fatalf("got %d %v, want a duplicate view error", response.Status, response.Cause)
+	}
+}
+
+func TestAgentKeepsTheLastValidViewPerNameAndRechecksSavedInputsWithoutPrompting(t *testing.T) {
+	definitions := []*agents.View{
+		agents.NewView("projects").Input("direction", "asc", "desc"),
+		agents.NewResult("summary").Input("text"),
+	}
+	agent := agents.NewAgent(projectAssistant.ToolConcurrency(3)).Views(func(ctx *filament.Context) ([]*agents.View, error) {
+		record, err := ctx.Subject[project]()
+		if err != nil || record == nil || record.Name != "Atlas" {
+			return nil, err
+		}
+
+		return definitions, nil
+	})
+	app := newAgentApp(t, func(projects *filament.Resource[project]) { projects.Agent(agent) })
+	views := app.cases.Views
+	first := map[string]any{"view": "projects", "inputs": map[string]string{"direction": "asc"}}
+	valid := aitest.Call(views.Tool, first).Call(views.Tool, views.Result).Call(views.Tool, views.Live)
+	var invalid aitest.Reply
+	for _, arguments := range views.Invalid {
+		invalid = invalid.Call(views.Tool, arguments)
+	}
+	invalid = invalid.Call(views.Tool, map[string]any{"view": "projects", "inputs": views.Result["inputs"]})
+	for _, inputs := range []map[string]any{{}, {"other": "note"}, {"text": nil}, {"text": 1}, {"text": strings.Repeat("é", 4000) + "!"}} {
+		invalid = invalid.Call(views.Tool, map[string]any{"view": "summary", "inputs": inputs})
+	}
+	invalid = invalid.Call(views.Tool, map[string]any{"view": "projects", "inputs": first["inputs"], "url": "/private"})
+	app.fake.For("project-assistant", valid, invalid, aitest.Text(views.Answer))
+	alice := app.as(1)
+	page := app.visit(alice, "projects/1")
+	sent := page.ask("send", map[string]any{"source": page.agent.Source.Key, "question": views.Question}).AssertOK().
+		AssertJSONPath("result.messages.0.views", views.Expected).AssertJSONPath("result.messages.0.coverage", []any{})
+	id := result(sent).Result.ID
+	requests := app.fake.Requests()
+	if names := toolNames(requests[0]); !slices.Equal(names, []string{views.Tool}) {
+		t.Fatalf("got tools %q, want only %s", names, views.Tool)
+	}
+	tool := requests[0].Request.Tools[0]
+	if !strings.Contains(tool.Description, `"direction":["asc","desc"]`) || !strings.Contains(tool.Description, `"text":[]`) || strings.Contains(tool.Description, "Atlas") {
+		t.Fatalf("got description %q, want the input options and no records", tool.Description)
+	}
+	// Strict providers require every property in an object, including unrelated optional inputs.
+	encoded, err := json.Marshal(tool.Schema.Raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var schema map[string]any
+	if err := json.Unmarshal(encoded, &schema); err != nil {
+		t.Fatal(err)
+	}
+	if !matchesSchema(t, schema, views.Live) || !matchesSchema(t, schema, views.Result) {
+		t.Fatalf("expected each view's own inputs to satisfy %s", encoded)
+	}
+	for _, inputs := range []map[string]any{{}, {"direction": "asc", "text": nil}, {"direction": "asc", "text": "extra"}} {
+		if matchesSchema(t, schema, map[string]any{"view": "projects", "inputs": inputs}) {
+			t.Fatalf("unexpected inputs %v satisfy %s", inputs, encoded)
+		}
+	}
+	for index, want := range []string{"View requested. No records were returned.", "The view or its inputs are not allowed."} {
+		messages := requests[index+1].Request.Messages
+		results := messages[len(messages)-1].ToolResults()
+		if len(results) == 0 {
+			t.Fatal("no tool results returned to the model")
+		}
+		for _, output := range results {
+			if output.IsError || string(output.Output) != strconv.Quote(want) {
+				t.Fatalf("got %s, want only %q", output.Output, want)
+			}
+		}
+	}
+
+	home := app.visit(alice, "home")
+	reference := map[string]any{"id": id, "message": 0, "view": 0}
+	home.ask("view", reference).AssertOK().AssertExactJSON(map[string]any{"result": map[string]bool{"available": true}})
+	home.ask("view", map[string]any{"id": id, "message": 0, "view": 1}).AssertNotFound()
+	home.ask("view", map[string]any{"id": id, "message": 0, "view": 2}).AssertNotFound()
+	home.ask("view", map[string]any{"id": id, "message": 1, "view": 0}).AssertNotFound()
+	for _, bad := range []any{nil, -1, "0", 0.5, true} {
+		home.ask("view", map[string]any{"id": id, "message": bad, "view": 0}).AssertStatus(422)
+		home.ask("view", map[string]any{"id": id, "message": 0, "view": bad}).AssertStatus(422)
+	}
+	home.ask("view", map[string]any{"id": "not-a-uuid", "message": 0, "view": 0}).AssertStatus(422)
+	home.ask("open", map[string]any{"id": id}).AssertOK().AssertJSONPath("result.revision", 1).
+		AssertJSONPath("result.messages.0.views", views.Expected)
+	agent.Views([]*agents.View{agents.NewView("projects").Input("direction", "asc"), agents.NewView("summary").Input("text")})
+	home.ask("view", reference).AssertNotFound()
+	home.ask("open", map[string]any{"id": id}).AssertOK().AssertJSONPath("result.messages.0.views", []any{nil, nil})
+	agent.Views(definitions)
+	home.ask("view", reference).AssertOK()
+	home.agent.Scope = "another scope"
+	home.ask("view", reference).AssertNotFound()
+	app.visit(app.as(2), "home").ask("view", reference).AssertNotFound()
+	if _, err := db.Table("projects").WhereEq("id", 1).Update(app.client.Context(), db.Values{"active": false}); err != nil {
+		t.Fatal(err)
+	}
+	app.visit(app.as(1), "home").ask("view", reference).AssertNotFound()
+	app.fake.AssertPromptedCount(3)
+}
+
+func TestAgentRechecksTheOriginalPagesViewsBeforePublishingAnAnswer(t *testing.T) {
+	agent := agents.NewAgent(projectAssistant).Views([]*agents.View{agents.NewView("projects"), agents.NewResult("summary").Input("text")})
+	app := newAgentApp(t, func(projects *filament.Resource[project]) { projects.Agent(agent) })
+	views := app.cases.Views
+	text := strings.Repeat("é", 4000)
+	app.fake.For("project-assistant", aitest.Text("Ready."),
+		aitest.Call(views.Tool, map[string]any{"view": "summary", "inputs": map[string]string{"text": text}}).
+			Call(views.Tool, map[string]any{"view": "projects", "inputs": map[string]string{}}))
+	app.fake.RespondFunc(func(aitest.RecordedRequest) (aitest.Reply, error) {
+		agent.Views([]*agents.View{agents.NewView("projects")})
+
+		return aitest.Text(views.Answer), nil
+	})
+	alice := app.as(1)
+	page := app.visit(alice, "projects/1")
+	id := result(page.ask("send", map[string]any{"source": page.agent.Source.Key, "question": "Ready?"})).Result.ID
+	home := app.visit(alice, "home")
+	home.ask("send", map[string]any{"id": id, "revision": 1, "source": home.agent.Source.Key, "question": views.Question}).
+		AssertOK().AssertJSONMissingPath("result.messages.0.views").
+		AssertJSONPath("result.messages.1.views", []any{nil, map[string]any{"name": "projects", "inputs": map[string]string{}, "result": false}})
+	home.ask("view", map[string]any{"id": id, "message": 1, "view": 1}).AssertOK()
+	agent.Views([]*agents.View{agents.NewResult("summary").Input("text")})
+	home.ask("open", map[string]any{"id": id}).AssertOK().AssertJSONPath("result.messages.1.views.0.inputs.text", text).
+		AssertJSONPath("result.messages.1.views.1", nil)
 }
 
 func TestAgentKeepsVerifiedAnswersWithoutPublishingAnIncompleteTurn(t *testing.T) {

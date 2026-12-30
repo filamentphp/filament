@@ -215,11 +215,45 @@ Agent::new(Advisor)
 
 <DynamicSetting language="rust" methods="tools()" expressions="none" />
 
-Give each tool a unique, nonblank name other than `readContext`, `suggestChange` or `editDraft`. Use `tools(Tools::new())` from `laravel::ai::Tools` to remove all application tools.
+Give each tool a unique, nonblank name other than `readContext`, `suggestChange`, `editDraft` or `showView`. Use `tools(Tools::new())` from `laravel::ai::Tools` to remove all application tools.
 
 Only register trusted, read-only tools that check permissions each time they run. Return `Tools` from a `tools()` callback using the original page's context to offer a tool only while the caller may read its results. Removing a tool hides conversations that used it, even after deselection.
 
 Don't add tools or private history through the agent's instructions or middleware. Filament withholds answers pending SDK tool approval, which doesn't confirm a suggestion or grant business approval.
+
+## Offering views
+
+Use `views()` to let the agent show a view in a private answer. For example, offer a searchable projects table and a summary the agent writes from the user's notes:
+
+```rust
+use filament::agents::{Agent, View};
+
+#[derive(Clone)]
+#[laravel::ai::agent(instructions = "Answer questions about the selected projects.")]
+struct Advisor;
+
+Agent::new(Advisor)
+    .views([
+        View::new("projects")
+            .input_with_options("direction", ["asc", "desc"]),
+        View::result("summary")
+            .input("text"),
+    ])
+```
+
+<DynamicSetting language="rust" methods="views()" expressions="none" />
+
+[Register the matching views in React](../../../ui/docs/03-custom-components.md#rendering-conversation-views). Give each view a unique name. View and input names can't be blank or numeric.
+
+Each input requires a string of up to 8,000 bytes. Use `input()` for free text or `input_with_options()` to restrict the allowed values. An empty list allows free text.
+
+The `showView` tool returns no records to the model. The model sees the names and allowed values, so don't include private data in them. If the agent requests the same view more than once in an answer, Filament uses the last valid inputs.
+
+Use `View::new()` with a [data source](../resources/data-sources). When filtering, searching, sorting or paging, the browser checks access on the original page before requesting records, without asking the agent again. Always authorize each read at the data source, since callers can request it directly.
+
+Use `View::result()` for the agent's own analysis. It has no connection to the original records, so reopening shows the saved result without repeating the calculation or any action.
+
+Use `views([])` to remove all views. If a view or its inputs are no longer allowed, the answer stays readable without that view.
 
 ## Sharing answers
 

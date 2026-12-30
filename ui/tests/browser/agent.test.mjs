@@ -93,6 +93,227 @@ const workspace = [
     { type: 'table', key: 'tasks', props: table },
 ]
 
+const projectConversation = {
+    id: 'abc',
+    revision: 1,
+    origin: source.key,
+    title: source.title,
+    attached: [],
+    messages: [
+        {
+            question: 'Show projects',
+            answer: 'Here they are.',
+            coverage: [],
+            views: [
+                {
+                    name: 'projects',
+                    inputs: { direction: 'desc', owner: 'Maya' },
+                    result: false,
+                },
+                {
+                    name: 'summary',
+                    inputs: { text: '<b>Two risks</b>' },
+                    result: true,
+                },
+            ],
+        },
+    ],
+}
+
+test('live views recheck access and read only a page without prompting or refreshing analysis', async (context) => {
+    const reads = []
+    const calls = []
+    let available = true
+    const page = await schemaPage(
+        context,
+        workspace,
+        (request) => {
+            calls.push(request)
+            if (request.method === 'view') return { result: { available } }
+            return { result: projectConversation }
+        },
+        (page) =>
+            page.route('**/_data/projects', (route) => {
+                const input = route.request().postDataJSON()
+                reads.push(input)
+                if (input.list === 'recent') {
+                    return route.fulfill({
+                        json: { records: [], page: 1, total: 4, perPage: 1 },
+                    })
+                }
+                if (input.page === 2 && !input.filters.owner) {
+                    // Access changes before the table retries an empty page.
+                    available = false
+                    return route.fulfill({
+                        json: {
+                            records: [],
+                            page: 2,
+                            hasMore: false,
+                            perPage: 2,
+                        },
+                    })
+                }
+                const projects = ['Ash', 'Elm', 'Oak', 'Yew'].filter((name) => {
+                    const owner = name === 'Yew' ? 'Sam' : 'Maya'
+                    return (
+                        name.includes(input.search ?? '') &&
+                        (!input.filters.owner || owner === input.filters.owner)
+                    )
+                })
+                if (input.direction === 'desc') projects.reverse()
+                return route.fulfill({
+                    json: {
+                        records: projects
+                            .slice((input.page - 1) * 2, input.page * 2)
+                            .map((name) => ({
+                                key: name,
+                                attributes: { name },
+                            })),
+                        page: input.page,
+                        total: projects.length,
+                        perPage: 2,
+                    },
+                })
+            }),
+    )
+    await page.getByRole('button', { name: 'Ask assistant' }).click()
+    const assistant = page.getByRole('dialog', { name: 'Assistant' })
+    await assistant
+        .getByRole('textbox', { name: 'Message' })
+        .fill('Show projects')
+    await assistant.getByRole('button', { name: 'Send' }).click()
+    const rows = assistant.getByRole('table').locator('tbody tr')
+    await expect(rows).toHaveText(['Oak', 'Elm'])
+    await expect(
+        assistant
+            .getByRole('group', { name: 'Live records' })
+            .getByRole('table'),
+    ).toBeVisible()
+    await expect(
+        assistant.getByRole('group', { name: 'Assistant analysis' }),
+    ).toContainText('<b>Two risks</b>')
+    await checkAccessibility(page)
+    await assistant.getByRole('button', { name: 'Project count:' }).click()
+    await expect(assistant.getByText('Project count: 4')).toBeVisible()
+    await assistant.getByRole('button', { name: 'Next' }).click()
+    await expect(rows).toHaveText(['Ash'])
+    await assistant
+        .getByRole('columnheader')
+        .getByRole('button')
+        .first()
+        .click()
+    await expect(rows).toHaveText(['Ash', 'Elm'])
+    await assistant
+        .getByRole('button', { name: /^Filters\b/ })
+        .click()
+    await page.getByRole('textbox', { name: 'Owner' }).fill('Sam')
+    await page.getByRole('button', { name: 'Apply filters' }).click()
+    await expect(rows).toHaveText(['Yew'])
+    const search = assistant.getByRole('searchbox')
+    await search.fill('Ye')
+    await expect(assistant.getByText('Search: Ye')).toBeVisible()
+    expect(reads.at(-1)).toMatchObject({
+        filters: { owner: 'Sam' },
+        search: 'Ye',
+        attributes: ['name'],
+        page: 1,
+    })
+    await search.clear()
+    await expect(assistant.getByText('Search: Ye')).toHaveCount(0)
+    await assistant
+        .getByRole('button', { name: 'Remove filter Owner: Sam' })
+        .click()
+    await expect(rows).toHaveText(['Ash', 'Elm'])
+    const count = reads.length
+    await assistant.getByRole('button', { name: 'Next' }).click()
+    await expect(
+        assistant.getByText('This view is no longer available.'),
+    ).toBeVisible()
+    await expect(rows).toHaveCount(0)
+    expect(reads).toHaveLength(count + 1)
+    await expect(assistant.getByText('<b>Two risks</b>')).toBeVisible()
+    expect(
+        calls.filter(({ method }) => method === 'view').length,
+    ).toBeGreaterThan(count)
+    expect(
+        calls
+            .filter(({ method }) => method !== 'view')
+            .map(({ method }) => method),
+    ).toEqual(['send'])
+    for (const check of calls.slice(1)) {
+        expect(check.arguments).toEqual({
+            scope,
+            id: 'abc',
+            message: 0,
+            view: 0,
+        })
+    }
+})
+
+test('a follow-up keeps the table page until the source withdraws an attribute', async (context) => {
+    const thread = structuredClone(projectConversation)
+    let revoked = false
+    const page = await schemaPage(
+        context,
+        workspace,
+        ({ method, arguments: input }) => {
+            if (method === 'view') return { result: { available: true } }
+            if (input.id) {
+                thread.revision++
+                thread.messages.push({
+                    question: input.question,
+                    answer: 'All projects.',
+                    coverage: [],
+                })
+            }
+            return { result: thread }
+        },
+        (page) =>
+            page.route('**/_data/projects', (route) => {
+                if (revoked)
+                    return route.fulfill({
+                        status: 422,
+                        json: {
+                            parameter: 'attributes',
+                            message: 'Invalid data request.',
+                        },
+                    })
+                const { page } = route.request().postDataJSON()
+                const names = page === 1 ? ['Yew', 'Oak'] : ['Elm']
+                return route.fulfill({
+                    json: {
+                        records: names.map((name) => ({
+                            key: name,
+                            attributes: { name },
+                        })),
+                        page,
+                        perPage: 2,
+                        total: 3,
+                    },
+                })
+            }),
+    )
+    await page.getByRole('button', { name: 'Ask assistant' }).click()
+    const assistant = page.getByRole('dialog', { name: 'Assistant' })
+    const message = assistant.getByRole('textbox', { name: 'Message' })
+    const send = assistant.getByRole('button', { name: 'Send' })
+    await message.fill('Show projects')
+    await send.click()
+    await assistant.getByRole('button', { name: 'Next' }).click()
+    const rows = assistant.getByRole('table').locator('tbody tr')
+    await expect(rows).toHaveText(['Elm'])
+    await message.fill('Which projects?')
+    await send.click()
+    await expect(assistant.getByText('All projects.')).toBeVisible()
+    await expect(rows).toHaveText(['Elm'])
+    revoked = true
+    await assistant.getByRole('button', { name: 'Previous' }).click()
+    await expect(
+        assistant.getByText('This view is no longer available.'),
+    ).toBeVisible()
+    await expect(rows).toHaveCount(0)
+})
+
 test('sharing requires a fresh question and never forwards private context', async (context) => {
     const schema = structuredClone(workspace)
     schema[0].props.source.audience = { key: 'team', names: ['Bob'] }
@@ -273,8 +494,12 @@ test('continuing on another project retains the original tool and never offers t
     await page.getByRole('tab', { name: 'Conversations' }).click()
     await page.getByRole('button', { name: thread.title }).click()
     const assistant = page.getByRole('dialog', { name: 'Assistant' })
-    await assistant.getByRole('button', { name: 'Read 1 item' }).click()
-    await expect(assistant.getByText('No new data read')).toBeVisible()
+    await assistant
+        .getByRole('button', { name: 'The assistant read 1 item' })
+        .click()
+    await expect(
+        assistant.getByText('The assistant read no new data'),
+    ).toBeVisible()
     await expect(
         assistant.getByText('River bridge · Tool: Project summary', {
             exact: true,

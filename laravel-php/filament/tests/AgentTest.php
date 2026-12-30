@@ -7,6 +7,7 @@ use Filament\Actions\EditAction;
 use Filament\Agents\Agent;
 use Filament\Agents\AgentContext;
 use Filament\Agents\ReadContext;
+use Filament\Agents\View;
 use Filament\Collaboration\Discussion;
 use Filament\Context;
 use Filament\Forms\Components\Form;
@@ -458,6 +459,35 @@ it('prevents middleware from invoking an unselected tool', function (): void {
     $page = ($this->visitAgent)('projects/1');
     ($this->ask)('projects/1', 'send', ['scope' => $page['scope'], 'source' => $page['source']['key'], 'question' => 'What is the project called?'])->assertConflict();
     expect(ProjectSummary::$reads)->toBeEmpty();
+});
+
+it('offers only approved views and rechecks saved inputs on every live read without another prompt', function (): void {
+    $case = $this->cases['views'];
+    $agent = Agent::make(ProjectAssistant::class)->views(static fn (Project $subject): array => $subject->name === 'Atlas' ? [
+        View::make('projects')->input('direction', ['asc', 'desc']),
+        View::result('summary')->input('text'),
+    ] : []);
+    $this->projects->agent($agent);
+    $calls = [];
+
+    foreach ([$case['live'], $case['result'], ...$case['invalid']] as $index => $arguments) {
+        $calls[] = new ToolCall("show-{$index}", $case['tool'], $arguments);
+    }
+
+    ProjectAssistant::fake([...$calls, $case['answer']])->preventStrayPrompts();
+    $page = ($this->visitAgent)('projects/1');
+    $id = ($this->ask)('projects/1', 'send', [
+        'scope' => $page['scope'], 'source' => $page['source']['key'], 'question' => $case['question'],
+    ])->assertOk()->assertJsonPath('result.messages.0.views', $case['expected'])->json('result.id');
+    $request = ['scope' => $page['scope'], 'id' => $id];
+    $reference = $request + ['message' => 0, 'view' => 0];
+    ($this->ask)('home', 'view', $reference)->assertExactJson(['result' => ['available' => true]]);
+    ($this->ask)('home', 'view', $request + ['message' => 0, 'view' => 1])->assertNotFound();
+    ($this->ask)('home', 'open', $request)->assertJsonPath('result.revision', 1)->assertJsonMissingPath('result.edits')
+        ->assertJsonPath('result.messages.0.views', $case['expected']);
+    $agent->views([View::make('projects')->input('direction', ['asc']), View::make('summary')->input('text')]);
+    ($this->ask)('home', 'view', $reference)->assertNotFound();
+    ($this->ask)('home', 'open', $request)->assertJsonPath('result.messages.0.views', [null, null]);
 });
 
 it('rechecks the selected tool before the SDK invokes it', function (): void {

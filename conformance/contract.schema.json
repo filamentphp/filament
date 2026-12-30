@@ -388,6 +388,29 @@
             ],
             "additionalProperties": false
         },
+        "AgentView": {
+            "type": "object",
+            "properties": {
+                "name": {
+                    "type": "string"
+                },
+                "inputs": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "result": {
+                    "type": "boolean"
+                }
+            },
+            "required": [
+                "name",
+                "inputs",
+                "result"
+            ],
+            "additionalProperties": false
+        },
         "AgentConversation": {
             "type": "object",
             "properties": {
@@ -516,6 +539,19 @@
                                 "type": "array",
                                 "items": {
                                     "$ref": "#/definitions/AgentSuggestion"
+                                }
+                            },
+                            "views": {
+                                "type": "array",
+                                "items": {
+                                    "anyOf": [
+                                        {
+                                            "$ref": "#/definitions/AgentView"
+                                        },
+                                        {
+                                            "type": "null"
+                                        }
+                                    ]
                                 }
                             }
                         },

@@ -5,11 +5,13 @@ export { NotificationContent, Notifications } from './notifications'
 export { TranslationProvider, useTranslations } from './translations'
 export { RootHeadingLevel, useHeading } from './heading'
 export { Agent, AgentScope } from './agent'
+export { registerAgentViews } from './agent-view'
 export { AgentWorkspaceContext } from './agent-context'
 export type {
     Localization,
     AgentProps,
     AgentConversation,
+    AgentView,
     AgentContextChoice,
     AgentSuggestion,
     AgentTableChange,

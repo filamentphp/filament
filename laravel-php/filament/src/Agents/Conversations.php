@@ -33,7 +33,8 @@ use WeakMap;
  * @internal
  *
  * @phpstan-type Location array{page: string, route: string, record: ?string, query: array<array-key, mixed>, used: list<string>}
- * @phpstan-type Thread array{id: string, origin: string, sdk: string, owner: string, readers: list<string>, locations: array<string, Location>, choices: list<string>, targets: list<string>, messages: list<array{question: string, answer: string, coverage: list<array{title: string, kind: string, label: string, component?: string, ran?: bool}>, suggestions?: list<array<string, string|null>>}>}
+ * @phpstan-type ViewRequest array{name: string, inputs: array<string, string>, result: bool}
+ * @phpstan-type Thread array{id: string, origin: string, sdk: string, owner: string, readers: list<string>, locations: array<string, Location>, choices: list<string>, targets: list<string>, messages: list<array{question: string, answer: string, coverage: list<array{title: string, kind: string, label: string, component?: string, ran?: bool}>, suggestions?: list<array<string, string|null>>, views?: list<ViewRequest>}>}
  * @phpstan-type Stored object{id: string, context: string, revision: int, updated_at: string}
  */
 class Conversations
@@ -222,10 +223,10 @@ class Conversations
             return ['items' => $items, 'hasMore' => false];
         }
 
-        abort_unless(in_array($method, ['open', 'send'], true), 404);
+        abort_unless(in_array($method, ['open', 'send', 'view'], true), 404);
         /** @var array{id?: string, revision?: int, question: string, source?: string, audience?: string, choices?: list<string>, draft?: array<string, mixed>, tables?: array<string, array<string, string>>} $input */
         $input = Validator::make($arguments, [
-            'id' => [$method === 'open' ? 'required' : 'sometimes', 'uuid'],
+            'id' => [$method === 'send' ? 'sometimes' : 'required', 'uuid'],
             'revision' => ['integer:strict', 'min:1'],
             'question' => [$method === 'send' ? 'required' : 'sometimes', 'string', 'max:8000'],
             'source' => ['string'],
@@ -247,6 +248,18 @@ class Conversations
 
             if ($method === 'open') {
                 return $this->present($thread, $sources, $row->revision);
+            }
+
+            if ($method === 'view') {
+                /** @var array{message: int, view: int} $reference */
+                $reference = Validator::make($arguments, [
+                    'message' => ['required', 'integer:strict', 'min:0'],
+                    'view' => ['required', 'integer:strict', 'min:0'],
+                ])->validate();
+                $view = $thread['messages'][$reference['message']]['views'][$reference['view']] ?? abort(404);
+                abort_if($thread['readers'] || $view['result'] || ! $this->available($sources[$thread['origin']], $view), 404);
+
+                return ['available' => true];
             }
 
             abort_unless(($input['revision'] ?? null) === $row->revision, 409);
@@ -341,8 +354,8 @@ class Conversations
             abort_unless($this->query()->where('id', $row->id)->where('revision', $row->revision)->update(['revision' => 0]) === 1, 409);
         }
 
-        $suggest = $edit = null;
-        $response = ComponentOrigin::resolvePage($this->context, $thread['locations'][$origin], function (Context $context, Page $page) use ($thread, $prompt, $origin, $draft, $read, &$suggest, &$edit): ?AgentResponse {
+        $suggest = $edit = $show = null;
+        $response = ComponentOrigin::resolvePage($this->context, $thread['locations'][$origin], function (Context $context, Page $page) use ($thread, $prompt, $origin, $draft, $read, &$suggest, &$edit, &$show): ?AgentResponse {
             $source = AgentSource::resolve($context, $page);
 
             if (! $source || $source->key !== $origin || array_diff($thread['locations'][$origin]['used'], array_keys($source->choices)) || ($thread['readers'] && array_keys($source->participants) !== $thread['readers'])) {
@@ -371,6 +384,7 @@ class Conversations
 
             $suggest = $targets ? new SuggestChange($targets) : null;
             $edit = $editable ? new SuggestChange($editable, edit: true) : null;
+            $show = ! $thread['readers'] && $source->views ? new ShowView($source->views) : null;
             $agent = clone app($source->agent->getAgent());
 
             if (! $agent instanceof Conversational || ! method_exists($agent, 'continueOrStart') || ! method_exists($agent, 'withTools')) {
@@ -385,15 +399,15 @@ class Conversations
 
             $tools = array_intersect_key($source->tools, array_flip($thread['choices']));
 
-            $tools = [...$tools, ...array_filter([$read, $suggest, $edit])];
+            $tools = [...$tools, ...array_filter([$read, $suggest, $edit, $show])];
 
             $agent->withTools(array_values($tools));
 
-            return self::prompt($agent, $prompt, function (Tool $tool) use ($tools, $read, $suggest, $edit, $thread, $origin): void {
+            return self::prompt($agent, $prompt, function (Tool $tool) use ($tools, $read, $suggest, $edit, $show, $thread, $origin): void {
                 $key = array_search($tool, $tools, true);
                 abort_if($key === false, 409);
 
-                if ($tool === $suggest || $tool === $edit || $tool === $read) {
+                if ($tool === $suggest || $tool === $edit || $tool === $read || $tool === $show) {
                     return;
                 }
 
@@ -436,6 +450,7 @@ class Conversations
         $thread['messages'][] = [
             'question' => $input['question'], 'answer' => $response->text, 'coverage' => $usedItems,
             ...($suggestions ? ['suggestions' => array_values($suggestions)] : []),
+            ...($show?->requests ? ['views' => array_values($show->requests)] : []),
         ];
         $revision = ($row->revision ?? 0) + 1;
         $data = ['context' => json_encode($thread, JSON_THROW_ON_ERROR), 'revision' => $revision, 'updated_at' => now()];
@@ -464,6 +479,14 @@ class Conversations
         return $editable ? $result + ['edits' => $editable] : $result;
     }
 
+    /** @param ViewRequest $request */
+    private function available(AgentSource $source, array $request): bool
+    {
+        $view = $source->views[$request['name']] ?? null;
+
+        return $view && $view->isResult() === $request['result'] && $view->accepts($request['inputs']);
+    }
+
     /**
      * @param  Thread  $thread
      * @param  array<string, AgentSource>  $sources
@@ -483,11 +506,22 @@ class Conversations
 
         $readOnly = $thread['owner'] !== $this->owner;
         $participants = $sources[$thread['origin']]->participants;
+        $messages = $thread['messages'];
+
+        foreach ($messages as $index => $message) {
+            if ($readOnly) {
+                $messages[$index] = ['answer' => $message['answer'], 'coverage' => []];
+            } elseif (isset($message['views'])) {
+                $messages[$index]['views'] = array_map(fn (array $view): ?array => $this->available($sources[$thread['origin']], $view)
+                    ? ['name' => $view['name'], 'inputs' => (object) $view['inputs'], 'result' => $view['result']]
+                    : null, $message['views']);
+            }
+        }
 
         return [
             'id' => $thread['id'], 'revision' => $revision, 'origin' => $thread['origin'],
             'title' => $sources[$thread['origin']]->title, 'attached' => $attached,
-            'messages' => $readOnly ? array_map(static fn (array $message): array => ['answer' => $message['answer'], 'coverage' => []], $thread['messages']) : $thread['messages'],
+            'messages' => $messages,
             ...($thread['readers'] ? ['audience' => array_values(array_map(Audience::displayName(...), array_diff_key($participants, [$this->owner => true]))), 'readOnly' => $readOnly] : []),
         ];
     }

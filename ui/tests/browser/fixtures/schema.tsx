@@ -18,6 +18,7 @@ import {
     Pagination,
     type Localization,
     openAction,
+    registerAgentViews,
     registerChartPlugin,
     registerComponents,
     Schema,
@@ -196,7 +197,71 @@ const orderedList: ComponentRenderer = (_props, { schema, layout }) => (
 )
 orderedList.hideWhenEmpty = true
 
+function ProjectCount({ componentKey }: { componentKey: string }) {
+    const { call } = useComponentMethod(componentKey)
+    const [count, setCount] = useState<number>()
+    return (
+        <button
+            type="button"
+            onClick={async () => {
+                const page = await call<{ total: number }>(
+                    'readData',
+                    { attributes: ['name'], perPage: 1 },
+                    new AbortController().signal,
+                )
+                setCount(page.total)
+            }}
+        >
+            Project count: {count}
+        </button>
+    )
+}
+
+registerAgentViews({
+    projects: ({ direction, owner }) => ({
+        schema: [
+            { type: 'project-count', key: 'count', props: {} },
+            {
+                type: 'table',
+                key: 'projects',
+                lazyLoaded: { target: 'component' },
+                props: {
+                    columns: [
+                        { name: 'name', label: 'Project', sortable: true },
+                    ],
+                    searchable: true,
+                    searchDebounce: 0,
+                    records: [],
+                    appliedFilters: { owner },
+                    filters: [
+                        {
+                            type: 'text-input',
+                            props: { name: 'owner', label: 'Owner', type: 'text' },
+                        },
+                    ],
+                    sort: 'name',
+                    direction: direction === 'desc' ? 'desc' : 'asc',
+                    page: 1,
+                    perPage: 2,
+                    paginationPageOptions: [2],
+                    total: 0,
+                    hasRecordUrl: false,
+                },
+            },
+        ],
+        bindings: {
+            count: { url: '/_data/projects', list: 'recent' },
+            projects: { url: '/_data/projects' },
+        },
+    }),
+    summary: ({ text }) => ({
+        schema: [{ type: 'analysis', props: { text } }],
+    }),
+})
+
 registerComponents({
+    'project-count': (_props, { key }) => <ProjectCount componentKey={key} />,
+    analysis: ({ text }: { text: string }) => <p>{text}</p>,
     'team-picker': (_props, { key }) => <TeamPicker componentKey={key} />,
     'invoice-links': () => <InvoiceLinks />,
     amount: builtInRenderers['text-input'],

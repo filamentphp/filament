@@ -37,6 +37,9 @@ class AgentSource
     /** @var array<string, Tool> */
     public array $tools = [];
 
+    /** @var array<string, View> */
+    public array $views;
+
     /** @var array<string, array<string, array<string, string>>|Closure(): array<string, array<string, string>>> */
     private array $targets = [];
 
@@ -57,6 +60,7 @@ class AgentSource
         $context = $audience->context;
         $this->participants = $agent->getParticipants($audience, $page, $record);
         $this->title = $page->getTitle() . ($record ? ' #' . $this->location['record'] : '');
+        $this->views = $agent->getViews($context);
 
         foreach ($agent->getTools($context) as $name => $tool) {
             $choice = $this->add('tool', (string) $name, null);

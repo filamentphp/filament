@@ -6,11 +6,12 @@ mod common;
 mod user;
 
 use std::future::ready;
+use std::panic::catch_unwind;
 use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
 use std::sync::{Arc, Mutex};
 
 use filament::actions::EditAction;
-use filament::agents::{Agent, AgentContext};
+use filament::agents::{Agent, AgentContext, View};
 use filament::collaboration::Discussion;
 use filament::forms::{Form, Hidden, Select, SelectOptions, TextInput, Textarea};
 use filament::resources::filters::{Filter, TextFilter};
@@ -109,6 +110,44 @@ impl Advisor {
             reads[item] = expected[item].clone();
         }
         assert_eq!(reads, *expected);
+    }
+
+    fn assert_view_tool(&self, case: &Value) {
+        let step = self.step(case["question"].as_str().unwrap());
+        assert_eq!(step.tools.len(), 1);
+        assert_eq!(step.tools[0].name(), case["tool"].as_str().unwrap());
+        let parameters = &json!(step.tools[0])["parameters"];
+        let schema = jsonschema::validator_for(parameters).unwrap();
+        assert!(schema.is_valid(&case["live"]));
+        assert!(schema.is_valid(&case["result"]));
+        for invalid in case["invalid"].as_array().unwrap() {
+            assert!(!schema.is_valid(invalid));
+        }
+        assert!(!schema.is_valid(&json!({"view":"projects","inputs":{}})));
+        assert!(
+            !schema.is_valid(&json!({"view":"projects","inputs":{"direction":"asc","text":null}}))
+        );
+        assert!(
+            !schema
+                .is_valid(&json!({"view":"projects","inputs":{"direction":"asc","text":"extra"}}))
+        );
+        let outputs: Vec<_> = step
+            .response_messages
+            .iter()
+            .flat_map(ai::Message::tool_results_iter)
+            .map(|result| result.output.as_text())
+            .collect();
+        assert_eq!(
+            outputs[..4],
+            ["View requested. No records were returned."; 4]
+        );
+        assert_eq!(
+            outputs[4..],
+            vec![
+                "The view or its inputs are not allowed.";
+                case["invalid"].as_array().unwrap().len() + 5
+            ]
+        );
     }
 }
 
@@ -1568,6 +1607,7 @@ async fn invalid_application_tool_names_are_rejected() -> laravel::Result<()> {
         "readContext",
         "suggestChange",
         "editDraft",
+        "showView",
         "projectSummary",
     ] {
         let fixture = setup_with(|projects| {
@@ -1584,6 +1624,213 @@ async fn invalid_application_tool_names_are_rejected() -> laravel::Result<()> {
             .await
             .assert_server_error();
     }
+    Ok(())
+}
+
+#[laravel::test]
+async fn views_and_their_inputs_require_non_numeric_names_and_views_must_be_unique()
+-> laravel::Result<()> {
+    for name in ["   ", "0", "1.2", " 3e4 "] {
+        assert!(catch_unwind(|| View::new(name)).is_err());
+        assert!(catch_unwind(|| View::result("summary").input(name)).is_err());
+    }
+    let fixture = setup_with(|projects| {
+        projects.agent(
+            Agent::new(Advisor::default()).views([View::new("projects"), View::result("projects")]),
+        )
+    })
+    .await?;
+    fixture
+        .app
+        .get("/admin/north/projects/11")
+        .acting_as(&fixture.alice)
+        .await
+        .assert_server_error();
+    Ok(())
+}
+
+#[laravel::test]
+async fn only_the_last_valid_request_for_each_view_is_saved_and_live_reads_recheck_the_origin()
+-> laravel::Result<()> {
+    let advisor = Advisor::default();
+    let restricted = Arc::new(AtomicBool::new(false));
+    let fixture = setup_with(|projects| {
+        let restricted = Arc::clone(&restricted);
+        projects.agent(
+            Agent::new(advisor.clone())
+                .views([View::new("private")])
+                .views(move |context: Context| {
+                    let restricted = restricted.load(Ordering::SeqCst);
+                    async move {
+                        if context.subject::<Project>()?.unwrap().name != "Atlas" {
+                            return Ok(Vec::new());
+                        }
+                        if restricted {
+                            return Ok(vec![
+                                View::new("projects").input_with_options("direction", ["asc"]),
+                                View::new("summary").input("text"),
+                            ]);
+                        }
+                        Ok(vec![
+                            View::new("projects").input_with_options("direction", ["asc", "desc"]),
+                            View::result("summary").input("text"),
+                        ])
+                    }
+                }),
+        )
+    })
+    .await?;
+    let case = &fixture.cases["views"];
+    let tool = case["tool"].as_str().unwrap();
+    let fake = fixture
+        .app
+        .scope(async || {
+            let calls = [
+                json!({"view":"projects", "inputs":{"direction":"asc"}}),
+                json!({"view":"summary", "inputs":{"text":"é".repeat(4000)}}),
+                case["live"].clone(),
+                case["result"].clone(),
+            ]
+            .into_iter()
+            .chain(case["invalid"].as_array().unwrap().iter().cloned())
+            .chain([
+                json!({"view":"summary", "inputs":{"text":"é".repeat(4001)}}),
+                json!({"view":"summary", "inputs":{"text":42}}),
+                json!({"view":"summary", "inputs":{}}),
+                json!({"view":"summary", "inputs":{"text":"Extra"}, "extra":true}),
+                json!({"view":"summary", "inputs":{"direction":"asc"}}),
+            ])
+            .map(|arguments| (tool.to_owned(), arguments))
+            .collect();
+            ai::fake().prevent_stray_prompts().script::<Advisor>([
+                Reply::calls(calls),
+                Reply::text(case["answer"].as_str().unwrap()),
+            ])
+        })
+        .await;
+    let first = fixture.visit(&fixture.alice, "north/projects/11").await;
+    let home = fixture.visit(&fixture.alice, "north/home").await;
+    let response = first.start(json!({"question":case["question"]})).await;
+    let thread = &response.assert_ok().json()["result"];
+    assert_eq!(thread["messages"][0]["views"], case["expected"]);
+    assert_eq!(thread["messages"][0]["coverage"], json!([]));
+    advisor.assert_view_tool(case);
+
+    let id = &thread["id"];
+    let reference = json!({"id":id,"message":0,"view":0});
+    home.call("view", reference.clone())
+        .await
+        .assert_ok()
+        .assert_exact_json(json!({"result":{"available":true}}));
+    home.call("view", json!({"id":id,"message":0,"view":1}))
+        .await
+        .assert_not_found();
+    restricted.store(true, Ordering::SeqCst);
+    home.call("view", reference).await.assert_not_found();
+    home.call("open", json!({"id":id}))
+        .await
+        .assert_ok()
+        .assert_json_path("result.messages.0.views", json!([null, null]))
+        .assert_json_path("result.messages.0.answer", &case["answer"]);
+    restricted.store(false, Ordering::SeqCst);
+    home.call("open", json!({"id":id}))
+        .await
+        .assert_ok()
+        .assert_json_path("result", thread);
+    fake.assert_prompted_times::<Advisor>(1);
+    Ok(())
+}
+
+#[laravel::test]
+async fn views_are_only_offered_in_private_by_the_original_page() -> laravel::Result<()> {
+    let advisor = Advisor::default();
+    let fixture = setup_with(|projects| {
+        projects.agent(
+            Agent::new(advisor.clone())
+                .views([View::new("projects")])
+                .authorize_using(|_, _: User| async { Ok(true) })
+                .audience_using(|context| async move { context.new_query::<User>()?.get().await }),
+        )
+    })
+    .await?;
+    let fake = fixture
+        .app
+        .scope(async || {
+            ai::fake()
+                .prevent_stray_prompts()
+                .reply::<Advisor>("Shared answer")
+                .reply::<Advisor>("Private answer")
+                .script::<Advisor>([
+                    Reply::call("showView", json!({"view":"projects", "inputs":{}})),
+                    Reply::text("Projects"),
+                ])
+        })
+        .await;
+    let page = fixture.visit(&fixture.alice, "north/projects/11").await;
+    page.start(json!({"question":"Share", "audience":page.agent["source"]["audience"]["key"]}))
+        .await
+        .assert_ok();
+    assert!(
+        advisor
+            .step("Share")
+            .tools
+            .iter()
+            .all(|tool| tool.name() != "showView")
+    );
+    let response = page.start(json!({"question":"Hello"})).await;
+    let id = &response.assert_ok().json()["result"]["id"];
+    let home = fixture.visit(&fixture.alice, "north/home").await;
+    home.start(json!({"id":id,"revision":1,"question":"Show projects"}))
+        .await
+        .assert_ok()
+        .assert_json_path(
+            "result.messages.1.views",
+            json!([{"name":"projects","inputs":{},"result":false}]),
+        );
+    let reference = json!({"id":id,"message":1,"view":0});
+    home.call("view", reference.clone()).await.assert_ok();
+    for arguments in [
+        json!({"id":id,"message":0,"view":0}),
+        json!({"id":id,"message":2,"view":0}),
+        json!({"id":id,"message":1,"view":1}),
+    ] {
+        home.call("view", arguments).await.assert_not_found();
+    }
+    for arguments in [
+        json!({"id":"invalid","message":1,"view":0}),
+        json!({"id":id,"message":-1,"view":0}),
+        json!({"id":id,"message":1,"view":"0"}),
+        json!({"id":id,"view":0}),
+    ] {
+        home.call("view", arguments).await.assert_status(422);
+    }
+    for (user, path) in [(&fixture.bob, "north/home"), (&fixture.alice, "south/home")] {
+        fixture
+            .visit(user, path)
+            .await
+            .call("view", reference.clone())
+            .await
+            .assert_not_found();
+    }
+    let mut stale = fixture.visit(&fixture.alice, "north/home").await;
+    stale.agent["scope"] = json!("stale");
+    stale
+        .call("view", reference.clone())
+        .await
+        .assert_not_found();
+
+    fixture
+        .app
+        .scope(async || {
+            db::table("projects")
+                .filter(col("id").eq(11))
+                .update(values! {name:"Restricted"})
+                .await
+        })
+        .await?;
+    home.call("view", reference).await.assert_not_found();
+    fake.assert_prompted_times::<Advisor>(3);
+    fake.assert_not_prompted::<General>();
     Ok(())
 }
 

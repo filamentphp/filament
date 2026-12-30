@@ -50,7 +50,25 @@
     }
 
     & .fi-agent-turn {
-        @apply grid gap-3;
+        @apply grid min-w-0 gap-3;
+    }
+
+    & .fi-agent-view {
+        @apply grid min-w-0 gap-2;
+
+        & > strong {
+            @apply text-fi-label font-semibold;
+        }
+
+        &[data-result] {
+            @apply rounded-fi-surface p-3;
+
+            background-color: var(--fi-track-fill);
+
+            & > .fi-agent-hint {
+                @apply text-fi-label;
+            }
+        }
     }
 
     & .fi-agent-review {

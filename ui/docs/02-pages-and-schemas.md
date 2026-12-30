@@ -545,7 +545,11 @@ For a table bound to a searchable list, set `searchable: true` and `searchPlaceh
 
 For a list with numbered or simple pagination, add the source's [grouping choices](custom-columns#grouping-rows) to `groups`. `dataMethods()` uses the source's default grouping and direction unless you set `grouping` and `groupingDirection`. Set `grouping: ''` to start ungrouped.
 
-Place selects in a `form` and give them their absolute key, such as `assignment.project` inside the form keyed `assignment`. A `table` shows each value as text. Use `readData()` for any other read, such as one record for an infolist. It throws a `MethodError` with the status when the source rejects the request:
+Place selects in a `form` and give them their absolute key, such as `assignment.project` inside the form keyed `assignment`. A `table` shows each value as text.
+
+For a custom component, bind its key to a source and use [`useComponentMethod()`](custom-components#calling-methods-on-the-server) to `call('readData', { attributes: ['name'], perPage: 5 }, signal)`. The binding chooses the source and list.
+
+Outside a bound component, use `readData()` directly, for example to read one record for an infolist. It throws a `MethodError` with the status when the source rejects the request:
 
 ```tsx
 import { readData } from '@filament-hq/ui/react'

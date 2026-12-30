@@ -43,10 +43,11 @@ type agentCoverage struct {
 }
 
 type agentMessage struct {
-	Question    string          `json:"question"`
-	Answer      string          `json:"answer"`
-	Coverage    []agentCoverage `json:"coverage"`
-	Suggestions []agentTarget   `json:"suggestions,omitempty"`
+	Question    string              `json:"question"`
+	Answer      string              `json:"answer"`
+	Coverage    []agentCoverage     `json:"coverage"`
+	Suggestions []agentTarget       `json:"suggestions,omitempty"`
+	Views       []*agentViewRequest `json:"views,omitempty"`
 }
 
 type agentThread struct {
@@ -265,6 +266,7 @@ func (c *agentConversations) status(status int) error {
 type agentInput struct {
 	id, question, source, audience string
 	revision                       int64
+	message, view                  int
 	hasRevision, hasAudience       bool
 	choices                        []string
 	draft                          map[string]any
@@ -286,11 +288,24 @@ func parseAgentInput(method string, arguments map[string]any) (agentInput, bool)
 		return text, true
 	}
 	var ok bool
-	if input.id, ok = text("id", method == "open", 0); !ok {
+	if input.id, ok = text("id", method != "send", 0); !ok {
 		return input, false
 	}
 	if _, err := uuid.Parse(input.id); input.id != "" && err != nil {
 		return input, false
+	}
+	if method == "view" {
+		index := func(name string) (int, bool) {
+			number, ok := arguments[name].(float64)
+
+			return int(number), ok && number >= 0 && number < math.MaxInt && number == math.Trunc(number)
+		}
+		if input.message, ok = index("message"); !ok {
+			return input, false
+		}
+		input.view, ok = index("view")
+
+		return input, ok
 	}
 	if value, present := arguments["revision"]; present {
 		number, isNumber := value.(float64)
@@ -389,7 +404,7 @@ func (c *agentConversations) handle(method string, arguments map[string]any) (an
 
 		return c.list(page)
 	}
-	if method != "open" && method != "send" {
+	if method != "open" && method != "send" && method != "view" {
 		return nil, c.status(http.StatusNotFound)
 	}
 	input, valid := parseAgentInput(method, arguments)
@@ -417,6 +432,17 @@ func (c *agentConversations) handle(method string, arguments map[string]any) (an
 		}
 		if method == "open" {
 			return c.present(&thread, sources, row.Revision), nil
+		}
+		if method == "view" {
+			if len(thread.Readers) > 0 || input.message >= len(thread.Messages) || input.view >= len(thread.Messages[input.message].Views) {
+				return nil, c.status(http.StatusNotFound)
+			}
+			view := thread.Messages[input.message].Views[input.view]
+			if view == nil || view.Result || !sources[0].available(view) {
+				return nil, c.status(http.StatusNotFound)
+			}
+
+			return map[string]bool{"available": true}, nil
 		}
 		if !input.hasRevision || input.revision != row.Revision {
 			return nil, c.status(http.StatusConflict)
@@ -554,7 +580,10 @@ func (c *agentConversations) handle(method string, arguments map[string]any) (an
 		}
 		coverage = append(coverage, covered)
 	}
-	message := agentMessage{Question: input.question, Answer: response.Text, Coverage: coverage, Suggestions: suggestions}
+	message := agentMessage{
+		Question: input.question, Answer: response.Text, Coverage: coverage,
+		Suggestions: suggestions, Views: changes.show.collected(response.ToolCalls),
+	}
 	thread.Messages = append(thread.Messages, message)
 	revision := int64(1)
 	if row != nil {
@@ -676,6 +705,13 @@ func (c *agentConversations) prompt(thread *agentThread, input agentInput, acces
 	}
 	if len(editable) > 0 {
 		tools = append(tools, changes.edit.tool())
+	}
+	if len(thread.Readers) == 0 && len(source.views) > 0 {
+		changes.show, err = newShowView(ctx, source.views)
+		if err != nil {
+			return nil, nil, err
+		}
+		tools = append(tools, changes.show)
 	}
 	only := func(_ context.Context, step *ai.PendingStep) error {
 		step.Tools = slices.Clone(tools)
@@ -819,6 +855,14 @@ func (c *agentConversations) present(thread *agentThread, sources []*agentSource
 			answers[index] = map[string]any{"answer": message.Answer, "coverage": []agentCoverage{}}
 		}
 		messages = answers
+	} else {
+		for _, message := range thread.Messages {
+			for index, view := range message.Views {
+				if view != nil && !origin.available(view) {
+					message.Views[index] = nil
+				}
+			}
+		}
 	}
 	result := map[string]any{
 		"id": thread.ID, "revision": revision, "origin": thread.Origin,
@@ -945,6 +989,7 @@ func (c *agentConversations) readValue(item *agentAccess) (any, error) {
 
 type agentChanges struct {
 	suggest, edit suggestChange
+	show          *showView
 }
 
 // Both tools can run concurrently. A request for review wins regardless of call order.
@@ -986,7 +1031,7 @@ const (
 )
 
 func isBuiltInAgentTool(name string) bool {
-	return name == readContextName || name == suggestChangeName || name == editDraftName
+	return name == readContextName || name == suggestChangeName || name == editDraftName || name == showViewName
 }
 
 func (s *suggestChange) tool() ai.Tool {

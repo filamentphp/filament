@@ -100,6 +100,7 @@ export interface DataBinding {
 export function dataMethods(
     schema: SchemaComponent[],
     bindings: Record<string, DataBinding>,
+    read: typeof readData = readData,
 ): SchemaMethods {
     const nodes = new Map<string, SchemaComponent>()
     const visit = (components: SchemaComponent[]) => {
@@ -111,11 +112,27 @@ export function dataMethods(
     }
     visit(schema)
 
-    return async (request, signal): Promise<MethodResponse<unknown>> => {
+    return async (request, signal, mode): Promise<MethodResponse<unknown>> => {
         const binding = Object.hasOwn(bindings, request.component)
             ? bindings[request.component]
             : undefined
         const node = nodes.get(request.component)
+
+        if (
+            binding &&
+            node &&
+            mode === 'read' &&
+            request.method === 'readData'
+        ) {
+            const input = request.arguments as DataRequest
+            return {
+                result: await read(
+                    binding.url,
+                    'key' in input ? input : { ...input, list: binding.list },
+                    signal,
+                ),
+            }
+        }
 
         if (binding && node && isTable(node)) {
             const table = node.props
@@ -123,7 +140,13 @@ export function dataMethods(
 
             if (request.method === 'getRecords') {
                 return {
-                    result: await readTable(binding, table, selection, signal),
+                    result: await readTable(
+                        read,
+                        binding,
+                        table,
+                        selection,
+                        signal,
+                    ),
                 }
             }
 
@@ -133,9 +156,11 @@ export function dataMethods(
                     result: {
                         ...loaded,
                         props: await readTable(
+                            read,
                             binding,
                             table,
                             {
+                                filters: table.appliedFilters,
                                 page: 'page' in table ? table.page : undefined,
                                 cursor: table.cursor,
                                 search: table.search,
@@ -157,7 +182,7 @@ export function dataMethods(
                 search: string | null
                 page: number
             }
-            const response = await readData(
+            const response = await read(
                 binding.url,
                 { list: binding.list, options: { search, page } },
                 signal,
@@ -196,6 +221,7 @@ function isTable(node: SchemaComponent): node is TableNode {
 }
 
 async function readTable(
+    read: typeof readData,
     binding: DataBinding,
     table: TableProps,
     selection: TableSelection,
@@ -213,7 +239,7 @@ async function readTable(
     const groupingDirection = grouping
         ? (selection.groupingDirection ?? table.groupingDirection ?? 'asc')
         : undefined
-    const page = await readData(
+    const page = await read(
         binding.url,
         {
             list: binding.list,
@@ -237,6 +263,7 @@ async function readTable(
         (selection.cursor || (selection.page ?? 1) > 1)
     ) {
         return readTable(
+            read,
             binding,
             table,
             { ...selection, page: undefined, cursor: undefined },
@@ -259,6 +286,7 @@ async function readTable(
     return {
         ...definition,
         ...page,
+        appliedFilters: filters,
         search: selection.search,
         columnSearches: selection.columnSearches,
         sort,

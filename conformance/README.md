@@ -22,6 +22,8 @@ Start with project 1 (Atlas), then open the same conversation on project 2 (Orio
 
 For `read`, offer a read-only tool backed by the project's shared action. Start on Atlas without selecting any tools. From Orion, reject Orion's tool, then fake a call to the selected Atlas tool. Check that the action returned `read.result` exactly once even after reopening the conversation. Removing the tool must remove access to that history.
 
+For `views`, let the SDK request `live` and `result`, then try the `invalid` calls. Check `expected` on send and reopen. Only the live view permits a `view` read. Narrow the allowed directions and change the result to a live view. Both entries must now be unavailable, without replaying the turn.
+
 On project 1's `edit` form, check that `source.defaults` contains only the choice keys for `draft.defaults`, even if the application also preselects the password. Send both draft values with no choices, then try selecting `secret` with the `shared` question (`invalidStatus`), then select only `name`. Only the last turn offers `readContext` for `draft.shared.item`. For `suggestion`, fake the SDK tool call with `arguments` before returning the answer. Check the suggested change from `draft.name` to `arguments.value` without saving the project.
 
 For `edit`, allow edits to `name` and start with a null value. Only the fresh response includes its choice key in `edits`. Reopening the conversation keeps the suggestion without repeating the edit. If both tools target `name` in one turn, only the proposal remains for review.

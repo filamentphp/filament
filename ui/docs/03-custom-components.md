@@ -375,6 +375,56 @@ The method runs after the user's pending changes, then the form applies the new 
 
 Outside a form, `write()` sends empty state and doesn't update other components, so handle its errors in your component.
 
+## Rendering conversation views
+
+Use `registerAgentViews()` to render the views you offer in [Laravel PHP](../../laravel-php/docs/02-panels/10-agents.md#offering-views), [Laravel Rust](../../laravel-rust/docs/02-panels/10-agents.md#offering-views) or [Laravel Go](../../laravel-go/docs/02-panels/10-agents.md#offering-views). Return a [browser-built schema](02-pages-and-schemas.md#building-a-schema-in-the-browser) with built-in or custom components:
+
+```tsx
+import { registerAgentViews, registerComponents } from '@filament-hq/ui/react'
+
+registerComponents({
+    'project-summary': ({ text }: { text: string }) => <p dir="auto">{text}</p>,
+})
+
+registerAgentViews({
+    projects: ({ direction }) => ({
+        schema: [{
+            type: 'table',
+            key: 'projects',
+            lazyLoaded: { target: 'component' },
+            props: {
+                columns: [{ name: 'name', label: 'Project', sortable: true }],
+                searchable: true,
+                searchPlaceholder: 'Search projects',
+                records: [],
+                filters: [],
+                sort: 'name',
+                direction: direction === 'desc' ? 'desc' : 'asc',
+                page: 1,
+                perPage: 5,
+                paginationPageOptions: [5, 10],
+                total: 0,
+                hasRecordUrl: false,
+            },
+        }],
+        bindings: { projects: { url: '/admin/_data/projects' } },
+    }),
+    summary: ({ text }) => ({
+        schema: [{ type: 'project-summary', props: { text } }],
+    }),
+})
+```
+
+Publish a searchable list with a sortable `name` attribute. On a tenant panel, pass the current tenant's data source path from your server, such as `/workspace/north/_data/projects`, instead of `/admin/_data/projects`. See how to generate the path in [Laravel PHP](../../laravel-php/docs/08-resources/04-data-sources.md), [Laravel Rust](../../laravel-rust/docs/08-resources/04-data-sources.md) or [Laravel Go](../../laravel-go/docs/08-resources/04-data-sources.md).
+
+Use `bindings` for live reads. Filament checks the saved view before each read. Authorize every request at the data source.
+
+In a custom component, use the [bound method](02-pages-and-schemas.md#building-a-schema-in-the-browser) `call('readData', …)`. Calling `readData()` directly skips the conversation check.
+
+Treat inputs as untrusted data. Choose the component, attributes and data source in your application. Never run code, render HTML or fetch a URL supplied by the model.
+
+Omit `bindings` for an assistant result. Filament displays it separately because it can't refresh from the records. Keep renderers read-only: reopening a conversation can mount them again.
+
 ## Replacing the assistant
 
 Register `agent` to replace the topbar assistant. You may wrap the built-in `Agent` to add help text or supply your own interface:
@@ -397,6 +447,7 @@ Use `useComponentMethod('filament:agent')` in the topbar. Pass the current `scop
 
 - `call('list', { scope, page }, signal)` returns up to 25 conversations and `hasMore`. Pages start at `1`. Each item includes `id`, `title`, `preview`, `shared` and `updatedAt`.
 - `call<AgentConversation>('open', { scope, id }, signal)` checks access and returns the conversation without prompting the agent. Reopen it before displaying messages or applying a suggestion.
+- `call('view', { scope, id, message, view }, signal)` must return `{ available: true }` before each live read. Pass the zero-based positions in `messages` and `views`. Hide the view if the check fails or the entry is `null`. An entry with `result: true` is a saved analysis, not a live view.
 - `write('send', { scope, source: source.key, question })` starts a private conversation. To continue, include its `id` and `revision`. Use the returned `result` as the next `AgentConversation`. Never resend automatically after an error.
 
 `source` is optional. Without it, users can still open history and continue an accessible conversation by omitting `source`, but can't start one or add context from the current page.

@@ -26,13 +26,14 @@ import type {
 import { sameValue } from '../core/expression'
 import {
     AgentWorkspaceContext,
+    request,
     type AgentForm,
     type AgentTable,
     type AgentWorkspace,
 } from './agent-context'
+import { ConversationView } from './agent-view'
 import { Badge } from './badge'
 import { Button } from './button'
-import { callMethod } from './call-method'
 import { CheckboxMark } from './checkbox'
 import { CollaborationTime } from './collaboration-time'
 import { useComponentColor } from './colors'
@@ -145,27 +146,6 @@ function ContextTrigger({ count, first }: { count: number; first?: string }) {
             <Icon alias="section.collapse-button" size="sm" />
         </CollapsibleTrigger>
     )
-}
-
-async function request<Result>(
-    workspace: AgentWorkspace,
-    method: string,
-    data: Record<string, unknown>,
-    signal: AbortSignal,
-) {
-    const { result } = await callMethod<Result>(
-        workspace.methodsUrl,
-        {
-            component: 'filament:agent',
-            method,
-            arguments: { ...data, scope: workspace.agent.scope },
-            state: {},
-        },
-        signal,
-        'manual',
-    )
-    if (!result) throw new Error('Missing conversation response.')
-    return result
 }
 
 export function Conversations({
@@ -1171,6 +1151,7 @@ function ConversationPanel({ workspace }: { workspace: AgentWorkspace }) {
                                                 answer,
                                                 coverage: offered,
                                                 suggestions,
+                                                views,
                                             },
                                             index,
                                         ) => {
@@ -1229,6 +1210,25 @@ function ConversationPanel({ workspace }: { workspace: AgentWorkspace }) {
                                                                 )}
                                                             </p>
                                                         )
+                                                    )}
+                                                    {views?.map(
+                                                        (view, position) => (
+                                                            <ConversationView
+                                                                key={
+                                                                    view?.name ??
+                                                                    position
+                                                                }
+                                                                workspace={
+                                                                    workspace
+                                                                }
+                                                                id={thread.id}
+                                                                message={index}
+                                                                position={
+                                                                    position
+                                                                }
+                                                                view={view}
+                                                            />
+                                                        ),
                                                     )}
                                                     {suggestions?.map(
                                                         (change) => (
