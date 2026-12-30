@@ -95,11 +95,11 @@ trait CanFormatState
         $suffix = $this->getSuffix($stateItem);
 
         if (filled($prefix)) {
-            $state = $prefix . $state;
+            $state = $prefix . $this->stringifyState($state);
         }
 
         if (filled($suffix)) {
-            $state .= $suffix;
+            $state = $this->stringifyState($state) . $suffix;
         }
 
         return $state;
@@ -123,10 +123,10 @@ trait CanFormatState
 
             $state = $this->isListedAsJson()
                 ? json_encode($state)
-                : implode(', ', $state);
+                : implode(', ', array_map($this->stringifyState(...), $state));
         }
 
-        $state = ($state === null) ? null : (string) $state;
+        $state = $this->stringifyState($state);
 
         if ($this->shouldPreventFormulaInjection()) {
             // Security: Neutralize CSV/spreadsheet formula injection
@@ -136,6 +136,16 @@ trait CanFormatState
         }
 
         return $state;
+    }
+
+    protected function stringifyState(mixed $state): ?string
+    {
+        return match ($state) {
+            null => null,
+            // Casting `false` to a string would leave the cell empty, like a blank value.
+            false => '0',
+            default => (string) $state,
+        };
     }
 
     protected function sanitizeStateAgainstFormulaInjection(?string $state): ?string
