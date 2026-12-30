@@ -298,6 +298,10 @@ export default function fileUploadFormComponent({
                 imageTransformOutputStripImageHead: false,
                 itemInsertLocation: shouldAppendFiles ? 'after' : 'before',
                 ...(placeholder !== null && { labelIdle: placeholder }),
+                // FilePond marks its file input as invalid while the field shows a
+                // file that failed to load, such as a refused one, even with
+                // `checkValidity` disabled. That silently blocks form submission.
+                labelInvalidField: '',
                 maxFiles,
                 maxFileSize: maxSize,
                 mediaPreviewHeight: imagePreviewHeight,
@@ -306,12 +310,6 @@ export default function fileUploadFormComponent({
                 oninit: () => {
                     if (isDestroyed) {
                         return
-                    }
-
-                    // Workaround: FilePond calls `setCustomValidity()` on file load
-                    // and removal even when `checkValidity` is disabled.
-                    if (isMultiple && !this.pond.checkValidity) {
-                        this.pond.labelInvalidField = ''
                     }
 
                     const browser =
@@ -564,7 +562,9 @@ export default function fileUploadFormComponent({
                                 !hasFailed(file),
                         )
 
-                // Keep failed files visible without taking up slots needed by stored files.
+                // Keep failed files in the field, so their error messages stay visible,
+                // without taking up slots that stored files need. In a single-file
+                // field, FilePond replaces a failed file with the stored one.
                 const updateFiles = (files) => {
                     const remainingSlots =
                         isMultiple && maxFiles !== null
