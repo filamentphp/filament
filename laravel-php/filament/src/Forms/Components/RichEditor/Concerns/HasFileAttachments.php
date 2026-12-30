@@ -97,7 +97,7 @@ trait HasFileAttachments
         if ($context->getAncestorDrafts() !== []) {
             $state = $context->get($this->getName());
             $content = $this->getRichContent($context);
-            $document = $content->getRenderer(is_array($state) || is_string($state) ? $state : null)->toArray();
+            $document = $content->getRenderer(is_array($state) || is_string($state) ? $state : null)->toStorageArray();
 
             foreach ($this->fileAttachmentIds($document) as $id) {
                 if (! array_key_exists($id, $previews)) {

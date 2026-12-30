@@ -11,17 +11,22 @@ use Dom\Node;
 use Dom\Text;
 use Dom\XPath;
 use Filament\Context;
+use Filament\Forms\Components\RichEditor\Concerns\ResolvesInlineReferences;
 use Filament\Forms\Components\RichEditor\Plugins\Contracts\RichContentPlugin;
 use Filament\Forms\Components\RichEditor\TipTapExtensions\CustomBlockExtension;
 use Filament\Forms\Components\RichEditor\TipTapExtensions\GridColumnExtension;
 use Filament\Forms\Components\RichEditor\TipTapExtensions\GridExtension;
 use Filament\Forms\Components\RichEditor\TipTapExtensions\ImageExtension;
 use Filament\Forms\Components\RichEditor\TipTapExtensions\LeadExtension;
+use Filament\Forms\Components\RichEditor\TipTapExtensions\MentionExtension;
+use Filament\Forms\Components\RichEditor\TipTapExtensions\MergeTagExtension;
 use Filament\Forms\Components\RichEditor\TipTapExtensions\OrderedListExtension;
 use Filament\Forms\Components\RichEditor\TipTapExtensions\PluginExtensions;
 use Filament\Forms\Components\RichEditor\TipTapExtensions\SmallExtension;
 use Filament\Forms\Components\RichEditor\TipTapExtensions\TextColorExtension;
+use Filament\Html;
 use Illuminate\Contracts\Support\Htmlable;
+use Illuminate\Support\HtmlString;
 use Tiptap\Core\Extension;
 use Tiptap\Core\Mark;
 use Tiptap\Core\Node as TipTapNode;
@@ -60,6 +65,8 @@ use Tiptap\Nodes\Text as TipTapText;
  */
 class RichContentRenderer implements Htmlable
 {
+    use ResolvesInlineReferences;
+
     private const array MARKS = [
         'link' => 'a', 'bold' => 'strong', 'italic' => 'em', 'underline' => 'u', 'strike' => 's', 'code' => 'code',
         'subscript' => 'sub', 'superscript' => 'sup', 'small' => 'small', 'highlight' => 'mark', 'textColor' => 'span.color',
@@ -110,6 +117,7 @@ class RichContentRenderer implements Htmlable
     public function richContent(RichContent $content): static
     {
         $this->configuration = $content;
+        $this->cachedMergeTagValues = [];
 
         return $this;
     }
@@ -118,6 +126,7 @@ class RichContentRenderer implements Htmlable
     public function content(array | string | null $content): static
     {
         $this->content = $content;
+        $this->cachedMergeTagValues = [];
 
         return $this;
     }
@@ -198,15 +207,15 @@ class RichContentRenderer implements Htmlable
             app(LeadExtension::class), app(Details::class), app(DetailsSummary::class), app(DetailsContent::class),
             app(Table::class), app(TableCell::class), app(TableHeader::class), app(TableRow::class),
             app(GridExtension::class), app(GridColumnExtension::class),
-            app(CustomBlockExtension::class),
+            app(CustomBlockExtension::class), app(MergeTagExtension::class), app(MentionExtension::class),
             app(TextAlign::class, ['options' => ['types' => ['heading', 'paragraph'], 'alignments' => self::ALIGNMENTS, 'defaultAlignment' => 'start']]),
             app(TextColorExtension::class, ['options' => ['textColors' => $this->getTextColors()]]),
         ];
 
         foreach ($this->getPlugins() as $plugin) {
             foreach ($plugin->getTipTapPhpExtensions() as $extension) {
-                // Only registered renderers may supply block HTML and attachment URLs.
-                if (in_array($extension::$name, ['image', 'customBlock'], true)) {
+                // Only registered renderers may supply HTML and reference URLs.
+                if (in_array($extension::$name, ['image', 'customBlock', 'mergeTag', 'rawHtmlMergeTag', 'mention'], true)) {
                     continue;
                 }
 
@@ -221,6 +230,22 @@ class RichContentRenderer implements Htmlable
 
     /** @return array{type: 'doc', content: list<array<string, mixed>>} */
     public function toArray(): array
+    {
+        $document = $this->toStorageArray();
+
+        if ($this->mergeTags ?? $this->configuration->getMergeTagValues()) {
+            $document['content'] = array_map($this->processMergeTags(...), $document['content']);
+        }
+
+        return $document;
+    }
+
+    /**
+     * @internal
+     *
+     * @return array{type: 'doc', content: list<array<string, mixed>>}
+     */
+    public function toStorageArray(): array
     {
         return $this->document($this->getPlugins() ? $this->getTipTapPhpExtensions() : [], forHtml: false);
     }
@@ -254,6 +279,29 @@ class RichContentRenderer implements Htmlable
             $blocks->placeholders = $sanitize ? [] : null;
         }
 
+        $tags = array_find($extensions, static fn (Extension $extension): bool => $extension instanceof MergeTagExtension);
+
+        if ($tags instanceof MergeTagExtension) {
+            $tags->renderer = $forStorage ? null : $this;
+            $tags->placeholders = $sanitize ? [] : null;
+        }
+
+        $mentions = array_find($extensions, static fn (Extension $extension): bool => $extension instanceof MentionExtension);
+
+        if (! $forStorage && $mentions instanceof MentionExtension) {
+            $mentions->links = $this->linkConfiguration ?? $this->configuration;
+            $document = $editor->getDocument();
+            $mentions->labels = is_array($document) ? $this->resolveMentionLabels($document) : [];
+
+            foreach ($mentions->labels as $trigger => $labels) {
+                $provider = $this->getMentionProvider((string) $trigger);
+
+                foreach ($labels as $id => $label) {
+                    $mentions->urls[$trigger][$id] = $provider?->getUrl((string) $id, $label);
+                }
+            }
+        }
+
         $images = array_find($extensions, static fn (Extension $extension): bool => $extension instanceof ImageExtension);
 
         if ($images instanceof ImageExtension) {
@@ -278,13 +326,15 @@ class RichContentRenderer implements Htmlable
         // An extension may emit raw HTML, not just a TipTap tag specification.
         $body = $this->parseBody($html);
 
-        return $body ? PluginExtensions::sanitize($body, $this->linkConfiguration ?? $this->configuration, $images->placeholders ?? [], $blocks->placeholders ?? []) : '';
+        return $body ? PluginExtensions::sanitize($body, $this->linkConfiguration ?? $this->configuration, $images->placeholders ?? [], $blocks->placeholders ?? [], $tags->placeholders ?? []) : '';
     }
 
     public function toText(): string
     {
         // TipTap's `getText()` also inserts separators between inline marks.
-        return $this->text($this->toArray());
+        $document = $this->toArray();
+
+        return $this->text($document, $this->resolveMentionLabels($document));
     }
 
     /**
@@ -299,7 +349,7 @@ class RichContentRenderer implements Htmlable
         foreach ($this->getPlugins() ? $extensions : [] as $extension) {
             $name = $extension::$name;
 
-            if (! is_string($name) || isset(self::BLOCKS[$name]) || in_array($name, ['heading', 'text', 'doc', 'hardBreak', 'image'], true)) {
+            if (! is_string($name) || isset(self::BLOCKS[$name]) || in_array($name, ['heading', 'text', 'doc', 'hardBreak', 'image', 'mention', 'mergeTag'], true)) {
                 continue;
             }
 
@@ -376,9 +426,13 @@ class RichContentRenderer implements Htmlable
         }
 
         foreach ($parent->childNodes as $child) {
-            if ($child instanceof Text || ($child instanceof Element && in_array($child->localName, ['br', 'img'], true))) {
+            $reference = $child instanceof Element && in_array($child->localName, ['span', 'a'], true) ? $child->getAttribute('data-type') : null;
+
+            if ($child instanceof Text || ($child instanceof Element && (in_array($child->localName, ['br', 'img'], true) || $reference === 'mention' || ($reference === 'mergeTag' && $child->localName === 'span')))) {
                 $node = match (true) {
                     $child instanceof Text => ['type' => 'text', 'text' => strtr($child->data, "\t\n\r", '   ')],
+                    $reference === 'mention' => ['type' => 'mention', 'attrs' => ['id' => $child->getAttribute('data-id'), 'char' => $child->getAttribute('data-char') ?? '@']],
+                    $reference === 'mergeTag' => ['type' => 'mergeTag', 'attrs' => ['id' => $child->getAttribute('data-id')]],
                     $child->localName === 'br' => ['type' => 'hardBreak'],
                     default => ['type' => 'image', 'attrs' => [
                         'id' => $child->getAttribute('data-id'),
@@ -523,6 +577,10 @@ class RichContentRenderer implements Htmlable
                 continue;
             }
 
+            if ($type === 'rawHtmlMergeTag') {
+                $child['type'] = $type = 'mergeTag';
+            }
+
             // Ignore unusable images before they can split text or introduce empty wrappers.
             $image = $type === 'image' && is_array($child['attrs'] ?? null) ? ImageExtension::attributes($child['attrs']) : null;
 
@@ -550,7 +608,7 @@ class RichContentRenderer implements Htmlable
 
             $node = ['type' => $type];
 
-            if ($type === 'text' || $type === 'hardBreak' || $type === 'image') {
+            if (in_array($type, ['text', 'hardBreak', 'image', 'mergeTag', 'mention'], true)) {
                 if ($parentType === 'codeBlock' && $type !== 'text') {
                     continue;
                 }
@@ -563,9 +621,28 @@ class RichContentRenderer implements Htmlable
                     $node['text'] = mb_scrub($text, 'UTF-8');
                 } elseif ($type === 'image') {
                     $node['attrs'] = $image;
+                } elseif ($type === 'mergeTag' || $type === 'mention') {
+                    $attributes = is_array($child['attrs'] ?? null) ? $child['attrs'] : [];
+                    $id = $attributes['id'] ?? null;
+
+                    if ((! is_string($id) && ! is_int($id)) || ! RichContent::isValidId((string) $id)) {
+                        continue;
+                    }
+
+                    $node['attrs'] = ['id' => (string) $id];
+
+                    if ($type === 'mention') {
+                        $trigger = array_key_exists('char', $attributes) ? $attributes['char'] : '@';
+
+                        if (! is_string($trigger) || ! RichContent::isValidId($trigger)) {
+                            continue;
+                        }
+
+                        $node['attrs']['char'] = $trigger;
+                    }
                 }
 
-                if ($parentType !== 'codeBlock' && ($marks = $this->marks($child['marks'] ?? [], $plugins))) {
+                if ($parentType !== 'codeBlock' && ($marks = $this->marks($child['marks'] ?? [], $plugins, $type === 'mention'))) {
                     if ($forHtml) {
                         foreach ($marks as $position => $mark) {
                             // TipTap compares adjacent marks loosely, merging distinct URLs like `0` and `00`.
@@ -636,7 +713,7 @@ class RichContentRenderer implements Htmlable
         if ($type === 'customBlock') {
             $id = $attributes['id'] ?? null;
 
-            if (! is_string($id) || ! CustomBlockExtension::isValidId($id)) {
+            if (! is_string($id) || ! RichContent::isValidId($id)) {
                 return null;
             }
 
@@ -689,7 +766,7 @@ class RichContentRenderer implements Htmlable
             }
 
             if (($type === 'table' && ! $this->tableFits($content)) || ($type === 'grid' && count($content) > 12)) {
-                $text = $this->text(['type' => $type, 'content' => $content]);
+                $text = $this->text(['type' => $type, 'content' => $content], []);
 
                 return $text === '' ? null : ['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => $text]]];
             }
@@ -764,7 +841,7 @@ class RichContentRenderer implements Htmlable
      * @param  array<string, Mark | TipTapNode>  $plugins
      * @return list<array{type: string, attrs?: array<string, mixed>}>
      */
-    private function marks(mixed $marks, array $plugins): array
+    private function marks(mixed $marks, array $plugins, bool $isMention): array
     {
         $result = [];
 
@@ -794,7 +871,7 @@ class RichContentRenderer implements Htmlable
                 $result[$type] = ['type' => $type] + PluginExtensions::attributes($plugin, $attributes);
             } elseif ($type !== 'link' && isset(self::MARKS[$type])) {
                 $result[$type] = ['type' => $type];
-            } elseif ($type === 'link' && is_string($url = $attributes['href'] ?? null) && ($this->linkConfiguration ?? $this->configuration)->allowsLink($url)) {
+            } elseif (! $isMention && $type === 'link' && is_string($url = $attributes['href'] ?? null) && ($this->linkConfiguration ?? $this->configuration)->allowsLink($url)) {
                 $result['link'] = ['type' => 'link', 'attrs' => ['href' => $url, 'target' => ($attributes['target'] ?? null) === '_blank' ? '_blank' : null]];
             }
         }
@@ -810,8 +887,11 @@ class RichContentRenderer implements Htmlable
         return $ordered;
     }
 
-    /** @param array<mixed> $node */
-    private function text(array $node): string
+    /**
+     * @param  array<mixed>  $node
+     * @param  array<string, array<string>>  $labels
+     */
+    private function text(array $node, array $labels): string
     {
         $type = $node['type'];
 
@@ -823,10 +903,21 @@ class RichContentRenderer implements Htmlable
             return is_array($node['attrs'] ?? null) && is_string($node['attrs']['alt'] ?? null) ? $node['attrs']['alt'] : '';
         }
 
+        if ($type === 'mention' && is_array($node['attrs'] ?? null)) {
+            $trigger = $node['attrs']['char'];
+            $id = $node['attrs']['id'];
+
+            return is_string($trigger) && is_string($id) ? $trigger . ($labels[$trigger][$id] ?? $id) : '';
+        }
+
+        if ($type === 'rawHtmlMergeTag' && is_string($node['html'] ?? null)) {
+            return Html::content(new HtmlString($node['html']))['plain'] ?? '';
+        }
+
         $children = is_array($node['content'] ?? null) ? array_filter($node['content'], is_array(...)) : [];
         $inline = in_array($type, ['paragraph', 'heading', 'codeBlock', 'detailsSummary', 'table', 'tableRow'], true)
-            || array_any($children, static fn (array $child): bool => in_array($child['type'] ?? null, ['text', 'hardBreak', 'image'], true));
+            || array_any($children, static fn (array $child): bool => in_array($child['type'] ?? null, ['text', 'hardBreak', 'image', 'mergeTag', 'rawHtmlMergeTag', 'mention'], true));
 
-        return implode($inline ? '' : "\n", array_map($this->text(...), $children));
+        return implode($inline ? '' : "\n", array_map(fn (array $child): string => $this->text($child, $labels), $children));
     }
 }

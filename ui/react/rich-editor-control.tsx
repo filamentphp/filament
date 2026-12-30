@@ -11,6 +11,7 @@ import type { Schema } from '@tiptap/pm/model'
 import { EditorState, NodeSelection, Plugin } from '@tiptap/pm/state'
 import { EditorContent, useEditor, useEditorState } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
+import { createTriggerMenuController } from '@ui-sdk/react/trigger-menu'
 import {
     type ReactNode,
     useLayoutEffect,
@@ -22,7 +23,6 @@ import {
 import type { FormValue, RichEditorFieldProps } from '../core/contract'
 import type { useField } from './component-methods'
 import { attachmentSelection, useAttachments } from './rich-editor-attachments'
-import { BlockPanel } from './rich-editor-block-panel'
 import {
     blockConfig,
     BlockContext,
@@ -43,6 +43,14 @@ import {
     selectedImage,
     updateImage,
 } from './rich-editor-image'
+import { EditorPanel } from './rich-editor-panel'
+import { Suggestions } from './rich-editor-suggestions'
+import {
+    insertToken,
+    TokenContext,
+    tokenExtension,
+    useTokens,
+} from './rich-editor-tokens'
 import { Formatting, type OpenTool } from './rich-editor-toolbar'
 import { richEditorExtensions } from './rich-editor-tools'
 import { useTranslations } from './translations'
@@ -65,6 +73,20 @@ function content(value: FormValue, schema: Schema): JSONContent {
                 Object.hasOwn(schema.marks, type),
             )
         if (node.type === 'renderedCustomBlock') return []
+        if (node.type === 'mention' || node.type === 'mergeTag') {
+            const { id, char } = node.attrs ?? {}
+            if (!isBlockId(id)) return []
+            if (node.type === 'mergeTag')
+                return [{ type: node.type, attrs: { id }, marks: node.marks }]
+            if (!isBlockId(char)) return []
+            return [
+                {
+                    type: node.type,
+                    attrs: { id, char },
+                    marks: node.marks?.filter((mark) => mark.type !== 'link'),
+                },
+            ]
+        }
         if (node.type === 'customBlock') {
             const { id, config } = node.attrs ?? {}
             return isBlockId(id)
@@ -110,14 +132,17 @@ function allowsLink(url: string, protocols: string[]) {
     return !protocol || protocols.includes(protocol[1].toLowerCase())
 }
 
-// ProseMirror drops inline images when it converts a whole text block to code.
+// ProseMirror drops inline atoms when it converts a whole text block to code.
+function protectedInline(node: { type: { name: string } }) {
+    return ['image', 'mention', 'mergeTag'].includes(node.type.name)
+}
+
 function canConvertToCode({ doc, selection }: EditorState) {
     return selection.ranges.every(({ $from, $to }) => {
         let allowed = true
         doc.nodesBetween($from.pos, $to.pos, (node) => {
             if (!node.isTextblock) return allowed
-            if (node.children.some((child) => child.type.name === 'image'))
-                allowed = false
+            if (node.children.some(protectedInline)) allowed = false
             return false
         })
         return allowed
@@ -142,7 +167,7 @@ function protectJoin({ state, commands }: CommandProps, forward: boolean) {
     return (
         cut.nodeBefore?.type.name === 'codeBlock' &&
         cut.nodeBefore.content.size > 0 &&
-        cut.nodeAfter?.children.some((child) => child.type.name === 'image')
+        cut.nodeAfter?.children.some(protectedInline)
     )
 }
 
@@ -190,7 +215,10 @@ function contentPolicy(protocols: React.RefObject<string[]>) {
                     if (!link) return
                     const { href, target } = link.attrs
                     const to = position + node.nodeSize
-                    if (!allowsLink(href, protocols.current)) {
+                    if (
+                        node.type.name === 'mention' ||
+                        !allowsLink(href, protocols.current)
+                    ) {
                         transaction.removeMark(position, to, link)
                         return
                     }
@@ -230,11 +258,16 @@ export function RichEditorControl(props: EditorProps) {
     const editable = showToolbar && !props.savingAttachments
     const surface = useSurface(props.componentKey)
     const custom = useCustomBlocks(props.componentKey, props.customBlocks)
-    const [panelOpen, setPanelOpen] = useState<boolean>()
-    const showPanel =
+    const tokens = useTokens(props.componentKey, props)
+    const [suggestions] = useState(createTriggerMenuController)
+    const [panel, setPanel] = useState<string | null>()
+    const selectedPanel = panel === undefined ? props.activePanel : panel
+    const activePanel =
         editable &&
-        custom.blocks.size > 0 &&
-        (panelOpen ?? props.activePanel === 'customBlocks')
+        ((selectedPanel === 'customBlocks' && custom.blocks.size) ||
+            (selectedPanel === 'mergeTags' && tokens.tags.size))
+            ? selectedPanel
+            : null
     const focusToolbar = useRef<(() => boolean) | null>(null)
     const canPasteImages = useRef(false)
     const colors = useRef(props.textColors)
@@ -314,6 +347,8 @@ export function RichEditorControl(props: EditorProps) {
             }),
             imageExtension(canPasteImages),
             customBlockExtension,
+            tokenExtension('mention'),
+            tokenExtension('mergeTag'),
             Extension.create({
                 name: 'richContent',
                 addCommands: () => ({
@@ -411,8 +446,16 @@ export function RichEditorControl(props: EditorProps) {
                 plugins: editor.state.plugins,
             }),
         )
+        suggestions.close()
         editor.view.dispatch(editor.state.tr)
-    }, [editor, field.value, linkProtocols, editable, props.textColors])
+    }, [
+        editor,
+        field.value,
+        linkProtocols,
+        editable,
+        props.textColors,
+        suggestions,
+    ])
 
     const empty = useEditorState({
         editor,
@@ -474,9 +517,9 @@ export function RichEditorControl(props: EditorProps) {
     const canOpen = (name: string) => field.hasMethods && surface.canOpen(name)
     const available = (block: CustomBlock) =>
         editable && (!block.action || canOpen(block.action))
-    const togglePanel = () => {
-        setPanelOpen(!showPanel)
-        if (showPanel) editor.commands.focus()
+    const togglePanel = (name: string) => {
+        setPanel(activePanel === name ? null : name)
+        if (activePanel === name) editor.commands.focus()
     }
     const editSelectedBlock = () => {
         const { selection } = editor.state
@@ -587,7 +630,7 @@ export function RichEditorControl(props: EditorProps) {
                     picker={picker}
                     focusToolbar={focusToolbar}
                     canOpen={canOpen}
-                    showPanel={showPanel}
+                    activePanel={activePanel}
                     togglePanel={togglePanel}
                     open={open}
                     editMark={editMark}
@@ -611,11 +654,37 @@ export function RichEditorControl(props: EditorProps) {
                 onDragOverCapture={(event) => {
                     if (
                         event.dataTransfer.types.includes('Files') ||
+                        event.dataTransfer.types.includes('mergetag') ||
                         event.dataTransfer.types.includes('customblock')
                     )
                         event.preventDefault()
                 }}
                 onDropCapture={(event) => {
+                    if (event.dataTransfer.types.includes('mergetag')) {
+                        event.preventDefault()
+                        event.stopPropagation()
+                        const id = event.dataTransfer.getData('mergeTag')
+                        if (
+                            !editable ||
+                            !tokens.tags.has(id) ||
+                            !editor.view.dom.contains(event.target as Node)
+                        )
+                            return
+                        const position = editor.view.posAtCoords({
+                            left: event.clientX,
+                            top: event.clientY,
+                        })
+                        if (
+                            position &&
+                            !editor.state.doc.resolve(position.pos).parent.type
+                                .spec.code
+                        )
+                            editor.commands.insertContentAt(position.pos, {
+                                type: 'mergeTag',
+                                attrs: { id },
+                            })
+                        return
+                    }
                     if (event.dataTransfer.types.includes('customblock')) {
                         event.preventDefault()
                         event.stopPropagation()
@@ -656,70 +725,85 @@ export function RichEditorControl(props: EditorProps) {
                     )
                 }}
             >
-                <BlockContext.Provider
-                    value={{
-                        ...custom,
-                        editable,
-                        minimal: props.minimalCustomBlockControls,
-                        hasMethods: field.hasMethods,
-                        canOpen,
-                        open,
-                    }}
-                >
-                    <ImageContext.Provider value={images}>
-                        <EditorContent
-                            editor={editor}
-                            onKeyDown={(event) => {
-                                if (
-                                    event.key === 'F2' &&
-                                    !event.defaultPrevented &&
-                                    !event.shiftKey &&
-                                    !event.ctrlKey &&
-                                    !event.altKey &&
-                                    !event.metaKey &&
-                                    (editImage(null) || editSelectedBlock())
-                                )
-                                    event.preventDefault()
-                                // Let TipTap handle Tab in tables and lists before leaving the field.
-                                if (
-                                    event.key !== 'Tab' ||
-                                    event.defaultPrevented
-                                )
-                                    return
-                                for (const {
-                                    node: name,
-                                } of props.floatingToolbars)
-                                    editor.view.dispatch(
-                                        editor.state.tr.setMeta(
-                                            `floatingToolbar::${name}`,
-                                            'hide',
-                                        ),
+                <TokenContext.Provider value={tokens}>
+                    <BlockContext.Provider
+                        value={{
+                            ...custom,
+                            editable,
+                            minimal: props.minimalCustomBlockControls,
+                            hasMethods: field.hasMethods,
+                            canOpen,
+                            open,
+                        }}
+                    >
+                        <ImageContext.Provider value={images}>
+                            <EditorContent
+                                editor={editor}
+                                onKeyDown={(event) => {
+                                    if (
+                                        event.key === 'F2' &&
+                                        !event.defaultPrevented &&
+                                        !event.shiftKey &&
+                                        !event.ctrlKey &&
+                                        !event.altKey &&
+                                        !event.metaKey &&
+                                        (editImage(null) || editSelectedBlock())
                                     )
-                            }}
-                            {...(disabled && props.maxHeight
-                                ? {
-                                      role: 'region',
-                                      'aria-label': props.label,
-                                      tabIndex: 0,
-                                  }
-                                : {})}
-                            className="fi-fo-rich-editor-content fi-prose"
-                            data-max-height={props.maxHeight || undefined}
-                            data-placeholder={
-                                (empty ?? editor.isEmpty)
-                                    ? props.placeholder
-                                    : undefined
-                            }
-                        />
-                    </ImageContext.Provider>
-                </BlockContext.Provider>
-                {showPanel && (
-                    <BlockPanel
+                                        event.preventDefault()
+                                    // Let TipTap handle Tab in tables and lists before leaving the field.
+                                    if (
+                                        event.key !== 'Tab' ||
+                                        event.defaultPrevented
+                                    )
+                                        return
+                                    for (const {
+                                        node: name,
+                                    } of props.floatingToolbars)
+                                        editor.view.dispatch(
+                                            editor.state.tr.setMeta(
+                                                `floatingToolbar::${name}`,
+                                                'hide',
+                                            ),
+                                        )
+                                }}
+                                {...(disabled && props.maxHeight
+                                    ? {
+                                          role: 'region',
+                                          'aria-label': props.label,
+                                          tabIndex: 0,
+                                      }
+                                    : {})}
+                                className="fi-fo-rich-editor-content fi-prose"
+                                data-max-height={props.maxHeight || undefined}
+                                data-placeholder={
+                                    (empty ?? editor.isEmpty)
+                                        ? props.placeholder
+                                        : undefined
+                                }
+                            />
+                        </ImageContext.Provider>
+                    </BlockContext.Provider>
+                    {editable &&
+                        (tokens.tags.size > 0 || tokens.providers.size > 0) && (
+                            <Suggestions
+                                editor={editor}
+                                controller={suggestions}
+                                noMergeTagSearchResultsMessage={
+                                    props.noMergeTagSearchResultsMessage
+                                }
+                            />
+                        )}
+                </TokenContext.Provider>
+                {activePanel && (
+                    <EditorPanel
+                        key={activePanel}
+                        activePanel={activePanel}
                         settings={props}
-                        focusOnOpen={!!panelOpen}
-                        close={togglePanel}
+                        focusOnOpen={!!panel}
+                        close={() => togglePanel(activePanel)}
                         available={available}
                         insert={(block) => insertBlock(editor, open, block)}
+                        insertTag={(id) => insertToken(editor, id)}
                     />
                 )}
             </div>

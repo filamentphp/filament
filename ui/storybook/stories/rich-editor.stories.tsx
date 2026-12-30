@@ -78,7 +78,41 @@ const dialogs = {
     },
 }
 
+const teams = [
+    { id: '01', label: 'Design' },
+    { id: '2', label: 'Development' },
+    { id: '3', label: 'Operations' },
+]
+
 const server: Server = ({ method, arguments: parameters }) => {
+    if (method === 'getMentionSearchResultsForJs') {
+        const search = String(parameters.search).toLowerCase()
+        return {
+            result: teams.filter(({ label }) =>
+                label.toLowerCase().includes(search),
+            ),
+        }
+    }
+    if (method === 'getMentionLabelsForJs') {
+        const mentions = parameters.mentions as {
+            triggerCharacter: string
+            id: string
+        }[]
+        const ids = new Set(
+            mentions
+                .filter(({ triggerCharacter }) => triggerCharacter === '#')
+                .map(({ id }) => id),
+        )
+        return {
+            result: {
+                '#': Object.fromEntries(
+                    teams
+                        .filter(({ id }) => ids.has(id))
+                        .map(({ id, label }) => [id, label]),
+                ),
+            },
+        }
+    }
     if (method === 'getCustomBlockPreviewsForJs') {
         const blocks = parameters.customBlocks as {
             key: number
@@ -245,6 +279,81 @@ export default meta
 type Story = StoryObj<typeof meta>
 
 export const Playground: Story = {}
+
+export const MergeTagsAndMentions: Story = {
+    args: {
+        label: 'Welcome message',
+        helperText:
+            'Type {{ for merge tags, @ for colleagues or # to search for teams.',
+        toolbarButtons: [
+            ['bold', 'italic', 'link'],
+            ['bulletList', 'orderedList'],
+            ['mergeTags'],
+            ['undo', 'redo'],
+        ],
+        activePanel: 'mergeTags',
+        stickyPanels: true,
+        mergeTags: [
+            { id: 'name', label: 'First name' },
+            { id: 'studio', label: 'Studio' },
+            { id: 'date', label: 'Start date' },
+            { id: 'email', label: 'Email' },
+        ],
+        noMergeTagSearchResultsMessage: 'No matching tags.',
+        mentions: [
+            {
+                triggerCharacter: '@',
+                isSearchable: false,
+                items: [
+                    { id: '0', label: 'Ana Martínez' },
+                    { id: '01', label: 'Amir Khan' },
+                    { id: '2', label: 'سارة حسن' },
+                ],
+                extraAttributes: { 'data-provider': 'colleagues' },
+                noOptionsMessage: 'No colleagues available.',
+                noSearchResultsMessage: 'No matching colleagues.',
+                searchPrompt: 'Search for a colleague.',
+                searchingMessage: 'Searching for colleagues…',
+            },
+            {
+                triggerCharacter: '#',
+                isSearchable: true,
+                items: [],
+                noOptionsMessage: 'No teams available.',
+                noSearchResultsMessage: 'No matching teams.',
+                searchPrompt: 'Search for a team.',
+                searchingMessage: 'Searching for teams…',
+            },
+        ],
+    },
+    render: (props) =>
+        editor(props, {
+            document: JSON.stringify({
+                type: 'doc',
+                content: [
+                    {
+                        type: 'paragraph',
+                        content: [
+                            { type: 'text', text: 'Welcome, ' },
+                            { type: 'mergeTag', attrs: { id: 'name' } },
+                            { type: 'text', text: '!' },
+                        ],
+                    },
+                    {
+                        type: 'paragraph',
+                        content: [
+                            { type: 'text', text: 'Your mentor is ' },
+                            { type: 'mention', attrs: { char: '@', id: '0' } },
+                            { type: 'text', text: ' from ' },
+                            { type: 'mention', attrs: { char: '#', id: '01' } },
+                            { type: 'text', text: '.' },
+                        ],
+                    },
+                ],
+            }),
+        }),
+}
+
 export const CustomBlocks: Story = {
     args: {
         toolbarButtons: [

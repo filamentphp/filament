@@ -17,10 +17,12 @@ import { useTranslations } from './translations'
 
 interface PanelProps {
     settings: RichEditorFieldProps
+    activePanel: string
     focusOnOpen: boolean
     close: () => void
     available: (block: CustomBlock) => boolean
     insert: (block: CustomBlock) => void
+    insertTag: (id: string) => void
 }
 
 const directions = new Map<string, [number, number]>([
@@ -44,13 +46,13 @@ function navigate(event: KeyboardEvent<HTMLDivElement>) {
     else if (direction) {
         const next = nearestInDirection(
             button.getBoundingClientRect(),
-            buttons.map((element) => ({
-                key: element.dataset.blockId!,
+            buttons.map((element, index) => ({
+                key: String(index),
                 rect: element.getBoundingClientRect(),
             })),
             direction,
         )
-        target = buttons.find((element) => element.dataset.blockId === next)
+        if (next != null) target = buttons[Number(next)]
     } else return
     event.preventDefault()
     target?.focus()
@@ -82,19 +84,18 @@ function trackPanel(panel: HTMLElement | null) {
     return () => observer.disconnect()
 }
 
-export function BlockPanel({
+export function EditorPanel({
     settings,
+    activePanel,
     close,
     focusOnOpen,
     available,
     insert,
+    insertTag,
 }: PanelProps) {
-    const {
-        customBlocks,
-        customBlocksGrid,
-        searchableCustomBlocks,
-        stickyPanels,
-    } = settings
+    const { customBlocksGrid, stickyPanels } = settings
+    const tags = activePanel === 'mergeTags' ? settings.mergeTags : undefined
+    const searchableCustomBlocks = !tags && settings.searchableCustomBlocks
     const t = useTranslations()
     const [search, setSearch] = useState('')
     const [focused, setFocused] = useState<string>()
@@ -102,7 +103,7 @@ export function BlockPanel({
     const query = searchableCustomBlocks
         ? search.trim().toLocaleLowerCase()
         : ''
-    const groups = customBlocks!
+    const groups = (tags ? [] : (settings.customBlocks ?? []))
         .map(({ label, blocks }) => ({
             label,
             blocks: label.toLocaleLowerCase().includes(query)
@@ -112,17 +113,20 @@ export function BlockPanel({
                   ),
         }))
         .filter(({ blocks }) => blocks.length)
-    const enabled = groups.flatMap(({ blocks }) => blocks.filter(available))
+    const enabled =
+        tags ?? groups.flatMap(({ blocks }) => blocks.filter(available))
     const current = enabled.find(({ id }) => id === focused) ?? enabled[0]
     const closeLabel = t(
         'filament-forms::components.rich_editor.actions.close_panel.label',
     )
     const heading = t(
-        'filament-forms::components.rich_editor.tools.custom_blocks',
+        tags
+            ? 'filament-forms::components.rich_editor.tools.merge_tags'
+            : 'filament-forms::components.rich_editor.tools.custom_blocks',
     )
     const first = () =>
         panel.current?.querySelector<HTMLElement>(
-            '[data-block-id]:not(:disabled)',
+            '[data-block-id]:not(:disabled), .fi-fo-rich-editor-merge-tag-btn',
         )
 
     useLayoutEffect(() => {
@@ -168,7 +172,11 @@ export function BlockPanel({
                                 onClick={close}
                             >
                                 <Icon
-                                    alias="forms::components.rich-editor.panels.custom-blocks.close-button"
+                                    alias={
+                                        tags
+                                            ? 'forms::components.rich-editor.panels.merge-tags.close-button'
+                                            : 'forms::components.rich-editor.panels.custom-blocks.close-button'
+                                    }
                                     size="sm"
                                 />
                             </Button>,
@@ -216,75 +224,106 @@ export function BlockPanel({
                         </InputClear>
                     </InputGroup>
                 )}
-                <div
-                    className="fi-fo-rich-editor-custom-blocks-ctn"
-                    onKeyDown={navigate}
-                >
-                    {groups.map(({ label, blocks }) => (
-                        <Fragment key={label}>
-                            {label && (
-                                <p className="fi-fo-rich-editor-custom-blocks-group-header">
-                                    {label}
+                {tags ? (
+                    <div
+                        className="fi-fo-rich-editor-merge-tags-list"
+                        onKeyDown={navigate}
+                    >
+                        {tags.map((tag) => (
+                            <Button
+                                key={tag.id}
+                                className="fi-fo-rich-editor-merge-tag-btn"
+                                draggable
+                                tabIndex={current === tag ? 0 : -1}
+                                onFocus={() => setFocused(tag.id)}
+                                onClick={() => insertTag(tag.id)}
+                                onDragStart={(event) => {
+                                    event.dataTransfer.effectAllowed = 'copy'
+                                    event.dataTransfer.setData(
+                                        'mergeTag',
+                                        tag.id,
+                                    )
+                                }}
+                            >
+                                <span data-type="mergeTag" data-id={tag.id}>
+                                    {tag.label}
+                                </span>
+                            </Button>
+                        ))}
+                    </div>
+                ) : (
+                    <div
+                        className="fi-fo-rich-editor-custom-blocks-ctn"
+                        onKeyDown={navigate}
+                    >
+                        {groups.map(({ label, blocks }) => (
+                            <Fragment key={label}>
+                                {label && (
+                                    <p className="fi-fo-rich-editor-custom-blocks-group-header">
+                                        {label}
+                                    </p>
+                                )}
+                                <div
+                                    role={label ? 'group' : undefined}
+                                    aria-label={label || undefined}
+                                    className={[
+                                        'fi-fo-rich-editor-custom-blocks-list',
+                                        customBlocksGrid &&
+                                            'fi-fo-rich-editor-custom-blocks-grid',
+                                    ]
+                                        .filter(Boolean)
+                                        .join(' ')}
+                                >
+                                    {blocks.map((block) => (
+                                        <Button
+                                            key={block.id}
+                                            data-block-id={block.id}
+                                            className="fi-fo-rich-editor-custom-block-btn"
+                                            draggable={available(block)}
+                                            disabled={!available(block)}
+                                            tabIndex={
+                                                current === block ? 0 : -1
+                                            }
+                                            onFocus={() => setFocused(block.id)}
+                                            onClick={() => insert(block)}
+                                            onDragStart={(event) => {
+                                                event.dataTransfer.effectAllowed =
+                                                    'copy'
+                                                event.dataTransfer.setData(
+                                                    'customBlock',
+                                                    block.id,
+                                                )
+                                            }}
+                                        >
+                                            {block.icon && (
+                                                <span className="fi-fo-rich-editor-custom-block-icon">
+                                                    <Icon
+                                                        name={block.icon}
+                                                        size={
+                                                            customBlocksGrid
+                                                                ? 'lg'
+                                                                : 'sm'
+                                                        }
+                                                    />
+                                                </span>
+                                            )}
+                                            <span>{block.label}</span>
+                                        </Button>
+                                    ))}
+                                </div>
+                            </Fragment>
+                        ))}
+                        <div role="status">
+                            {!groups.length && (
+                                <p className="fi-fo-rich-editor-custom-blocks-no-results">
+                                    {t(
+                                        'filament-forms::components.rich_editor.custom_blocks.no_search_results_message',
+                                    )}
                                 </p>
                             )}
-                            <div
-                                role={label ? 'group' : undefined}
-                                aria-label={label || undefined}
-                                className={[
-                                    'fi-fo-rich-editor-custom-blocks-list',
-                                    customBlocksGrid &&
-                                        'fi-fo-rich-editor-custom-blocks-grid',
-                                ]
-                                    .filter(Boolean)
-                                    .join(' ')}
-                            >
-                                {blocks.map((block) => (
-                                    <Button
-                                        key={block.id}
-                                        data-block-id={block.id}
-                                        className="fi-fo-rich-editor-custom-block-btn"
-                                        draggable={available(block)}
-                                        disabled={!available(block)}
-                                        tabIndex={current === block ? 0 : -1}
-                                        onFocus={() => setFocused(block.id)}
-                                        onClick={() => insert(block)}
-                                        onDragStart={(event) => {
-                                            event.dataTransfer.effectAllowed =
-                                                'copy'
-                                            event.dataTransfer.setData(
-                                                'customBlock',
-                                                block.id,
-                                            )
-                                        }}
-                                    >
-                                        {block.icon && (
-                                            <span className="fi-fo-rich-editor-custom-block-icon">
-                                                <Icon
-                                                    name={block.icon}
-                                                    size={
-                                                        customBlocksGrid
-                                                            ? 'lg'
-                                                            : 'sm'
-                                                    }
-                                                />
-                                            </span>
-                                        )}
-                                        <span>{block.label}</span>
-                                    </Button>
-                                ))}
-                            </div>
-                        </Fragment>
-                    ))}
-                    <div role="status">
-                        {!groups.length && (
-                            <p className="fi-fo-rich-editor-custom-blocks-no-results">
-                                {t(
-                                    'filament-forms::components.rich_editor.custom_blocks.no_search_results_message',
-                                )}
-                            </p>
-                        )}
+                        </div>
                     </div>
-                </div>
+                )}
             </section>
         </div>
     )

@@ -157,8 +157,9 @@ class PluginExtensions
     /**
      * @param  array<string, string>  $images
      * @param  array<string, string>  $blocks
+     * @param  array<string, string>  $references
      */
-    public static function sanitize(Element $parent, RichContent $links, array $images = [], array $blocks = []): string
+    public static function sanitize(Element $parent, RichContent $links, array $images = [], array $blocks = [], array $references = []): string
     {
         $html = '';
 
@@ -187,7 +188,13 @@ class PluginExtensions
                 continue;
             }
 
-            $content = self::sanitize($child, $links, $images, $blocks);
+            if ($tag === 'span' && isset($references[$child->getAttribute('data-reference') ?? ''])) {
+                $html .= $references[$child->getAttribute('data-reference')];
+
+                continue;
+            }
+
+            $content = self::sanitize($child, $links, $images, $blocks, $references);
 
             if (! in_array($tag, self::TAGS, true) || ($tag === 'a' && ! $links->allowsLink($child->getAttribute('href') ?? ''))) {
                 $html .= $content;
@@ -200,6 +207,14 @@ class PluginExtensions
             foreach ($child->attributes as $attribute) {
                 $name = $attribute->name;
                 $value = $attribute->value;
+
+                if (in_array($name, ['data-id', 'data-char'], true) && $child->getAttribute('data-type') === 'mention') {
+                    if (RichContent::isValidId($value)) {
+                        $attributes[$name] = $value;
+                    }
+
+                    continue;
+                }
 
                 if (match ($name) {
                     'href' => $tag === 'a',

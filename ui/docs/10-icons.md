@@ -263,10 +263,12 @@ The build fails if an alias is already defined. Components in your app pass icon
 | `forms::components.rich-editor.panels.custom-blocks.clear-search` | `heroicon-m-x-mark` | Clear the block search |
 | `forms::components.rich-editor.panels.custom-blocks.close-button` | `heroicon-m-x-mark` | Close the blocks panel |
 | `forms::components.rich-editor.panels.custom-blocks.search` | `heroicon-m-magnifying-glass` | Search for blocks |
+| `forms::components.rich-editor.panels.merge-tags.close-button` | `heroicon-m-x-mark` | Close the merge tags panel |
 | `forms::components.rich-editor.toolbar.align-center` | `fi-o-align-center` | Rich editor `alignCenter` tool |
 | `forms::components.rich-editor.toolbar.align-end` | `fi-o-align-end` | Rich editor `alignEnd` tool |
 | `forms::components.rich-editor.toolbar.align-justify` | `fi-o-align-justify` | Rich editor `alignJustify` tool |
 | `forms::components.rich-editor.toolbar.align-start` | `fi-o-align-start` | Rich editor `alignStart` tool |
+| `forms::components.rich-editor.toolbar.attach-files` | `heroicon-m-paper-clip` | Rich editor `attachFiles` tool |
 | `forms::components.rich-editor.toolbar.blockquote` | `heroicon-m-chat-bubble-bottom-center-text` | Rich editor `blockquote` tool |
 | `forms::components.rich-editor.toolbar.bold` | `heroicon-m-bold` | Rich editor `bold` tool |
 | `forms::components.rich-editor.toolbar.bullet-list` | `heroicon-m-list-bullet` | Rich editor `bulletList` tool |
@@ -275,6 +277,7 @@ The build fails if an alias is already defined. Components in your app pass icon
 | `forms::components.rich-editor.toolbar.code-block` | `fi-o-code-block` | Rich editor `codeBlock` tool |
 | `forms::components.rich-editor.toolbar.custom-blocks` | `heroicon-m-squares-plus` | Rich editor `customBlocks` tool |
 | `forms::components.rich-editor.toolbar.details` | `fi-o-details` | Rich editor `details` tool |
+| `forms::components.rich-editor.toolbar.edit-image` | `heroicon-m-pencil-square` | Edit an image |
 | `forms::components.rich-editor.toolbar.grid` | `fi-o-columns` | Rich editor `grid` tool |
 | `forms::components.rich-editor.toolbar.grid-add-column-after` | `fi-o-table-add-column-after` | Rich editor `gridAddColumnAfter` tool |
 | `forms::components.rich-editor.toolbar.grid-add-column-before` | `fi-o-table-add-column-before` | Rich editor `gridAddColumnBefore` tool |
@@ -291,9 +294,11 @@ The build fails if an alias is already defined. Components in your app pass icon
 | `forms::components.rich-editor.toolbar.italic` | `heroicon-m-italic` | Rich editor `italic` tool |
 | `forms::components.rich-editor.toolbar.lead` | `fi-o-lead` | Rich editor `lead` tool |
 | `forms::components.rich-editor.toolbar.link` | `heroicon-m-link` | Rich editor `link` tool |
+| `forms::components.rich-editor.toolbar.merge-tags` | `fi-o-merge-tag` | Rich editor `mergeTags` tool |
 | `forms::components.rich-editor.toolbar.ordered-list` | `heroicon-m-numbered-list` | Rich editor `orderedList` tool |
 | `forms::components.rich-editor.toolbar.paragraph` | `fi-o-paragraph` | Rich editor `paragraph` tool |
 | `forms::components.rich-editor.toolbar.redo` | `heroicon-m-arrow-uturn-right` | Rich editor `redo` tool |
+| `forms::components.rich-editor.toolbar.replace-image` | `heroicon-m-photo` | Replace an image |
 | `forms::components.rich-editor.toolbar.small` | `fi-o-small` | Rich editor `small` tool |
 | `forms::components.rich-editor.toolbar.strike` | `heroicon-m-strikethrough` | Rich editor `strike` tool |
 | `forms::components.rich-editor.toolbar.subscript` | `fi-o-subscript` | Rich editor `subscript` tool |

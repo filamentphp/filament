@@ -19,13 +19,16 @@ import (
 
 // RichContentRenderer rebuilds rich content from supported nodes, marks and attributes.
 type RichContentRenderer struct {
-	value         any
-	configuration *RichContent
-	protocols     []string
-	colors        *[]TextColor
-	blocks        *customBlocks
-	plugins       []RichContentPlugin
-	processors    []func(map[string]any)
+	value          any
+	configuration  *RichContent
+	protocols      []string
+	colors         *[]TextColor
+	blocks         *customBlocks
+	mentions       *mentionProviders
+	mergeTags      *[]MergeTagValue
+	mergeTagValues map[string]func() any
+	plugins        []RichContentPlugin
+	processors     []func(map[string]any)
 }
 
 // NewRichContentRenderer reads HTML, a decoded TipTap document or raw editor state.
@@ -39,6 +42,7 @@ func (r *RichContentRenderer) RichContent(content *RichContent) *RichContentRend
 		content = NewRichContent()
 	}
 	r.configuration = content
+	r.resetMergeTagValues()
 
 	return r
 }
@@ -46,6 +50,7 @@ func (r *RichContentRenderer) RichContent(content *RichContent) *RichContentRend
 // Content replaces the HTML or decoded TipTap document without changing settings.
 func (r *RichContentRenderer) Content(value any) *RichContentRenderer {
 	r.value = value
+	r.resetMergeTagValues()
 
 	return r
 }
@@ -67,9 +72,12 @@ func (r *RichContentRenderer) WithoutLinkProtocols() *RichContentRenderer {
 	return r
 }
 
-// ToArray returns a clean TipTap document suitable for editing or storage.
+// ToArray returns the TipTap document for display, including merge tag replacements.
 func (r *RichContentRenderer) ToArray() map[string]any {
-	return r.parser().document(r.value)
+	document := r.storageDocument()
+	r.replaceMergeTags(document)
+
+	return document
 }
 
 // ToHTML returns HTML for display, using alternative text in place of images.
@@ -79,7 +87,7 @@ func (r *RichContentRenderer) ToHTML() filament.HTMLString {
 	return markup
 }
 
-// ToHTMLWithContext resolves permitted images for the current reader.
+// ToHTMLWithContext resolves permitted images, mention labels and links for the current reader.
 func (r *RichContentRenderer) ToHTMLWithContext(ctx *filament.Context) (filament.HTMLString, error) {
 	parser := r.parser()
 	document := parser.document(r.value)
@@ -103,14 +111,35 @@ func (r *RichContentRenderer) ToHTMLWithContext(ctx *filament.Context) (filament
 		return "", err
 	}
 	parser.previews = previews
+	if err := parser.resolveMentions(ctx, document, true); err != nil {
+		return "", err
+	}
+	r.replaceMergeTags(document)
 
 	return filament.HTMLString(parser.render(document, true)), nil
 }
 
 // ToText returns visible text, separating blocks with line breaks.
 func (r *RichContentRenderer) ToText() string {
+	text, _ := r.ToTextWithContext(nil)
+
+	return text
+}
+
+// ToTextWithContext resolves mention labels for the current reader without generating URLs.
+func (r *RichContentRenderer) ToTextWithContext(ctx *filament.Context) (string, error) {
 	parser := r.parser()
-	return parser.render(parser.document(r.value), false)
+	document := parser.document(r.value)
+	if err := parser.resolveMentions(ctx, document, false); err != nil {
+		return "", err
+	}
+	r.replaceMergeTags(document)
+
+	return parser.render(document, false), nil
+}
+
+func (r *RichContentRenderer) storageDocument() map[string]any {
+	return r.parser().document(r.value)
 }
 
 func (r *RichContentRenderer) parser() *richParser {
@@ -124,12 +153,15 @@ func (r *RichContentRenderer) parser() *richParser {
 	if r.blocks != nil {
 		parser.configuration.blocks = *r.blocks
 	}
+	if r.mentions != nil {
+		parser.configuration.mentions = *r.mentions
+	}
 	for _, plugin := range slices.Concat(r.configuration.plugins, r.plugins) {
 		for _, extension := range plugin.TipTapGoExtensions() {
 			name := extension.Name
 			// Links and colors must always use the configured protocols and palette.
 			switch name {
-			case "", "doc", "text", "hardBreak", "heading", "link", "textColor", "customBlock", "renderedCustomBlock":
+			case "", "doc", "text", "hardBreak", "heading", "link", "textColor", "customBlock", "renderedCustomBlock", "mention", "mergeTag", "rawHtmlMergeTag":
 				continue
 			}
 			if unsafeRichTag(name) || richTags[name] != "" && !(extension.Mark && slices.Contains(richMarks, name)) {
@@ -191,7 +223,7 @@ func (p *richParser) empty(node map[string]any) bool {
 	switch kind {
 	case "text":
 		return strings.TrimSpace(node["text"].(string)) == ""
-	case "table", "grid", "horizontalRule", "details", "image", "customBlock":
+	case "table", "grid", "horizontalRule", "details", "image", "customBlock", "mention", "mergeTag":
 		return false
 	}
 	if extension, ok := p.extensions[kind]; ok && !extension.Mark {
@@ -271,6 +303,8 @@ type richParser struct {
 	configuration      RichContent
 	forStorage         bool
 	previews           map[string]string
+	labels             map[string]map[string]string
+	urls               map[mention]string
 	remainingLinkBytes int
 	colors             map[string]colorPair
 	markOrder          []string
@@ -363,13 +397,26 @@ func (p *richParser) parseHTML(parent *html.Node, marks []map[string]any, depth 
 
 	var nodes []any
 	for child := range parent.ChildNodes() {
-		if child.Type == html.TextNode || child.Type == html.ElementNode && (child.DataAtom == atom.Br || child.DataAtom == atom.Img) {
+		var reference string
+		if child.DataAtom == atom.Span || child.DataAtom == atom.A {
+			reference = htmlAttribute(child, "data-type")
+		}
+		if child.Type == html.TextNode || child.Type == html.ElementNode && (child.DataAtom == atom.Br || child.DataAtom == atom.Img || reference == "mention" || reference == "mergeTag" && child.DataAtom == atom.Span) {
 			node := map[string]any{"type": "hardBreak"}
 			if child.Type == html.TextNode {
 				node["type"] = "text"
 				node["text"] = richWhitespace.Replace(child.Data)
 			} else if child.DataAtom == atom.Img {
 				node["type"], node["attrs"] = richElement(child)
+			} else if reference != "" {
+				attributes := map[string]any{"id": htmlAttribute(child, "data-id")}
+				for _, attribute := range child.Attr {
+					if attribute.Key == "data-char" {
+						attributes["char"] = attribute.Val
+						break
+					}
+				}
+				node["type"], node["attrs"] = reference, attributes
 			}
 			var applied []any
 			for _, mark := range marks {
@@ -464,6 +511,10 @@ func richInline(kind string) bool {
 	return kind == "paragraph" || kind == "heading" || kind == "codeBlock" || kind == "detailsSummary"
 }
 
+func richInlineNode(kind string) bool {
+	return kind == "text" || kind == "hardBreak" || kind == "image" || kind == "mergeTag" || kind == "rawHtmlMergeTag" || kind == "mention"
+}
+
 // HTML and JSON share this schema. Only rebuilt nodes reach the browser or the renderer.
 func (p *richParser) children(parent string, content any, depth int) []any {
 	nodes := []any{}
@@ -504,8 +555,11 @@ func (p *richParser) children(parent string, content any, depth int) []any {
 			}
 			hasSummary = true
 		}
+		if kind == "rawHtmlMergeTag" {
+			kind = "mergeTag"
+		}
 		node := map[string]any{"type": kind}
-		if kind == "text" || kind == "hardBreak" || kind == "image" {
+		if richInlineNode(kind) {
 			if parent == "codeBlock" && kind != "text" {
 				continue
 			}
@@ -517,9 +571,16 @@ func (p *richParser) children(parent string, content any, depth int) []any {
 				node["text"] = text
 			} else if kind == "image" {
 				node["attrs"] = image
+			} else if kind == "mention" || kind == "mergeTag" {
+				attributes, _ := child["attrs"].(map[string]any)
+				clean := referenceAttributes(kind, attributes)
+				if clean == nil {
+					continue
+				}
+				node["attrs"] = clean
 			}
 			if parent != "codeBlock" {
-				if marks := p.marks(child["marks"]); len(marks) != 0 {
+				if marks := p.marks(child["marks"], kind == "mention"); len(marks) != 0 {
 					node["marks"] = marks
 				}
 			}
@@ -542,7 +603,7 @@ func (p *richParser) children(parent string, content any, depth int) []any {
 		if kind == "customBlock" {
 			attributes, _ := child["attrs"].(map[string]any)
 			id, _ := attributes["id"].(string)
-			if inline || !validBlockID(id) {
+			if inline || !validRichID(id) {
 				continue
 			}
 			node["attrs"] = map[string]any{"id": id, "config": blockConfiguration(attributes["config"])}
@@ -594,7 +655,7 @@ func (p *richParser) children(parent string, content any, depth int) []any {
 	return nodes
 }
 
-// Visit only canonical image or block nodes, never IDs embedded in unrelated attributes.
+// Visit only canonical nodes, never IDs embedded in unrelated attributes.
 func richNodesByID(document map[string]any, kind string) iter.Seq2[string, map[string]any] {
 	return func(yield func(string, map[string]any) bool) {
 		var visit func(map[string]any) bool
@@ -661,7 +722,7 @@ func richNumber(value any, minimum, maximum, fallback int) int {
 	return int(number)
 }
 
-func (p *richParser) marks(value any) []any {
+func (p *richParser) marks(value any, isMention bool) []any {
 	var selected []map[string]any
 	for mark := range richObjects(value) {
 		kind, _ := mark["type"].(string)
@@ -683,7 +744,7 @@ func (p *richParser) marks(value any) []any {
 			node["attrs"] = map[string]any{"data-color": color}
 		case "link":
 			url, _ := attributes["href"].(string)
-			if !p.configuration.AllowsLink(url) {
+			if isMention || !p.configuration.AllowsLink(url) {
 				continue
 			}
 			var target any
@@ -719,12 +780,23 @@ func (p *richParser) marks(value any) []any {
 
 func (p *richParser) render(document map[string]any, markup bool) string {
 	var output strings.Builder
-	var images, blocks map[string]string
+	var images, blocks, references map[string]string
 	var render func(*strings.Builder, map[string]any)
 	render = func(output *strings.Builder, node map[string]any) {
 		kind := node["type"].(string)
-		if kind == "text" || kind == "hardBreak" || kind == "image" {
+		if richInlineNode(kind) {
 			text, _ := node["text"].(string)
+			if kind == "mergeTag" || kind == "rawHtmlMergeTag" || kind == "mention" {
+				text = p.reference(node, markup)
+				if markup && len(p.extensions) != 0 {
+					if references == nil {
+						references = make(map[string]string)
+					}
+					token := rand.Text()
+					references[token] = text
+					text = `<span data-reference="` + token + `"></span>`
+				}
+			}
 			if !markup {
 				if kind == "hardBreak" {
 					text = "\n"
@@ -826,7 +898,7 @@ func (p *richParser) render(document map[string]any, markup bool) string {
 		previousInline := false
 		for index, value := range children {
 			child := value.(map[string]any)
-			inline := child["type"] == "text" || child["type"] == "hardBreak" || child["type"] == "image"
+			inline := richInlineNode(child["type"].(string))
 			if !markup && index > 0 && !richInline(kind) && kind != "table" && kind != "tableRow" && !(previousInline && inline) {
 				output.WriteByte('\n')
 			}
@@ -844,7 +916,7 @@ func (p *richParser) render(document map[string]any, markup bool) string {
 	}
 	render(&output, document)
 	if markup && len(p.extensions) != 0 {
-		return p.sanitize(output.String(), images, blocks)
+		return p.sanitize(output.String(), images, blocks, references)
 	}
 
 	return output.String()

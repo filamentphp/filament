@@ -116,6 +116,8 @@ To also validate submitted server-protected values, such as a file reference, re
 
 In `getSubmissionRules()`, use `$context->getInitialValue()` to compare the submitted value with the field's server fill or default. If `$context->canResolveInitialValue()` is `false` in a Builder dialog that edits a draft, defer the comparison until the parent form validates the field.
 
+For a new repeater item, only a fixed default in a fixed schema counts as an initial value. A dynamic schema can choose a default based on the user's input.
+
 To let a field receive files, pass an [upload policy](upload-policies) to `upload()`. Your renderer uses the absolute component key, not a separate upload URL.
 
 ### Saving images embedded in a field

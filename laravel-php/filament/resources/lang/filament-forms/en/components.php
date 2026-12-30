@@ -571,6 +571,15 @@ return [
             'expand' => 'Expand details content',
         ],
         'image_unavailable' => 'Image unavailable',
+        'mentions' => [
+            'label' => 'Mentions',
+            'no_options_message' => 'No options available.',
+            'no_search_results_message' => 'No results match your search.',
+            'search_failed' => 'Could not load mentions. Try again.',
+            'search_prompt' => 'Start typing to search',
+            'searching_message' => 'Searching…',
+        ],
+        'no_merge_tag_search_results_message' => 'No merge tags match your search.',
         'toolbar' => [
             'contextual_label' => 'Contextual formatting',
             'label' => 'Formatting',
@@ -606,6 +615,7 @@ return [
             'italic' => 'Italic',
             'lead' => 'Lead',
             'link' => 'Link',
+            'merge_tags' => 'Merge tags',
             'ordered_list' => 'Numbered list',
             'paragraph' => 'Paragraph',
             'redo' => 'Redo',

@@ -2560,7 +2560,9 @@ class Form extends Component
             [$exists, $value] = $this->initialValue($initial, $state, $entry);
             $field = $entry->component;
 
-            return ! $exists && $field instanceof Field && $field->hasConstantDefault() ? $field->getDefault($entry->context($context, $state)) : $value;
+            return ! $exists && $field instanceof Field && $field->hasConstantDefault() && ! $entry->isFromDynamicSchema()
+                ? $field->getDefault($entry->context($context, $state))
+                : $value;
         };
 
         foreach ($fields as [$entry, $value]) {

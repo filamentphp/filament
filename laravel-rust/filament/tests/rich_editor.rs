@@ -5,20 +5,20 @@ mod common;
 use std::collections::BTreeMap;
 use std::io::Cursor;
 use std::iter::repeat_n;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 
 use filament::actions::Action;
 use filament::expression::{state, when};
 use filament::forms::builder::Block;
 use filament::forms::{
-    Builder, CustomBlock, Form, RichContent, RichContentCustomBlock, RichContentPlugin,
-    RichContentRenderer, RichEditor, RichEditorTool, TextColor, TextInput, Textarea,
-    TipTapExtension, ToolbarButton, ToolbarButtonGroup,
+    Builder, CustomBlock, Field, Form, MentionProvider, MergeTagValue, Repeater, RichContent,
+    RichContentCustomBlock, RichContentPlugin, RichContentRenderer, RichEditor, RichEditorTool,
+    TextColor, TextInput, Textarea, TipTapExtension, ToolbarButton, ToolbarButtonGroup,
 };
 use filament::infolists::TextEntry;
 use filament::schemas::{Component, Method, Modal, Section, Text};
-use filament::{Context, Page, Panel, Schema, Upload};
+use filament::{Context, HtmlString, Page, Panel, Schema, Upload};
 use image::{DynamicImage, ImageFormat};
 use laravel::http::client::Attachment;
 #[cfg(feature = "database")]
@@ -40,6 +40,552 @@ struct Post {
 
 fn raw(html: &str) -> Value {
     json!({"document":RichContentRenderer::new(html).to_array().to_string()})
+}
+
+#[laravel::test]
+async fn editors_receive_ordered_labels_and_safe_attributes_but_not_render_values() {
+    let provider = MentionProvider::new("@")
+        .items(|_: Context| async { Ok([("8", "Ali"), ("0", "Ada"), ("00", "Salma")]) })
+        .extra_attributes(|_: Context| async {
+            Ok(BTreeMap::from([
+                ("data-provider".to_owned(), json!("people")),
+                ("aria-label".to_owned(), json!("User")),
+                ("data-id".to_owned(), json!("forged")),
+                ("data-hidden".to_owned(), json!(false)),
+                ("data-record".to_owned(), json!({"id":1})),
+                ("onclick".to_owned(), json!("alert(1)")),
+                ("style".to_owned(), json!("display:none")),
+                ("data-x onfocus".to_owned(), json!("alert(2)")),
+            ]))
+        })
+        .no_items_message("No users")
+        .no_search_results_message("No matches")
+        .search_prompt("Find someone")
+        .searching_message("Looking…")
+        .url(|_, id, _| async move { Ok(format!("/users/{id}")) });
+    let content = RichContent::new()
+        .merge_tags([("name", "Private value")])
+        .merge_tag_labels([("name", "Customer")])
+        .mentions([provider]);
+    let form = Form::new("post").schema((
+        TextInput::new("format").default("email"),
+        RichEditor::new("body")
+            .rich_content(&content)
+            .mentions([])
+            .without_mentions()
+            .merge_tags(["local"])
+            .without_merge_tags()
+            .active_panel("mergeTags")
+            .sticky_panels(true),
+        RichEditor::new("local")
+            .rich_content(&content)
+            .merge_tags(|context: Context| async move {
+                Ok(vec![(
+                    "subject",
+                    context.get("format").as_str().unwrap().to_owned(),
+                )])
+            })
+            .no_merge_tag_search_results_message(|_: Context| async {
+                Ok(HtmlString::new("<b>No tags</b>"))
+            })
+            .mentions([
+                MentionProvider::new("#")
+                    .items([("bug", "Bug")])
+                    .get_labels_using(|_, _| async { Ok([("bug", "New label")]) }),
+                MentionProvider::new("!")
+                    .get_search_results_using(|_, _| async { Ok([(1, "Issue")]) }),
+            ]),
+        RichEditor::new("disabled")
+            .mentions([])
+            .merge_tags(Vec::<&str>::new())
+            .rich_content(&content),
+    ));
+    let app = common::app([Panel::new("admin")
+        .middleware(common::request_locale)
+        .pages([Page::new("settings").content([form])])]);
+    let response = app.get(PAGE).header("X-Locale", "ar").await;
+    let page = response.assert_inertia();
+    let props = page.prop("page.schema.0.schema.1.props").unwrap();
+    assert_eq!(
+        props["mentions"],
+        json!([{
+            "triggerCharacter":"@", "items":[{"id":"8","label":"Ali"},{"id":"0","label":"Ada"},{"id":"00","label":"Salma"}],
+            "isSearchable":false, "extraAttributes":{"data-provider":"people","aria-label":"User"},
+            "noOptionsMessage":"No users", "noSearchResultsMessage":"No matches", "searchPrompt":"Find someone", "searchingMessage":"Looking…"
+        }])
+    );
+    assert_eq!(
+        props["mergeTags"],
+        json!([{"id":"name","label":"Customer"}])
+    );
+    assert_eq!(props["toolbarButtons"][4], json!(["table", "mergeTags"]));
+    assert_eq!(props["activePanel"], "mergeTags");
+    assert_eq!(props["stickyPanels"], true);
+    assert_eq!(
+        props["noMergeTagSearchResultsMessage"],
+        "لا توجد حقول دمج تتطابق مع بحثك."
+    );
+    assert!(!props.to_string().contains("Private value"));
+    let local = page.prop("page.schema.0.schema.2.props").unwrap();
+    assert_eq!(
+        local["mergeTags"],
+        json!([{"id":"subject","label":"email"}])
+    );
+    assert_eq!(
+        local["noMergeTagSearchResultsMessage"],
+        json!({"html":"<b>No tags</b>","plain":"No tags"})
+    );
+    assert_eq!(local["mentions"][0]["searchPrompt"], "ابدأ بالكتابة للبحث");
+    assert_eq!(local["mentions"][0]["triggerCharacter"], "#");
+    assert_eq!(local["mentions"][0]["isSearchable"], false);
+    assert_eq!(local["mentions"][0]["hasDynamicLabels"], true);
+    assert_eq!(local["mentions"][1]["isSearchable"], true);
+    assert!(local["mentions"][1].get("hasDynamicLabels").is_none());
+    let disabled = page.prop("page.schema.0.schema.3.props").unwrap();
+    for key in ["mentions", "mergeTags", "activePanel"] {
+        assert!(disabled.get(key).is_none());
+    }
+    assert_eq!(disabled["toolbarButtons"][4], json!(["table"]));
+    let search = |field| {
+        app.post(METHODS).json(common::call(
+            field,
+            "getMentionSearchResultsForJs",
+            json!({"triggerCharacter":"@","search":"aLI"}),
+            json!({}),
+        ))
+    };
+    search("post.body")
+        .await
+        .assert_ok()
+        .assert_json_path("result", json!([{"id":"8","label":"Ali"}]));
+    search("post.disabled").await.assert_status(404);
+}
+
+#[laravel::test]
+async fn reads_recheck_the_current_trigger_and_reject_malformed_or_oversized_input() {
+    let reads = Arc::new(Mutex::new(Vec::new()));
+    let batches = reads.clone();
+    let provider = MentionProvider::new("@@")
+        .get_search_results_using(|_, search| async move {
+            Ok([
+                (22, format!("{search} Smith")),
+                (1, format!("{search} Adams")),
+            ])
+        })
+        .get_labels_using(move |_, ids| {
+            batches.lock().unwrap().push(ids);
+            async { Ok([("0", "Zero"), ("00", "Double zero"), ("22", "Other user")]) }
+        });
+    let content =
+        RichContent::new().mentions([provider, MentionProvider::new("#").items([(0, "Issue")])]);
+    let editor =
+        RichEditor::new("body")
+            .rich_content(content)
+            .mentions(|context: Context| async move {
+                Ok((context.get("mode") != "public").then(Vec::<MentionProvider>::new))
+            });
+    let app = common::form_app(Form::new("post").schema((TextInput::new("mode"), editor)));
+    let call = |method, arguments, mode: &str| {
+        app.post(METHODS).json(common::call(
+            "post.body",
+            method,
+            arguments,
+            json!({"mode":mode,"body":null}),
+        ))
+    };
+    let search = "getMentionSearchResultsForJs";
+    let labels = "getMentionLabelsForJs";
+    let query = json!({"triggerCharacter":"@@","search":"Ada"});
+    call(search, query.clone(), "public")
+        .await
+        .assert_ok()
+        .assert_json_path(
+            "result",
+            json!([{"id":"22","label":"Ada Smith"},{"id":"1","label":"Ada Adams"}]),
+        );
+    call(
+        search,
+        json!({"triggerCharacter":"@","search":"Ada"}),
+        "public",
+    )
+    .await
+    .assert_json_path("result", json!([]));
+    let pair = json!({"triggerCharacter":"@@","id":"00"});
+    let request = json!({"mentions":[pair,{"triggerCharacter":"@@","id":"0"},pair,{"triggerCharacter":"@","id":"22"},{"triggerCharacter":"#","id":"0"}]});
+    call(labels, request.clone(), "public")
+        .await
+        .assert_json_path(
+            "result",
+            json!({"@@":{"00":"Double zero","0":"Zero"},"#":{"0":"Issue"}}),
+        );
+    call(search, query, "restricted")
+        .await
+        .assert_json_path("result", json!([]));
+    call(labels, request, "restricted")
+        .await
+        .assert_json_path("result", json!({}));
+    for arguments in [
+        json!({"search":"A"}),
+        json!({"triggerCharacter":0,"search":"A"}),
+        json!({"triggerCharacter":"@@","search":[]}),
+    ] {
+        call(search, arguments, "public").await.assert_status(422);
+    }
+    for mentions in [
+        json!("bad"),
+        pair.clone(),
+        json!([pair, 2]),
+        json!([{"triggerCharacter":"@@","id":1}]),
+        json!([{"triggerCharacter":[],"id":"1"}]),
+        json!(vec![&pair; 101]),
+    ] {
+        call(labels, json!({"mentions":mentions}), "public")
+            .await
+            .assert_status(422);
+    }
+    assert_eq!(*reads.lock().unwrap(), [["00", "0"]]);
+}
+
+#[laravel::test]
+async fn a_successful_search_and_label_read_do_not_authorize_a_later_submission() {
+    let provider = MentionProvider::new("@")
+        .get_search_results_using(|_, _| async { Ok([(1, "Ada")]) })
+        .get_labels_using(|context, ids| async move {
+            if context.request().header("x-member") == Some("1") {
+                assert_eq!(ids.len(), 100);
+                return Ok(vec![(1, "Ada")]);
+            }
+            assert_eq!(ids, ["1"]);
+            Ok(vec![])
+        });
+    let submitted = Submitted::default();
+    let app = common::form_app(
+        submitted
+            .form()
+            .schema([RichEditor::new("body").mentions([provider])]),
+    );
+    let call = |method, arguments| {
+        app.post(METHODS).header("x-member", "1").json(common::call(
+            "settings.body",
+            method,
+            arguments,
+            json!({"body":null}),
+        ))
+    };
+    call(
+        "getMentionSearchResultsForJs",
+        json!({"triggerCharacter":"@", "search":"Ada"}),
+    )
+    .await
+    .assert_json_path("result.0.id", "1");
+    let mentions: Vec<_> = (1..=100)
+        .map(|id| json!({"triggerCharacter":"@", "id":id.to_string()}))
+        .collect();
+    call("getMentionLabelsForJs", json!({"mentions":mentions}))
+        .await
+        .assert_json_path("result", json!({"@":{"1":"Ada"}}));
+    let body = raw(r#"<p><a data-type="mention" data-id="1" href="/users/1">Ada</a></p>"#);
+    app.post(METHODS)
+        .json(common::submit(json!({"body":body})))
+        .await
+        .assert_errors(&["body"]);
+    assert!(submitted.get().is_none());
+}
+
+#[test]
+#[should_panic(expected = "unique, non-empty trigger")]
+fn shared_mention_providers_reject_duplicate_triggers() {
+    let _ = RichContent::new().mentions([MentionProvider::new("@"), MentionProvider::new("@")]);
+}
+
+#[laravel::test]
+async fn dynamic_mention_providers_reject_duplicate_triggers() {
+    let editor = RichEditor::new("body").mentions(|_: Context| async {
+        Ok(vec![MentionProvider::new("@"), MentionProvider::new("@")])
+    });
+    let app = common::form_app(Form::new("post").schema([editor]));
+    app.get(PAGE)
+        .await
+        .assert_status(500)
+        .assert_see("unique, non-empty trigger");
+}
+
+#[laravel::test]
+async fn the_merge_tag_trigger_is_reserved_only_when_the_editor_offers_merge_tags() {
+    let content = RichContent::new()
+        .mentions([MentionProvider::new("{{")])
+        .merge_tags([("name", "Ada")]);
+    let editor = RichEditor::new("body").rich_content(content);
+    assert!(editor.validate().unwrap_err()[0].contains("used by merge tags"));
+    let conflict = editor
+        .clone()
+        .mentions(|_: Context| async { Ok(vec![MentionProvider::new("{{")]) })
+        .merge_tags(|_: Context| async { Ok(vec!["today"]) });
+    let app = common::form_app(Form::new("post").schema([conflict]));
+    app.get(PAGE)
+        .await
+        .assert_status(500)
+        .assert_see("used by merge tags");
+    for valid in [
+        editor.clone().mentions([]),
+        editor.clone().mentions([MentionProvider::new("{")]),
+        editor.merge_tags(|_: Context| async { Ok(Vec::<&str>::new()) }),
+    ] {
+        let app = common::form_app(Form::new("post").schema([valid]));
+        app.get(PAGE).await.assert_ok();
+    }
+}
+
+#[laravel::test]
+async fn unavailable_mentions_can_move_or_disappear_but_not_change_or_multiply() {
+    let archived = json!({"type":"mention","attrs":{"char":"@","id":"01"}});
+    let available = json!({"type":"mention","attrs":{"char":"@","id":"1"}});
+    for as_json in [false, true] {
+        let submitted = Submitted::default();
+        let editor = RichEditor::new("body")
+            .json(as_json)
+            .default(r#"<p><span data-type="mention" data-id="01" data-char="@">Old</span></p>"#)
+            .mentions(|context: Context| async move {
+                Ok(if context.get("mode") == "restricted" {
+                    vec![]
+                } else {
+                    vec![MentionProvider::new("@").items([(1, "Ada")])]
+                })
+            })
+            .validation_messages([("mention", "Select an available person.")]);
+        let app = common::form_app(submitted.form().schema((TextInput::new("mode"), editor)));
+        let submit = |mode: &str, nodes: Value| {
+            let document = json!({"type":"doc","content":[{"type":"paragraph","content":nodes}]});
+            app.post(METHODS).json(common::submit(
+                json!({"mode":mode,"body":{"document":document.to_string()}}),
+            ))
+        };
+        submit("public", json!([archived, archived]))
+            .await
+            .assert_errors(&["body"])
+            .assert_json_path("errors.body", "Select an available person.");
+        submit("restricted", json!([available]))
+            .await
+            .assert_errors(&["body"]);
+        submit(
+            "public",
+            json!([{"type":"mention","attrs":{"char":"@@","id":"1","label":"Ada"}}]),
+        )
+        .await
+        .assert_errors(&["body"]);
+        assert!(submitted.get().is_none());
+        submit("public", json!([available, archived]))
+            .await
+            .assert_submitted();
+        submit("restricted", json!([archived]))
+            .await
+            .assert_submitted();
+        submit("public", json!([])).await.assert_submitted();
+    }
+}
+
+#[laravel::test]
+async fn submission_batches_distinct_ids_and_counts_ids_instead_of_labels_or_merge_values() {
+    let reads = Arc::new(Mutex::new(Vec::new()));
+    let batches = reads.clone();
+    let provider = MentionProvider::new("@")
+        .get_labels_using(move |_, ids| {
+            batches.lock().unwrap().push(ids.clone());
+            async move { Ok(ids.into_iter().map(|id| (id, "A long display name"))) }
+        })
+        .url(|_, _, _| async { Err::<String, _>(laravel::Error::msg("unexpected link")) });
+    let content = RichContent::new()
+        .json(true)
+        .mentions([provider])
+        .merge_tags([("name", || -> String { panic!("unexpected replacement") })]);
+    let ids: Vec<_> = (0..=100).map(|id| id.to_string()).collect();
+    let mut nodes = vec![json!({"type":"mergeTag","attrs":{"id":"name"}})];
+    for id in ids.iter().chain(ids.first()) {
+        nodes.push(json!({"type":"mention","attrs":{"id":id,"char":"@"}}));
+    }
+    let document = json!({"type":"doc","content":[{"type":"paragraph","content":nodes}]});
+    let submitted = Submitted::default();
+    let app = common::form_app(
+        submitted.form().schema([RichEditor::new("body")
+            .rich_content(content)
+            .default(document.clone())
+            .length(
+                ids.iter()
+                    .chain(ids.first())
+                    .map(|id| id.len() + 1)
+                    .sum::<usize>(),
+            )]),
+    );
+    let response = app.get(PAGE).await;
+    response.assert_inertia().equals(
+        "page.schema.0.props.state.body.document",
+        document.to_string(),
+    );
+    assert!(reads.lock().unwrap().is_empty());
+    let mut forged = document.clone();
+    forged["content"][0]["content"][0]["content"] = json!([{"type":"text","text":"Forged"}]);
+    forged["content"][0]["content"][1]["attrs"]["label"] = json!("Fake");
+    forged["content"][0]["content"][1]["marks"] = json!([{"type":"link","attrs":{"href":"/fake"}}]);
+    app.post(METHODS)
+        .json(common::submit(
+            json!({"body":{"document":forged.to_string()}}),
+        ))
+        .await
+        .assert_submitted();
+    assert_eq!(submitted.get().unwrap()["body"], document);
+    assert_eq!(*reads.lock().unwrap(), [&ids[..100], &ids[100..]]);
+}
+
+#[laravel::test]
+async fn replacements_are_lazy_cached_and_trusted_only_when_marked_as_application_html() {
+    for content in [
+        RichContent::new(),
+        RichContent::new().plugins([CitationPlugin]),
+    ] {
+        let calls = Arc::new(AtomicUsize::new(0));
+        let renders = calls.clone();
+        let content = content
+            .merge_tags([
+                (
+                    "name",
+                    MergeTagValue::from(move || {
+                        renders.fetch_add(1, Ordering::Relaxed);
+                        "<Ada & Co>"
+                    }),
+                ),
+                (
+                    "badge",
+                    HtmlString::new(r#"<strong style="color: teal">Editor</strong>"#).into(),
+                ),
+                (
+                    "unused",
+                    MergeTagValue::from(|| -> String { panic!("unused tag") }),
+                ),
+            ])
+            .mentions([MentionProvider::new("@").items([(0, "Lin")])]);
+        let tag = json!({"type":"mergeTag","attrs":{"id":"name"}});
+        let input = json!({"type":"doc","content":[{"type":"paragraph","content":[tag,
+            {"type":"rawHtmlMergeTag","attrs":{"id":"badge"},"html":"<img src=bad>"},tag,
+            {"type":"mention","attrs":{"id":0,"href":"/forged","label":"Fake"}}
+        ]}]});
+        let submitted = Submitted::default();
+        let app = common::form_app(
+            submitted.form().schema([
+                RichEditor::new("html")
+                    .rich_content(&content)
+                    .required(true),
+                RichEditor::new("json").rich_content(&content).json(true),
+            ]),
+        );
+        let state = json!({"document": input.to_string()});
+        app.post(METHODS)
+            .json(common::submit(json!({"html":state,"json":state})))
+            .await
+            .assert_submitted();
+        let saved = submitted.get().unwrap();
+        let html = saved["html"].as_str().unwrap();
+        assert_eq!(
+            html,
+            r#"<p><span data-type="mergeTag" data-id="name"></span><span data-type="mergeTag" data-id="badge"></span><span data-type="mergeTag" data-id="name"></span><span data-type="mention" data-id="0" data-char="@"></span></p>"#
+        );
+        assert_eq!(saved["json"], RichContentRenderer::new(html).to_array());
+        assert_eq!(calls.load(Ordering::Relaxed), 0);
+        let renderer = content.renderer(html);
+        let name = r#"<span data-type="mergeTag" data-id="name">&lt;Ada &amp; Co&gt;</span>"#;
+        assert_eq!(
+            renderer.to_html(),
+            format!(
+                r#"<p>{name}<strong style="color: teal">Editor</strong>{name}<span data-type="mention" data-id="0" data-char="@">@Lin</span></p>"#
+            )
+        );
+        assert_eq!(renderer.to_text(), "<Ada & Co>Editor<Ada & Co>@Lin");
+        assert_eq!(
+            renderer.to_array()["content"][0]["content"][1]["html"],
+            r#"<strong style="color: teal">Editor</strong>"#
+        );
+        assert_eq!(calls.load(Ordering::Relaxed), 1);
+        let disabled = renderer.merge_tags(Vec::<(&str, &str)>::new()).mentions([]);
+        assert_eq!(disabled.to_text(), "@0");
+        assert_eq!(
+            disabled.without_merge_tags().without_mentions().to_text(),
+            "<Ada & Co>Editor<Ada & Co>@Lin"
+        );
+    }
+}
+
+#[laravel::test]
+async fn contextual_rendering_only_links_resolved_mentions_once_per_exact_id() {
+    let links = Arc::new(Mutex::new(Vec::new()));
+    let calls = links.clone();
+    let people = MentionProvider::new("@")
+        .get_labels_using(|_, ids| async move {
+            assert_eq!(ids, ["0", "01", "1"]);
+            Ok([("0", "<Ada>"), ("01", "Lin"), ("outside", "Unused")])
+        })
+        .url(move |_, id, label| {
+            calls.lock().unwrap().push((id.clone(), label));
+            async move {
+                Ok(if id == "01" {
+                    "javascript:bad".to_owned()
+                } else {
+                    format!("/people/{id}")
+                })
+            }
+        });
+    let content =
+        RichContent::new().mentions([people, MentionProvider::new("#").items([(0, "News")])]);
+    let mut html = String::new();
+    for (trigger, id) in [
+        ("@", "0"),
+        ("#", "0"),
+        ("@", "01"),
+        ("@", "0"),
+        ("@", "1"),
+        ("!", "0"),
+    ] {
+        html.push_str(&format!(
+            r#"<a href="/fake" data-type="mention" data-id="{id}" data-char="{trigger}">Fake</a>"#
+        ));
+    }
+    let renderer = content.renderer(html);
+    assert_eq!(renderer.to_text(), "@0#News@01@0@1!0");
+    let app =
+        common::form_app(
+            Form::new("settings").schema([TextInput::new("preview").helper_text(
+                move |context: Context| {
+                    let renderer = renderer.clone();
+                    async move {
+                        assert_eq!(
+                            renderer.to_text_with_context(&context).await?,
+                            "@<Ada>#News@Lin@<Ada>@1!0"
+                        );
+                        renderer.to_html_with_context(&context).await
+                    }
+                },
+            )]),
+        );
+    let response = app.get(PAGE).await;
+    let page = response.assert_inertia();
+    let html = page
+        .prop("page.schema.0.schema.0.props.helperText")
+        .unwrap()
+        .as_str()
+        .unwrap();
+    assert_eq!(
+        html.matches(r#"href="/people/0">@&lt;Ada&gt;</a>"#).count(),
+        2
+    );
+    for expected in [">@Lin</span>", ">!0</span>", ">@1</span>"] {
+        assert!(html.contains(expected));
+    }
+    assert!(!html.contains("fake") && !html.contains("Fake") && !html.contains("javascript:"));
+    assert_eq!(
+        *links.lock().unwrap(),
+        [
+            ("0".to_owned(), "<Ada>".to_owned()),
+            ("01".to_owned(), "Lin".to_owned())
+        ]
+    );
 }
 
 fn png() -> Vec<u8> {
@@ -306,10 +852,13 @@ async fn modal_drafts_preview_each_distinct_permitted_permanent_image_once() {
                 .then(|| "images/photo.png".to_owned()))
         }
     });
-    let editor = RichEditor::new("body").upload(policy)
+    let content = RichContent::new().merge_tags([("name", || -> String {
+        panic!("modal preview evaluated a merge tag")
+    })]);
+    let editor = RichEditor::new("body").rich_content(content).upload(policy)
         .save_uploaded_file_attachment_using(|_, _| async { panic!("modal upload") })
         .file_attachments(|_: Context| async { panic!("modal upload permission") })
-        .default(r#"<img data-id="7"><img data-id="7"><img data-id="8"><img data-id="8"><img data-id="tmp:expired">"#);
+        .default(r#"<span data-type="mergeTag" data-id="name"></span><img data-id="7"><img data-id="7"><img data-id="8"><img data-id="8"><img data-id="tmp:expired">"#);
     let draft = Action::new("draft").schema([Form::new("post").schema([editor])]);
     let app = common::app([Panel::new("admin").pages([Page::new("settings").content([draft])])]);
     app.scope(async || {
@@ -317,7 +866,7 @@ async fn modal_drafts_preview_each_distinct_permitted_permanent_image_once() {
         let prepare = |member| app.post(METHODS).header("x-member", member).json(json!({"component":"draft", "method":"prepareSurface", "arguments":{"surface":"modal"}}));
         let response = prepare("1").await;
         let props = &response.assert_ok().json()["result"]["schema"][0]["schema"][0]["props"];
-        assert_eq!(props["toolbarButtons"][4], json!(["table", "attachFiles"]));
+        assert_eq!(props["toolbarButtons"][4], json!(["table", "attachFiles", "mergeTags"]));
         let attachments = &props["fileAttachments"];
         assert_eq!(attachments["previews"], json!({"7":"/preview/7"}));
         assert_eq!(attachments["enabled"], false);
@@ -749,6 +1298,38 @@ async fn only_the_same_fields_server_fill_can_authorize_an_unregistered_block() 
         .json(common::submit(json!({"body":raw(html)})))
         .await
         .assert_submitted();
+}
+
+#[laravel::test]
+async fn new_repeater_items_only_trust_fixed_defaults_from_a_fixed_schema() {
+    for html in [
+        r#"<div data-type="customBlock" data-id="archived"></div>"#,
+        r#"<span data-type="mention" data-id="archived" data-char="@"></span>"#,
+    ] {
+        let items = Repeater::new("items").default_items(0_usize).schema((
+            TextInput::new("mode"),
+            RichEditor::new("fixed").default(html),
+            RichEditor::new("dynamic").default(when(state("mode").is("legacy"), html, "")),
+            Section::new("Template").schema(move |context: Context| async move {
+                let default = if context.get("mode") == "legacy" {
+                    html
+                } else {
+                    ""
+                };
+                Ok([RichEditor::new("template").default(default)])
+            }),
+        ));
+        let app = common::form_app(Submitted::default().form().schema([items]));
+        let value = raw(html);
+        app.post(METHODS)
+            .json(common::submit(json!({
+                "items":["new"], "items.new.mode":"legacy", "items.new.fixed":value,
+                "items.new.dynamic":value, "items.new.template":value
+            })))
+            .await
+            .assert_errors(&["items.new.dynamic", "items.new.template"])
+            .assert_no_errors(&["items.new.fixed"]);
+    }
 }
 
 #[laravel::test]

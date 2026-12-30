@@ -510,21 +510,23 @@ func TestRichEditorPreservesInlineSpacesAndTreatsNonBreakingSpacesAsBlank(t *tes
 	assertJSONEqual(t, received, map[string]any{"body": "<p>A  B  C D</p><p> E </p>", "summary": nil})
 }
 
-func TestRichEditorTreatsNilProtocolListsAsRelativeLinksOnly(t *testing.T) {
+func TestRichEditorInheritsLinkProtocolsOnlyWhenTheCallbackReturnsNil(t *testing.T) {
 	content := forms.NewRichContent().LinkProtocols([]string{"https"})
 	var received map[string]any
 	client := newRawInputPage(t, recordingForm(&received).Schema(filament.NewSchema(
 		forms.NewRichEditor("body").RichContent(content).Placeholder("Post").Placeholder("").
 			LinkProtocols(func(*filament.Context) ([]string, error) { return nil, nil }),
 		forms.NewRichEditor("summary").RichContent(content).LinkProtocols([]string(nil)),
+		forms.NewRichEditor("footer").RichContent(content).LinkProtocols(func(*filament.Context) ([]string, error) { return []string{}, nil }),
 	)))
 	client.Get(editPage).AssertOK().AssertProp("page.schema.0.schema.0.props.placeholder", nil).
-		AssertProp("page.schema.0.schema.0.props.linkProtocols", []string{}).
-		AssertProp("page.schema.0.schema.1.props.linkProtocols", []string{})
+		AssertProp("page.schema.0.schema.0.props.linkProtocols", []string{"https"}).
+		AssertProp("page.schema.0.schema.1.props.linkProtocols", []string{}).
+		AssertProp("page.schema.0.schema.2.props.linkProtocols", []string{})
 	const html = `<p><a href="https://example.com">Site</a> <a href="/hours">Hours</a></p>`
 	const want = `<p>Site <a href="/hours">Hours</a></p>`
-	assertSubmitted(t, submit(client, map[string]any{"body": richEditorState(t, html), "summary": richEditorState(t, html)}))
-	assertJSONEqual(t, received, map[string]any{"body": want, "summary": want})
+	assertSubmitted(t, submit(client, map[string]any{"body": richEditorState(t, html), "summary": richEditorState(t, html), "footer": richEditorState(t, html)}))
+	assertJSONEqual(t, received, map[string]any{"body": html, "summary": want, "footer": want})
 }
 
 func TestRichEditorLocalizesSharedDialogsAndBrowserStateErrorsPerRequest(t *testing.T) {

@@ -115,7 +115,11 @@ func (r *RichEditor) HasToolbarButton(ctx *filament.Context, names ...string) (b
 	if err != nil {
 		return false, err
 	}
-	buttons, _, err := r.resolveToolbar(ctx, plugins, len(blocks.order) > 0)
+	tags, err := r.resolveMergeTags(ctx)
+	if err != nil {
+		return false, err
+	}
+	buttons, _, err := r.resolveToolbar(ctx, plugins, len(blocks.order) > 0, len(tags) > 0)
 	if err != nil {
 		return false, err
 	}
@@ -241,7 +245,7 @@ func (b resolvedToolbar) remove(names []string) resolvedToolbar {
 	return kept
 }
 
-func (r *RichEditor) resolveToolbar(ctx *filament.Context, plugins []RichContentPlugin, showBlocks bool) (resolvedToolbar, bool, error) {
+func (r *RichEditor) resolveToolbar(ctx *filament.Context, plugins []RichContentPlugin, showBlocks, showTags bool) (resolvedToolbar, bool, error) {
 	// Without an upload transport the button still edits an existing image.
 	showButton := r.uploadPolicy() != nil
 	canUpload := showButton && (ctx == nil || len(ctx.AncestorDrafts()) == 0)
@@ -252,7 +256,7 @@ func (r *RichEditor) resolveToolbar(ctx *filament.Context, plugins []RichContent
 		}
 		showButton, canUpload = allowed, allowed
 	}
-	buttons, err := r.toolbarButtons(ctx, plugins, showButton, showBlocks)
+	buttons, err := r.toolbarButtons(ctx, plugins, showButton, showBlocks, showTags)
 	if err != nil {
 		return nil, false, err
 	}
@@ -260,7 +264,7 @@ func (r *RichEditor) resolveToolbar(ctx *filament.Context, plugins []RichContent
 	return buttons, canUpload && r.saveAttachment != nil && (r.fileAttachments != nil || buttons.has("attachFiles")), nil
 }
 
-func (r *RichEditor) toolbarButtons(ctx *filament.Context, plugins []RichContentPlugin, showAttachFiles, showBlocks bool) (resolvedToolbar, error) {
+func (r *RichEditor) toolbarButtons(ctx *filament.Context, plugins []RichContentPlugin, showAttachFiles, showBlocks, showTags bool) (resolvedToolbar, error) {
 	initial, err := r.toolbar.Resolve(ctx)
 	if err != nil {
 		return nil, err
@@ -272,6 +276,9 @@ func (r *RichEditor) toolbarButtons(ctx *filament.Context, plugins []RichContent
 		}
 		if showBlocks {
 			insert = append(insert, Button("customBlocks"))
+		}
+		if showTags {
+			insert = append(insert, Button("mergeTags"))
 		}
 		initial = ToolbarButtons{
 			Buttons("bold", "italic", "underline", "strike", "subscript", "superscript", "link"),

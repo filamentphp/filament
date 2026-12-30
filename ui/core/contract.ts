@@ -2106,6 +2106,19 @@ export interface RichEditorFieldProps extends FieldProps {
     customBlocksGrid?: boolean
     searchableCustomBlocks?: boolean
     minimalCustomBlockControls?: boolean
+    mergeTags?: { id: string; label: string }[]
+    noMergeTagSearchResultsMessage?: TextContent
+    mentions?: {
+        triggerCharacter: string
+        items: { id: string; label: string }[]
+        isSearchable: boolean
+        hasDynamicLabels?: boolean
+        extraAttributes?: ExtraAttributes
+        noOptionsMessage: string
+        noSearchResultsMessage: string
+        searchPrompt: string
+        searchingMessage: string
+    }[]
     toolbarButtons: (string | ToolbarButtonGroup)[][]
     floatingToolbars: {
         node: string

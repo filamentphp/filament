@@ -47,6 +47,7 @@ return [
         'custom_block' => "You can't add or change this block.",
         'document' => 'The editor value must be a document.',
         'link' => 'Enter a valid link.',
+        'mention' => "You can't add this mention.",
     ],
     'schema_key' => 'The schema key must be a string of at most 1024 bytes.',
     'select' => [

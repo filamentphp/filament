@@ -46,8 +46,8 @@ interface FormattingProps {
     focusToolbar: React.RefObject<(() => boolean) | null>
     canOpen: (name: string) => boolean
     open: OpenTool
-    showPanel: boolean
-    togglePanel: () => void
+    activePanel: string | null
+    togglePanel: (panel: string) => void
     editImage: (trigger: HTMLElement | null) => void
     editMark: (name: 'link' | 'textColor', trigger: HTMLElement | null) => void
 }
@@ -65,7 +65,7 @@ function resolveTool(
         canOpen,
         open,
         editMark,
-        showPanel,
+        activePanel,
         togglePanel,
     }: FormattingProps,
     name: string,
@@ -123,7 +123,8 @@ function resolveTool(
     const inTable = () => editor.isActive('table')
     switch (name) {
         case 'customBlocks':
-            return toggle(togglePanel, showPanel)
+        case 'mergeTags':
+            return toggle(() => togglePanel(name), activePanel === name)
         case 'bold':
             return toggle(() => chain().toggleBold().run())
         case 'italic':
@@ -620,8 +621,9 @@ export function Formatting(props: FormattingProps) {
     const tools = new Map<string, Tool | undefined>()
     function tool(name: string, optional = false): Tool[] {
         if (
-            name === 'customBlocks' &&
-            !settings.customBlocks?.some(({ blocks }) => blocks.length) &&
+            ((name === 'customBlocks' &&
+                !settings.customBlocks?.some(({ blocks }) => blocks.length)) ||
+                (name === 'mergeTags' && !settings.mergeTags?.length)) &&
             !settings.tools?.some((tool) => tool.name === name)
         )
             return []

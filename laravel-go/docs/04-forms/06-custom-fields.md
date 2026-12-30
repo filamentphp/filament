@@ -153,6 +153,8 @@ Filament skips validation of protected server values. To validate them too, such
 
 In `ValidateState()`, call `field.ResolveInitialValue()` to compare the submitted value with the field's server fill or default, not opening arguments or previous browser edits. If `field.ResolveInitialValue` is `nil` in a Builder dialog that edits a draft, defer the comparison until the parent form validates the field.
 
+For a new repeater item, only a fixed default in a fixed schema counts as an initial value. A dynamic schema can choose a default based on the user's input.
+
 For a [custom file picker](upload-policies), implement `filament.UploadComponent` to declare its policy, which Filament also checks when resolving a dynamic schema.
 
 ### Saving images embedded in a field

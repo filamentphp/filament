@@ -14271,6 +14271,89 @@
                 "minimalCustomBlockControls": {
                     "type": "boolean"
                 },
+                "mergeTags": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "id": {
+                                "type": "string"
+                            },
+                            "label": {
+                                "type": "string"
+                            }
+                        },
+                        "required": [
+                            "id",
+                            "label"
+                        ],
+                        "additionalProperties": false
+                    }
+                },
+                "noMergeTagSearchResultsMessage": {
+                    "$ref": "#/definitions/TextContent"
+                },
+                "mentions": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "triggerCharacter": {
+                                "type": "string"
+                            },
+                            "items": {
+                                "type": "array",
+                                "items": {
+                                    "type": "object",
+                                    "properties": {
+                                        "id": {
+                                            "type": "string"
+                                        },
+                                        "label": {
+                                            "type": "string"
+                                        }
+                                    },
+                                    "required": [
+                                        "id",
+                                        "label"
+                                    ],
+                                    "additionalProperties": false
+                                }
+                            },
+                            "isSearchable": {
+                                "type": "boolean"
+                            },
+                            "hasDynamicLabels": {
+                                "type": "boolean"
+                            },
+                            "extraAttributes": {
+                                "$ref": "#/definitions/ExtraAttributes"
+                            },
+                            "noOptionsMessage": {
+                                "type": "string"
+                            },
+                            "noSearchResultsMessage": {
+                                "type": "string"
+                            },
+                            "searchPrompt": {
+                                "type": "string"
+                            },
+                            "searchingMessage": {
+                                "type": "string"
+                            }
+                        },
+                        "required": [
+                            "triggerCharacter",
+                            "items",
+                            "isSearchable",
+                            "noOptionsMessage",
+                            "noSearchResultsMessage",
+                            "searchPrompt",
+                            "searchingMessage"
+                        ],
+                        "additionalProperties": false
+                    }
+                },
                 "toolbarButtons": {
                     "type": "array",
                     "items": {

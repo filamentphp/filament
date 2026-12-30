@@ -226,7 +226,17 @@ pub(super) fn extensions(plugins: &Plugins) -> Vec<TipTapExtension> {
         let name = extension.name.as_str();
         if matches!(
             name,
-            "heading" | "text" | "doc" | "hardBreak" | "image" | "link" | "textColor" | "code"
+            "heading"
+                | "text"
+                | "doc"
+                | "hardBreak"
+                | "image"
+                | "link"
+                | "textColor"
+                | "code"
+                | "mention"
+                | "mergeTag"
+                | "rawHtmlMergeTag"
         ) || renderer::BLOCKS.iter().any(|&(kind, _)| name == kind)
             || (!extension.mark && renderer::MARKS.iter().any(|&(kind, _)| name == kind))
         {

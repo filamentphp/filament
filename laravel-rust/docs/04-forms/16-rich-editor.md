@@ -58,7 +58,7 @@ You may also use `paragraph`, `h1`, `h4`, `h5`, `h6`, `alignJustify`, `code`, `h
 
 An [image policy](#attaching-images) adds `attachFiles` next to `table` on the default toolbar. Users can edit existing images. To allow new uploads and replacements, configure `save_uploaded_file_attachment_using()` too.
 
-Registering [custom blocks](#using-custom-blocks) adds `customBlocks` to the same group.
+Registering [custom blocks](#using-custom-blocks) or [merge tags](#using-merge-tags) adds `customBlocks` or `mergeTags` to the same group.
 
 Grids support up to 12 columns; tables support up to 100 columns and 10,000 cells after expanding row and column spans. Importing a larger grid or table keeps its text as a plain paragraph instead of preserving the layout.
 
@@ -295,7 +295,9 @@ With `resizable_images(true)`, users can drag a corner or type a whole number fr
 
 Use `file_attachments(false)` to prevent new uploads and remove `attachFiles` from the default toolbar, or `without_file_attachments()` to follow the toolbar again. On a custom toolbar, include `attachFiles` or use `file_attachments(true)` to allow pasting and dropping without a button.
 
-Modals and slide-overs let users edit existing images but don't accept new uploads. To reuse a configured editor on a page where reviewers can correct alternative text but can't upload or replace images, call `without_save_uploaded_file_attachment_using()`.
+Modals and slide-overs let users edit existing images but don't accept new uploads. Call `without_save_uploaded_file_attachment_using()` to disable uploads and the replacement picker on a page too.
+
+Users can still submit other attachment IDs that your resolver allows. To prevent substitutions, compare the submitted IDs with those in the saved document.
 
 Use `without_upload()` on the editor to restore the shared policy. On `RichContent`, it removes the policy.
 
@@ -498,11 +500,133 @@ RichEditor::new("body")
 
 <DynamicSetting language="rust" methods="active_panel() searchable_custom_blocks() custom_blocks_grid() sticky_panels() minimal_custom_block_controls()" expressions="browser" />
 
+## Using merge tags
+
+Use `merge_tags()` to offer placeholders. Users can type `{{` to search by name or label, or open **Merge tags** and click or drag a tag into the document.
+
+```rust
+use filament::forms::RichEditor;
+
+RichEditor::new("body")
+    .merge_tags([("name", "Customer name"), ("today", "Today")])
+    .active_panel("mergeTags")
+    .no_merge_tag_search_results_message("No matching placeholders.")
+```
+
+Pass a list like `["name", "today"]` to use each name as its label. If you customize the toolbar, include `mergeTags` to keep the panel button.
+
+<DynamicSetting language="rust" methods="merge_tags()" expressions="none" />
+<DynamicSetting language="rust" methods="no_merge_tag_search_results_message()" expressions="browser" />
+
+### Rendering content with merge tags
+
+Set the replacement values on `RichContent` and use `merge_tag_labels()` for the names users see in the editor. The field saves the tag ID. The renderer evaluates a closure only if the document uses its tag.
+
+```rust
+use filament::forms::{MergeTagValue, RichContent, RichEditor};
+use laravel::time::Dates;
+
+let content = RichContent::new()
+    .merge_tags([
+        ("name", MergeTagValue::from("Ada Brooks")),
+        ("today", MergeTagValue::from(|| laravel::now().format("%B %d, %Y"))),
+    ])
+    .merge_tag_labels([("name", "Customer name"), ("today", "Today")]);
+
+let editor = RichEditor::new("body")
+    .rich_content(&content);
+
+let html = content
+    .renderer(r#"<p>Hello <span data-type="mergeTag" data-id="name"></span></p>"#)
+    .to_html();
+```
+
+Only register values the reader may see. A stored document can reference any tag by ID, even if you hide it from the picker. Filament escapes text. Use `filament::HtmlString` for trusted application HTML and escape user input in it.
+
+For text alone, use `merge_tags([("name", "Ada Brooks")])`. Use `MergeTagValue::from()` to mix text, HTML and closures in one list.
+
+You may override the replacements with `merge_tags()` on the renderer. `to_array()` includes the replacements, so save the submitted field value instead. An unknown tag renders as empty text.
+
+## Using mentions
+
+Register a `MentionProvider` for each unique trigger. Merge tags reserve `{{` when enabled. `items()` sends the options to the browser so users can filter them as they type:
+
+```rust
+use filament::forms::{MentionProvider, RichContent, RichEditor};
+
+let content = RichContent::new()
+    .mentions([
+        MentionProvider::new("@")
+            .items([(1, "Ada Brooks"), (2, "Lin Chen")])
+            .extra_attributes([("class", "author")]),
+        MentionProvider::new("#")
+            .items([("news", "News"), ("events", "Events")]),
+    ]);
+
+RichEditor::new("body")
+    .rich_content(&content)
+```
+
+Use `mentions()` on the editor or renderer to replace the shared providers. Pass `mentions([])` to disable them or `without_mentions()` to inherit them again. For merge tags, use `merge_tags(Vec::<(&str, &str)>::new())` or `without_merge_tags()`.
+
+Only the field accepts callbacks for the lists of providers and tags. Return a vector or `None` to inherit the shared list.
+
+<DynamicSetting language="rust" methods="mentions() items()" expressions="none" />
+<DynamicSetting language="rust" methods="extra_attributes()" expressions="server" />
+
+### Searching mentions from the database
+
+For larger lists, return ID and label pairs from `get_search_results_using()` and `get_labels_using()`. Restrict **both queries** to records the current user may see. For example, if members of an organization may mention each other:
+
+```rust
+use filament::forms::MentionProvider;
+use laravel::OrAbort;
+
+use crate::models::User;
+
+let people = MentionProvider::new("@")
+    .get_search_results_using(|context, search| async move {
+        let viewer = context.request().user::<User>().await?.or_abort(401)?;
+        let users = context.new_query::<User>()?
+            .filter(User::organization_id.eq(viewer.organization_id))
+            .filter(User::name.contains(&search))
+            .order_by(User::name.asc())
+            .order_by(User::id.asc())
+            .limit(10)
+            .get()
+            .await?;
+
+        Ok(users.into_iter().map(|user| (user.id, user.name)))
+    })
+    .get_labels_using(|context, ids| async move {
+        let viewer = context.request().user::<User>().await?.or_abort(401)?;
+        let ids: Vec<u64> = ids.iter().filter_map(|id| id.parse().ok()).collect();
+        let users = context.new_query::<User>()?
+            .filter(User::organization_id.eq(viewer.organization_id))
+            .filter(User::id.is_in(ids))
+            .get()
+            .await?;
+
+        Ok(users.into_iter().map(|user| (user.id, user.name)))
+    })
+    .url(|_, id, _| async move { Ok(format!("/users/{id}")) });
+```
+
+Register `people` with `mentions([people])`. Filament requests up to 100 distinct IDs at a time per trigger. You may customize the messages with `search_prompt()`, `searching_message()`, `no_items_message()` and `no_search_results_message()`.
+
+### Rendering content with mentions
+
+Use the same `RichContent` when [displaying the document](#rendering-rich-content). Filament stores the trigger and ID, looks up the current label and calls `url()` only for a resolved mention. The same [link protocols](#sharing-the-content-settings) apply.
+
+`TextEntry::rich_content()` resolves mentions for the request. When using the renderer directly, use `to_html_with_context(&context).await?` or `to_text_with_context(&context).await?`. Without a context, `to_html()` and `to_text()` use only fixed items and don't generate links.
+
+If a mention is no longer available, Filament shows the trigger and ID without a link. Users can keep, move or remove that mention, but they can't add another copy. Use the `mention` key in [`validation_messages()`](validation#validation-messages) to change the error message.
+
 ## Validating the content
 
-`required(true)` rejects a document containing only empty paragraphs. Images, tables, grids, details, horizontal rules, custom blocks and plugin nodes count as content even without text.
+`required(true)` rejects a document containing only empty paragraphs. Images, tables, grids, details, horizontal rules, custom blocks, merge tags, mentions and plugin nodes count as content even without text.
 
-`min_length()`, `max_length()` and `length()` count the text, including image alternative text and line breaks, without counting formatting or the markup used to encode characters.
+`min_length()`, `max_length()` and `length()` count the text, including image alternative text, line breaks and mention triggers and IDs. They exclude formatting and merge tag replacements.
 
 ```rust
 use filament::forms::RichEditor;
@@ -553,6 +677,19 @@ fn post_body(fake: &mut Faker) -> Value {
         {"type": "paragraph", "content": [{"type": "text", "text": fake.paragraph()}]}
     ]})
 }
+```
+
+For a template, use a registered merge tag ID and an ID your mention provider can resolve. For example, with the `name` tag and the `@` provider above:
+
+```rust
+use serde_json::json;
+
+let paragraph = json!({"type": "paragraph", "content": [
+    {"type": "text", "text": "Hello "},
+    {"type": "mergeTag", "attrs": {"id": "name"}},
+    {"type": "text", "text": ", please contact "},
+    {"type": "mention", "attrs": {"char": "@", "id": "2"}}
+]});
 ```
 
 ## Extending the rich editor

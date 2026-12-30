@@ -3,15 +3,15 @@ use std::fmt::{self, Write as _};
 use std::iter;
 use std::sync::Arc;
 
-use laravel_core::html::escape_into;
+use laravel_core::html::{escape, escape_into};
 use serde::Deserialize;
 use serde_json::{Deserializer, Value, json};
 
 use super::image::{self, Images};
 use super::plugin::Plugins;
 use super::{
-    Blocks, CustomBlock, RichContent, RichContentPlugin, TextColor, TipTapExtension, color,
-    custom_block, html, plugin,
+    Blocks, CustomBlock, MentionProvider, MergeTagValue, RichContent, RichContentPlugin, TextColor,
+    TipTapExtension, color, custom_block, html, mention, merge_tag, plugin, valid_id,
 };
 use crate::props::Prop;
 use crate::{Context, HtmlString};
@@ -63,6 +63,9 @@ pub struct RichContentRenderer {
     protocols: Option<RichContent>,
     colors: Option<Vec<(String, TextColor)>>,
     blocks: Option<Blocks>,
+    mentions: Option<mention::Providers>,
+    merge_tags: Option<merge_tag::Values>,
+    replacements: merge_tag::Replacements,
     plugins: Plugins,
     processors: Vec<Processor>,
 }
@@ -78,6 +81,7 @@ impl RichContentRenderer {
     #[must_use]
     pub fn content(mut self, content: impl Into<Value>) -> Self {
         self.value = content.into();
+        self.replacements = merge_tag::Replacements::default();
         self
     }
 
@@ -91,6 +95,7 @@ impl RichContentRenderer {
     #[must_use]
     pub fn rich_content(mut self, content: impl Into<RichContent>) -> Self {
         self.configuration = content.into();
+        self.replacements = merge_tag::Replacements::default();
         self
     }
 
@@ -151,6 +156,58 @@ impl RichContentRenderer {
         self
     }
 
+    /// Overrides the providers used for display.
+    ///
+    /// # Panics
+    /// Panics if an application registers a duplicate or invalid trigger.
+    #[must_use]
+    #[track_caller]
+    pub fn mentions(mut self, providers: impl IntoIterator<Item = MentionProvider>) -> Self {
+        self.mentions = Some(mention::Providers::new(providers));
+        self
+    }
+
+    /// Inherits the shared providers again.
+    #[must_use]
+    pub fn without_mentions(mut self) -> Self {
+        self.mentions = None;
+        self
+    }
+
+    fn providers(&self) -> &mention::Providers {
+        self.mentions
+            .as_ref()
+            .unwrap_or(&self.configuration.mentions)
+    }
+
+    /// Overrides the shared replacements for this document.
+    #[must_use]
+    pub fn merge_tags(
+        mut self,
+        tags: impl IntoIterator<Item = (impl Into<String>, impl Into<MergeTagValue>)>,
+    ) -> Self {
+        self.merge_tags = Some(merge_tag::Values::new(tags));
+        self.replacements = merge_tag::Replacements::default();
+        self
+    }
+
+    /// Inherits the shared replacements again.
+    #[must_use]
+    pub fn without_merge_tags(mut self) -> Self {
+        self.merge_tags = None;
+        self.replacements = merge_tag::Replacements::default();
+        self
+    }
+
+    fn replace_tags(&self, document: &mut Value) {
+        self.replacements.apply(
+            self.merge_tags
+                .as_ref()
+                .unwrap_or(&self.configuration.merge_tags),
+            document,
+        );
+    }
+
     /// Adds plugins after those on the shared content.
     #[must_use]
     pub fn plugins(mut self, plugins: impl IntoIterator<Item = impl RichContentPlugin>) -> Self {
@@ -168,27 +225,38 @@ impl RichContentRenderer {
         self
     }
 
-    /// Returns a sanitized `TipTap` document, including an empty `content` list when blank.
+    /// Returns the display document, including configured merge tag replacements.
     #[must_use]
     pub fn to_array(&self) -> Value {
+        let mut document = self.storage_array();
+        self.replace_tags(&mut document);
+        document
+    }
+
+    pub(super) fn storage_array(&self) -> Value {
         Format::new(self).document(&self.value)
     }
 
-    /// Returns HTML with escaped text and link attributes, using alternative text for images.
+    /// Uses fixed mention items and image alternative text without running request callbacks.
     #[must_use]
     pub fn to_html(&self) -> String {
-        let format = Format::new(self);
+        let mut format = Format::new(self);
+        format.mentions = self.providers().fixed();
         format.html(&self.processed(&format), Images::default())
     }
 
-    /// Resolves saved images through the shared upload policy for this request.
+    /// Resolves saved images, mention labels and mention links for this request.
     /// Denied or unavailable images render as escaped alternative text.
     ///
     /// # Errors
-    /// Returns failures from storage or the policy's callbacks.
+    /// Returns failures from storage or application callbacks.
     pub async fn to_html_with_context(&self, context: &Context) -> laravel::Result<String> {
-        let format = Format::new(self);
+        let mut format = Format::new(self);
         let document = self.processed(&format);
+        format.mentions = self
+            .providers()
+            .resolve(context, mention::pairs(&document), true)
+            .await?;
         let mut images = Images::default();
         if let Some(upload) = &self.configuration.upload {
             images.previews = image::previews(upload, context, &document).await?;
@@ -202,13 +270,27 @@ impl RichContentRenderer {
             process(&mut document, processor, 0);
             document = format.document(&document);
         }
+        self.replace_tags(&mut document);
         document
     }
 
-    /// Returns plain text with line breaks between blocks.
+    /// Returns plain text with fixed mention labels and line breaks between blocks.
     #[must_use]
     pub fn to_text(&self) -> String {
-        text(&self.to_array())
+        text(&self.to_array(), &self.providers().fixed())
+    }
+
+    /// Resolves mention labels for plain text without generating URLs.
+    ///
+    /// # Errors
+    /// Returns failures from the providers' callbacks.
+    pub async fn to_text_with_context(&self, context: &Context) -> laravel::Result<String> {
+        let document = self.to_array();
+        let mentions = self
+            .providers()
+            .resolve(context, mention::pairs(&document), false)
+            .await?;
+        Ok(text(&document, &mentions))
     }
 
     pub(super) fn validation(&self) -> Option<(String, Value)> {
@@ -216,7 +298,7 @@ impl RichContentRenderer {
         let document = format.document(&self.value);
         format
             .has_content(&document)
-            .then(|| (text(&document), document))
+            .then(|| (text(&document, &format.mentions), document))
     }
 
     pub(super) fn submitted(self) -> Value {
@@ -291,6 +373,7 @@ pub(super) fn browser_document(value: &Value) -> Option<Value> {
 struct Format<'a> {
     links: &'a RichContent,
     blocks: &'a Blocks,
+    mentions: mention::Resolved,
     colors: &'a [(String, TextColor)],
     extensions: Vec<TipTapExtension>,
 }
@@ -300,6 +383,7 @@ impl<'a> Format<'a> {
         let mut plugins = renderer.configuration.plugins.clone();
         plugins.extend_from_slice(&renderer.plugins);
         Self {
+            mentions: mention::Resolved::default(),
             blocks: renderer
                 .blocks
                 .as_ref()
@@ -340,7 +424,10 @@ impl<'a> Format<'a> {
             Some("text") => node["text"]
                 .as_str()
                 .is_some_and(|text| !text.trim().is_empty()),
-            Some("table" | "grid" | "horizontalRule" | "details" | "image" | "customBlock") => true,
+            Some(
+                "table" | "grid" | "horizontalRule" | "details" | "image" | "customBlock"
+                | "mention" | "mergeTag",
+            ) => true,
             Some(name) if self.extension(name, false).is_some() => true,
             _ => contents(node).iter().any(|child| self.has_content(child)),
         }
@@ -369,6 +456,9 @@ impl<'a> Format<'a> {
             };
             if name == "renderedCustomBlock" || (name == "customBlock" && inline_only) {
                 continue;
+            }
+            if name == "rawHtmlMergeTag" {
+                name = "mergeTag";
             }
             // Discard unusable images before they can create empty layout wrappers.
             let image = if name == "image" {
@@ -400,7 +490,10 @@ impl<'a> Format<'a> {
                 }
                 summary = true;
             }
-            if matches!(name, "text" | "hardBreak" | "image") {
+            if matches!(
+                name,
+                "text" | "hardBreak" | "image" | "mention" | "mergeTag"
+            ) {
                 if kind == "codeBlock" && name != "text" {
                     continue;
                 }
@@ -419,9 +512,14 @@ impl<'a> Format<'a> {
                     node["text"] = text.into();
                 } else if let Some(attrs) = image {
                     node["attrs"] = attrs;
+                } else if matches!(name, "mention" | "mergeTag") {
+                    let Some(attrs) = reference_attributes(name, &child["attrs"]) else {
+                        continue;
+                    };
+                    node["attrs"] = attrs;
                 }
                 if kind != "codeBlock" {
-                    let marks = self.marks(&child["marks"]);
+                    let marks = self.marks(&child["marks"], name == "mention");
                     if !marks.is_empty() {
                         node["marks"] = Value::Array(marks);
                     }
@@ -462,9 +560,7 @@ impl<'a> Format<'a> {
         let mut node = json!({"type":name});
         match name {
             "customBlock" => {
-                let id = attrs["id"]
-                    .as_str()
-                    .filter(|id| custom_block::valid_id(id))?;
+                let id = attrs["id"].as_str().filter(|id| valid_id(id))?;
                 node["attrs"]["id"] = id.into();
                 node["attrs"]["config"] = custom_block::configuration(&attrs["config"]);
                 return Some(node);
@@ -543,7 +639,7 @@ impl<'a> Format<'a> {
         }
         if (name == "table" && !table_fits(&nested)) || (name == "grid" && nested.len() > 12) {
             node["content"] = Value::Array(nested);
-            let text = text(&node);
+            let text = text(&node, &mention::Resolved::default());
             return (!text.is_empty())
                 .then(|| json!({"type":"paragraph","content":[{"type":"text","text":text}]}));
         }
@@ -574,7 +670,7 @@ impl<'a> Format<'a> {
             .find(|extension| extension.name == name && extension.mark == mark)
     }
 
-    fn marks(&self, source: &Value) -> Vec<Value> {
+    fn marks(&self, source: &Value, is_mention: bool) -> Vec<Value> {
         let Some(marks) = source.as_array() else {
             return Vec::new();
         };
@@ -583,6 +679,9 @@ impl<'a> Format<'a> {
             let Some(name) = mark["type"].as_str() else {
                 continue;
             };
+            if is_mention && name == "link" {
+                continue;
+            }
             if name == "code" {
                 return vec![json!({"type":"code"})];
             }
@@ -664,10 +763,33 @@ impl<'a> Format<'a> {
             }
             return;
         }
-        if matches!(kind, "text" | "hardBreak" | "image") {
+        if matches!(
+            kind,
+            "text" | "hardBreak" | "image" | "mergeTag" | "rawHtmlMergeTag" | "mention"
+        ) {
             let mut content = String::new();
             if kind == "image" {
                 images.render(&node["attrs"], !self.extensions.is_empty(), &mut content);
+            } else if matches!(kind, "mention" | "mergeTag" | "rawHtmlMergeTag") {
+                let html = match kind {
+                    "mention" => self
+                        .mentions
+                        .html(&node["attrs"], images.storage, self.links),
+                    // Only `replace_tags()` can create this node after sanitization.
+                    "rawHtmlMergeTag" => node["html"].as_str().unwrap_or_default().to_owned(),
+                    _ => format!(
+                        r#"<span data-type="mergeTag" data-id="{}">{}</span>"#,
+                        escape(node["attrs"]["id"].as_str().unwrap_or_default()),
+                        escape(node["content"][0]["text"].as_str().unwrap_or_default())
+                    ),
+                };
+                if self.extensions.is_empty() {
+                    content = html;
+                } else {
+                    let token = laravel::str::random(32);
+                    let _ = write!(content, r#"<span data-reference="{token}"></span>"#);
+                    blocks.insert(token, html);
+                }
             } else if let Some(text) = node["text"].as_str() {
                 escape_into(text, &mut content);
             } else {
@@ -761,6 +883,23 @@ impl<'a> Format<'a> {
             let _ = write!(output, "</{tag}>");
         }
     }
+}
+
+fn reference_attributes(kind: &str, attrs: &Value) -> Option<Value> {
+    let id = match &attrs["id"] {
+        Value::String(id) if valid_id(id) => id.clone(),
+        Value::Number(id) if id.is_i64() || id.is_u64() => id.to_string(),
+        _ => return None,
+    };
+    let mut result = json!({"id":id});
+    if kind == "mention" {
+        let trigger = match attrs.get("char") {
+            None => "@",
+            Some(value) => value.as_str().filter(|trigger| valid_id(trigger))?,
+        };
+        result["char"] = trigger.into();
+    }
+    Some(result)
 }
 
 fn render_attributes(kind: &str, attrs: &Value, output: &mut String) {
@@ -917,8 +1056,16 @@ fn inline(kind: &str) -> bool {
     )
 }
 
-fn text(node: &Value) -> String {
+fn text(node: &Value, mentions: &mention::Resolved) -> String {
     let kind = node["type"].as_str().unwrap_or_default();
+    if kind == "mention" {
+        return mentions.text(&node["attrs"]);
+    }
+    if kind == "rawHtmlMergeTag" {
+        return HtmlString::new(node["html"].as_str().unwrap_or_default())
+            .plain()
+            .to_owned();
+    }
     if kind == "image" {
         return node["attrs"]["alt"].as_str().unwrap_or_default().to_owned();
     }
@@ -929,11 +1076,14 @@ fn text(node: &Value) -> String {
     let mut output = String::new();
     let mut previous_inline = false;
     for (index, child) in contents(node).iter().enumerate() {
-        let is_inline = matches!(child["type"].as_str(), Some("text" | "hardBreak" | "image"));
+        let is_inline = matches!(
+            child["type"].as_str(),
+            Some("text" | "hardBreak" | "image" | "mention" | "mergeTag" | "rawHtmlMergeTag")
+        );
         if index > 0 && separate_blocks && !(previous_inline && is_inline) {
             output.push('\n');
         }
-        output.push_str(&text(child));
+        output.push_str(&text(child, mentions));
         previous_inline = is_inline;
     }
     output

@@ -571,6 +571,15 @@ return [
             'expand' => 'توسيع محتوى التفاصيل',
         ],
         'image_unavailable' => 'الصورة غير متاحة',
+        'mentions' => [
+            'label' => 'الإشارات',
+            'no_options_message' => 'لا توجد خيارات متاحة.',
+            'no_search_results_message' => 'لا توجد نتائج تتطابق مع بحثك.',
+            'search_failed' => 'تعذر تحميل الإشارات. حاول مرة أخرى.',
+            'search_prompt' => 'ابدأ بالكتابة للبحث',
+            'searching_message' => 'جارٍ البحث…',
+        ],
+        'no_merge_tag_search_results_message' => 'لا توجد حقول دمج تتطابق مع بحثك.',
         'toolbar' => [
             'contextual_label' => 'التنسيق السياقي',
             'label' => 'التنسيق',
@@ -606,6 +615,7 @@ return [
             'italic' => 'مائل',
             'lead' => 'نص بارز',
             'link' => 'رابط',
+            'merge_tags' => 'حقول الدمج',
             'ordered_list' => 'قائمة مرقمة',
             'paragraph' => 'فقرة',
             'redo' => 'إعادة',

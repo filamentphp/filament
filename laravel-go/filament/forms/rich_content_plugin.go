@@ -203,7 +203,7 @@ func (e TipTapExtension) render(node map[string]any, content string) string {
 }
 
 // Re-parse custom HTML rather than assuming a plugin emits only its declared tag.
-func (p *richParser) sanitize(markup string, images, blocks map[string]string) string {
+func (p *richParser) sanitize(markup string, images, blocks, references map[string]string) string {
 	body := parseRichBody(markup)
 	if body == nil {
 		return ""
@@ -227,6 +227,12 @@ func (p *richParser) sanitize(markup string, images, blocks map[string]string) s
 			if tag == "div" && blocks != nil {
 				if block, ok := blocks[htmlAttribute(child, "data-block")]; ok {
 					output.WriteString(block)
+					continue
+				}
+			}
+			if tag == "span" && references != nil {
+				if reference, ok := references[htmlAttribute(child, "data-reference")]; ok {
+					output.WriteString(reference)
 					continue
 				}
 			}

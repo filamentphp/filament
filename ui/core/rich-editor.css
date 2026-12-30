@@ -13,6 +13,55 @@
 
         min-height: calc(var(--min-height) + var(--fi-control-min-height));
     }
+
+    & span[data-type='mergeTag'] {
+        @apply inline-block max-w-full wrap-anywhere;
+
+        &::before,
+        &::after {
+            @apply text-fi-muted font-normal;
+        }
+
+        &::before {
+            @apply me-1;
+
+            content: '{{';
+        }
+
+        &::after {
+            @apply ms-1;
+
+            content: '}}';
+        }
+    }
+
+    & span[data-type='mention'] {
+        @apply rounded-fi inline-block max-w-full px-1 font-medium wrap-anywhere;
+
+        background-color: color-mix(
+            in oklch,
+            var(--fi-selected-indicator-color) 10%,
+            transparent
+        );
+        color: var(--fi-selected-indicator-color);
+    }
+}
+
+.fi-dropdown-panel.fi-fo-rich-editor-suggestions {
+    @apply text-fi-body w-max text-start wrap-anywhere;
+
+    min-width: min(12rem, var(--available-width));
+    max-width: min(22rem, var(--available-width));
+    max-height: min(15rem, var(--available-height));
+    padding: var(--fi-option-list-padding);
+
+    & .fi-dropdown-header:not(:empty) {
+        @apply text-fi-muted p-fi-item;
+    }
+
+    & .fi-dropdown-list-item {
+        @apply cursor-pointer;
+    }
 }
 
 .fi-fo-rich-editor-toolbar {
@@ -29,6 +78,10 @@
 
 .fi-fo-rich-editor-main {
     @apply relative;
+
+    & > .fi-sr-only {
+        @apply sr-only;
+    }
 
     &:has(> .fi-fo-rich-editor-panels) {
         @apply flex flex-col-reverse;
@@ -111,6 +164,11 @@
         }
     }
 
+    & .fi-fo-rich-editor-merge-tags-list {
+        @apply flex flex-wrap gap-2 overflow-y-auto px-3 pt-1 pb-3;
+    }
+
+    & .fi-fo-rich-editor-merge-tag-btn,
     & .fi-fo-rich-editor-custom-block-btn {
         @apply rounded-fi p-fi-item text-fi-label gap-fi-control-gap flex min-w-0 cursor-grab items-center border-0 text-start font-medium wrap-anywhere;
 

@@ -34,6 +34,7 @@ use Filament\Forms\Components\KeyValue;
 use Filament\Forms\Components\Radio;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\RichEditor;
+use Filament\Forms\Components\RichEditor\MentionProvider;
 use Filament\Forms\Components\RichEditor\RichContent;
 use Filament\Forms\Components\RichEditor\RichContentCustomBlock;
 use Filament\Forms\Components\RichEditor\RichEditorTool;
@@ -1255,6 +1256,7 @@ class ConformanceFixture
             static::richEditorFormattingPage(),
             static::richEditorAttachmentsPage(),
             static::richEditorBlocksPage(),
+            static::richEditorMentionsPage(),
             static::repeaterOperationsPage(),
             static::schemaLayoutPage(),
             static::gridPage(),
@@ -1476,6 +1478,26 @@ class ConformanceFixture
                 RichEditor::make('body')->richContent($content)->customBlocksGrid()->searchableCustomBlocks()->activePanel('customBlocks'),
             ], []),
             TextEntry::make('preview')->richContent($content)->state('<div data-type="customBlock" data-id="hero" data-config="{&quot;heading&quot;:&quot;Sale&quot;}">Forged</div>'),
+        ]);
+    }
+
+    protected static function richEditorMentionsPage(): Page
+    {
+        $people = ['01' => 'Ada', '0' => 'Lin'];
+        $content = RichContent::make()->json()
+            ->mergeTags(['name' => static fn (): string => 'A & B'])
+            ->mergeTagLabels(['name' => 'Customer'])
+            ->mentions([
+                MentionProvider::make('@')
+                    ->getSearchResultsUsing(static fn (string $search): array => array_filter($people, static fn (string $name): bool => str_contains($name, $search)))
+                    ->getLabelsUsing(static fn (array $ids): array => array_intersect_key($people, array_flip($ids)))
+                    ->url(static fn (string $id): string => "/people/{$id}"),
+                MentionProvider::make('#')->items(['0' => 'News']),
+            ]);
+
+        return Page::make('rich-editor-mentions')->content([
+            static::recordingForm('post', [RichEditor::make('body')->richContent($content)->activePanel('mergeTags')], []),
+            TextEntry::make('preview')->richContent($content)->state('<p><span data-type="mergeTag" data-id="name">Fake</span> <a data-type="mention" data-id="01" data-char="@" href="/fake">Fake</a></p>'),
         ]);
     }
 

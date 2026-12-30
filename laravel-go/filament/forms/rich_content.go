@@ -13,13 +13,16 @@ var richLinkProtocols = []string{"http", "https", "mailto", "tel"}
 
 // RichContent shares storage, links, colors and extensions between editors and renderers.
 type RichContent struct {
-	json         bool
-	upload       *filament.Upload
-	protocols    []string
-	colors       []TextColor
-	customColors bool
-	plugins      []RichContentPlugin
-	blocks       customBlocks
+	json           bool
+	upload         *filament.Upload
+	protocols      []string
+	colors         []TextColor
+	customColors   bool
+	plugins        []RichContentPlugin
+	blocks         customBlocks
+	mentions       mentionProviders
+	mergeTags      []MergeTagValue
+	mergeTagLabels []MergeTag
 }
 
 // NewRichContent defaults to HTML and the supported link protocols.
@@ -89,5 +92,9 @@ func (c *RichContent) AllowsLink(url string) bool {
 
 // Renderer reads HTML or a decoded TipTap document using this configuration.
 func (c *RichContent) Renderer(value any) *RichContentRenderer {
-	return &RichContentRenderer{value: value, configuration: c}
+	return (&RichContentRenderer{value: value}).RichContent(c)
+}
+
+func validRichID(id string) bool {
+	return validRichAttributeText(id) && strings.TrimSpace(id) != "" && !strings.ContainsRune(id, '\uFFFD')
 }

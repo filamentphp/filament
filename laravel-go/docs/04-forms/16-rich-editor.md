@@ -297,7 +297,9 @@ With `ResizableImages(true)`, users can drag a corner or enter a whole number fr
 
 On a custom toolbar, include `attachFiles` or use `FileAttachments(true)` to allow pasting and dropping without a button. `FileAttachments(false)` prevents new uploads and removes the button from the default toolbar. Use `WithoutFileAttachments()` to follow the toolbar again. Modals and slide-overs keep the default button for editing existing images but don't accept new uploads.
 
-To reuse a configured editor on a page where reviewers can correct alternative text but can't upload or replace images, call `WithoutSaveUploadedFileAttachmentUsing()`.
+Call `WithoutSaveUploadedFileAttachmentUsing()` to disable uploads and the replacement picker on a page too.
+
+Users can still submit other attachment IDs that your resolver allows. To prevent substitutions, compare the submitted IDs with those in the saved document.
 
 `WithoutUpload()` on the editor restores the shared policy. On `RichContent`, it removes that policy.
 
@@ -515,11 +517,152 @@ forms.NewRichEditor("body").
 
 <DynamicSetting language="go" methods="ActivePanel() SearchableCustomBlocks() CustomBlocksGrid() StickyPanels() MinimalCustomBlockControls()" expressions="browser" />
 
+## Using merge tags
+
+Use `MergeTags()` to offer placeholders. Users can type `{{` to search by name or label, or open **Merge tags** and click or drag a tag into the document.
+
+```go
+import "github.com/filamentphp/filament-laravel-go/forms"
+
+forms.NewRichEditor("body").
+	MergeTags([]forms.MergeTag{
+		{ID: "name", Label: "Customer name"},
+		{ID: "today", Label: "Today"},
+	}).
+	ActivePanel("mergeTags").
+	NoMergeTagSearchResultsMessage("No matching placeholders.")
+```
+
+Omit `Label` to use the ID as the label. If you customize the toolbar, include `mergeTags` to keep the panel button.
+
+<DynamicSetting language="go" methods="MergeTags()" expressions="none" />
+<DynamicSetting language="go" methods="NoMergeTagSearchResultsMessage()" expressions="browser" />
+
+### Rendering content with merge tags
+
+Set the replacement values on `RichContent` and use `MergeTagLabels()` for the names users see in the editor. The field saves the tag ID. The renderer calls a function only if the document uses its tag.
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"go.laravel.com/date"
+)
+
+func messageContent(ctx *filament.Context) *forms.RichContent {
+	return forms.NewRichContent().
+		MergeTags([]forms.MergeTagValue{
+			forms.NewMergeTagValue("name", "Ada Brooks"),
+			forms.NewMergeTagValue("today", func() string { return date.Now(ctx).Format("Jan 2, 2006") }),
+		}).
+		MergeTagLabels([]forms.MergeTag{
+			{ID: "name", Label: "Customer name"},
+			{ID: "today", Label: "Today"},
+		})
+}
+```
+
+Pass the same settings to `forms.NewRichEditor("body").RichContent(content)` and `content.Renderer(body).ToHTML()`. Only register values the reader may see. A stored document can reference any tag by ID, even if you hide it from the picker.
+
+Filament escapes text. Return `filament.HTMLString` for trusted application HTML and escape user input in it.
+
+You may override the replacements with `MergeTags()` on the renderer. `ToArray()` includes the replacements, so save the submitted field value instead. An unknown tag renders as empty text.
+
+## Using mentions
+
+Register a `MentionProvider` for each unique trigger. Merge tags reserve `{{` when enabled. `Items()` sends the options to the browser so users can filter them as they type:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/forms"
+
+var content = forms.NewRichContent().
+	Mentions([]*forms.MentionProvider{
+		forms.NewMentionProvider("@").
+			Items([]forms.MentionItem{{ID: "1", Label: "Ada Brooks"}, {ID: "2", Label: "Lin Chen"}}).
+			ExtraAttributes(map[string]string{"class": "author"}),
+		forms.NewMentionProvider("#").
+			Items([]forms.MentionItem{{ID: "news", Label: "News"}, {ID: "events", Label: "Events"}}),
+	})
+
+forms.NewRichEditor("body").
+	RichContent(content)
+```
+
+Use `Mentions()` on the editor or renderer to replace the shared providers. For both `Mentions()` and `MergeTags()`, pass an empty slice to disable the shared setting or call `WithoutMentions()` or `WithoutMergeTags()` to inherit it again. A field callback returning `nil` also inherits the shared setting.
+
+<DynamicSetting language="go" methods="Mentions() Items() ExtraAttributes()" expressions="none" />
+
+### Searching mentions from the database
+
+For larger lists, return ordered suggestions from `GetSearchResultsUsing()` and a map of IDs to labels from `GetLabelsUsing()`. Restrict **both queries** to records the current user may see. For example, if the panel scopes `models.User` to the current workspace and members may mention each other:
+
+```go
+import (
+	"strconv"
+
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+
+	"app/models"
+)
+
+var people = forms.NewMentionProvider("@").
+	GetSearchResultsUsing(func(ctx *filament.Context, search string) ([]forms.MentionItem, error) {
+		members, err := ctx.NewQuery[models.User]()
+		if err != nil {
+			return nil, err
+		}
+		users, err := members.WhereLike("name", "%"+search+"%", false).
+			OrderBy("name").
+			Limit(10).
+			Get(ctx)
+		var items []forms.MentionItem
+		for _, user := range users {
+			items = append(items, forms.MentionItem{ID: strconv.FormatInt(user.ID, 10), Label: user.Name})
+		}
+
+		return items, err
+	}).
+	GetLabelsUsing(func(ctx *filament.Context, ids []string) (map[string]string, error) {
+		members, err := ctx.NewQuery[models.User]()
+		if err != nil {
+			return nil, err
+		}
+		var keys []int64
+		for _, id := range ids {
+			if key, err := strconv.ParseInt(id, 10, 64); err == nil {
+				keys = append(keys, key)
+			}
+		}
+		users, err := members.WhereIn("id", keys).
+			Get(ctx)
+		labels := map[string]string{}
+		for _, user := range users {
+			labels[strconv.FormatInt(user.ID, 10)] = user.Name
+		}
+
+		return labels, err
+	}).
+	URL(func(ctx *filament.Context, id, label string) (string, error) {
+		return "/users/" + id, nil
+	})
+```
+
+Register `people` with `Mentions([]*forms.MentionProvider{people})`. Filament requests up to 100 distinct IDs at a time per trigger. You may customize the messages with `SearchPrompt()`, `SearchingMessage()`, `NoItemsMessage()` and `NoSearchResultsMessage()`.
+
+### Rendering content with mentions
+
+Use the same `RichContent` when [displaying the document](#rendering-rich-content). Filament stores the trigger and ID, looks up the current label and calls `URL()` only for a resolved mention. The same [link protocols](#sharing-the-content-settings) apply.
+
+`TextEntry` supplies the current context. Elsewhere, use `ToHTMLWithContext(ctx)` or `ToTextWithContext(ctx)` to resolve provider callbacks. Without a context, only fixed items supply labels and mentions have no links.
+
+If a mention is no longer available, Filament shows the trigger and ID without a link. Users can keep, move or remove that mention, but they can't add another copy.
+
 ## Validating the content
 
-`Required(true)` rejects a document containing only empty paragraphs. Images, tables, grids, details, horizontal rules, custom blocks and plugin nodes count as content even without text.
+`Required(true)` rejects a document containing only empty paragraphs. Images, tables, grids, details, horizontal rules, custom blocks, merge tags, mentions and plugin nodes count as content even without text.
 
-`MinLength()`, `MaxLength()` and `Length()` count the text, including image alternative text and line breaks, without counting formatting or the markup used to encode characters.
+`MinLength()`, `MaxLength()` and `Length()` count the text, including image alternative text, line breaks and mention triggers and IDs. They exclude formatting and merge tag replacements.
 
 ```go
 import "github.com/filamentphp/filament-laravel-go/forms"
@@ -572,6 +715,17 @@ func postBody(fake *factory.Faker) map[string]any {
 		}},
 	}}
 }
+```
+
+For a template, use a registered merge tag ID and an ID your mention provider can resolve. For example, with the `name` tag and the `@` provider above:
+
+```go
+var paragraph = map[string]any{"type": "paragraph", "content": []any{
+	map[string]any{"type": "text", "text": "Hello "},
+	map[string]any{"type": "mergeTag", "attrs": map[string]any{"id": "name"}},
+	map[string]any{"type": "text", "text": ", please contact "},
+	map[string]any{"type": "mention", "attrs": map[string]any{"char": "@", "id": "2"}},
+}}
 ```
 
 ## Extending the rich editor

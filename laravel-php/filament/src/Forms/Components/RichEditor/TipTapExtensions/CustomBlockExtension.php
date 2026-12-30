@@ -2,6 +2,7 @@
 
 namespace Filament\Forms\Components\RichEditor\TipTapExtensions;
 
+use Filament\Forms\Components\RichEditor\RichContent;
 use Filament\Forms\Components\RichEditor\RichContentRenderer;
 use Tiptap\Core\Node;
 use Tiptap\Utils\HTML;
@@ -21,11 +22,6 @@ class CustomBlockExtension extends Node
     public function addAttributes(): array
     {
         return ['id' => [], 'config' => []];
-    }
-
-    public static function isValidId(string $id): bool
-    {
-        return mb_trim($id) !== '' && preg_match('/[\p{Cc}\x{FFFD}]/u', $id) === 0;
     }
 
     /** @return array<string, mixed> */
@@ -54,7 +50,7 @@ class CustomBlockExtension extends Node
         $id = $HTMLAttributes['id'] ?? null;
 
         // TipTap calls this again without attributes for the closing tag.
-        if (! is_string($id) || ! self::isValidId($id)) {
+        if (! is_string($id) || ! RichContent::isValidId($id)) {
             return ['content' => ''];
         }
 

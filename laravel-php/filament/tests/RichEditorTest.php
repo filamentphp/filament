@@ -8,6 +8,7 @@ use Filament\Forms\Components\Builder\Block;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\RichEditor;
+use Filament\Forms\Components\RichEditor\MentionProvider;
 use Filament\Forms\Components\RichEditor\Plugins\Contracts\RichContentPlugin;
 use Filament\Forms\Components\RichEditor\RichContent;
 use Filament\Forms\Components\RichEditor\RichContentCustomBlock;
@@ -22,6 +23,7 @@ use Filament\Infolists\Components\TextEntry;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Schemas\Components\Section;
+use Illuminate\Support\HtmlString;
 use Tiptap\Core\Mark;
 use Tiptap\Core\Node;
 use Tiptap\Marks\Bold;
@@ -312,6 +314,9 @@ it('only accepts fixed defaults for unavailable blocks in new repeater items', f
                 TextInput::make('mode'),
                 RichEditor::make('fixed')->default($stored),
                 RichEditor::make('dynamic')->default(Expression::when(Expression::state('mode')->is('legacy'), $stored, null)),
+                Section::make('Template')->schema(static fn (Get $get): array => [
+                    RichEditor::make('template')->default($get('mode') === 'legacy' ? $stored : null),
+                ]),
             ]),
         ])->submitUsing(static fn (): null => null),
     ])])->register();
@@ -319,8 +324,11 @@ it('only accepts fixed defaults for unavailable blocks in new repeater items', f
     $value = ['document' => json_encode(RichContentRenderer::make($stored)->toArray())];
     $this->postJson('/admin/dashboard', [
         'component' => 'post', 'method' => 'submit',
-        'state' => ['items' => ['new'], 'items.new.mode' => 'legacy', 'items.new.fixed' => $value, 'items.new.dynamic' => $value],
-    ])->assertOk()->assertJsonPath('errors', ['items.new.dynamic' => "You can't add or change this block."]);
+        'state' => ['items' => ['new'], 'items.new.mode' => 'legacy', 'items.new.fixed' => $value, 'items.new.dynamic' => $value, 'items.new.template' => $value],
+    ])->assertOk()->assertJsonPath('errors', [
+        'items.new.dynamic' => "You can't add or change this block.",
+        'items.new.template' => "You can't add or change this block.",
+    ]);
 });
 
 it('only retains unavailable blocks in a dialog when the server supplied them', function (): void {
@@ -404,6 +412,87 @@ it('ignores embedded block previews and malformed settings without losing the su
     $html = '<p>First</p><div data-type="customBlock" data-id="hero" data-config="invalid"><h2>Forged</h2></div><div data-type="renderedCustomBlock"><b>Forged</b></div><p>Last</p>';
 
     expect($content->getRenderer($html)->toHtml())->toBe('<p>First</p><section class="hero"><h2></h2></section><p>Last</p>');
+});
+
+it('keeps merge values out of both storage formats and trusts only application HTML when rendering', function (bool $withPlugin): void {
+    $calls = 0;
+    $content = RichContent::make()->mergeTags([
+        'name' => static function () use (&$calls): string {
+            $calls++;
+
+            return '<Ada & Co>';
+        },
+        'badge' => new HtmlString('<strong style="color: teal">A &amp; B</strong><br>Team'),
+        'unused' => static fn () => throw new LogicException,
+    ])->mergeTagLabels(['name' => 'Customer']);
+
+    if ($withPlugin) {
+        $content->plugins([richEditorTestPlugin()]);
+    }
+
+    $editor = RichEditor::make('body')->richContent($content);
+    $context = app(Context::class);
+    $tag = ['type' => 'mergeTag', 'attrs' => ['id' => 'name']];
+    $badge = ['type' => 'mergeTag', 'attrs' => ['id' => 'badge']];
+    $document = ['type' => 'doc', 'content' => [['type' => 'paragraph', 'content' => [$tag, $badge, $tag]]]];
+    $input = $document;
+    $input['content'][0]['content'][1] = ['type' => 'rawHtmlMergeTag', 'attrs' => ['id' => 'badge'], 'html' => '<img src="bad">'];
+    $browser = $editor->toBrowser($context, $input);
+    $stored = $editor->toSubmitted($context, $browser);
+    expect($stored)->toBe('<p><span data-type="mergeTag" data-id="name"></span><span data-type="mergeTag" data-id="badge"></span><span data-type="mergeTag" data-id="name"></span></p>')
+        ->and($editor->json()->toSubmitted($context, $browser))->toBe($document)
+        ->and($calls)->toBe(0);
+
+    $renderer = $content->getRenderer($stored);
+    $name = '<span data-type="mergeTag" data-id="name">&lt;Ada &amp; Co&gt;</span>';
+    expect($renderer->toHtml())->toBe('<p>' . $name . '<strong style="color: teal">A &amp; B</strong><br>Team' . $name . '</p>')
+        ->and($calls)->toBe(1)
+        ->and($renderer->toText())->toBe('<Ada & Co>A & B Team<Ada & Co>')
+        ->and($renderer->toArray()['content'][0]['content'][1]['html'])->toBe('<strong style="color: teal">A &amp; B</strong><br>Team')
+        ->and($renderer->mergeTags([])->toText())->toBe('')
+        ->and($renderer->mergeTags(null)->toText())->toBe('<Ada & Co>A & B Team<Ada & Co>');
+})->with([false, true]);
+
+it('batches distinct mention IDs by exact trigger and only links resolved labels', function (): void {
+    $batches = [];
+    $links = [];
+    $people = MentionProvider::make('@')->getLabelsUsing(static function (array $ids) use (&$batches): array {
+        $batches[] = $ids;
+
+        return ['0' => '<Ada>', '01' => 'Lin', 'outside' => 'Unused'];
+    })->url(static function (string $id, string $label) use (&$links): string {
+        $links[] = [$id, $label];
+
+        return $id === '01' ? 'javascript:bad' : "/people/{$id}";
+    });
+    $content = RichContent::make()->mentions([$people, MentionProvider::make('#')->items(['0' => 'News'])]);
+    $mention = static fn (string $id, string $char = '@'): string => '<a href="/forged" data-type="mention" data-label="Forged" data-id="' . $id . '" data-char="' . $char . '">Forged</a>';
+    $renderer = $content->getRenderer('<p>' . $mention('0') . $mention('0', '#') . $mention('01') . $mention('0') . $mention('1') . $mention('0', '!') . '</p>');
+    expect($renderer->toArray()['content'][0]['content'][0])->toBe(['type' => 'mention', 'attrs' => ['id' => '0', 'char' => '@']])
+        ->and($renderer->toText())->toBe('@<Ada>#News@Lin@<Ada>@1!0')
+        ->and($batches)->toBe([['0', '01', '1']])
+        ->and($links)->toBe([]);
+
+    $html = $renderer->toHtml();
+    expect($html)->toContain('href="/people/0">@&lt;Ada&gt;</a>', '>@Lin</span>', '>!0</span>', '>@1</span>')->not->toContain('Forged', 'forged', 'javascript:')
+        ->and($links)->toBe([['0', '<Ada>'], ['01', 'Lin']])
+        ->and($renderer->mentions([])->toText())->toBe('@0#0@01@0@1!0')
+        ->and($renderer->mentions(null)->toText())->toBe('@<Ada>#News@Lin@<Ada>@1!0');
+});
+
+it('preserves mention identity when a plugin filters the surrounding markup', function (): void {
+    $id = str_repeat('a', 513) . '" & <';
+    $trigger = str_repeat('#', 513);
+    $content = RichContent::make()->plugins([richEditorTestPlugin()])->mentions([
+        MentionProvider::make($trigger)->items([$id => '<Ada>']),
+    ]);
+    $document = ['type' => 'doc', 'content' => [['type' => 'paragraph', 'content' => [
+        ['type' => 'mention', 'attrs' => ['id' => $id, 'char' => $trigger]],
+    ]]]];
+    $stored = RichEditor::make('body')->richContent($content)->toSubmitted(app(Context::class), $document);
+
+    expect($content->getRenderer($stored)->toArray())->toBe($document)
+        ->and($content->getRenderer($stored)->toHtml())->toContain('>' . $trigger . '&lt;Ada&gt;</span>');
 });
 
 it('round trips declared plugin text through browser state, JSON and escaped HTML', function (string $reference): void {

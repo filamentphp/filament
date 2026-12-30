@@ -3,6 +3,8 @@ mod color;
 mod custom_block;
 mod html;
 mod image;
+mod mention;
+mod merge_tag;
 mod plugin;
 mod renderer;
 mod toolbar;
@@ -18,7 +20,7 @@ use super::text_lengths::TextLengths;
 use super::{BoxFuture, Checkbox, Field, FieldBase, FieldName, Form, ResolvedField, TextInput};
 use crate::localization;
 use crate::props::{Prop, Props, non_empty};
-use crate::schemas::Method;
+use crate::schemas::{Method, TextContent, TextSetting};
 use crate::upload::SaveFile;
 use crate::{Attributes, Context, Upload};
 pub use color::TextColor;
@@ -26,6 +28,8 @@ use custom_block::{Blocks, Registrations};
 pub use custom_block::{
     CustomBlock, CustomBlockData, RichContentCustomBlock, RichContentCustomBlocks,
 };
+pub use mention::{MentionItems, MentionProvider, MentionProviders};
+pub use merge_tag::{MergeTagValue, MergeTags};
 pub use plugin::{RichContentPlugin, RichContentPlugins, TipTapExtension};
 pub use renderer::RichContentRenderer;
 use toolbar::{Change, Toolbar};
@@ -34,6 +38,12 @@ pub use toolbar::{RichEditorTool, ToolbarButton, ToolbarButtonGroup};
 const LOADING_PLACEHOLDER: &str = "filament::loading.label";
 const UPLOADING_FILE_MESSAGE: &str =
     "filament-forms::components.rich_editor.uploading_file_message";
+const NO_MERGE_TAGS: &str =
+    "filament-forms::components.rich_editor.no_merge_tag_search_results_message";
+
+fn valid_id(id: &str) -> bool {
+    !id.trim().is_empty() && !id.contains(char::is_control) && !id.contains('\u{fffd}')
+}
 
 /// A formatted text field that submits HTML or a `TipTap` document.
 #[derive(Clone, Debug)]
@@ -50,6 +60,9 @@ pub struct RichEditor {
     colors: Option<Prop<Vec<(String, TextColor)>>>,
     custom_colors: Option<Prop<bool>>,
     blocks: Option<RichContentCustomBlocks>,
+    mentions: Option<MentionProviders>,
+    merge_tags: Option<MergeTags>,
+    no_merge_tags: TextSetting,
     active_panel: Prop<Option<String>>,
     sticky_panels: Prop<bool>,
     grid: Prop<bool>,
@@ -84,6 +97,9 @@ impl RichEditor {
             colors: None,
             custom_colors: None,
             blocks: None,
+            mentions: None,
+            merge_tags: None,
+            no_merge_tags: TextSetting::Plain(Prop::translated(NO_MERGE_TAGS)),
             active_panel: Prop::fixed(None),
             sticky_panels: false.into(),
             grid: false.into(),
@@ -306,7 +322,74 @@ impl RichEditor {
         self
     }
 
-    /// Opens a panel such as `customBlocks` when the editor loads.
+    /// Replaces the shared providers. Pass `[]` to disable mentions or return `None` to inherit.
+    #[must_use]
+    pub fn mentions(mut self, providers: impl Into<MentionProviders>) -> Self {
+        self.mentions = Some(providers.into());
+        self
+    }
+
+    /// Inherits the shared providers again.
+    #[must_use]
+    pub fn without_mentions(mut self) -> Self {
+        self.mentions = None;
+        self
+    }
+
+    fn providers(&self) -> mention::Registrations {
+        mention::Registrations {
+            shared: self.content.mentions.clone(),
+            local: self.mentions.clone(),
+            shared_tags: !self.content.merge_tags.is_empty()
+                || !self.content.merge_tag_labels.is_empty(),
+            local_tags: self.merge_tags.clone(),
+        }
+    }
+
+    /// Replaces the merge tag picker labels. A callback can return `None` to inherit them.
+    #[must_use]
+    pub fn merge_tags(mut self, tags: impl Into<MergeTags>) -> Self {
+        self.merge_tags = Some(tags.into());
+        self
+    }
+
+    /// Inherits the shared merge tag labels again.
+    #[must_use]
+    pub fn without_merge_tags(mut self) -> Self {
+        self.merge_tags = None;
+        self
+    }
+
+    async fn tag_labels(&self, context: &Context) -> laravel::Result<Vec<merge_tag::Label>> {
+        if let Some(tags) = &self.merge_tags
+            && let Some(labels) = tags.0.resolve(context).await?
+        {
+            return Ok(labels);
+        }
+        Ok(self
+            .content
+            .merge_tags
+            .labels(&self.content.merge_tag_labels))
+    }
+
+    /// Sets the message shown when no merge tags match a search.
+    #[must_use]
+    pub fn no_merge_tag_search_results_message<Kind>(
+        mut self,
+        message: impl Into<TextContent<Kind>>,
+    ) -> Self {
+        self.no_merge_tags = message.into().0;
+        self
+    }
+
+    /// Restores the translated no-results message.
+    #[must_use]
+    pub fn without_no_merge_tag_search_results_message(mut self) -> Self {
+        self.no_merge_tags = TextSetting::Plain(Prop::translated(NO_MERGE_TAGS));
+        self
+    }
+
+    /// Opens a panel such as `customBlocks` or `mergeTags` when the editor loads.
     #[must_use]
     pub fn active_panel(mut self, panel: impl Into<Prop<Option<String>>>) -> Self {
         self.active_panel = panel.into();
@@ -394,8 +477,10 @@ impl RichEditor {
             && self.attachment_preference(context).await? != Some(false);
         let blocks = !self.has_custom_toolbar_buttons()
             && !self.registrations().resolve(context).await?.is_empty();
+        let tags =
+            !self.has_custom_toolbar_buttons() && !self.tag_labels(context).await?.is_empty();
         self.toolbar
-            .contains(&buttons, context, &plugins, attachments, blocks)
+            .contains(&buttons, context, &plugins, attachments, blocks, tags)
             .await
     }
 
@@ -601,6 +686,7 @@ impl Field for RichEditor {
             .and_then(Option::as_ref)
             .unwrap_or(&self.content.blocks);
         blocks.validate().map_err(|error| vec![error.to_owned()])?;
+        self.providers().validate()?;
         if self
             .file_attachments
             .as_ref()
@@ -630,12 +716,12 @@ impl Field for RichEditor {
     }
 
     fn methods(&self) -> BTreeMap<String, Method> {
+        let mut methods = self.providers().methods();
         let blocks = self.registrations();
         if blocks.configured() {
-            BTreeMap::from([("getCustomBlockPreviewsForJs".to_owned(), blocks.previews())])
-        } else {
-            BTreeMap::new()
+            methods.insert("getCustomBlockPreviewsForJs".to_owned(), blocks.previews());
         }
+        methods
     }
 
     fn upload_policy(&self) -> Option<&Upload> {
@@ -663,6 +749,13 @@ impl Field for RichEditor {
             let preference = self.attachment_preference(context).await?;
             let default_button = self.upload_policy().is_some() && preference != Some(false);
             let blocks = self.registrations().resolve(context).await?;
+            let tags = self.tag_labels(context).await?;
+            let mentions = self
+                .providers()
+                .resolve(context, Some(!tags.is_empty()))
+                .await?
+                .props(context)
+                .await?;
             let (mut props, attach_files) = self
                 .toolbar
                 .props(
@@ -670,16 +763,31 @@ impl Field for RichEditor {
                     &settings.plugins,
                     default_button,
                     !blocks.is_empty(),
+                    !tags.is_empty(),
                 )
                 .await?;
             let groups = blocks.groups(context).await?;
-            if !groups.is_empty() {
+            if !groups.is_empty() || !tags.is_empty() {
                 props = props
-                    .insert("customBlocks", groups)
                     .prop("activePanel", &self.active_panel, context)
                     .await?
                     .prop("stickyPanels", &self.sticky_panels, context)
-                    .await?
+                    .await?;
+            }
+            if !tags.is_empty() {
+                props = props.insert("mergeTags", tags);
+                let name = "noMergeTagSearchResultsMessage";
+                props = match &self.no_merge_tags {
+                    TextSetting::Plain(text) => props.prop(name, text, context).await?,
+                    TextSetting::Html(html) => props.prop(name, html, context).await?,
+                };
+            }
+            if !mentions.is_empty() {
+                props = props.insert("mentions", mentions);
+            }
+            if !groups.is_empty() {
+                props = props
+                    .insert("customBlocks", groups)
                     .prop("customBlocksGrid", &self.grid, context)
                     .await?
                     .prop("searchableCustomBlocks", &self.searchable, context)
@@ -702,7 +810,7 @@ impl Field for RichEditor {
                 if context.is_mounted() {
                     let document = settings
                         .renderer(context.state().get(field.state_path()))
-                        .to_array();
+                        .storage_array();
                     let previews = image::previews(upload, context, &document).await?;
                     if !previews.is_empty() {
                         attachments["previews"] = json!(previews);
@@ -748,7 +856,7 @@ impl Field for RichEditor {
                 .configuration(context)
                 .await?
                 .renderer(value)
-                .to_array();
+                .storage_array();
             Ok(if document["content"][0].is_null() {
                 Value::Null
             } else {
@@ -804,6 +912,16 @@ impl Field for RichEditor {
                 return Ok(Some(field.validation_message(
                     "custom_block",
                     "filament-forms::validation.rich_editor.custom_block",
+                )));
+            }
+            if !self
+                .providers()
+                .allows_submission(context, field, &settings, &document)
+                .await?
+            {
+                return Ok(Some(field.validation_message(
+                    "mention",
+                    "filament-forms::validation.rich_editor.mention",
                 )));
             }
             let tampered = || {
@@ -881,6 +999,9 @@ pub struct RichContent {
     colors: Option<Arc<[(String, TextColor)]>>,
     custom_colors: bool,
     blocks: Blocks,
+    mentions: mention::Providers,
+    merge_tags: merge_tag::Values,
+    merge_tag_labels: Arc<[merge_tag::Label]>,
     plugins: plugin::Plugins,
 }
 
@@ -895,6 +1016,9 @@ impl RichContent {
             colors: None,
             custom_colors: false,
             blocks: Blocks::default(),
+            mentions: mention::Providers::default(),
+            merge_tags: merge_tag::Values::default(),
+            merge_tag_labels: Arc::default(),
             plugins: Vec::new(),
         }
     }
@@ -973,6 +1097,63 @@ impl RichContent {
     #[must_use]
     pub fn without_custom_blocks(mut self) -> Self {
         self.blocks = Blocks::default();
+        self
+    }
+
+    /// Shares the providers used for editing, validation and display.
+    ///
+    /// # Panics
+    /// Panics if an application registers a duplicate or invalid trigger.
+    #[must_use]
+    #[track_caller]
+    pub fn mentions(mut self, providers: impl IntoIterator<Item = MentionProvider>) -> Self {
+        self.mentions = mention::Providers::new(providers);
+        self
+    }
+
+    /// Removes all shared providers.
+    #[must_use]
+    pub fn without_mentions(self) -> Self {
+        self.mentions([])
+    }
+
+    /// Replaces the display values. Only IDs and picker labels reach the editor.
+    #[must_use]
+    pub fn merge_tags(
+        mut self,
+        tags: impl IntoIterator<Item = (impl Into<String>, impl Into<MergeTagValue>)>,
+    ) -> Self {
+        self.merge_tags = merge_tag::Values::new(tags);
+        self
+    }
+
+    /// Removes shared replacements without changing explicit picker labels.
+    #[must_use]
+    pub fn without_merge_tags(mut self) -> Self {
+        self.merge_tags = merge_tag::Values::default();
+        self
+    }
+
+    /// Names tags in the editor. Each tag defaults to its ID.
+    #[must_use]
+    pub fn merge_tag_labels(
+        mut self,
+        labels: impl IntoIterator<Item = (impl Into<String>, impl Into<String>)>,
+    ) -> Self {
+        self.merge_tag_labels = labels
+            .into_iter()
+            .map(|(id, label)| merge_tag::Label {
+                id: id.into(),
+                label: label.into(),
+            })
+            .collect();
+        self
+    }
+
+    /// Uses the replacement IDs as picker labels again.
+    #[must_use]
+    pub fn without_merge_tag_labels(mut self) -> Self {
+        self.merge_tag_labels = Arc::default();
         self
     }
 

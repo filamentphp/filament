@@ -11,6 +11,7 @@ import (
 	"github.com/filamentphp/filament-laravel-go/actions"
 	"github.com/filamentphp/filament-laravel-go/forms"
 	"github.com/filamentphp/filament-laravel-go/infolists"
+	"github.com/filamentphp/filament-laravel-go/schemas"
 	"go.laravel.com/auth"
 	"go.laravel.com/lang"
 	"go.laravel.com/webtest"
@@ -226,6 +227,31 @@ func TestRichEditorMatchesUnavailableBlocksToTheFilledRecordNotBrowserItemKeysOr
 	assertJSONEqual(t, assertErrors(t, arabic.PostJSON(methodsURL, request), "posts.1.body")["posts.1.body"], "لا يمكنك إضافة هذه الكتلة أو تعديلها.")
 	delete(state, "posts.1._record")
 	assertSubmitted(t, submit(client, state))
+}
+
+func TestRichEditorOnlyAcceptsFixedDefaultsForUnavailableBlocksInNewRepeaterItems(t *testing.T) {
+	const stored = `<div data-type="customBlock" data-id="archived" data-config='{"size":2.0}'></div>`
+	items := forms.NewRepeater("items").DefaultItems(0).Schema([]filament.Component{
+		forms.NewTextInput("mode"),
+		forms.NewRichEditor("fixed").Default(stored),
+		forms.NewRichEditor("dynamic").Default(filament.When(filament.State("mode").Is("legacy"), stored, "")),
+		schemas.NewSection("Template").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
+			editor := forms.NewRichEditor("template")
+			if ctx.String("mode") == "legacy" {
+				editor.Default(stored)
+			}
+
+			return []filament.Component{editor}, nil
+		}),
+	})
+	var received map[string]any
+	client := newPage(t, recordingForm(&received).Schema(filament.NewSchema(items)))
+	value := richEditorState(t, stored)
+	state := map[string]any{
+		"items": []string{"new"}, "items.new.mode": "legacy",
+		"items.new.fixed": value, "items.new.dynamic": value, "items.new.template": value,
+	}
+	assertErrors(t, submit(client, state), "items.new.dynamic", "items.new.template")
 }
 
 func TestRichEditorTrustsServerActionFillsButNotOpeningArguments(t *testing.T) {

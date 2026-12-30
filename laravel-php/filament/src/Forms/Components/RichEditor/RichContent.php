@@ -5,7 +5,6 @@ namespace Filament\Forms\Components\RichEditor;
 use Closure;
 use Filament\Context;
 use Filament\Forms\Components\RichEditor\Plugins\Contracts\RichContentPlugin;
-use Filament\Forms\Components\RichEditor\TipTapExtensions\CustomBlockExtension;
 use Filament\Upload;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use LogicException;
@@ -37,6 +36,15 @@ class RichContent
 
     /** @var array<string, array<mixed> | Closure> */
     protected array $customBlockData = [];
+
+    /** @var array<string, mixed> */
+    protected array $mergeTags = [];
+
+    /** @var array<string, string> */
+    protected array $mergeTagLabels = [];
+
+    /** @var array<string, MentionProvider> */
+    protected array $mentionProviders = [];
 
     public static function make(): static
     {
@@ -145,7 +153,7 @@ class RichContent
 
                 $id = $block::getId();
 
-                if (! CustomBlockExtension::isValidId($id) || isset($this->customBlocks[$id])) {
+                if (! self::isValidId($id) || isset($this->customBlocks[$id])) {
                     throw new LogicException('Each custom block needs a unique, non-empty ID.');
                 }
 
@@ -194,6 +202,70 @@ class RichContent
         }
 
         return $block === null ? null : $block::toHtml($config, $named);
+    }
+
+    /** @param array<string, mixed> | null $tags */
+    public function mergeTags(?array $tags): static
+    {
+        $this->mergeTags = $tags ?? [];
+
+        return $this;
+    }
+
+    /** @param array<string, string> | null $labels */
+    public function mergeTagLabels(?array $labels): static
+    {
+        $this->mergeTagLabels = $labels ?? [];
+
+        return $this;
+    }
+
+    /** @return array<string, string> */
+    public function getMergeTags(): array
+    {
+        $names = array_map(strval(...), array_keys($this->mergeTags));
+
+        return array_replace(array_combine($names, $names), $this->mergeTagLabels);
+    }
+
+    /**
+     * @internal
+     *
+     * @return array<string, mixed>
+     */
+    public function getMergeTagValues(): array
+    {
+        return $this->mergeTags;
+    }
+
+    /** @param array<MentionProvider> | null $providers */
+    public function mentions(?array $providers): static
+    {
+        $this->mentionProviders = [];
+
+        foreach ($providers ?? [] as $provider) {
+            $trigger = $provider->getTriggerCharacter();
+
+            if (! self::isValidId($trigger) || isset($this->mentionProviders[$trigger])) {
+                throw new LogicException('Each mention provider needs a unique, non-empty trigger character.');
+            }
+
+            $this->mentionProviders[$trigger] = $provider;
+        }
+
+        return $this;
+    }
+
+    /** @return array<string, MentionProvider> */
+    public function getMentionProviders(): array
+    {
+        return $this->mentionProviders;
+    }
+
+    /** @internal */
+    public static function isValidId(string $id): bool
+    {
+        return mb_trim($id) !== '' && preg_match('/[\p{Cc}\x{FFFD}]/u', $id) === 0;
     }
 
     /** @param list<string> $protocols */

@@ -270,7 +270,9 @@ Users can choose, paste or drop images. Select an image to replace it or edit it
 
 Use `fileAttachments(false)` to prevent new uploads and remove `attachFiles` from the default toolbar, or `fileAttachments(null)` to follow the toolbar again. On a custom toolbar, include `attachFiles` or use `fileAttachments(true)` to allow pasting and dropping without a button.
 
-Modals and slide-overs let users edit existing images but don't accept new uploads. To reuse a configured editor on a page where reviewers can correct alternative text but can't upload or replace images, call `saveUploadedFileAttachmentUsing(null)`.
+Modals and slide-overs let users edit existing images but don't accept new uploads. Call `saveUploadedFileAttachmentUsing(null)` to disable uploads and the replacement picker on a page too.
+
+Users can still submit other attachment IDs that your resolver allows. To prevent substitutions, compare the submitted IDs with those in the saved document.
 
 Use `upload(null)` on the editor to restore the shared policy. On `RichContent`, it removes the policy.
 
@@ -475,11 +477,114 @@ RichEditor::make('body')
 
 <DynamicSetting language="php" methods="activePanel() searchableCustomBlocks() customBlocksGrid() stickyPanels() minimalCustomBlockControls()" expressions="browser" />
 
+## Using merge tags
+
+Use `mergeTags()` to offer placeholders. Users can type `{{` to search by name or label, or open **Merge tags** and click or drag a tag into the document.
+
+```php
+use Filament\Forms\Components\RichEditor;
+
+RichEditor::make('body')
+    ->mergeTags(['name' => 'Customer name', 'today' => 'Today'])
+    ->activePanel('mergeTags')
+    ->noMergeTagSearchResultsMessage('No matching placeholders.');
+```
+
+Pass a list like `['name', 'today']` to use each name as its label. If you customize the toolbar, include `mergeTags` to keep the panel button.
+
+<DynamicSetting language="php" methods="mergeTags()" expressions="none" />
+<DynamicSetting language="php" methods="noMergeTagSearchResultsMessage()" expressions="browser" />
+
+### Rendering content with merge tags
+
+Set the replacement values on `RichContent` and use `mergeTagLabels()` for the names users see in the editor. The field saves the tag ID. The renderer evaluates a closure only if the document uses its tag.
+
+```php
+use Filament\Forms\Components\RichEditor;
+use Filament\Forms\Components\RichEditor\RichContent;
+
+$content = RichContent::make()
+    ->mergeTags([
+        'name' => 'Ada Brooks',
+        'today' => static fn (): string => now()->toFormattedDateString(),
+    ])
+    ->mergeTagLabels(['name' => 'Customer name', 'today' => 'Today']);
+
+RichEditor::make('body')
+    ->richContent($content);
+
+$html = $content->getRenderer('<p>Hello <span data-type="mergeTag" data-id="name"></span></p>')
+    ->toHtml();
+```
+
+Only register values the reader may see. A stored document can reference any tag by ID, even if you hide it from the picker. Filament escapes text. Return an `Htmlable` such as a Blade view for application HTML, and escape user input in the view.
+
+You may override the replacements with `mergeTags()` on the renderer. `toArray()` includes the replacements, so save the submitted field value instead. An unknown tag renders as empty text.
+
+## Using mentions
+
+Register a `MentionProvider` for each unique trigger. Merge tags reserve `{{` when enabled. `items()` sends the options to the browser so users can filter them as they type:
+
+```php
+use Filament\Forms\Components\RichEditor;
+use Filament\Forms\Components\RichEditor\MentionProvider;
+use Filament\Forms\Components\RichEditor\RichContent;
+
+$content = RichContent::make()
+    ->mentions([
+        MentionProvider::make('@')
+            ->items([1 => 'Ada Brooks', 2 => 'Lin Chen'])
+            ->extraAttributes(['class' => 'author']),
+        MentionProvider::make('#')
+            ->items(['news' => 'News', 'events' => 'Events']),
+    ]);
+
+RichEditor::make('body')
+    ->richContent($content);
+```
+
+Use `mentions()` on the editor or renderer to replace the shared providers. For both `mentions()` and `mergeTags()`, pass `[]` to disable the shared setting or `null` to inherit it again.
+
+<DynamicSetting language="php" methods="mentions()" expressions="none" />
+
+### Searching mentions from the database
+
+For larger lists, return an ID-to-label array from `getSearchResultsUsing()` and `getLabelsUsing()`. Restrict **both queries** to records the current user may see. For example, to search the signed-in user's contacts:
+
+```php
+use Filament\Forms\Components\RichEditor\MentionProvider;
+use Illuminate\Support\Facades\DB;
+
+$contacts = static fn () => DB::table('contacts')
+    ->where('user_id', request()->user()->getKey());
+
+$people = MentionProvider::make('@')
+    ->getSearchResultsUsing(static fn (string $search): array => $contacts()
+        ->whereLike('name', "%{$search}%")
+        ->orderBy('name')
+        ->limit(10)
+        ->pluck('name', 'id')
+        ->all())
+    ->getLabelsUsing(static fn (array $ids): array => $contacts()
+        ->whereIn('id', array_filter($ids, static fn (string $id): bool => filter_var($id, FILTER_VALIDATE_INT) !== false))
+        ->pluck('name', 'id')
+        ->all())
+    ->url(static fn (string $id, string $label): string => route('contacts.show', $id));
+```
+
+Register `$people` with `mentions([$people])`. Filament requests up to 100 distinct IDs at a time per trigger. You may customize the messages with `searchPrompt()`, `searchingMessage()`, `noItemsMessage()` and `noSearchResultsMessage()`.
+
+### Rendering content with mentions
+
+Use the same `RichContent` when [displaying the document](#rendering-rich-content). Filament stores the trigger and ID, looks up the current label and calls `url()` only for a resolved mention. The same [link protocols](#sharing-the-content-settings) apply.
+
+If a mention is no longer available, Filament shows the trigger and ID without a link. Users can keep, move or remove that mention, but they can't add another copy.
+
 ## Validating the content
 
-`required()` rejects a document containing only empty paragraphs. Images, tables, grids, details, horizontal rules, custom blocks and plugin nodes count as content even without text.
+`required()` rejects a document containing only empty paragraphs. Images, tables, grids, details, horizontal rules, custom blocks, merge tags, mentions and plugin nodes count as content even without text.
 
-`minLength()`, `maxLength()` and `length()` count the text, including image alternative text and line breaks, without counting formatting or the markup used to encode characters.
+`minLength()`, `maxLength()` and `length()` count the text, including image alternative text, line breaks and mention triggers and IDs. They exclude formatting and merge tag replacements.
 
 ```php
 use Filament\Forms\Components\RichEditor;
@@ -539,6 +644,17 @@ class PostFactory extends Factory
         ];
     }
 }
+```
+
+For a template, use a registered merge tag ID and an ID your mention provider can resolve. For example, with the `name` tag and the `@` provider above:
+
+```php
+$paragraph = ['type' => 'paragraph', 'content' => [
+    ['type' => 'text', 'text' => 'Hello '],
+    ['type' => 'mergeTag', 'attrs' => ['id' => 'name']],
+    ['type' => 'text', 'text' => ', please contact '],
+    ['type' => 'mention', 'attrs' => ['char' => '@', 'id' => '2']],
+]];
 ```
 
 ## Extending the rich editor

@@ -322,8 +322,12 @@ func TestRichEditorResolvesOnlyDistinctPermanentImagePreviewsInModalDrafts(t *te
 
 		return "", nil
 	})
+	content := forms.NewRichContent().MergeTags([]forms.MergeTagValue{
+		forms.NewMergeTagValue("name", func() string { panic("a modal draft must not render merge tags") }),
+	})
 	client := newPage(t, actions.NewAction("draft").Schema([]filament.Component{
-		forms.NewRichEditor("body").Upload(policy).Default(`<img data-id="7"><blockquote><img data-id="7"></blockquote><img data-id="8"><img data-id="8"><img data-id="tmp:expired">`).
+		forms.NewRichEditor("body").RichContent(content).Upload(policy).
+			Default(`<span data-type="mergeTag" data-id="name"></span><img data-id="7"><blockquote><img data-id="7"></blockquote><img data-id="8"><img data-id="8"><img data-id="tmp:expired">`).
 			SaveUploadedFileAttachmentUsing(func(*filament.Context, string) (string, error) { return "7", nil }).
 			FileAttachments(func(*filament.Context) (bool, error) { return false, errors.New("a modal cannot upload") }),
 	}).Action(filament.NewWriteMethod(func(_ *filament.Context, data map[string]string) (string, error) {
@@ -336,7 +340,7 @@ func TestRichEditorResolvesOnlyDistinctPermanentImagePreviewsInModalDrafts(t *te
 	prepare := call("draft", "prepareSurface", map[string]any{"surface": "modal"}, nil)
 	client.PostJSON(methodsURL+"?member=1", prepare).AssertOK().AssertJSONPath(previews, map[string]string{"7": "/preview/7"}).
 		AssertJSONPath("result.schema.0.schema.0.props.fileAttachments.enabled", false).
-		AssertJSONPath("result.schema.0.schema.0.props.toolbarButtons.4", []string{"table", "attachFiles"})
+		AssertJSONPath("result.schema.0.schema.0.props.toolbarButtons.4", []string{"table", "attachFiles", "mergeTags"})
 	assertJSONEqual(t, reads, []string{"7", "8"})
 	client.PostJSON(methodsURL+"?member=2", prepare).AssertOK().AssertJSONMissingPath(previews)
 	const image = `<p><img data-id="7" alt="Updated"></p>`

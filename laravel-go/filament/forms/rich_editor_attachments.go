@@ -193,7 +193,7 @@ func (r *RichEditor) attachmentProps(ctx *filament.Context, field filament.Resol
 	}
 	// Modal drafts have no metadata transport. Resolve their stored IDs here.
 	if len(ctx.AncestorDrafts()) != 0 {
-		document := content.Renderer(ctx.State.Get(field.StatePath())).ToArray()
+		document := content.Renderer(ctx.State.Get(field.StatePath())).storageDocument()
 		previews, err := content.imagePreviews(ctx, document)
 		if err != nil {
 			return nil, err

@@ -31,6 +31,9 @@ type RichEditor struct {
 	minHeight, maxHeight       filament.Prop[string]
 	stickyToolbar              filament.Prop[bool]
 	blocks                     *filament.Prop[[]RichContentCustomBlock]
+	mentions                   filament.Prop[[]*MentionProvider]
+	mergeTags                  filament.Prop[[]MergeTag]
+	noMergeTagSearchResults    any
 	activePanel                filament.Prop[string]
 	stickyPanels               filament.Prop[bool]
 	customBlocksGrid           filament.Prop[bool]
@@ -119,7 +122,8 @@ func (r *RichEditor) IsJSON(ctx *filament.Context) (bool, error) {
 	return r.content.IsJSON(), nil
 }
 
-// LinkProtocols overrides the shared link protocols for this editor.
+// LinkProtocols overrides the shared link protocols for this editor. A nil
+// callback result inherits them and an empty slice allows only relative links.
 func (r *RichEditor) LinkProtocols[V []string | func(ctx *filament.Context) ([]string, error)](protocols V) *RichEditor {
 	r.protocols = new(filament.NewProp[[]string](protocols))
 
@@ -197,13 +201,38 @@ func (r *RichEditor) MaxLength[V int | func(ctx *filament.Context) (int, error) 
 	return r
 }
 
+// Validate checks fixed providers at registration, before there is a form state.
+func (r *RichEditor) Validate() error {
+	if err := r.FieldBase.Validate(); err != nil {
+		return err
+	}
+	_, _, err := r.resolveReferences(nil, false)
+
+	return err
+}
+
+// Methods exposes read-only previews and lookups only for configured features.
+func (r *RichEditor) Methods() map[string]filament.Method {
+	methods := map[string]filament.Method{}
+	if r.blocks != nil || len(r.content.blocks.order) != 0 {
+		methods["getCustomBlockPreviewsForJs"] = filament.NewMethod(r.customBlockPreviews)
+	}
+	providers, fixed := r.mentions.Value()
+	if !fixed || len(providers) != 0 || providers == nil && len(r.content.mentions.order) != 0 {
+		methods["getMentionSearchResultsForJs"] = filament.NewMethod(r.mentionSearchResults)
+		methods["getMentionLabelsForJs"] = filament.NewMethod(r.mentionLabels)
+	}
+
+	return methods
+}
+
 // BrowserState fills the editor with a clean document from either storage format.
 func (r *RichEditor) BrowserState(ctx *filament.Context, value any) (any, error) {
 	content, err := r.settings(ctx)
 	if err != nil {
 		return nil, err
 	}
-	document := content.Renderer(value).ToArray()
+	document := content.Renderer(value).storageDocument()
 	if len(document["content"].([]any)) == 0 {
 		return nil, nil
 	}
@@ -256,7 +285,7 @@ func (r *RichEditor) SubmittedState(ctx *filament.Context, value any) (any, erro
 	return parser.render(document, true), nil
 }
 
-// ValidateState checks block and image access and the length of the visible text.
+// ValidateState checks block, mention and image access and the length of the stored text.
 func (r *RichEditor) ValidateState(ctx *filament.Context, value any, field filament.ResolvedField) (string, error) {
 	content, err := r.settings(ctx)
 	if err != nil {
@@ -269,6 +298,9 @@ func (r *RichEditor) ValidateState(ctx *filament.Context, value any, field filam
 	}
 
 	if message, err := r.validateCustomBlocks(ctx, parser, document, field); message != "" || err != nil {
+		return message, err
+	}
+	if message, err := r.validateMentions(ctx, parser, document, field); message != "" || err != nil {
 		return message, err
 	}
 	if message, err := r.validateAttachments(ctx, document, field); message != "" || err != nil {
@@ -288,7 +320,11 @@ func (r *RichEditor) Props(ctx *filament.Context, field filament.ResolvedField) 
 	if err != nil {
 		return nil, err
 	}
-	buttons, canUpload, err := r.resolveToolbar(ctx, content.plugins, len(blocks.order) > 0)
+	providers, tags, err := r.resolveReferences(ctx, true)
+	if err != nil {
+		return nil, err
+	}
+	buttons, canUpload, err := r.resolveToolbar(ctx, content.plugins, len(blocks.order) > 0, len(tags) > 0)
 	if err != nil {
 		return nil, err
 	}
@@ -325,6 +361,28 @@ func (r *RichEditor) Props(ctx *filament.Context, field filament.ResolvedField) 
 	if err := r.addCustomBlocks(ctx, props, blocks); err != nil {
 		return nil, err
 	}
+	if len(tags) > 0 {
+		props["mergeTags"] = tags
+		message := r.noMergeTagSearchResults
+		if message == nil {
+			message = localization.Get(ctx, "filament-forms::components.rich_editor.no_merge_tag_search_results_message")
+		}
+		props["noMergeTagSearchResultsMessage"] = message
+	}
+	if props["customBlocks"] != nil || len(tags) > 0 {
+		props["stickyPanels"] = r.stickyPanels
+		props["activePanel"] = filament.MapProp(r.activePanel, wire.TextOrNull)
+	}
+	if len(providers.order) > 0 {
+		mentions := make([]map[string]any, len(providers.order))
+		for index, provider := range providers.order {
+			mentions[index], err = provider.props(ctx)
+			if err != nil {
+				return nil, err
+			}
+		}
+		props["mentions"] = mentions
+	}
 
 	return props, nil
 }
@@ -337,7 +395,9 @@ func (r *RichEditor) settings(ctx *filament.Context) (*RichContent, error) {
 		if err != nil {
 			return nil, err
 		}
-		content.LinkProtocols(protocols)
+		if _, fixed := r.protocols.Value(); fixed || protocols != nil {
+			content.LinkProtocols(protocols)
+		}
 	}
 	if r.colors != nil {
 		colors, err := r.colors.Resolve(ctx)

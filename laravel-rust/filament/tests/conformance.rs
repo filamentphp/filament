@@ -49,10 +49,10 @@ use filament::expression::{all, any, case, state, switch, value, when};
 use filament::forms::builder::Block;
 use filament::forms::{
     BoxFuture, Builder, Checkbox, DatePicker, DateRangePicker, DateRangePreset, DateTimePicker,
-    Field, FieldBase, FileUpload, FileUploadPanelLayout, Form, Hidden, InputType, KeyValue, Radio,
-    Repeater, ResolvedField, RichContent, RichContentCustomBlock, RichEditor, RichEditorTool, Select,
-    SelectOption, SelectOptionPage, SelectOptions, TextColor, TextInput, Textarea, TimePicker, Toggle,
-    ToolbarButtonGroup,
+    Field, FieldBase, FileUpload, FileUploadPanelLayout, Form, Hidden, InputType, KeyValue,
+    MentionProvider, Radio, Repeater, ResolvedField, RichContent, RichContentCustomBlock,
+    RichEditor, RichEditorTool, Select, SelectOption, SelectOptionPage, SelectOptions, TextColor,
+    TextInput, Textarea, TimePicker, Toggle, ToolbarButtonGroup,
 };
 use filament::infolists::{RepeatableEntry, TextEntry};
 use filament::navigation::{NavigationGroup, NavigationItem};
@@ -540,6 +540,7 @@ fn fixture() -> Panel {
         rich_editor_formatting(),
         rich_editor_attachments(),
         rich_editor_blocks(),
+        rich_editor_mentions(),
         field_bases(),
         field_slots(),
         field_wrapper(),
@@ -2424,6 +2425,37 @@ fn rich_editor_blocks() -> Page {
         TextEntry::new("preview")
             .rich_content(content)
             .state(r#"<div data-type="customBlock" data-id="hero" data-config="{&quot;heading&quot;:&quot;Sale&quot;}">Forged</div>"#),
+    ))
+}
+
+fn rich_editor_mentions() -> Page {
+    let people = [("01", "Ada"), ("0", "Lin")];
+    let content = RichContent::new()
+        .json(true)
+        .merge_tags([("name", || "A & B")])
+        .merge_tag_labels([("name", "Customer")])
+        .mentions([
+            MentionProvider::new("@")
+                .get_search_results_using(move |_, search| async move {
+                    Ok(people
+                        .into_iter()
+                        .filter(move |(_, name)| name.contains(&search)))
+                })
+                .get_labels_using(move |_, ids| async move {
+                    Ok(people
+                        .into_iter()
+                        .filter(move |(id, _)| ids.iter().any(|value| value == id)))
+                })
+                .url(|_, id, _| async move { Ok(format!("/people/{id}")) }),
+            MentionProvider::new("#").items([("0", "News")]),
+        ]);
+    Page::new("rich-editor-mentions").content((
+        recording("post", vec![RichEditor::new("body")
+            .rich_content(&content)
+            .active_panel("mergeTags").into()]),
+        TextEntry::new("preview")
+            .rich_content(content)
+            .state(r#"<p><span data-type="mergeTag" data-id="name">Fake</span> <a data-type="mention" data-id="01" data-char="@" href="/fake">Fake</a></p>"#),
     ))
 }
 

@@ -921,9 +921,10 @@ pub use option_disabling::DisableOptionWhen;
 pub use radio::Radio;
 pub use repeater::{IntoRepeaterLabel, Repeater};
 pub use rich_editor::{
-    CustomBlock, CustomBlockData, RichContent, RichContentCustomBlock, RichContentCustomBlocks,
-    RichContentPlugin, RichContentPlugins, RichContentRenderer, RichEditor, RichEditorTool,
-    TextColor, TipTapExtension, ToolbarButton, ToolbarButtonGroup,
+    CustomBlock, CustomBlockData, MentionItems, MentionProvider, MentionProviders, MergeTagValue,
+    MergeTags, RichContent, RichContentCustomBlock, RichContentCustomBlocks, RichContentPlugin,
+    RichContentPlugins, RichContentRenderer, RichEditor, RichEditorTool, TextColor,
+    TipTapExtension, ToolbarButton, ToolbarButtonGroup,
 };
 pub use rule_shortcut::DateComparison;
 #[doc(hidden)]

@@ -13,6 +13,7 @@ import (
 	"github.com/filamentphp/filament-laravel-go/infolists"
 	"github.com/filamentphp/filament-laravel-go/schemas"
 	"go.laravel.com/auth"
+	"go.laravel.com/date"
 	"go.laravel.com/model"
 
 	"app/models"
@@ -28,6 +29,16 @@ func posts() *filament.Page {
 			directory := "post-images/" + userID
 			content := forms.NewRichContent().CustomTextColors(true).
 				CustomBlocks([]forms.RichContentCustomBlock{forms.NewCustomBlock(QuoteBlock{}).Group("Editorial")}).
+				MergeTags([]forms.MergeTagValue{
+					forms.NewMergeTagValue("author", func() string { return models.CurrentUser(ctx).Name }),
+					forms.NewMergeTagValue("year", func() string { return date.Now(ctx).Format("2006") }),
+				}).
+				MergeTagLabels([]forms.MergeTag{{ID: "author", Label: "Author name"}, {ID: "year", Label: "Current year"}}).
+				Mentions([]*forms.MentionProvider{
+					forms.NewMentionProvider("@").Items([]forms.MentionItem{
+						{ID: "ada", Label: "Ada Brooks"}, {ID: "lin", Label: "Lin Chen"}, {ID: "sam", Label: "Sam Rivera"},
+					}),
+				}).
 				Upload(filament.NewUpload("post-images").
 					Disk("local").Directory(directory).MaxSize(2048).
 					ResolveExistingUsing(func(_ *filament.Context, reference string) (string, error) {
@@ -107,7 +118,7 @@ func posts() *filament.Page {
 								forms.Buttons("bold", "italic", "underline", "textColor", "link"),
 								forms.Buttons("alignStart", "alignCenter", "alignEnd"),
 								forms.Buttons("blockquote", "bulletList", "orderedList"),
-								forms.Buttons("details", "grid", "table", "attachFiles", "customBlocks"),
+								forms.Buttons("details", "grid", "table", "attachFiles", "customBlocks", "mergeTags"),
 								forms.Buttons("undo", "redo"),
 							}),
 						schemas.NewText("New post").Content(func(ctx *filament.Context) (string, error) {

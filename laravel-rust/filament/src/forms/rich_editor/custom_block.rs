@@ -7,7 +7,7 @@ use laravel::str::Str;
 use laravel_core::html::escape;
 use serde_json::{Number, Value, json};
 
-use super::{ResolvedField, RichContent, renderer};
+use super::{ResolvedField, RichContent, renderer, valid_id};
 use crate::actions::{Action, ActionFormModal};
 use crate::localization;
 use crate::props::Prop;
@@ -414,7 +414,7 @@ impl Registrations {
             return Ok(true);
         }
 
-        let original = content.renderer(initial.await?).to_array();
+        let original = content.renderer(initial.await?).storage_array();
         for (id, config) in settings(&original) {
             if let Some(count) = unavailable.get_mut(&(id, comparison_value(config))) {
                 *count = count.saturating_sub(1);
@@ -468,10 +468,6 @@ fn comparison_value(value: &Value) -> Value {
         }
         _ => value.clone(),
     }
-}
-
-pub(super) fn valid_id(id: &str) -> bool {
-    !id.trim().is_empty() && !id.contains(char::is_control) && !id.contains('\u{fffd}')
 }
 
 pub(super) fn configuration(value: &Value) -> Value {

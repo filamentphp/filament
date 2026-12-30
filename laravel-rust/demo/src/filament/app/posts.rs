@@ -1,7 +1,7 @@
 use filament::actions::Action;
 use filament::forms::{
-    Form, Repeater, RichContent, RichContentCustomBlock, RichEditor, TextInput, Textarea,
-    ToolbarButtonGroup,
+    Form, MentionProvider, MergeTagValue, Repeater, RichContent, RichContentCustomBlock,
+    RichEditor, TextInput, Textarea, ToolbarButtonGroup,
 };
 use filament::infolists::TextEntry;
 use filament::persistence::ModelPersistence;
@@ -121,6 +121,19 @@ pub fn page() -> Page {
                 let content = RichContent::new()
                     .custom_text_colors(true)
                     .custom_blocks([QuoteBlock.group("Editorial")])
+                    .merge_tags([
+                        ("author", MergeTagValue::from(user.name.clone())),
+                        (
+                            "year",
+                            MergeTagValue::from(|| laravel::now().year().to_string()),
+                        ),
+                    ])
+                    .merge_tag_labels([("author", "Author name"), ("year", "Current year")])
+                    .mentions([MentionProvider::new("@").items([
+                        ("ada", "Ada Brooks"),
+                        ("lin", "Lin Chen"),
+                        ("sam", "Sam Rivera"),
+                    ])])
                     .upload(post_images(user.id));
                 let style = ToolbarButtonGroup::new("Paragraph style")
                     .buttons(["paragraph", "h2", "h3", "h4"])
@@ -154,8 +167,15 @@ pub fn page() -> Page {
                                     ["bold", "italic", "underline", "textColor", "link"].into(),
                                     ["alignStart", "alignCenter", "alignEnd"].into(),
                                     ["blockquote", "bulletList", "orderedList"].into(),
-                                    ["details", "grid", "table", "attachFiles", "customBlocks"]
-                                        .into(),
+                                    [
+                                        "details",
+                                        "grid",
+                                        "table",
+                                        "attachFiles",
+                                        "customBlocks",
+                                        "mergeTags",
+                                    ]
+                                    .into(),
                                     ["undo", "redo"].into(),
                                 ]),
                             Text::new(|context: Context| async move {

@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"maps"
-	"strings"
 
 	"github.com/filamentphp/filament-laravel-go"
 	"go.laravel.com/str"
@@ -98,7 +97,7 @@ func registerCustomBlocks(blocks []RichContentCustomBlock) (customBlocks, error)
 			return customBlocks{}, errors.New("filament: a custom block cannot be nil")
 		}
 		id := block.ID()
-		if !validBlockID(id) || registered.byID[id] != nil {
+		if !validRichID(id) || registered.byID[id] != nil {
 			return customBlocks{}, errors.New("filament: each custom block needs a unique, non-empty ID")
 		}
 		registered.order = append(registered.order, id)
@@ -106,10 +105,6 @@ func registerCustomBlocks(blocks []RichContentCustomBlock) (customBlocks, error)
 	}
 
 	return registered, nil
-}
-
-func validBlockID(id string) bool {
-	return validRichAttributeText(id) && strings.TrimSpace(id) != "" && !strings.ContainsRune(id, '\uFFFD')
 }
 
 // Keep the same JSON numbers and depth limit for previews and stored blocks.

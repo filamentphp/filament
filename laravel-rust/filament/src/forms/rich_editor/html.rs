@@ -123,6 +123,18 @@ fn children(
                 nodes.push(node);
                 continue;
             }
+            "span" | "a" if attributes["data-type"] == "mention" => {
+                let trigger = attributes["data-char"].as_str().unwrap_or("@");
+                let mention =
+                    json!({"type":"mention","attrs":{"id":attributes["data-id"],"char":trigger}});
+                nodes.push(inline(mention, marks, bytes));
+                continue;
+            }
+            "span" if attributes["data-type"] == "mergeTag" => {
+                let tag = json!({"type":"mergeTag","attrs":{"id":attributes["data-id"]}});
+                nodes.push(inline(tag, marks, bytes));
+                continue;
+            }
             "img" => {
                 let image = json!({"type": "image", "attrs": {
                     "id": attributes["data-id"], "alt": attributes["alt"],
@@ -343,11 +355,12 @@ fn sanitize_children(
             continue;
         }
         let attrs = &element.attributes;
-        if tag == "div"
-            && let Some(block) = attrs["data-block"]
-                .as_str()
-                .and_then(|token| blocks.get(token))
-        {
+        let token = match tag {
+            "div" => &attrs["data-block"],
+            "span" => &attrs["data-reference"],
+            _ => &Value::Null,
+        };
+        if let Some(block) = token.as_str().and_then(|token| blocks.get(token)) {
             output.push_str(block);
             continue;
         }

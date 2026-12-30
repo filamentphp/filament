@@ -180,7 +180,7 @@ trait HasCustomBlocks
             if (! is_array($document)) {
                 $content = $this->getRichContent($context);
                 $raw = $context->getRaw($this->getName());
-                $document = $content->getRenderer(is_array($raw) || is_string($raw) ? $raw : null)->toArray();
+                $document = $content->getRenderer(is_array($raw) || is_string($raw) ? $raw : null)->toStorageArray();
             }
 
             $allowed = [];
@@ -197,7 +197,7 @@ trait HasCustomBlocks
                 if (! isset($remaining)) {
                     $remaining = [];
                     $initial = $context->getInitialValue();
-                    $original = $content->getRenderer(is_array($initial) || is_string($initial) ? $initial : null)->toArray();
+                    $original = $content->getRenderer(is_array($initial) || is_string($initial) ? $initial : null)->toStorageArray();
 
                     foreach ($this->customBlockSettings($original) as $originalId => $settings) {
                         $remaining[$originalId][$settings] = ($remaining[$originalId][$settings] ?? 0) + 1;

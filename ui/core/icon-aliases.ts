@@ -80,8 +80,11 @@ export const iconAliases = {
         'heroicon-m-magnifying-glass',
     'forms::components.rich-editor.panels.custom-blocks.clear-search':
         'heroicon-m-x-mark',
+    'forms::components.rich-editor.panels.merge-tags.close-button':
+        'heroicon-m-x-mark',
     'forms::components.rich-editor.toolbar.custom-blocks':
         'heroicon-m-squares-plus',
+    'forms::components.rich-editor.toolbar.merge-tags': 'fi-o-merge-tag',
     'forms::components.rich-editor.toolbar.bold': 'heroicon-m-bold',
     'forms::components.rich-editor.toolbar.italic': 'heroicon-m-italic',
     'forms::components.rich-editor.toolbar.underline': 'heroicon-m-underline',

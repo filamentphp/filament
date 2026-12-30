@@ -231,6 +231,22 @@ Implement `getCustomBlockPreviewsForJs` as a read method. It receives `customBlo
 
 Treat `config` as untrusted input. Only return preview HTML from a registered application renderer that escapes user values and checks access to any records it loads. Use `sanitizeRichContent(preview, { applicationHtml: true, links: false })` to keep the block's CSS classes without interactive links in the editor.
 
+### Registering merge tags
+
+Supply `mergeTags` as an ordered array of `{ id, label }` strings and `noMergeTagSearchResultsMessage` as text or `{ html, plain }`. Users can type `{{` to search by ID or label. Add `mergeTags` to `toolbarButtons` to offer a panel as well, and set `activePanel: 'mergeTags'` to open it by default.
+
+Store only `{ type: 'mergeTag', attrs: { id } }` in the document. Supply replacement values to the backend renderer, not the editor.
+
+### Registering mentions
+
+Supply `mentions` as an array of providers. Give each provider a unique `triggerCharacter`, an ordered `items` array of `{ id, label }` strings, and an `isSearchable` boolean. Merge tags reserve `{{` when enabled. Supply `noOptionsMessage`, `noSearchResultsMessage`, `searchPrompt` and `searchingMessage` in the user's language. Use `extraAttributes` to style the provider's mentions.
+
+The editor filters local labels as the user types. With `isSearchable: true`, implement the `getMentionSearchResultsForJs` read method. It receives `{ triggerCharacter, search }` and returns an ordered array of `{ id, label }` objects.
+
+For remote providers and IDs missing from `items`, implement `getMentionLabelsForJs`. Set `hasDynamicLabels: true` to look up current labels even for local suggestions. The method receives `mentions`, a list of up to 100 distinct `{ triggerCharacter, id }` pairs. Return labels keyed by trigger and then by ID, such as `{ '@': { '01': 'Ana' } }`.
+
+Check access in both methods and keep IDs as strings. Store only `{ type: 'mention', attrs: { id, char } }`, where `char` is the exact trigger. Unavailable mentions display the trigger and ID without a link.
+
 ### Registering rich editor tools
 
 Register tools in your app's entry point before rendering the first editor. Use the same name as the backend tool. `run()` receives the TipTap editor and, for a tool with an action, the validated dialog result:

@@ -339,6 +339,7 @@ impl Toolbar {
         plugins: &Plugins,
         attachments: bool,
         blocks: bool,
+        tags: bool,
     ) -> laravel::Result<Vec<Group>> {
         let buttons = match &self.buttons {
             Some(buttons) => buttons.resolve(context).await?,
@@ -363,6 +364,9 @@ impl Toolbar {
                     }
                     if blocks {
                         buttons.push("customBlocks".into());
+                    }
+                    if tags {
+                        buttons.push("mergeTags".into());
                     }
                     buttons
                 }),
@@ -408,8 +412,13 @@ impl Toolbar {
         plugins: &Plugins,
         attachments: bool,
         blocks: bool,
+        tags: bool,
     ) -> laravel::Result<bool> {
-        let enabled = names(&self.groups(context, plugins, attachments, blocks).await?);
+        let enabled = names(
+            &self
+                .groups(context, plugins, attachments, blocks, tags)
+                .await?,
+        );
         Ok(buttons.iter().any(|button| enabled.contains(button)))
     }
 
@@ -419,8 +428,11 @@ impl Toolbar {
         plugins: &Plugins,
         attachments: bool,
         blocks: bool,
+        tags: bool,
     ) -> laravel::Result<(Props, bool)> {
-        let groups = self.groups(context, plugins, attachments, blocks).await?;
+        let groups = self
+            .groups(context, plugins, attachments, blocks, tags)
+            .await?;
         let has_attach_files =
             attachments && names(&groups).iter().any(|name| name == "attachFiles");
         let mut resolved: Vec<Vec<Value>> = Vec::new();

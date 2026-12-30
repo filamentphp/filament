@@ -43,6 +43,10 @@
         color: var(--fi-selected-indicator-color);
     }
 
+    & :is(span, a)[data-type='mention'] {
+        @apply inline-block max-w-full font-semibold wrap-anywhere;
+    }
+
     & blockquote {
         @apply ps-3 italic;
 

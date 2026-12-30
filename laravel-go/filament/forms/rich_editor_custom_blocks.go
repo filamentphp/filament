@@ -67,15 +67,6 @@ func (r *RichEditor) ActivePanel[V string | func(*filament.Context) (string, err
 // WithoutActivePanel starts the editor with its panels closed.
 func (r *RichEditor) WithoutActivePanel() *RichEditor { return r.ActivePanel("") }
 
-// Methods exposes read-only previews only when blocks are configured.
-func (r *RichEditor) Methods() map[string]filament.Method {
-	if r.blocks == nil && len(r.content.blocks.order) == 0 {
-		return nil
-	}
-
-	return map[string]filament.Method{"getCustomBlockPreviewsForJs": filament.NewMethod(r.customBlockPreviews)}
-}
-
 func (r *RichEditor) resolveBlocks(ctx *filament.Context) (customBlocks, error) {
 	if r.blocks == nil {
 		return r.content.blocks, nil
@@ -275,8 +266,6 @@ func (r *RichEditor) addCustomBlocks(ctx *filament.Context, props map[string]any
 		props["minimalCustomBlockControls"] = r.minimalCustomBlockControls
 		props["customBlocksGrid"] = r.customBlocksGrid
 		props["searchableCustomBlocks"] = r.searchableCustomBlocks
-		props["stickyPanels"] = r.stickyPanels
-		props["activePanel"] = filament.MapProp(r.activePanel, wire.TextOrNull)
 	}
 
 	return nil

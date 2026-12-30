@@ -11,12 +11,15 @@ use Filament\Forms\Components\RichEditor\Actions\GridAction;
 use Filament\Forms\Components\RichEditor\Actions\TextColorAction;
 use Filament\Forms\Components\RichEditor\Concerns\HasCustomBlocks;
 use Filament\Forms\Components\RichEditor\Concerns\HasFileAttachments;
+use Filament\Forms\Components\RichEditor\Concerns\HasMentions;
+use Filament\Forms\Components\RichEditor\Concerns\HasMergeTags;
 use Filament\Forms\Components\RichEditor\Concerns\InteractsWithToolbarButtons;
 use Filament\Forms\Components\RichEditor\Plugins\Contracts\RichContentPlugin;
 use Filament\Forms\Components\RichEditor\RichContent;
 use Filament\Forms\Components\RichEditor\RichEditorTool;
 use Filament\Forms\Components\RichEditor\TextColor;
 use Filament\Forms\Components\RichEditor\ToolbarButtonGroup;
+use Filament\Html;
 use Filament\Localization;
 use Filament\Schemas\Components\Modal;
 use Filament\Schemas\Contracts\HasDefaultActions;
@@ -31,6 +34,8 @@ class RichEditor extends Field implements HasDefaultActions
     use CanBeLengthConstrained;
     use HasCustomBlocks;
     use HasFileAttachments;
+    use HasMentions;
+    use HasMergeTags;
     use HasPlaceholder;
     use InteractsWithToolbarButtons;
 
@@ -117,9 +122,14 @@ class RichEditor extends Field implements HasDefaultActions
         $protocols = $this->evaluate($this->linkProtocols, $context->inside(''));
         $colors = $this->evaluate($this->textColors, $context->inside(''));
         $blocks = $this->evaluate($this->customBlocks, $context->inside(''));
+        $providers = $this->getLocalMentionProviders($context);
 
         if ($blocks !== null) {
             $content->customBlocks($blocks);
+        }
+
+        if ($providers !== null) {
+            $content->mentions($providers);
         }
 
         if ($protocols !== null) {
@@ -363,7 +373,7 @@ class RichEditor extends Field implements HasDefaultActions
 
     public function toBrowser(Context $context, mixed $value): mixed
     {
-        $document = $this->getRichContent($context)->getRenderer(is_array($value) || is_string($value) ? $value : null)->toArray();
+        $document = $this->getRichContent($context)->getRenderer(is_array($value) || is_string($value) ? $value : null)->toStorageArray();
 
         // A document is one field value, regardless of how many paragraphs it contains.
         return $document['content'] === [] ? null : ['document' => json_encode($document, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)];
@@ -373,7 +383,7 @@ class RichEditor extends Field implements HasDefaultActions
     {
         $content = $this->getRichContent($context);
         $renderer = $content->getRenderer(is_array($value) || is_string($value) ? $value : null);
-        $document = $renderer->toArray();
+        $document = $renderer->toStorageArray();
 
         if (! $this->hasContent($document)) {
             return null;
@@ -398,6 +408,7 @@ class RichEditor extends Field implements HasDefaultActions
     {
         return [
             $this->getCustomBlockRule($context),
+            $this->getMentionRule($context),
             ...$this->getFileAttachmentRules($context),
         ];
     }
@@ -411,7 +422,8 @@ class RichEditor extends Field implements HasDefaultActions
         }
 
         return [function (string $attribute, mixed $value, Closure $fail) use ($context, $rules): void {
-            $text = $this->getRichContent($context)->getRenderer(is_array($value) || is_string($value) ? $value : null)->toText();
+            $text = $this->getRichContent($context)->getRenderer(is_array($value) || is_string($value) ? $value : null)
+                ->mergeTags([])->mentions([])->toText();
             // Laravel skips length rules on blank strings. A layout can be present with no text.
             $validator = Validator::make(['text' => str($text)], ['text' => $rules], $this->getValidationMessages($context), ['text' => $this->getValidationAttribute($context)]);
 
@@ -423,11 +435,13 @@ class RichEditor extends Field implements HasDefaultActions
 
     public function getMethods(): array
     {
+        $methods = [...parent::getMethods(), ...$this->getMentionMethods()];
+
         if ($this->customBlocks === null && ! $this->richContent?->getCustomBlocks()) {
-            return parent::getMethods();
+            return $methods;
         }
 
-        return [...parent::getMethods(), 'getCustomBlockPreviewsForJs' => Method::make(function (Context $context, array $arguments): array {
+        return [...$methods, 'getCustomBlockPreviewsForJs' => Method::make(function (Context $context, array $arguments): array {
             $blocks = $arguments['customBlocks'] ?? null;
 
             if (! is_array($blocks)) {
@@ -438,12 +452,19 @@ class RichEditor extends Field implements HasDefaultActions
         })];
     }
 
+    public function validate(): void
+    {
+        $this->getMentionProviders();
+    }
+
     public function getProps(Context $context): array
     {
         $editor = $this->withResolvedToolbarSettings($context);
         $tools = $editor->getTools($context);
         $extensions = $editor->getTipTapJsExtensions($context);
         $blocks = $editor->getCustomBlockProps($context);
+        $mergeTags = $editor->getMergeTags($context);
+        $mentions = $editor->getMentionsForJs($context);
         $buttons = $editor->getToolbarButtons($context);
         $serialize = static fn (array $buttons): array => array_map(
             static fn (mixed $button): mixed => $button instanceof ToolbarButtonGroup ? $button->getProps($context) : $button,
@@ -467,7 +488,12 @@ class RichEditor extends Field implements HasDefaultActions
             'floatingToolbars' => $floatingToolbars,
             'textColors' => (object) $editor->getTextColorsForJs($context),
             ...$blocks,
-            ...($blocks === [] ? [] : ['activePanel' => $this->getActivePanel($context), 'stickyPanels' => $this->hasStickyPanels($context)]),
+            ...($mergeTags === [] ? [] : [
+                'mergeTags' => $this->transformMentionItemsForJs($mergeTags),
+                'noMergeTagSearchResultsMessage' => Html::content($this->getNoMergeTagSearchResultsMessage($context)),
+            ]),
+            ...($mentions === [] ? [] : ['mentions' => $mentions]),
+            ...($blocks === [] && $mergeTags === [] ? [] : ['activePanel' => $this->getActivePanel($context), 'stickyPanels' => $this->hasStickyPanels($context)]),
             ...$editor->getFileAttachmentProps($context, $buttons),
             ...($tools === [] ? [] : ['tools' => array_map(static fn (RichEditorTool $tool): array => $tool->getProps($context), array_values($tools))]),
             ...($extensions === [] ? [] : ['extensions' => $extensions]),
@@ -481,13 +507,16 @@ class RichEditor extends Field implements HasDefaultActions
 
     protected function withResolvedToolbarSettings(Context $context): static
     {
-        if (! $this->hasDynamicPlugins() && ! ($this->hasFileAttachments instanceof Closure) && ! ($this->customBlocks instanceof Closure)) {
+        if (! $this->hasDynamicPlugins() && ! ($this->hasFileAttachments instanceof Closure) && ! ($this->customBlocks instanceof Closure)
+            && ! ($this->mergeTags instanceof Closure) && ! ($this->mentions instanceof Closure)) {
             return $this;
         }
 
         $editor = clone $this;
         $editor->plugins = $this->getLocalPlugins($context);
         $editor->customBlocks = $this->evaluate($this->customBlocks, $context->inside(''));
+        $editor->mergeTags = $this->evaluate($this->mergeTags, $context->inside(''));
+        $editor->mentions = $this->getLocalMentionProviders($context);
 
         if ($this->getUpload() !== null && $context->getAncestorDrafts() === []) {
             $editor->hasFileAttachments = $this->evaluate($this->hasFileAttachments, $context->inside(''));

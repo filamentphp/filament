@@ -3811,11 +3811,14 @@ impl InitialValues {
             return Ok(value.clone());
         }
 
-        // A newly introduced field has no original row. Never resolve a dynamic default
-        // against browser input to establish what was there before the edit.
-        let field = self.tree.entries[index].field().expect("validated field");
+        // A dynamic schema can choose even a literal default from browser input.
+        let entry = &self.tree.entries[index];
+        let field = entry.field().expect("validated field");
         let base = field.base();
-        if base.fill_using.is_none() && base.default.as_deref().and_then(Prop::value).is_some() {
+        if !entry.from_dynamic_schema
+            && base.fill_using.is_none()
+            && base.default.as_deref().and_then(Prop::value).is_some()
+        {
             return field
                 .default(
                     &self.tree.at(&self.context, index),
