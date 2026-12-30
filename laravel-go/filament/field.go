@@ -1425,6 +1425,10 @@ func (f *formField) fillValue(ctx context.Context, state *FormState, value any) 
 			return nil, err
 		}
 	}
+	// An empty list would clear the links if the selection becomes editable again.
+	if f.linksUnavailable {
+		return nil, nil
+	}
 
 	var err error
 	value, err = normalize(value)
