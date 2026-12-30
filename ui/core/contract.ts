@@ -536,6 +536,7 @@ export interface SchemaComponentProps {
     radio: RadioFieldProps
     'file-upload': FileUploadFieldProps
     select: SelectFieldProps
+    modalTableSelect: ModalTableSelectFieldProps
     'rule-builder': RuleBuilderProps
     'collection-item': CollectionItemProps
     repeater: RepeaterFieldProps
@@ -1556,6 +1557,8 @@ export type TableProps = Pagination & {
     }[]
     maxSelectableRecords?: number
     selectsCurrentPageOnly?: true
+    /** Present only in a picker. Includes chosen options on other pages, in selection order. */
+    selectedOptions?: SelectOption[]
     /** Only present for a nonempty selection. The token identifies the server's snapshot. */
     recordSelection?: {
         token: string
@@ -2250,6 +2253,17 @@ export interface SelectOption {
 export interface SelectOptionGroup {
     label: string
     options: SelectOption[]
+}
+
+/** The `modalTableSelect` field reads a table on open and rechecks its selection on confirmation. */
+export interface ModalTableSelectFieldProps extends FieldProps {
+    multiple: boolean
+    placeholder: string | null
+    optionLabels: Record<string, TextContent>
+    badge: boolean
+    badgeColor: Color | null
+    selectAction?: ActionTriggerProps
+    modal?: ModalProps
 }
 
 /** The `props` of a `select` component. */

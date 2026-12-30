@@ -7,6 +7,7 @@ use Filament\Attribute;
 use Filament\Contracts\HasAttribute;
 use Filament\Expression;
 use Filament\Forms\Components\Form;
+use Filament\Forms\Components\ModalTableSelect;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
@@ -16,9 +17,17 @@ use Filament\Panel;
 use Filament\Persistence\Association;
 use Filament\Persistence\ModelPersistence;
 use Filament\Persistence\SaveRejectedException;
+use Filament\Resources\Filters\Filter;
+use Filament\Resources\Record;
+use Filament\Resources\RecordList;
+use Filament\Resources\Resource;
 use Filament\Schema;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Section;
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Enums\PaginationMode;
+use Filament\Tables\Table;
+use Illuminate\Auth\GenericUser;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -28,6 +37,7 @@ use Illuminate\Database\Eloquent\Relations\Pivot;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Database\MultipleRecordsFoundException;
 use Illuminate\Database\QueryException;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Testing\TestResponse;
@@ -154,15 +164,185 @@ beforeEach(function (): void {
         ->searchable()->preload()->optionsLimit($this->case['limit']);
 });
 
-/** @param list<Component> $fields */
-function registerPostForm(array $fields, ?ModelPersistence $persistence = null): void
+/**
+ * @param  list<Component>  $fields
+ * @param  list<resource>  $resources
+ */
+function registerPostForm(array $fields, ?ModelPersistence $persistence = null, array $resources = []): void
 {
-    Panel::make('admin')->pages([Page::make('post')->content([
+    Panel::make('admin')->resources($resources)->pages([Page::make('post')->content([
         Form::make('form')->subject(static fn (): Post | string => Post::first() ?? Post::class)
             ->persistence($persistence ?? ModelPersistence::make()->authorizeUsing(static fn (): bool => true))
             ->schema($fields),
     ])])->register();
 }
+
+class TagsTable
+{
+    public static function configure(Table $table): Table
+    {
+        return $table->columns([TextColumn::make('name')->searchable(isIndividual: true)->sortable()])
+            ->filters([Filter::make('blue')->query(static fn (Builder $query) => $query->where('name', 'Blue'))])
+            ->defaultSort('name')->paginated([$table->getArguments()['limit']]);
+    }
+}
+
+it('reviews and confirms `ModalTableSelect` choices across pages and searches, then checks every link again on save', function (): void {
+    $this->actingAs(new GenericUser(['id' => 1]));
+    $picker = $this->case['picker'];
+    registerPostForm([
+        ModalTableSelect::make('tags')->relationship(titleAttribute: 'name', modifyQueryUsing: static fn (Builder $query) => $query->where('active', true))
+            ->authorizeOptionUsing(static fn (Tag $record): bool => (bool) $record->allowed)
+            ->tableConfiguration(static fn (): string => TagsTable::class)
+            ->tableArguments(['limit' => $this->case['limit']])
+            ->selectAction(static fn (Action $action) => $action->label('Choose tags')),
+    ]);
+    $this->get('/admin/post', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonMissingPath('props.page.schema.0.schema.0.props.selectAction.trigger')
+        ->assertJsonPath('props.page.schema.0.schema.0.props.selectAction.label', 'Choose tags');
+    $read = fn (array $arguments) => $this->postJson('/admin/post', [
+        'component' => 'form.tags', 'method' => 'getRecords', 'form' => 'form', 'state' => ['tags' => $picker['initial']], 'arguments' => $arguments,
+    ]);
+    $initial = $read(['initialize' => true])->assertOk()->assertJsonPath('result.total', 3)->assertJsonPath('result.records.0.selected', true)->json('result.recordSelection.token');
+    $read(['search' => 'Denied'])->assertOk()->assertJsonPath('result.total', 0)->assertJsonPath('result.records', []);
+    $read(['sort' => 'name', 'direction' => 'desc'])->assertOk()->assertJsonPath('result.records.*.key', ['3', '2']);
+    $token = $read(['page' => $picker['page'], 'selection' => $initial, 'select' => $picker['choose']])->assertOk()
+        ->assertJsonPath('result.selectedOptions', $picker['review'])->json('result.recordSelection.token');
+    $filtered = $read(['selection' => $token, 'search' => $picker['search'], 'columnSearches' => $picker['columnSearches']])->assertOk()
+        ->assertJsonPath('result.records.*.key', ['2'])->assertJsonPath('result.selectedOptions', $picker['review'])->json('result.recordSelection.token');
+    $remaining = $read(['selection' => $filtered, 'filters' => ['blue' => true], 'deselect' => $picker['initial']])->assertOk()
+        ->assertJsonPath('result.records.*.key', ['2'])->json('result.recordSelection.token');
+    $read(['selection' => $remaining, 'confirm' => true])->assertOk()->assertJsonPath('result.selectedOptions', $picker['confirmed']);
+    $read(['page' => 2, 'select' => ['4']])->assertUnprocessable();
+    submitPost(['tags' => $picker['choose']])->assertOk()->assertJsonMissingPath('errors');
+    DB::table('tags')->where('id', 3)->update(['allowed' => false]);
+    $read(['selection' => $remaining, 'confirm' => true])->assertUnprocessable();
+    submitPost(['tags' => ['2', '3']])->assertJsonValidationErrors('tags');
+    expect(array_keys(links()))->toBe([3]);
+});
+
+it('reuses a resource table read-only and replaces the single `ModalTableSelect` choice', function (): void {
+    $this->actingAs(new GenericUser(['id' => 1]));
+    $users = Resource::make(User::class)->authorizeRecordUsing(static fn (): bool => true)
+        ->table(Table::make()->columns([TextColumn::make('name')->sortable(), TextColumn::make('allowed')->toggleable(isToggledHiddenByDefault: true)])
+            ->checkIfRecordIsSelectableUsing(static fn (Record $record): bool => (bool) ($record->attributes['allowed'] ?? false))
+            ->recordUrl(static fn (): string => '/edit')->recordActions([Action::make('edit')]));
+    registerPostForm([
+        ModalTableSelect::make('author_id')->relationship('author', 'name')
+            ->getOptionLabelFromRecordUsing(static fn (User $record): string => $record->email)
+            ->authorizeOptionUsing(static fn (User $record): bool => (bool) $record->allowed)
+            ->tableConfiguration($users->getTable()),
+    ], resources: [$users]);
+    $read = fn (array $arguments) => $this->postJson('/admin/post', [
+        'component' => 'form.author_id', 'method' => 'getRecords', 'form' => 'form', 'state' => ['author_id' => '1'], 'arguments' => $arguments,
+    ]);
+    $initial = $read(['initialize' => true, 'sort' => 'name', 'direction' => 'desc'])->assertOk()
+        ->assertJsonPath('result.records.*.key', ['2', '1'])->assertJsonMissingPath('result.records.0.recordActions')
+        ->assertJsonPath('result.hasRecordUrl', false)->json('result.recordSelection.token');
+    $token = $read(['selection' => $initial, 'select' => ['2']])->assertOk()
+        ->assertJsonPath('result.selectedOptions', [['value' => '2', 'label' => 'navy@example.test']])->json('result.recordSelection.token');
+    $read(['select' => ['1', '2']])->assertUnprocessable();
+    $read(['selectAll' => true])->assertUnprocessable();
+    $read(['select' => ['3']])->assertUnprocessable();
+    submitPost(['author_id' => '2'])->assertOk()->assertJsonMissingPath('errors');
+    submitPost(['author_id' => '3'])->assertJsonValidationErrors('author_id');
+    expect(Post::sole()->author_id)->toBe(2);
+    $this->actingAs(new GenericUser(['id' => 2]));
+    $read(['confirm' => true, 'selection' => $token])->assertUnprocessable();
+});
+
+it('does not let custom labels widen the choices allowed by a relationship', function (): void {
+    $this->actingAs(new GenericUser(['id' => 1]));
+    registerPostForm([
+        ModalTableSelect::make('author_id')->relationship('author', 'name')
+            ->authorizeOptionUsing(static fn (User $record): bool => (bool) $record->allowed)
+            ->getOptionLabelsUsing(static fn (): array => [2 => 'Custom label', 3 => 'Denied'])
+            ->tableConfiguration(Table::make()->columns([TextColumn::make('name')])),
+    ]);
+    $this->postJson('/admin/post', [
+        'component' => 'form.author_id', 'method' => 'getRecords', 'form' => 'form', 'arguments' => ['select' => ['2']],
+    ])->assertOk()->assertJsonPath('result.records.*.key', ['2'])->assertJsonPath('result.selectedOptions.0.label', 'Custom label');
+});
+
+it('pages only through eligible records with cursors and custom paginators', function (): void {
+    $this->actingAs(new GenericUser(['id' => 1]));
+    $records = ['a' => ['name' => 'Amber'], 'b' => ['name' => 'Blue'], 'c' => ['name' => 'Coral']];
+    $blocked = 'a';
+    registerPostForm([
+        ModalTableSelect::make('author_id')->relationship('author', 'name')
+            ->authorizeOptionUsing(static fn (User $record): bool => (bool) $record->allowed)
+            ->tableConfiguration(Table::make()->columns([TextColumn::make('name')])->paginated([1])->paginationMode(PaginationMode::Cursor)),
+        ModalTableSelect::make('color')->options(['a' => 'Amber', 'b' => 'Blue', 'c' => 'Coral'])
+            ->tableConfiguration(Table::make()->columns([TextColumn::make('name')])->paginated([2])
+                ->checkIfRecordIsSelectableUsing(static function (Record $record) use (&$blocked): bool {
+                    return $record->key !== $blocked;
+                })
+                ->records(static fn (int $page): LengthAwarePaginator => app(LengthAwarePaginator::class, [
+                    'items' => array_slice($records, ($page - 1) * 2, 2, true), 'total' => 3, 'perPage' => 2, 'currentPage' => $page,
+                ]))),
+    ]);
+    $read = fn (string $field, array $arguments) => $this->postJson('/admin/post', [
+        'component' => "form.{$field}", 'method' => 'getRecords', 'form' => 'form', 'arguments' => $arguments,
+    ])->assertOk();
+    $next = $read('author_id', ['initialize' => true])->assertJsonPath('result.records.*.key', ['1'])->json('result.nextCursor');
+    $previous = $read('author_id', ['cursor' => $next])->assertJsonPath('result.records.*.key', ['2'])->assertJsonPath('result.nextCursor', null)->json('result.previousCursor');
+    $read('author_id', ['cursor' => $previous])->assertJsonPath('result.records.*.key', ['1']);
+    $token = $read('color', ['select' => ['c']])->assertJsonPath('result.total', 2)->assertJsonPath('result.records.*.key', ['b', 'c'])->json('result.recordSelection.token');
+    $read('color', ['confirm' => true, 'selection' => $token])->assertJsonPath('result.selectedOptions.0.value', 'c');
+    $blocked = 'c';
+
+    foreach ([['initialize' => true], ['confirm' => true, 'selection' => $token]] as $arguments) {
+        $this->postJson('/admin/post', [
+            'component' => 'form.color', 'method' => 'getRecords', 'form' => 'form', 'state' => ['color' => 'c'], 'arguments' => $arguments,
+        ])->assertJsonValidationErrors('arguments.selection');
+    }
+});
+
+it('restricts a shared standalone table to each enabled field and its own selectable options', function (): void {
+    $this->actingAs(new GenericUser(['id' => 1]));
+    app()->setLocale('ar');
+    $table = Table::make()->columns([TextColumn::make('name')])->records(static fn (): array => [
+        'a' => ['name' => 'Amber'], 'b' => ['name' => 'Blue'], 'c' => ['name' => 'Coral'],
+    ]);
+    $field = static fn (string $name): ModalTableSelect => ModalTableSelect::make($name)->tableConfiguration($table)
+        ->options(['a' => 'Available', 'b' => 'Blocked'])->disableOptionWhen(static fn (string $value): bool => $value === 'b');
+    registerPostForm([
+        $field('first')->tableArguments(static fn () => null),
+        $field('second')->multiple(Expression::state('first')->is('a'))->badge(static fn () => null),
+        $field('disabled')->disabled(),
+        $field('blocked')->selectAction(static fn (Action $action) => $action->disabled()),
+        Section::make('Container')->key('container')->disabled()->schema([$field('nested')]),
+    ]);
+    $this->get('/admin/post', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.schema.0.props.selectAction.label', 'تحديد')
+        ->assertJsonStructure(['props' => ['page' => ['schema' => [['schema' => [1 => ['expressions' => ['multiple', 'badge']]]]]]]])
+        ->assertJsonMissingPath('props.page.schema.0.schema.2.props.selectAction');
+    $read = fn (string $field, array $arguments = ['initialize' => true]) => $this->postJson('/admin/post', [
+        'component' => "form.{$field}", 'method' => 'getRecords', 'form' => 'form', 'arguments' => $arguments,
+    ]);
+    $token = $read('first', ['select' => ['a']])->assertOk()->assertJsonPath('result.total', 1)->assertJsonPath('result.records.*.key', ['a'])
+        ->assertJsonPath('result.selectedOptions.0.label', 'Available')->json('result.recordSelection.token');
+    $read('first', ['selection' => $token, 'confirm' => true])->assertOk()->assertJsonPath('result.selectedOptions.0.value', 'a');
+    $read('second', ['selection' => $token, 'confirm' => true])->assertUnprocessable();
+    $read('disabled')->assertForbidden();
+    $read('blocked')->assertForbidden();
+    $read('container.nested')->assertForbidden();
+});
+
+it('rechecks a standalone table query on confirmation even when the relationship still accepts the record', function (): void {
+    $this->actingAs(new GenericUser(['id' => 1]));
+    $table = Table::make()->columns([TextColumn::make('name')])
+        ->list(RecordList::make()->modifyQueryUsing(static fn (Builder $query) => $query->where('active', true)));
+    registerPostForm([
+        ModalTableSelect::make('tags')->relationship(titleAttribute: 'name')->authorizeOptionUsing(static fn (): bool => true)->tableConfiguration($table),
+    ]);
+    $read = fn (array $arguments) => $this->postJson('/admin/post', [
+        'component' => 'form.tags', 'method' => 'getRecords', 'form' => 'form', 'arguments' => $arguments,
+    ]);
+    $token = $read(['select' => ['2']])->assertOk()->json('result.recordSelection.token');
+    DB::table('tags')->where('id', 2)->update(['active' => false]);
+    $read(['confirm' => true, 'selection' => $token])->assertUnprocessable();
+});
 
 function optionsPage(string $component, ?string $search = null, int $page = 1): TestResponse
 {
@@ -507,15 +687,16 @@ it('leaves excluded and disabled associations untouched when a sibling changes',
     expect(Post::sole()->title)->toBe('Changed')->and(Post::sole()->author_id)->toBe(1)->and(links())->toBe([1 => 'reader']);
 });
 
-it('withholds oversized selections from the browser and the saver even with `submittedWhenDisabled()`', function (): void {
+it('withholds oversized selections from the browser and the saver even with `submittedWhenDisabled()`', function (bool $picker): void {
     $case = $this->case['oversized'];
     DB::table('posts')->insert(['title' => 'Original']);
     linkTags(Post::sole(), $case['count']);
     $original = links();
     $locked = Expression::state('title')->is('Locked');
+    $tags = $picker ? ModalTableSelect::make('tags')->tableConfiguration(TagsTable::class) : Select::make('tags');
     registerPostForm([
         TextInput::make('title'),
-        Select::make('tags')->relationship(titleAttribute: 'name')->authorizeOptionUsing(static fn (): bool => true)
+        $tags->relationship(titleAttribute: 'name')->authorizeOptionUsing(static fn (): bool => true)
             ->searchable(false)->required()->disabled($locked)->submittedWhenDisabled()
             ->fillUsing(static fn (array $state): array => $state ?: ['1'])
             ->helperText(Expression::when($locked, 'Locked', 'Choose tags'))
@@ -540,7 +721,7 @@ it('withholds oversized selections from the browser and the saver even with `sub
 
     submitPost($case['forged'])->assertOk()->assertJsonPath('submitted.state.tags', $case['state']);
     expect(Post::sole()->title)->toBe('Changed')->and(links())->toBe($original);
-});
+})->with([false, true]);
 
 it('saves other attributes when a relationship built with `fromAttribute()` exceeds the limit after loading', function (): void {
     DB::table('posts')->insert(['title' => 'Original']);

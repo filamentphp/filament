@@ -142,6 +142,7 @@ func (t *Table) DeselectAllRecordsWhenFiltered[V bool | func(*Context) (bool, er
 type tableRecords interface {
 	resourceModel() reflect.Type
 	collectTargets(context.Context, *selectedTablePage, bool, int) (map[string]string, error)
+	collectKeys(context.Context, []string) (map[string]string, error)
 }
 
 type tableSource[T any] struct {
@@ -170,6 +171,13 @@ func newTableSource[T any](ctx *Context, table *Table, resource *Resource[T], li
 	}
 
 	return source
+}
+
+func (s *tableSource[T]) collectKeys(ctx context.Context, keys []string) (map[string]string, error) {
+	selection := RecordSelection[T]{resource: s.Resource, selectable: s.selectable, targets: map[string]string{}}
+	err := selection.collect(ctx, s.filtered, keys, false, 0)
+
+	return selection.targets, err
 }
 
 func (s *tableSource[T]) collectTargets(ctx context.Context, page *selectedTablePage, all bool, maximum int) (map[string]string, error) {

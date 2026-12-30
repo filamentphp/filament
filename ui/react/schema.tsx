@@ -68,6 +68,7 @@ import { IconEntry } from './infolists/icon-entry'
 import { KeyValueEntry } from './infolists/key-value-entry'
 import { RepeatableEntry } from './infolists/repeatable-entry'
 import { TextEntry } from './infolists/text-entry'
+import { ModalTableSelectField } from './modal-table-select'
 import { MultiFactorAuthentication } from './multi-factor-authentication'
 import { OperationScopeContext } from './operation-scope'
 import {
@@ -410,6 +411,18 @@ export const builtInRenderers: {
         ((props, { key, slots }) => (
             <SelectField {...props} componentKey={key} slots={slots} />
         )) satisfies ComponentRenderer<SchemaComponentProps['select']>,
+        { convertValue: convertSelectValue },
+    ),
+    modalTableSelect: Object.assign(
+        ((props, { key, slots }) => (
+            <ModalTableSelectField
+                {...props}
+                componentKey={key}
+                slots={slots}
+            />
+        )) satisfies ComponentRenderer<
+            SchemaComponentProps['modalTableSelect']
+        >,
         { convertValue: convertSelectValue },
     ),
     'rule-builder': (props, { slots }) => (

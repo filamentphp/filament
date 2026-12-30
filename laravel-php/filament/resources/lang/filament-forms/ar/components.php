@@ -642,6 +642,16 @@ return [
         ],
         'uploading_file_message' => 'جارٍ رفع الملف...',
     ],
+    'modal_table_select' => [
+        'actions' => [
+            'select' => [
+                'label' => 'تحديد',
+                'actions' => [
+                    'select' => ['label' => 'تحديد'],
+                ],
+            ],
+        ],
+    ],
     'select' => [
         'actions' => [
             'clear' => [

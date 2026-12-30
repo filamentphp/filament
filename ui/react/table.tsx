@@ -64,6 +64,7 @@ import { ColumnManager, columnState, type ColumnState } from './column-manager'
 import { useComponentColor } from './colors'
 import { useComponentMethod } from './component-methods'
 import { CellContext, useEditableRow } from './editable-column'
+import { EmptyState } from './empty-state'
 import {
     ErrorNotificationsContext,
     notifyRequestFailure,
@@ -1724,18 +1725,48 @@ const childHeading = {
     h6: 'p',
 } as const
 
+// A missing or incomplete snapshot must not clear the field on confirmation.
+export function isPickerTable(table: TableProps) {
+    return (
+        Array.isArray(table.records) &&
+        Array.isArray(table.columns) &&
+        Array.isArray(table.selectedOptions) &&
+        table.selectedOptions.length === (table.recordSelection?.count ?? 0) &&
+        (table.selectedOptions.length
+            ? !!table.recordSelection?.token
+            : !table.recordSelection)
+    )
+}
+
+export interface TablePickerState {
+    content: ReactNode
+    clearSelection: ReactNode
+    options: NonNullable<TableProps['selectedOptions']>
+    token?: string
+    description: string
+    loading: boolean
+    deselect: (key: string) => void
+}
+
 export function Table({
     componentKey,
     initial,
     live,
     schema,
     retry,
+    picker,
 }: {
     componentKey: string
     initial: TableProps
     live?: Record<string, unknown>
     schema: SchemaComponent[]
     retry?: () => Promise<void>
+    picker?: {
+        multiple: boolean
+        confirming: boolean
+        onClear: () => void
+        render: (selection: TablePickerState) => ReactNode
+    }
 }) {
     const t = useTranslations()
     const { read } = useComponentMethod(componentKey)
@@ -1796,13 +1827,17 @@ export function Table({
     const wanted = useRef<Selection | null>(null)
     const inFlight = useRef<Selection | null>(null)
     const shownKey = useRef(componentKey)
-    const loading = !!pending || actionPending || !!savingOrder
+    const loading =
+        !!pending || actionPending || !!savingOrder || !!picker?.confirming
     const table = loaded ?? initial
     const { reordering, reorderRecordsTriggerAction } = table
-    const emptyState = (form ? schema : (table.emptyState ?? schema)).filter(
-        (node) => node.type !== 'slot' || node.props.slot === 'emptyState',
-    )
-    const actionSlots = (form ? schema : (table.layoutSlots ?? schema)).filter(
+    const useFormSlots = form && !picker
+    const emptyState = (
+        useFormSlots ? schema : (table.emptyState ?? schema)
+    ).filter((node) => node.type !== 'slot' || node.props.slot === 'emptyState')
+    const actionSlots = (
+        useFormSlots ? schema : (table.layoutSlots ?? schema)
+    ).filter(
         (node) =>
             node.type === 'slot' &&
             (node.props.slot === 'headerActions' ||
@@ -1886,16 +1921,17 @@ export function Table({
 
     const selectable =
         !reordering &&
-        hasBulk(
-            actionSlots.filter(
-                (slot) =>
-                    slot.type === 'slot' &&
-                    (slot.props.slot === 'toolbarActions'
-                        ? placed('table-toolbar-actions')
-                        : slot.props.slot !== 'headerActions' ||
-                          placed('table-header-actions')),
-            ),
-        )
+        (!!picker ||
+            hasBulk(
+                actionSlots.filter(
+                    (slot) =>
+                        slot.type === 'slot' &&
+                        (slot.props.slot === 'toolbarActions'
+                            ? placed('table-toolbar-actions')
+                            : slot.props.slot !== 'headerActions' ||
+                              placed('table-header-actions')),
+                ),
+            ))
     const focused = useRef<HTMLElement | null>(null)
     useLayoutEffect(() => {
         if (
@@ -2012,6 +2048,12 @@ export function Table({
     const layout = useTableColumnLayout(root, table)
     const { visibleColumns } = layout
     const page = 'page' in table ? table.page : undefined
+    const hasNextPage =
+        'total' in table
+            ? table.total > table.page * perPage
+            : 'page' in table
+              ? table.hasMore
+              : !!table.nextCursor
     const { grouping, search, columnSearches } = table
     const groupingDirection = groupDirection(table)
     const conditions = JSON.stringify([columnSearches, filters])
@@ -2122,14 +2164,15 @@ export function Table({
             : cap !== undefined &&
               (selected?.count ?? 0) + available.length - checked > cap
     const summary = selectionSummary(t, selected, checked)
-    const selectionDescription = !placed('table-selection-indicator')
-        ? undefined
-        : cap === undefined
-          ? summary
-          : t('filament-tables::table.selection_indicator.maximum', {
-                summary,
-                count: cap,
-            })
+    const selectionDescription =
+        !picker && !placed('table-selection-indicator')
+            ? undefined
+            : cap === undefined || picker?.multiple === false
+              ? summary
+              : t('filament-tables::table.selection_indicator.maximum', {
+                    summary,
+                    count: cap,
+                })
 
     function refreshAfterAction(recordsUpdated: boolean) {
         if (
@@ -2391,6 +2434,7 @@ export function Table({
             debounce?: number
         } = {},
     ) {
+        if (picker?.confirming) return
         const mutation =
             change && !('columnManager' in change) ? change : undefined
         const pendingRead =
@@ -2445,7 +2489,7 @@ export function Table({
         refreshing.current = reloading && !form
         const { signal } = controller
         const finishSlotRead =
-            key === undefined ? form?.beginSlotRead() : undefined
+            key === undefined && useFormSlots ? form.beginSlotRead() : undefined
         let refreshedSlots: SchemaComponent[] | undefined
         let rejected = false
         if (key === undefined) inFlight.current = next
@@ -2556,6 +2600,7 @@ export function Table({
 
             if (key === undefined) {
                 const page = result as TableProps
+                if (picker && !isPickerTable(page)) throw new Error()
                 // Reorder reads are flat. Keep the original grouping for when the user finishes.
                 if (page.reordering) {
                     page.grouping = next.grouping
@@ -2693,8 +2738,9 @@ export function Table({
                 setStale(next)
                 return
             }
-            if (reloading) showInitial()
-            else {
+            if (reloading) {
+                if (!picker) showInitial()
+            } else {
                 // Superseded reads may have absorbed a refresh of the last accepted records.
                 queued.current ||= refreshOnFailure.current
                 if (interrupted && wanted.current) setStale(wanted.current)
@@ -2718,7 +2764,11 @@ export function Table({
                     Array.isArray(message) ? message.join(' ') : message,
                 )
                 // A plain read drops an expired token but keeps a valid selection after a cap refusal.
-                if (mutation && next.selection) queued.current = true
+                if (!picker && mutation && next.selection) queued.current = true
+                return
+            }
+            if (picker) {
+                setSelectionError(t('filament-tables::table.load_failed'))
                 return
             }
             if (!reloading || !(rejected || refused(error)))
@@ -3078,7 +3128,24 @@ export function Table({
         })
     }
 
-    const selectPage = selectable && (
+    const clearSelection = selected && (
+        <Button
+            className="fi-btn-link"
+            variant="outlined"
+            color="gray"
+            disabled={loading}
+            focusableWhenDisabled
+            onClick={() => {
+                picker?.onClear()
+                void requestRecords(displayed)
+            }}
+        >
+            {t(
+                'filament-tables::table.selection_indicator.actions.deselect_all.label',
+            )}
+        </Button>
+    )
+    const selectPage = selectable && picker?.multiple !== false && (
         <Checkbox
             ref={pageCheckbox}
             className="fi-checkbox-input fi-ta-page-checkbox"
@@ -3129,7 +3196,7 @@ export function Table({
                                     (selected?.count ?? 0) >= cap))
                         }
                         onClick={(event) => {
-                            if (loading) return
+                            if (loading || picker?.multiple === false) return
                             if (event.shiftKey && rangeAnchor.current) {
                                 const from = available.findIndex(
                                     (record) =>
@@ -3414,7 +3481,7 @@ export function Table({
         </div>
     )
 
-    return (
+    const content = (
         <div
             {...withAttributes(initial.extraAttributes, { className: 'fi-ta' })}
             ref={root}
@@ -3484,6 +3551,7 @@ export function Table({
                     reordering && <ReorderingIndicator saving={!!savingOrder} />
                 }
                 selectionIndicator={
+                    !picker &&
                     selectable && (
                         <div className="fi-ta-selection-indicator">
                             <span dir="auto">{selectionDescription}</span>
@@ -3510,24 +3578,7 @@ export function Table({
                                             )}
                                         </Button>
                                     )}
-                                {selected && (
-                                    <Button
-                                        className="fi-btn-link"
-                                        variant="outlined"
-                                        color="gray"
-                                        disabled={loading}
-                                        focusableWhenDisabled
-                                        onClick={() => {
-                                            const next = { ...selection }
-                                            delete next.selection
-                                            void requestRecords(next)
-                                        }}
-                                    >
-                                        {t(
-                                            'filament-tables::table.selection_indicator.actions.deselect_all.label',
-                                        )}
-                                    </Button>
-                                )}
+                                {clearSelection}
                             </div>
                         </div>
                     )
@@ -3594,10 +3645,14 @@ export function Table({
                     table.paginationPageOptions.length > 0 &&
                     ('total' in table ||
                         table.paginationPageOptions.length > 1 ||
+                        hasNextPage ||
                         ('page' in table
-                            ? table.page > 1 || table.hasMore
-                            : !!(table.previousCursor || table.nextCursor))) &&
-                    (records.length > 0 || (page ?? 1) > 1 || !!cursor) && (
+                            ? table.page > 1
+                            : !!table.previousCursor)) &&
+                    (records.length > 0 ||
+                        (page ?? 1) > 1 ||
+                        !!cursor ||
+                        (picker && hasNextPage)) && (
                         <Pagination
                             {...('page' in table
                                 ? {
@@ -3785,7 +3840,11 @@ export function Table({
                                                 className="fi-ta-header-cell fi-ta-selection-cell"
                                                 scope="col"
                                             >
-                                                {selectPage}
+                                                {selectPage || (
+                                                    <span className="fi-sr-only">
+                                                        {selectionDescription}
+                                                    </span>
+                                                )}
                                             </th>
                                         )}
                                         {table.recordActionsPosition ===
@@ -3848,6 +3907,17 @@ export function Table({
                         </table>
                     )}
                 </div>
+                {picker && !records.length && !emptyState.length && (
+                    <div className="fi-ta-empty-state" role="status">
+                        <EmptyState
+                            heading={t(
+                                'filament-forms::components.select.announcements.no_results',
+                            )}
+                            description={null}
+                            contained={false}
+                        />
+                    </div>
+                )}
                 {!records.length &&
                     emptyState.some(
                         (slot) =>
@@ -3869,4 +3939,16 @@ export function Table({
             </TableLayout>
         </div>
     )
+
+    return picker
+        ? picker.render({
+              content,
+              clearSelection,
+              options: table.selectedOptions!,
+              token,
+              description: selectionDescription ?? summary,
+              loading,
+              deselect: (key) => choose([key], false),
+          })
+        : content
 }

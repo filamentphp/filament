@@ -203,13 +203,17 @@ func (t *Table) renderFiltersTrigger(ctx *Context, modify func(*Context, *Action
 	}
 
 	// The table owns the operation and filter form. Only use the action's presentation.
-	props, err := action.triggerPresentation(ctx)
+	return action.triggerWithModal(ctx)
+}
+
+func (a *Action) triggerWithModal(ctx *Context) (map[string]any, error) {
+	props, err := a.triggerPresentation(ctx)
 	if err != nil {
 		return nil, err
 	}
-	props["label"] = action.label
-	props["disabled"] = action.disabled
-	attributes, err := resolveAttributesWithID(ctx, action.extraAttributes, action.id)
+	props["label"] = a.label
+	props["disabled"] = a.disabled
+	attributes, err := resolveAttributesWithID(ctx, a.extraAttributes, a.id)
 	if err != nil {
 		return nil, err
 	}
@@ -220,8 +224,8 @@ func (t *Table) renderFiltersTrigger(ctx *Context, modify func(*Context, *Action
 	if err != nil {
 		return nil, err
 	}
-	if action.surfaces["modal"] != nil {
-		modal := action.modalWithHeading(action.label)
+	if a.surfaces["modal"] != nil {
+		modal := a.modalWithHeading(a.label)
 		settings, expressions, err := modal.presentation(ctx)
 		if err != nil {
 			return nil, err

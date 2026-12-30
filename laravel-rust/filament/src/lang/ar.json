@@ -363,6 +363,8 @@
     "filament-forms::components.key_value.actions.reorder.label": "إعادة ترتيب الصف",
     "filament-forms::components.key_value.fields.key.label": "المفتاح",
     "filament-forms::components.key_value.fields.value.label": "القيمة",
+    "filament-forms::components.modal_table_select.actions.select.actions.select.label": "تحديد",
+    "filament-forms::components.modal_table_select.actions.select.label": "تحديد",
     "filament-forms::components.radio.boolean.false": "لا",
     "filament-forms::components.radio.boolean.true": "نعم",
     "filament-forms::components.repeater.actions.add.default_label": "إضافة",

@@ -436,6 +436,15 @@ class Select extends Field implements Association
      */
     public function resolveOptions(Context $context, array $values): array
     {
+        return $this->resolveOptionBatch($context, $values, cacheForSubmission: true);
+    }
+
+    /**
+     * @param  list<string>  $values
+     * @return list<SelectOptionData>
+     */
+    protected function resolveOptionBatch(Context $context, array $values, bool $cacheForSubmission): array
+    {
         if (! $this->searchesServer()) {
             return static::flattenOptions($this->getOptions($context));
         }
@@ -448,8 +457,12 @@ class Select extends Field implements Association
         $isolated->state = clone $context->state;
         $resolved = $this->evaluate($this->getOptionLabelsUsing, $isolated, ['values' => $values]);
         $options = static::flattenOptions($this->normalizeOptions($resolved));
-        $cache = self::$resolvedOptionValues ??= new WeakMap;
-        $cache[$context->request] = [...($cache[$context->request] ?? []), $this->getResolvedOptionValuesKey($context, $values) => ['state' => $context->state->all(), 'values' => $this->getOptionValues($context, $resolved, fromLabels: true)]];
+
+        if ($cacheForSubmission) {
+            $cache = self::$resolvedOptionValues ??= new WeakMap;
+            $cache[$context->request] = [...($cache[$context->request] ?? []), $this->getResolvedOptionValuesKey($context, $values) => ['state' => $context->state->all(), 'values' => $this->getOptionValues($context, $resolved, fromLabels: true)]];
+        }
+
         $requested = array_fill_keys($values, true);
         $matched = [];
 
@@ -725,13 +738,31 @@ class Select extends Field implements Association
         return $limit;
     }
 
+    /** @return list<string> */
+    protected function selectedValues(Context $context): array
+    {
+        $value = $context->get($this->getName());
+
+        return is_array($value) && array_is_list($value) ? array_values(array_filter($value, is_string(...))) : (is_string($value) && $value !== '' ? [$value] : []);
+    }
+
+    /** @return array{label: string, ...<string, mixed>} */
+    protected function getSelectFieldProps(Context $context, bool $overLimit): array
+    {
+        $props = parent::getProps($context);
+
+        if ($overLimit) {
+            $props['helperText'] = $context->prop('helperText', Localization::get('filament-forms::components.select.relationship_limit_message', ['limit' => static::MAX_LABELS]), $this);
+        }
+
+        return $props;
+    }
+
     public function getProps(Context $context): array
     {
         $overLimit = $this->getPersistedSelection($context) === null;
         $options = $overLimit ? [] : $this->getOptions($context);
-        $value = $overLimit ? [] : $context->get($this->getName());
-        $values = is_array($value) && array_is_list($value) ? array_filter($value, is_string(...)) : (is_string($value) && $value !== '' ? [$value] : []);
-        $values = array_slice(array_values(array_unique($values)), 0, static::MAX_LABELS);
+        $values = $overLimit ? [] : array_slice(array_values(array_unique($this->selectedValues($context))), 0, static::MAX_LABELS);
         $selectedOptions = $this->searchesServer() ? $this->resolveOptions($context, $values) : static::flattenOptions($options);
         $labels = $this->getEnabledLabels($selectedOptions);
 
@@ -755,14 +786,8 @@ class Select extends Field implements Association
             $context->prop('options', $this->options->mapResults($this->normalizeOptions(...)), $this);
         }
 
-        $props = parent::getProps($context);
-
-        if ($overLimit) {
-            $props['helperText'] = $context->prop('helperText', Localization::get('filament-forms::components.select.relationship_limit_message', ['limit' => static::MAX_LABELS]), $this);
-        }
-
         return [
-            ...$props,
+            ...$this->getSelectFieldProps($context, $overLimit),
             // As in Classic, a disabled select has no default placeholder.
             'placeholder' => $this->placeholder === null
                 ? ($this->isDisabled($context) ? null : Localization::get('filament-forms::components.select.placeholder'))

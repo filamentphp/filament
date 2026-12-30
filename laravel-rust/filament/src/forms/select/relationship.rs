@@ -751,49 +751,27 @@ fn selected_keys<N: Model>(values: Vec<String>) -> Vec<N::Key> {
         .collect()
 }
 
-async fn fetch<M: Model, N: Model, R>(
-    association: Association,
-    context: Context,
-    relation: R,
-    request: Request,
-) -> laravel::Result<Vec<SelectOption>>
-where
-    R: Relation<M, Related = N>,
-{
+pub(super) async fn choices_query<M: Model, N: Model>(
+    association: &Association,
+    context: &Context,
+    native: &'static dyn AnyRelation<M, N>,
+    search: Option<String>,
+) -> laravel::Result<(Builder<N>, &'static str)> {
     let options = &association.0;
     let settings = &options.settings;
-    if let Some(problem) = association.problems().first() {
-        return Err(laravel::Error::msg(problem.clone()));
-    }
-    if let Some(change) = &settings.change {
-        return change
-            .options(&association, &context, relation.__relation(), request)
-            .await;
-    }
     if context.subject_type() != Some(TypeId::of::<M>())
-        || options.multiple.resolve(&context).await? != options.binding.sync.is_some()
+        || options.multiple.resolve(context).await? != options.binding.sync.is_some()
     {
         return Err(laravel::Error::msg(
             "the relationship does not match the model subject or multiple setting",
         ));
     }
-    let parent = context.subject::<M>()?;
     let title = match &options.binding.title {
-        Some(title) => column::<N>(&title.resolve(&context).await?)?,
+        Some(title) => column::<N>(&title.resolve(context).await?)?,
         None => N::META.key.name(),
     };
-    let native = relation.__relation();
     let key = N::META.key;
     let mut query = context.new_query::<N>()?;
-    let (search, skip, limit) = match &request {
-        Request::Page {
-            search,
-            skip,
-            limit,
-        } => (search.clone(), *skip, Some(*limit)),
-        Request::Linked if options.binding.sync.is_some() => (None, 0, Some(MAX_LABELS as u64 + 1)),
-        _ => (None, 0, None),
-    };
     if let Some(condition) = native.condition() {
         query = query.filter(condition);
     }
@@ -805,7 +783,7 @@ where
             .connection
             .map_or_else(|| db::manager().default_connection_name(), str::to_owned);
         query = context.scope_query(
-            modify(context.clone(), query, search.clone())
+            modify(context.clone(), query, search)
                 .await?
                 .connection(connection),
         )?;
@@ -815,13 +793,48 @@ where
     }
     if settings.ignore
         && TypeId::of::<M>() == TypeId::of::<N>()
-        && let Some(record) = &parent
+        && let Some(record) = context.subject::<M>()?
     {
-        query = query.filter(key.expr().ne(M::META.key.get(record).clone()));
+        query = query.filter(key.expr().ne(M::META.key.get(&record).clone()));
     }
     query = query
         .order_by(col(format!("{}.{title}", N::META.table)).asc())
         .order_by(key.expr().asc());
+    Ok((query, title))
+}
+
+async fn fetch<M: Model, N: Model, R>(
+    association: Association,
+    context: Context,
+    relation: R,
+    request: Request,
+) -> laravel::Result<Vec<SelectOption>>
+where
+    R: Relation<M, Related = N>,
+{
+    let settings = &association.0.settings;
+    if let Some(problem) = association.problems().first() {
+        return Err(laravel::Error::msg(problem.clone()));
+    }
+    if let Some(change) = &settings.change {
+        return change
+            .options(&association, &context, relation.__relation(), request)
+            .await;
+    }
+    let (search, skip, limit) = match &request {
+        Request::Page {
+            search,
+            skip,
+            limit,
+        } => (search.clone(), *skip, Some(*limit)),
+        Request::Linked if association.0.binding.sync.is_some() => {
+            (None, 0, Some(MAX_LABELS as u64 + 1))
+        }
+        _ => (None, 0, None),
+    };
+    let native = relation.__relation();
+    let key = N::META.key;
+    let (mut query, title) = choices_query(&association, &context, native, search.clone()).await?;
     if settings.modify.is_some() && !matches!(request, Request::Page { search: None, .. }) {
         query = within_choices(query);
     }
@@ -835,7 +848,7 @@ where
             query = query.filter(key.expr().is_in(keys));
         }
         Request::Linked => {
-            let Some(parent) = parent else {
+            let Some(parent) = context.subject::<M>()? else {
                 return Ok(Vec::new());
             };
             #[expect(

@@ -1,5 +1,7 @@
 mod column_manager;
 mod grouping;
+#[cfg(feature = "database")]
+mod picker;
 mod reordering;
 #[cfg(feature = "database")]
 mod selection;
@@ -61,6 +63,8 @@ use crate::schemas::{
 use crate::{Color, Context, Subject};
 use column_manager::ColumnManager;
 use grouping::GroupingSettings;
+#[cfg(feature = "database")]
+pub(crate) use picker::{Picker, PickerSource};
 pub(crate) use reordering::Reordering;
 use reordering::{Movement, ReorderingSettings};
 #[cfg(feature = "database")]
@@ -1517,12 +1521,31 @@ impl<A> Table<A> {
         let mode = options.pagination_mode;
         let manager = ColumnManager::resolve(context, self, &list, arguments).await?;
         let controls_only = arguments.controls_only;
+        #[cfg(feature = "database")]
+        let picker = arguments.picker.take();
         let fetch = async |options: ListOptions| {
             if controls_only {
                 return Ok(Vec::new().into());
             }
             let expected = (options.page, options.per_page);
             let reordering = options.is_reordering;
+            #[cfg(feature = "database")]
+            let mut records = match &picker {
+                Some(picker) => {
+                    picker
+                        .provider_page(
+                            context,
+                            load,
+                            options,
+                            self.selectable_check(),
+                            &list.denied_columns,
+                            None,
+                        )
+                        .await?
+                }
+                None => load(context.clone(), options).await?,
+            };
+            #[cfg(not(feature = "database"))]
             let mut records = load(context.clone(), options).await?;
             if reordering && records.returned_page.is_some_and(|page| page != expected) {
                 return Err(laravel::abort(409));
@@ -1582,6 +1605,10 @@ impl<A> Table<A> {
                     .save(context, &window, || async { Err(missing_reorder_action()) })
                     .await?;
             }
+        }
+        #[cfg(feature = "database")]
+        {
+            arguments.picker = picker;
         }
         for name in &list.denied_columns {
             for record in &mut records.rows {
@@ -1650,17 +1677,27 @@ impl<A> Table<A> {
                 &Display::new(self, false).cells,
                 &manager.visible,
                 !self.layout.is_empty()
-                    || (context.table_has_bulk_actions && self.selection.check.is_some()),
+                    || ((context.table_has_bulk_actions || arguments.picker.is_some())
+                        && self.selection.check.is_some()),
             )
             .await?;
         }
         let (mut page, mut query, mut models) = read
-            .read_prepared(prepared, Some(&plan), arguments.controls_only)
+            .read_prepared(
+                prepared,
+                Some(&plan),
+                arguments.controls_only,
+                arguments.picker.as_ref(),
+            )
             .await?;
         if let Some(last) =
             arguments.last_page(page.items().is_empty(), page.total(), query.list.size)
         {
-            (page, query, models) = paginate(last, None)?.read(Some(&plan)).await?;
+            let read = paginate(last, None)?;
+            let prepared = read.prepare_page(Some(&plan)).await?;
+            (page, query, models) = read
+                .read_prepared(prepared, Some(&plan), false, arguments.picker.as_ref())
+                .await?;
             arguments.page = last;
             arguments.cursor = None;
         }
@@ -1688,6 +1725,14 @@ impl<A> Table<A> {
     {
         let tab = resource.as_ref().and_then(|source| source.tab);
         let registered = resource.as_ref().map(|source| source.resource);
+        let source = match arguments
+            .picker
+            .as_ref()
+            .and_then(|picker| picker.source.as_ref())
+        {
+            Some(choices) => choices.restrict(source, mode)?,
+            None => source,
+        };
         if let Some(reorder) = &mut arguments.reorder {
             reorder.resolve_column(context, registered)?;
             if let Some(resource) = registered {
@@ -1698,30 +1743,61 @@ impl<A> Table<A> {
             }
             arguments.check_position_view(self).await?;
         }
+        let mut records = self
+            .selected_records(context, source, arguments, access, resource, mode)
+            .await?;
+        if arguments.active_reordering().is_some() {
+            self.reorder_models(
+                context,
+                access,
+                arguments,
+                registered,
+                &records.query,
+                &records.models,
+            )
+            .await?;
+        }
+        let picking = arguments.picker.is_some();
+        let controls = if let Some(picker) = arguments.picker.take() {
+            Some(
+                self.model_picker_controls(
+                    context,
+                    arguments,
+                    picker,
+                    registered,
+                    access,
+                    &mut records,
+                )
+                .await?,
+            )
+        } else if !arguments.controls_only
+            && arguments.key.is_none()
+            && arguments.movement.is_none()
+            && context.table_has_bulk_actions
+        {
+            Some(
+                self.selection_controls(
+                    context,
+                    access,
+                    arguments,
+                    tab,
+                    &records.page,
+                    &records.query,
+                )
+                .await?,
+            )
+        } else {
+            None
+        };
         let SelectedRecords {
             page,
             query,
             models,
             manager,
             inputs,
-        } = self
-            .selected_records(context, source, arguments, access, resource, mode)
-            .await?;
-        if arguments.active_reordering().is_some() {
-            self.reorder_models(context, access, arguments, registered, &query, &models)
-                .await?;
-        }
+        } = records;
         let showing_rows = !arguments.controls_only && arguments.movement.is_none();
-        let controls = if showing_rows && arguments.key.is_none() && context.table_has_bulk_actions
-        {
-            Some(
-                self.selection_controls(context, access, arguments, tab, &page, &query)
-                    .await?,
-            )
-        } else {
-            None
-        };
-        let interactive = showing_rows && arguments.active_reordering().is_none();
+        let interactive = !picking && showing_rows && arguments.active_reordering().is_none();
         let view = if interactive
             && self.url.is_none()
             && self.record_actions.target.is_none()
@@ -1746,7 +1822,7 @@ impl<A> Table<A> {
                     registered,
                     access,
                     arguments.key.as_deref(),
-                    editing,
+                    editing && !picking,
                     (matches!(arguments.edit, Some(ColumnEdit::Refresh))
                         && context.table_has_bulk_actions)
                         .then_some((&query, self.selection.check.as_ref())),
@@ -2065,6 +2141,9 @@ struct Arguments {
     #[cfg(feature = "database")]
     #[serde(flatten)]
     changes: Changes,
+    #[cfg(feature = "database")]
+    #[serde(skip)]
+    picker: Option<Picker>,
     #[serde(skip)]
     opening_url: bool,
     #[serde(skip)]
@@ -2220,6 +2299,8 @@ impl Default for Arguments {
             reorder_token: None,
             #[cfg(feature = "database")]
             changes: Changes::default(),
+            #[cfg(feature = "database")]
+            picker: None,
             opening_url: false,
             edit: None,
             rendering: false,

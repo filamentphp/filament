@@ -32,6 +32,7 @@ type tableSelection struct {
 	Page, PerPage  int
 	Cursor         string
 	Targets        map[string]string
+	Order          []string
 	All            bool
 	Excluded       map[string]bool
 }
@@ -125,7 +126,7 @@ func (s *tableSelection) matchesColumns(list *resolvedList) bool {
 }
 
 func (t *Table) restoreSelection(ctx *Context, list *resolvedList, arguments tableArguments) (rules selectionRules, snapshot tableSelection, err error) {
-	if list.tableRecords == nil {
+	if t.picker == nil && list.tableRecords == nil {
 		return rules, snapshot, errors.New("filament: bulk actions require a resource table")
 	}
 	if t.maximum != nil {
@@ -143,14 +144,24 @@ func (t *Table) restoreSelection(ctx *Context, list *resolvedList, arguments tab
 	if rules.clear, err = t.clearWhenFiltered.Resolve(ctx); err != nil {
 		return rules, snapshot, err
 	}
-	if arguments.Selection == nil && arguments.Select == nil && arguments.SelectAll == nil && arguments.Deselect == nil {
+	if t.picker == nil && arguments.Selection == nil && arguments.Select == nil && arguments.SelectAll == nil && arguments.Deselect == nil {
 		return rules, snapshot, nil
 	}
 	rules.owner, err = currentSelectionOwner(ctx)
 	if err != nil {
 		return rules, snapshot, err
 	}
-	model, err := subjects.ModelDigest(ctx, list.tableRecords.resourceModel(), t.list.slug)
+	kind, model, name := "table-selection", "", ""
+	if t.picker != nil {
+		kind = "table-picker"
+	}
+	if list.tableRecords != nil {
+		var slug string
+		if t.list != nil {
+			name, slug = t.listName(list.tab), t.list.slug
+		}
+		model, err = subjects.ModelDigest(ctx, list.tableRecords.resourceModel(), slug)
+	}
 	if err != nil {
 		return rules, snapshot, err
 	}
@@ -158,8 +169,8 @@ func (t *Table) restoreSelection(ctx *Context, list *resolvedList, arguments tab
 	if list.tab != nil {
 		tab = list.tab.key
 	}
-	scope, err := subjects.Digest(ctx, "table-selection", rules.owner.actor, rules.owner.panel, rules.owner.tenant,
-		model, t.listName(list.tab), ctx.Request().URL.Path, tab, ctx.where.key, fmt.Sprintf("%q", ctx.where.container), fmt.Sprintf("%q", memoOf(ctx).surfacePath))
+	scope, err := subjects.Digest(ctx, kind, rules.owner.actor, rules.owner.panel, rules.owner.tenant,
+		model, name, ctx.Request().URL.Path, tab, ctx.where.key, fmt.Sprintf("%q", ctx.where.container), fmt.Sprintf("%q", memoOf(ctx).surfacePath))
 	if err != nil {
 		return rules, snapshot, err
 	}
@@ -194,7 +205,7 @@ func (t *Table) restoreSelection(ctx *Context, list *resolvedList, arguments tab
 
 		return rules, snapshot, err
 	}
-	if !found || !stored.valid() {
+	if !found || !stored.valid() || t.picker != nil && (stored.All || len(stored.Order) != len(stored.Targets)) {
 		return rules, snapshot, nil
 	}
 	if rules.pageOnly && (stored.All || stored.Mode != list.mode || stored.Page != options.Page || stored.PerPage != options.PerPage || stored.Cursor != options.Cursor) {
@@ -232,16 +243,26 @@ func (t *Table) selectionControls(ctx *Context, arguments tableArguments, page *
 	}
 	selecting, deselecting, all := arguments.Select != nil, arguments.Deselect != nil, arguments.SelectAll != nil
 	changed := selecting || deselecting || all
-	if (selecting && deselecting) || (all && (selecting || deselecting)) || (changed && arguments.Selection != nil && rules.token == "") {
+	if (selecting && deselecting) || (all && (selecting || deselecting)) || ((changed || t.picker != nil) && arguments.Selection != nil && rules.token == "") {
 		return wire.InvalidArguments("arguments.selection", localization.Get(ctx, "filament-tables::validation.select_again"))
 	}
 	if arguments.SelectAll.Kind() == 'n' {
 		return wire.InvalidArguments("arguments.selection", localization.Get(ctx, "filament-tables::validation.choose_by_key"))
 	}
-	if all && (rules.pageOnly || arguments.SelectAll.Kind() != 't') {
+	if all && (t.picker != nil || rules.pageOnly || arguments.SelectAll.Kind() != 't') {
 		return wire.InvalidArguments("arguments.selection", localization.Get(ctx, "filament-tables::validation.select_on_page"))
 	}
-	available, err := list.tableRecords.collectTargets(ctx, page, all, rules.maximum)
+	var available map[string]string
+	var labels map[string]any
+	if t.picker != nil {
+		if rules.token == "" {
+			snapshot.Order = t.picker.Initial
+			rules.changed = len(snapshot.Order) > 0
+		}
+		available, labels, err = t.pickerTargets(ctx, page, &snapshot, rules.token == "")
+	} else {
+		available, err = list.tableRecords.collectTargets(ctx, page, all, rules.maximum)
+	}
 	if err != nil {
 		return err
 	}
@@ -251,6 +272,13 @@ func (t *Table) selectionControls(ctx *Context, arguments tableArguments, page *
 		if err := snapshot.change(ctx, arguments, available); err != nil {
 			return err
 		}
+	}
+	if t.picker != nil {
+		options := make([]map[string]any, len(snapshot.Order))
+		for index, key := range snapshot.Order {
+			options[index] = map[string]any{"value": key, "label": labels[key]}
+		}
+		props["selectedOptions"] = options
 	}
 	if rules.maximum > 0 {
 		props["maxSelectableRecords"] = rules.maximum
@@ -274,6 +302,12 @@ func (t *Table) selectionControls(ctx *Context, arguments tableArguments, page *
 	}
 	for index, key := range keys {
 		_, selectable := available[key]
+		if t.picker != nil {
+			if !selectable {
+				continue
+			}
+			records[index] = map[string]any{}
+		}
 		records[index]["selectable"] = selectable
 		if _, selected := snapshot.Targets[key]; selected {
 			records[index]["selected"] = true
@@ -308,8 +342,18 @@ func (s *tableSelection) change(ctx context.Context, arguments tableArguments, a
 		}
 		if !selected {
 			s.Targets[key] = identifier
+			if s.Order != nil {
+				s.Order = append(s.Order, key)
+			}
 		}
 		delete(s.Excluded, key)
+	}
+	if arguments.Deselect != nil && len(s.Order) > 0 {
+		s.Order = slices.DeleteFunc(s.Order, func(key string) bool {
+			_, selected := s.Targets[key]
+
+			return !selected
+		})
 	}
 
 	return nil

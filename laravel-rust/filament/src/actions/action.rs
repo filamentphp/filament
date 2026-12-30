@@ -658,6 +658,22 @@ super::trigger_methods!(Action);
 crate::component_builders!(@scope Action);
 
 impl Action {
+    #[cfg(feature = "database")]
+    pub(crate) async fn trigger_modal(
+        &self,
+        context: &Context,
+        dispatch: bool,
+    ) -> laravel::Result<Option<&Modal>> {
+        if self.hidden_trigger
+            || !self.is_authorized(context).await?
+            || self.component.hidden.resolve(context).await?
+            || (dispatch && self.component.disabled.resolve(context).await?)
+        {
+            return Ok(None);
+        }
+        Ok(self.component.surfaces.configured_modal())
+    }
+
     /// Resolves just the control's appearance, without registering a method or a modal.
     pub(crate) async fn trigger_props(&self, context: &Context) -> laravel::Result<Value> {
         let mut props = Props::new()
@@ -670,9 +686,13 @@ impl Action {
         if let Some(color) = &self.color {
             props = props.prop("color", color, context).await?;
         }
-        let (props, trigger) = self.triggers.render(props, context, false).await?;
-        if trigger == "iconButton" && props.values["icon"].is_null() {
-            return Err(laravel::Error::msg("an icon button needs an icon"));
+        // A control without a configured trigger can choose its default from local state.
+        if self.triggers.is_configured() {
+            let trigger;
+            (props, trigger) = self.triggers.render(props, context, false).await?;
+            if trigger == "iconButton" && props.values["icon"].is_null() {
+                return Err(laravel::Error::msg("an icon button needs an icon"));
+            }
         }
         Ok(Value::Object(
             self.settings.render(props, context).await?.values,

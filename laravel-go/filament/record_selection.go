@@ -242,7 +242,7 @@ func (r *Resource[T]) selectionList(ctx context.Context, request ListOptions, fi
 }
 
 func (r *Resource[T]) selectionQuery(ctx context.Context, list *resolvedList) (*model.Builder[T], error) {
-	query, err := r.query(ctx, nil, list.definition.modifiersForTab(list.tab), PaginationModeDefault)
+	query, err := r.tableQuery(ctx, list.definition, list.tab, PaginationModeDefault)
 	if err != nil {
 		return nil, err
 	}

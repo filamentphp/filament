@@ -13,7 +13,7 @@ use filament::actions::{
     Action, ActionFailed, ActionReceipt, ActionReceipts, Approval, ApprovalContext, Approvals,
     BulkAction, CreateAction, DeleteAction, EditAction, ResultContext, StaleRecord, ViewAction,
 };
-use filament::forms::{FileUpload, Form, Repeater, Select, TextInput};
+use filament::forms::{FileUpload, Form, ModalTableSelect, Repeater, Select, TextInput};
 use filament::history::Tracking;
 use filament::infolists::TextEntry;
 use filament::pages::tenancy::{EditTenantProfile, RegisterTenant};
@@ -4061,20 +4061,26 @@ async fn relationship_options_scope_the_modifier_and_its_replacement_query() {
     let captured = observed.clone();
     let page = move || {
         let captured = captured.clone();
+        let modify = move |_: Context, query: Builder<Project>, _: Option<String>| {
+            let captured = captured.clone();
+            async move {
+                let ids = query.order_by(Project::id.asc()).pluck(Project::id).await?;
+                captured.lock().unwrap().push(json!(ids));
+                Ok(Project::query().filter(Project::id.eq(11) | Project::id.gt(11)))
+            }
+        };
         let field = Select::new(Task::project_id)
             .relationship(Task::project, Project::name)
-            .relationship_modify_query_using(move |_, query: Builder<Project>, _| {
-                let captured = captured.clone();
-                async move {
-                    let ids = query.order_by(Project::id.asc()).pluck(Project::id).await?;
-                    captured.lock().unwrap().push(json!(ids));
-                    Ok(Project::query().filter(Project::id.eq(11) | Project::id.gt(11)))
-                }
-            })
+            .relationship_modify_query_using(modify.clone())
             .authorize_option_using(|_, _: Project| async { Ok(true) });
+        let picker = ModalTableSelect::new("project")
+            .relationship(Task::project, Project::name)
+            .relationship_modify_query_using(modify)
+            .authorize_option_using(|_, _: Project| async { Ok(true) })
+            .table_configuration(Table::new().columns([TextColumn::new(Project::name)]));
         Page::new("projects").content([Form::new("settings")
             .subject(Subject::of::<Task>())
-            .schema([field])])
+            .schema((field, picker))])
     };
     let app = app([
         panel().scope_model_to_tenant::<Project>().pages([page()]),
@@ -4106,7 +4112,22 @@ async fn relationship_options_scope_the_modifier_and_its_replacement_query() {
             .map(|option| option["value"].as_str().unwrap().parse::<u64>().unwrap())
             .collect();
         assert_eq!(json!(ids), expected);
-        assert_eq!(observed.lock().unwrap().pop(), Some(expected));
+        assert_eq!(observed.lock().unwrap().pop(), Some(expected.clone()));
+        observed.lock().unwrap().clear();
+        let request = common::call("settings.project", "getRecords", json!({}), json!({}));
+        let response = app.post(&url).json(request).acting_as(&member()).await;
+        let result = &response.assert_ok().json()["result"];
+        let keys: Vec<_> = result["records"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|record| record["key"].as_str().unwrap().parse::<u64>().unwrap())
+            .collect();
+        assert_eq!(json!(keys), expected);
+        assert_eq!(result["total"], keys.len());
+        let mut seen = observed.lock().unwrap();
+        assert!(!seen.is_empty());
+        assert!(seen.drain(..).all(|ids| ids == expected));
     }
 }
 

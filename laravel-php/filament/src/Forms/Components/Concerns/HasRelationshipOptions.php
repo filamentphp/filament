@@ -43,6 +43,8 @@ trait HasRelationshipOptions
 
     protected ?Closure $authorizeOptionUsing = null;
 
+    protected ?Closure $relationshipOptionLabels = null;
+
     /** @var Closure(mixed ...): (string | Htmlable) | null */
     protected ?Closure $getOptionLabelFromRecordUsing = null;
 
@@ -77,10 +79,11 @@ trait HasRelationshipOptions
         $this->relationshipTitleAttribute = $titleAttribute;
         $this->modifyRelationshipQueryUsing = $modifyQueryUsing;
         $this->shouldIgnoreRelationshipRecord = $ignoreRecord;
+        $this->relationshipOptionLabels = static fn (self $component, Context $context, array $values): array => $component->relationshipOptions($context, $values);
 
         return $this
             ->options(static fn (self $component, Context $context, ?string $search, int $page, int $perPage): SelectOptionPage => $component->getOptionsPageFromRelationship($context, $search, $page, $perPage))
-            ->getOptionLabelsUsing(static fn (self $component, Context $context, array $values): array => $component->relationshipOptions($context, $values));
+            ->getOptionLabelsUsing($this->relationshipOptionLabels);
     }
 
     public function hasRelationship(): bool

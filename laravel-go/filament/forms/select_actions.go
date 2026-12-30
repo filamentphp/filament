@@ -274,7 +274,7 @@ func (s *Select) managesOptions() bool {
 	return s.management.createForm != nil || s.management.editForm != nil
 }
 
-func (s *Select) selectCreated(ctx *filament.Context, value string) error {
+func (s *selectField[Self]) selectCreated(ctx *filament.Context, value string) error {
 	multiple, err := s.multiple.Resolve(ctx)
 	if err != nil {
 		return err
@@ -309,7 +309,7 @@ func (s *Select) syncOptionActions() *Select {
 }
 
 // The draft may still hold a single key when Multiple has just changed.
-func (s *Select) currentItems(ctx *filament.Context) []any {
+func (s *selectField[Self]) currentItems(ctx *filament.Context) []any {
 	value := ctx.Get(s.stateName)
 	if items, ok := value.([]any); ok {
 		return items
@@ -367,7 +367,7 @@ func (s *Select) optionActions(ctx *filament.Context) ([]filament.Component, err
 	return append(buttons, edit), nil
 }
 
-func (s *Select) hasEnabledLabel(ctx *filament.Context, value string) (bool, error) {
+func (s *selectField[Self]) hasEnabledLabel(ctx *filament.Context, value string) (bool, error) {
 	options, err := s.selectedOptions(ctx, []string{value})
 	_, enabled := enabledLabels(options)[value]
 

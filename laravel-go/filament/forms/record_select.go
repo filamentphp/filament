@@ -18,7 +18,7 @@ func init() {
 	}
 }
 
-func bindRecordSelect[Parent, Related any](field *Select, metadata optionRelationship, load func(*filament.Context, optionLookup) ([]SelectOption, error)) {
+func bindRecordSelect[Parent, Related any, Self filament.Field](field *selectField[Self], metadata optionRelationship, load func(*filament.Context, optionLookup) ([]SelectOption, error)) {
 	picker := field.relationship.picker
 	picker.Related = reflect.TypeFor[Related]()
 	picker.Change = func(ctx context.Context, value, using any) (func() error, error) {

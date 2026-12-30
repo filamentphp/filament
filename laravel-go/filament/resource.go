@@ -416,7 +416,7 @@ func (r *RecordList) modifiersForTab(tab *ListTab) []any {
 	return r.modifiers
 }
 
-func (r *Resource[T]) tableQuery(ctx *Context, list *RecordList, tab *ListTab, mode PaginationMode) (*model.Builder[T], error) {
+func (r *Resource[T]) tableQuery(ctx context.Context, list *RecordList, tab *ListTab, mode PaginationMode) (*model.Builder[T], error) {
 	query, err := r.query(ctx, nil, list.modifiersForTab(tab), mode)
 	if err != nil {
 		return nil, err

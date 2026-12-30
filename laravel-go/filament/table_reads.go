@@ -279,8 +279,23 @@ func tablePage[T any](ctx *Context, query *model.Builder[T], resource *Resource[
 		return resource.groupingFields(ctx, names, only, projection.definitions, table)
 	}
 	selection, err := read.resolveTable(ctx, &table.defaults, request, public)
-	if err != nil || read.controlsOnly {
+	if err != nil || read.controlsOnly && table.picker == nil {
 		return nil, selection, err
+	}
+	if resource != nil {
+		query, err = resource.tableQuery(ctx, list, read.tab, selection.mode)
+		if err != nil {
+			return nil, nil, err
+		}
+	}
+	if picker := table.picker; picker != nil {
+		if picker.Query != nil && picker.Query != query {
+			related, ok := picker.Query.(*model.Builder[T])
+			if !ok || !reflect.DeepEqual(query, query.On(nil)) {
+				return nil, nil, errors.New("filament: the table and relationship must use the same model and connection")
+			}
+			query = restrictQuery(related, query.Reorder().Select(key.Column), key.Column, selection.mode)
+		}
 	}
 	fields := public
 	if manager := selection.columns; manager != nil {
@@ -338,12 +353,6 @@ func tablePage[T any](ctx *Context, query *model.Builder[T], resource *Resource[
 		// On overrides the request connection, which registered handlers use to reload a key.
 		selection.explicitConnection = resource == nil && !reflect.DeepEqual(query, query.On(nil))
 	}
-	if resource != nil {
-		query, err = resource.tableQuery(ctx, list, read.tab, selection.mode)
-		if err != nil {
-			return nil, nil, err
-		}
-	}
 	// Select leaves the model builder, losing With and On. Only project an
 	// untouched standalone builder: Laravel doesn't expose those settings.
 	// tenantquery:allow model.Query: Compare with a fresh builder without executing it.
@@ -356,9 +365,30 @@ func tablePage[T any](ctx *Context, query *model.Builder[T], resource *Resource[
 		}
 		query = query.Reorder().GroupBy(group...)
 
-		return paginateModels(ctx, query, key, selection, fields, nil)
+		if table.picker == nil {
+			return paginateModels(ctx, query, key, selection, fields, nil)
+		}
 	}
-	query, err = selection.pageQuery(ctx, query, key.Column)
+	query, outer, err := selection.listQuery(ctx, query, key.Column)
+	if err != nil {
+		return nil, nil, err
+	}
+	if table.picker != nil {
+		// Recheck the fixed list and tenant scope, not the current page or filters.
+		fixed := query.Reorder()
+		if outer != nil {
+			fixed = restrictQuery(outer, fixed.Select(key.Column), key.Column, selection.mode)
+		}
+		source := resource
+		if source == nil {
+			source = &Resource[T]{key: key}
+		}
+		selection.tableRecords = newTableSource(ctx, table, source, selection, fixed)
+		if read.controlsOnly {
+			return nil, selection, nil
+		}
+	}
+	query, err = selection.filteredPageQuery(ctx, query, outer, key.Column)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -393,13 +423,21 @@ func tablePage[T any](ctx *Context, query *model.Builder[T], resource *Resource[
 		columns = append(columns, sort)
 	}
 	var positions []cursorPosition
+	var pickerModels []T
 	load := func(_ context.Context, bounded *db.Query) ([]Record, error) {
 		if read.reordering != nil && read.reordering.operation == saveOrder {
 			bounded = bounded.LockForUpdate()
 		}
-		models, values, err := tableModels[T](ctx, bounded, columns, summaries)
-		if err != nil {
-			return nil, err
+		models := pickerModels
+		var values []map[string]any
+		if table.picker == nil || len(summaries) > 0 {
+			if table.picker != nil {
+				bounded = bounded.WhereIn(key.Column, model.Keys(models))
+			}
+			models, values, err = tableModels[T](ctx, bounded, columns, summaries)
+			if err != nil {
+				return nil, err
+			}
 		}
 		if reorder := read.reordering; reorder != nil {
 			// Simple pagination reads one extra record to detect the next page.
@@ -442,6 +480,24 @@ func tablePage[T any](ctx *Context, query *model.Builder[T], resource *Resource[
 		return rows, selection.describeGroups(ctx, rows, output)
 	}
 	selected := query.Select(columns...)
+	if table.picker != nil {
+		var total int
+		pickerModels, total, err = table.pickerModels(ctx, query, selection)
+		if err != nil {
+			return nil, nil, err
+		}
+		rows, err := load(ctx, selected)
+		if err != nil {
+			return nil, nil, err
+		}
+		result, err := selection.finishPage(ctx, rows, positions)
+		if err != nil {
+			return nil, nil, err
+		}
+		result.total = total
+
+		return result, selection, nil
+	}
 	if read.reordering != nil && !read.reordering.paginated {
 		rows, err := load(ctx, selected)
 
@@ -486,7 +542,7 @@ func (s *resolvedList) projectRow[T any](ctx context.Context, record T, key db.F
 
 				return nil, err
 			}
-			if source, ok := s.tableRecords.(*tableSource[T]); ok {
+			if source, ok := s.tableRecords.(*tableSource[T]); ok && source.visible != nil {
 				source.visible[identity] = record
 			}
 		}

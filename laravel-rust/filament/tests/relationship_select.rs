@@ -4,16 +4,22 @@
 mod common;
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use filament::actions::Action;
 use filament::expression::{state, when};
-use filament::forms::{Field, Form, Repeater, Select, TextInput};
+use filament::forms::{Field, Form, ModalTableSelect, Repeater, Select, TextInput};
 use filament::persistence::ModelPersistence;
-use filament::schemas::Section;
-use filament::{Context, Page, Panel, Schema, Subject};
+use filament::resources::filters::Filter;
+use filament::resources::{Record, Resource};
+use filament::schemas::{Modal, Section};
+use filament::tables::{CheckboxColumn, Table, TextColumn};
+use filament::{Color, Context, Page, Panel, Schema, Subject};
+use laravel::auth;
 use laravel::db::{self, Builder};
-use laravel::model::{BelongsTo, BelongsToMany, HasMany, join_row, model};
+use laravel::hash::PasswordHash;
+use laravel::model::{BelongsTo, BelongsToMany, HasMany, Users, join_row, model};
+use laravel::pagination::Paginator;
 use laravel::testing::prelude::*;
 use laravel::time::Timestamp;
 use serde_json::Value;
@@ -131,6 +137,442 @@ fn fields() -> [Select; 2] {
 
 fn persistence() -> ModelPersistence<Post> {
     ModelPersistence::new().authorize_using(|_, _| async { Ok(()) })
+}
+
+#[model(table = "users")]
+#[derive(Default, auth::Authenticatable)]
+struct Viewer {
+    id: u64,
+    email: String,
+    #[serde(skip)]
+    password: Option<PasswordHash>,
+    #[serde(skip)]
+    remember_token: Option<auth::RememberToken>,
+}
+
+fn picker_app(panel: Panel, form: Form) -> Application {
+    common::configure([panel.pages([Page::new("settings").content([form])])])
+        .with_auth(|auth, _| {
+            auth.session::<Users<Viewer>>();
+        })
+        .with_migrations(migrations())
+        .create()
+}
+
+#[laravel::test]
+async fn a_picker_keeps_choices_across_pages_searches_and_filters_and_rechecks_each_link() {
+    let case = fixture();
+    let picker = &case["picker"];
+    let tags = ModalTableSelect::new("tags")
+        .relationship(Post::tags, Tag::name)
+        .relationship_modify_query_using(|_, query: Builder<Tag>, _| async move {
+            Ok(query.filter(Tag::active.eq(true)))
+        })
+        .authorize_option_using(|_, record: Tag| async move { Ok(record.allowed) })
+        .pivot_data(case["pivotData"].clone())
+        .table_configuration(|_: Context| async {
+            Ok(Table::new()
+                .columns([TextColumn::new(Tag::name)
+                    .searchable(true)
+                    .searchable_is_individual(true)
+                    .sortable(true)])
+                .filters([Filter::new("blue")
+                    .query(|_, query: Builder<Tag>, _| query.filter(Tag::name.eq("Blue")))])
+                .default_sort(Tag::name)
+                .paginated(|context: &Context| [context.arguments()["limit"].as_u64().unwrap()]))
+        })
+        .table_arguments(|_: Context| async { Ok(json!({"limit":fixture()["limit"]})) })
+        .badge_color(Color::Success)
+        .select_action(|action: Action| {
+            action
+                .label("Choose tags")
+                .modal(|modal: Modal| modal.slide_over(false))
+        });
+    let app = picker_app(
+        Panel::new("admin"),
+        Form::new("settings")
+            .subject(
+                Subject::of::<Post>()
+                    .resolve_using(|_| async { Post::query().first_or_fail().await }),
+            )
+            .persistence(persistence())
+            .schema([tags]),
+    );
+    app.scope(async || {
+        seed().await.unwrap();
+        Post::create().await.unwrap();
+        let viewer = Viewer {
+            id: 1,
+            ..Viewer::default()
+        };
+        app.get(PAGE)
+            .acting_as(&viewer)
+            .await
+            .assert_inertia()
+            .equals("page.schema.0.schema.0.type", "modalTableSelect")
+            .equals(
+                "page.schema.0.schema.0.props.selectAction.label",
+                "Choose tags",
+            )
+            .missing("page.schema.0.schema.0.props.selectAction.trigger")
+            .equals("page.schema.0.schema.0.props.modal.slideOver", false)
+            .equals("page.schema.0.schema.0.props.badge", true)
+            .equals("page.schema.0.schema.0.props.badgeColor", "success");
+        let read = |arguments| {
+            app.post(METHODS).acting_as(&viewer).json(common::call(
+                "settings.tags",
+                "getRecords",
+                arguments,
+                json!({"tags": picker["initial"]}),
+            ))
+        };
+        let first = read(json!({"initialize":true})).await;
+        let initial = first
+            .assert_ok()
+            .assert_json_path("result.records.0.selected", true)
+            .json();
+        let second = read(json!({
+            "selection": initial["result"]["recordSelection"]["token"],
+            "page": picker["page"],
+            "select": picker["choose"],
+        }))
+        .await;
+        let review = &second.assert_ok().json()["result"];
+        assert_eq!(review["selectedOptions"], picker["review"]);
+        assert_eq!(review["records"].as_array().unwrap().len(), 1);
+        let searched = read(json!({
+            "selection": review["recordSelection"]["token"],
+            "search": picker["search"],
+            "columnSearches": picker["columnSearches"],
+        }))
+        .await;
+        let result = &searched.assert_ok().json()["result"];
+        assert_eq!(result["records"][0]["key"], "2");
+        assert_eq!(result["selectedOptions"], picker["review"]);
+        let filtered = read(json!({
+            "selection": result["recordSelection"]["token"],
+            "filters": {"blue": true},
+            "deselect": picker["initial"],
+        }))
+        .await;
+        let remaining = filtered
+            .assert_ok()
+            .assert_json_path("result.records.0.key", "2")
+            .json();
+        let confirm =
+            json!({"selection":remaining["result"]["recordSelection"]["token"], "confirm":true});
+        read(confirm.clone())
+            .await
+            .assert_ok()
+            .assert_json_path("result.selectedOptions", picker["confirmed"].clone());
+        read(json!({"page":2,"select":["4"]}))
+            .await
+            .assert_status(422);
+        assert_eq!(links().await, json!([]));
+        app.post(METHODS)
+            .json(common::submit(json!({"tags":picker["choose"]})))
+            .await
+            .assert_submitted();
+        Tag::query()
+            .filter(Tag::id.eq(3))
+            .update()
+            .allowed(false)
+            .await
+            .unwrap();
+        read(confirm).await.assert_status(422);
+        app.post(METHODS)
+            .json(common::submit(json!({"tags":["2","3"]})))
+            .await
+            .assert_errors(&["tags"]);
+        assert_eq!(links().await, json!([[3, "editor"]]));
+    })
+    .await;
+}
+
+#[laravel::test]
+async fn a_resource_picker_replaces_one_choice_without_enabling_the_tables_actions() {
+    let users = Resource::<User, Viewer>::new(User::query)
+        .authorize_edit_using(|_: &Viewer, _: &User| -> bool { panic!("read-only table") })
+        .table(|table| {
+            table
+                .columns((
+                    TextColumn::new(User::name).sortable(true).searchable(true),
+                    CheckboxColumn::new(User::allowed).tooltip(|context: Context| async move {
+                        Ok(context.subject::<User>()?.unwrap().name.clone())
+                    }),
+                ))
+                .paginated([2])
+                .record_url("/edit")
+                .record_actions([Action::new("edit")])
+                .toolbar_actions([Action::new("delete")])
+        });
+    let author = ModalTableSelect::new(Post::author_id)
+        .relationship(Post::author, User::name)
+        .get_option_label_from_record_using(|_, record: User| async move { Ok(record.email) })
+        .authorize_option_using(|_, record: User| async move { Ok(record.allowed) })
+        .select_action(|action: Action| action.button())
+        .table_configuration(users.get_table());
+    let app = picker_app(
+        Panel::new("admin").resources([users]),
+        Form::new("settings")
+            .persistence(persistence())
+            .schema([author]),
+    );
+    app.scope(async || {
+        seed().await.unwrap();
+        app.get(PAGE)
+            .acting_as(&Viewer {
+                id: 1,
+                ..Viewer::default()
+            })
+            .await
+            .assert_inertia()
+            .equals(
+                "page.schema.0.schema.0.props.selectAction.trigger",
+                "button",
+            );
+        let read = |id, arguments| {
+            app.post(METHODS)
+                .acting_as(&Viewer {
+                    id,
+                    ..Viewer::default()
+                })
+                .json(common::call(
+                    "settings.author_id",
+                    "getRecords",
+                    arguments,
+                    json!({"author_id":"1"}),
+                ))
+        };
+        let initial = read(
+            1,
+            json!({"initialize":true, "sort":"name", "direction":"desc"}),
+        )
+        .await;
+        let result = &initial.assert_ok().json()["result"];
+        assert_eq!(result["records"].as_array().unwrap().len(), 2);
+        assert_eq!(result["total"], 2);
+        assert_eq!(result["records"][0]["key"], "2");
+        assert_eq!(result["records"][1]["key"], "1");
+        assert_eq!(result["records"][1]["cells"][1]["props"]["tooltip"], "Ada");
+        assert_eq!(result["records"][1]["cells"][1]["props"]["disabled"], true);
+        read(1, json!({"search":"Eve"}))
+            .await
+            .assert_ok()
+            .assert_json_path("result.total", 0)
+            .assert_json_path("result.records", json!([]));
+        assert!(result["records"][0].get("recordActions").is_none());
+        assert!(result.get("toolbarActions").is_none());
+        assert_eq!(result["hasRecordUrl"], false);
+        let next = read(
+            1,
+            json!({"selection":result["recordSelection"]["token"], "select":["2"]}),
+        )
+        .await;
+        let result = &next.assert_ok().json()["result"];
+        assert_eq!(
+            result["selectedOptions"],
+            json!([{"value":"2","label":"navy@example.test"}])
+        );
+        read(
+            2,
+            json!({"selection":result["recordSelection"]["token"], "confirm":true}),
+        )
+        .await
+        .assert_status(422);
+        for arguments in [
+            json!({"selectAll":true}),
+            json!({"select":["1","2"]}),
+            json!({"select":["3"]}),
+        ] {
+            read(1, arguments).await.assert_status(422);
+        }
+        app.post(METHODS)
+            .json(common::submit(json!({"author_id":"2"})))
+            .await
+            .assert_submitted();
+        app.post(METHODS)
+            .json(common::submit(json!({"author_id":"3"})))
+            .await
+            .assert_errors(&["author_id"]);
+        assert_eq!(
+            Post::query().first_or_fail().await.unwrap().author_id,
+            Some(2)
+        );
+    })
+    .await;
+}
+
+#[laravel::test]
+async fn pickers_using_ordinary_options_reject_disabled_choices_and_another_fields_token() {
+    let allowed = Arc::new(AtomicBool::new(true));
+    let current = allowed.clone();
+    let field = |name| {
+        ModalTableSelect::new(name)
+            .options([("a", "Amber"), ("b", "Blue"), ("c", "Coral")])
+            .disable_option_when(|_, key, _| async move { Ok(key == "b") })
+            .table_configuration(
+                Table::new()
+                    .columns((
+                        TextColumn::new("name"),
+                        CheckboxColumn::new("active")
+                            .state(true)
+                            .update_state_using(|_, _| async { Ok(()) }),
+                    ))
+                    .records(|_, _| async {
+                        Ok(vec![
+                            Record::new("a".to_owned(), [("name", json!("Amber"))]),
+                            Record::new("b".to_owned(), [("name", json!("Blue"))]),
+                        ])
+                    }),
+            )
+    };
+    let app = picker_app(
+        Panel::new("admin"),
+        Form::new("settings").schema([
+            field("first"),
+            field("second"),
+            field("third").disabled(true),
+            field("fourth").select_action(|action: Action| action.authorize(false)),
+            field("paginated").table_configuration(
+                Table::new()
+                    .columns([TextColumn::new("name")])
+                    .paginated([1])
+                    .check_if_record_is_selectable_using(move |_, row| {
+                        let enabled = current.load(Ordering::Relaxed);
+                        async move { Ok(enabled && row.key != "c") }
+                    })
+                    .records(|_, options| async move {
+                        let (key, name) = match options.page {
+                            1 => ("b", "Blue"),
+                            2 => ("c", "Coral"),
+                            _ => ("a", "Amber"),
+                        };
+                        Ok(Paginator::new(
+                            vec![Record::new(key.to_owned(), [("name", json!(name))])],
+                            3,
+                            options.per_page,
+                            options.page,
+                        ))
+                    }),
+            ),
+        ]),
+    );
+    let viewer = Viewer {
+        id: 1,
+        ..Viewer::default()
+    };
+    let read = |component, arguments| {
+        app.post(METHODS).acting_as(&viewer).json(common::call(
+            component,
+            "getRecords",
+            arguments,
+            json!({}),
+        ))
+    };
+    read("settings.first", json!({"select":["b"]}))
+        .await
+        .assert_status(422);
+    let response = read("settings.first", json!({"select":["a"]})).await;
+    let token = &response
+        .assert_ok()
+        .assert_json_path("result.total", 1)
+        .assert_json_path("result.records.0.cells.1.props.disabled", true)
+        .json()["result"]["recordSelection"]["token"];
+    read(
+        "settings.second",
+        json!({"selection":token, "confirm":true}),
+    )
+    .await
+    .assert_status(422);
+    read("settings.third", json!({})).await.assert_forbidden();
+    read("settings.fourth", json!({})).await.assert_forbidden();
+    for name in ["first", "paginated"] {
+        app.post(METHODS)
+            .acting_as(&viewer)
+            .json(common::call(
+                &format!("settings.{name}"),
+                "getRecords",
+                json!({"initialize":true}),
+                json!({(name):"c"}),
+            ))
+            .await
+            .assert_status(422);
+    }
+    let draft = read("settings.paginated", json!({"select":["a"]})).await;
+    let token = &draft
+        .assert_ok()
+        .assert_json_path("result.total", 1)
+        .assert_json_path("result.records.0.key", "a")
+        .json()["result"]["recordSelection"]["token"];
+    let confirm = json!({"selection":token,"confirm":true});
+    read("settings.paginated", confirm.clone())
+        .await
+        .assert_ok();
+    allowed.store(false, Ordering::Relaxed);
+    read("settings.paginated", confirm).await.assert_status(422);
+}
+
+#[laravel::test]
+async fn a_picker_limits_relationship_overrides_but_labels_every_local_choice() {
+    let values = (1..=101).map(|index| index.to_string()).collect::<Vec<_>>();
+    let choices = values
+        .iter()
+        .map(|key| (key.clone(), format!("Tag {key}")))
+        .collect::<Vec<_>>();
+    let local = ModalTableSelect::new("local")
+        .multiple(true)
+        .options(choices.clone())
+        .get_option_labels_using(|_, _| async { panic!("replaced label callback") })
+        .without_option_labels_using()
+        .default(values.clone())
+        .table_configuration(
+            Table::new()
+                .columns([TextColumn::new(Tag::name)])
+                .query(Tag::query()),
+        );
+    let related = ModalTableSelect::new("tags")
+        .relationship(Post::tags, Tag::name)
+        .authorize_option_using(|_, record: Tag| async move { Ok(record.allowed) })
+        .options(choices)
+        .table_configuration(Table::new().columns([TextColumn::new(Tag::name)]));
+    let app = picker_app(
+        Panel::new("admin"),
+        Form::new("settings")
+            .subject(Subject::of::<Post>())
+            .schema([local, related]),
+    );
+    app.scope(async || {
+        seed().await.unwrap();
+        let viewer = Viewer {
+            id: 1,
+            ..Viewer::default()
+        };
+        app.get(PAGE)
+            .acting_as(&viewer)
+            .await
+            .assert_inertia()
+            .equals("page.schema.0.schema.0.props.optionLabels.101", "Tag 101");
+        let read = |arguments, tags| {
+            app.post(METHODS).acting_as(&viewer).json(common::call(
+                "settings.tags",
+                "getRecords",
+                arguments,
+                json!({"tags": tags}),
+            ))
+        };
+        read(json!({}), json!([]))
+            .await
+            .assert_ok()
+            .assert_json_path("result.maxSelectableRecords", 100);
+        read(json!({"initialize":true}), json!(values))
+            .await
+            .assert_status(422);
+        read(json!({"select":["4"]}), json!([]))
+            .await
+            .assert_status(422);
+    })
+    .await;
 }
 
 fn option_form(value: Option<&str>, name: Option<&str>) -> Value {

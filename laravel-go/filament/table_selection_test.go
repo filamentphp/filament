@@ -29,6 +29,7 @@ type selectionResponse struct {
 		Search         string            `json:"search"`
 		ColumnSearches map[string]string `json:"columnSearches"`
 		NextCursor     string            `json:"nextCursor"`
+		PreviousCursor string            `json:"previousCursor"`
 		Records        []struct {
 			Key      string `json:"key"`
 			Selected bool   `json:"selected"`

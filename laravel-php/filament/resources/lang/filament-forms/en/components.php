@@ -642,6 +642,16 @@ return [
         ],
         'uploading_file_message' => 'Uploading file...',
     ],
+    'modal_table_select' => [
+        'actions' => [
+            'select' => [
+                'label' => 'Select',
+                'actions' => [
+                    'select' => ['label' => 'Select'],
+                ],
+            ],
+        ],
+    ],
     'select' => [
         'actions' => [
             'clear' => [

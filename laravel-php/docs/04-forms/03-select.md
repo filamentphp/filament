@@ -541,6 +541,122 @@ Select::make('members')
 
 If your relationship allows several pivot values, group the alternatives in a `wherePivot()` closure. Filament rejects ungrouped `orWherePivot()` conditions because they can affect links on another parent.
 
+## Selecting records from a table in a modal
+
+Use `ModalTableSelect` when you need more than a label to choose a record. Pass a [table](../09-tables/01-overview) configuration class to `tableConfiguration()`:
+
+```php
+use App\Filament\Tables\UsersTable;
+use App\Models\User;
+use Filament\Forms\Components\ModalTableSelect;
+use Illuminate\Support\Facades\Gate;
+
+ModalTableSelect::make('author_id')
+    ->relationship('author', 'name')
+    ->authorizeOptionUsing(static fn (User $record): bool => Gate::allows('assign', $record))
+    ->tableConfiguration(UsersTable::class)
+    ->getOptionLabelFromRecordUsing(static fn (User $record): string => "{$record->name} ({$record->email})");
+```
+
+The table uses the related model's primary key. Table restrictions only affect browsing. On save, Filament checks every submitted value against the field's [relationship query](#customizing-the-relationship-query) (`modifyQueryUsing`) and `authorizeOptionUsing()`.
+
+Define the columns, filters, sorting and pagination in the configuration class:
+
+```php
+namespace App\Filament\Tables;
+
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Table;
+
+class UsersTable
+{
+    public static function configure(Table $table): Table
+    {
+        return $table
+            ->columns([
+                TextColumn::make('name')
+                    ->searchable()
+                    ->sortable(),
+                TextColumn::make('email')
+                    ->searchable(),
+            ])
+            ->paginated([10, 25]);
+    }
+}
+```
+
+<DynamicSetting language="php" methods="tableConfiguration()" expressions="none" />
+
+Numbered pages require checking every matching record to count the choices. For large tables, use [simple pagination](../09-tables/01-overview#using-simple-pagination) to skip the count.
+
+### Passing arguments to the table
+
+You may pass values to the configuration class with `tableArguments(['department' => 'Support'])` and read them with `$table->getArguments()`.
+
+<DynamicSetting language="php" methods="tableArguments()" expressions="none" />
+
+### Reusing a resource table
+
+You may pass a registered resource's table directly. The modal keeps the resource's query restrictions and displays a read-only table without record or bulk actions:
+
+```php
+use App\Filament\Resources\Projects\ProjectResource;
+use App\Models\Project;
+use Filament\Forms\Components\ModalTableSelect;
+use Illuminate\Support\Facades\Gate;
+
+ModalTableSelect::make('project_id')
+    ->relationship('project', 'name')
+    ->authorizeOptionUsing(static fn (Project $record): bool => Gate::allows('assign', $record))
+    ->tableConfiguration(ProjectResource::make()->getTable());
+```
+
+### Selecting multiple records
+
+A `BelongsToMany` relationship allows multiple choices. Users can review and remove choices across pages, searches and filters before confirming. Canceling leaves the field unchanged.
+
+```php
+use App\Filament\Tables\UsersTable;
+use App\Models\User;
+use Filament\Forms\Components\ModalTableSelect;
+use Illuminate\Support\Facades\Gate;
+
+ModalTableSelect::make('members')
+    ->relationship(titleAttribute: 'name')
+    ->authorizeOptionUsing(static fn (User $record): bool => Gate::allows('invite', $record))
+    ->tableConfiguration(UsersTable::class)
+    ->maxItems(5)
+    ->badgeColor('success');
+```
+
+By default, the field displays multiple choices as badges and a single choice as text. Use `badge(false)` for comma-separated labels or `badge()` for a single badge.
+
+<DynamicSetting language="php" methods="badge()" expressions="browser" />
+<DynamicSetting language="php" methods="badgeColor()" expressions="none" />
+
+### Customizing the selection action
+
+Use `selectAction()` to change the button label or customize the modal:
+
+```php
+use App\Filament\Tables\UsersTable;
+use App\Models\User;
+use Filament\Actions\Action;
+use Filament\Forms\Components\ModalTableSelect;
+use Filament\Schemas\Components\Modal;
+use Illuminate\Support\Facades\Gate;
+
+ModalTableSelect::make('author_id')
+    ->relationship('author', 'name')
+    ->authorizeOptionUsing(static fn (User $record): bool => Gate::allows('assign', $record))
+    ->tableConfiguration(UsersTable::class)
+    ->selectAction(static fn (Action $action) => $action
+        ->label('Choose author')
+        ->modal(static fn (Modal $modal) => $modal
+            ->heading('Choose the author of this post')
+            ->slideOver(false)));
+```
+
 ## Creating a new option in a modal
 
 Use `createOptionForm()` to add a button beside the select that opens a modal. With `relationship()`, Filament creates the related record and selects it without submitting the parent form. Use `manageOptionForm()` to also fill and save edits on a single select using the same fields:

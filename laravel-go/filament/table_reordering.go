@@ -476,7 +476,7 @@ func (t *Table) checkAdjacentPositions(ctx *Context, page *selectedTablePage, po
 		if neighbor.options.Page < 1 || offset == 1 && !page.page.HasMorePages() {
 			continue
 		}
-		other, err := t.records(ctx.Clone(), &neighbor)
+		other, err := t.recordPage(ctx.Clone(), &neighbor)
 		if err != nil {
 			return err
 		}

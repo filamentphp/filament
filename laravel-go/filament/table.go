@@ -11,6 +11,7 @@ import (
 	"reflect"
 	"slices"
 
+	"github.com/filamentphp/filament-laravel-go/internal/fields"
 	"github.com/filamentphp/filament-laravel-go/internal/keys"
 	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
@@ -29,6 +30,7 @@ type Table struct {
 	selectionSettings
 	groupingSettings
 	reorderSettings
+	picker           *fields.TablePicker
 	search           tableSearch
 	keySet           bool
 	embeddable       Prop[bool]
@@ -41,7 +43,7 @@ type Table struct {
 	resource         func(*Context) (ResourceReader, error)
 	query            func(*Context, listRead, ListOptions) (*RecordPage, *resolvedList, error)
 	checkFilters     func([]ListFilter) error
-	records          func(*Context, *resolvedList) (*RecordPage, error)
+	records          func(*Context, ListOptions) ([]Record, RecordPaginator, error)
 	paginatedRecords bool
 	recordURL        func(*Context, Record) (string, error)
 	customRecordURL  bool
@@ -158,40 +160,47 @@ func (t *Table) Records[F recordProvider[ListOptions]](load F) *Table {
 	}
 	_, all := any(load).(func(*Context, ListOptions) ([]Record, error))
 	t.paginatedRecords = !all
-	t.records = func(ctx *Context, selection *resolvedList) (*RecordPage, error) {
-		options := selection.options
-		options.IsPaginated = t.paginatedRecords && (!options.IsReordering || selection.reordering.paginated)
-		options.Cursor, options.PaginationMode = selection.position.Native, selection.mode
-		options.ColumnSearches = maps.Clone(options.ColumnSearches)
-		if options.Search != nil {
-			options.Search = new(*options.Search)
-		}
-		rows, page, err := loadRecords(ctx, options, load)
-		if err != nil {
-			return nil, err
-		}
-		if options.IsReordering && page != nil {
-			// RecordPage would report the requested window, not the one the provider returned.
-			numbered, ok := page.(interface{ CurrentPage() int })
-			if !ok || numbered.CurrentPage() != options.Page || options.IsPaginated && page.PerPage() != options.PerPage {
-				return nil, orderConflict(ctx)
-			}
-		}
-		if options.IsReordering && !options.IsPaginated {
-			if page != nil && (page.HasMorePages() || page.PerPage() < len(rows)) {
-				return nil, errors.New("filament: return all records when reordering without pagination")
-			}
-
-			return &RecordPage{total: len(rows), items: rows, selection: selection}, nil
-		}
-		if page == nil {
-			page = pagination.New(rows, len(rows), pagination.Page{Number: 1, Size: options.PerPage})
-		}
-
-		return customPage(ctx, selection, page)
+	t.records = func(ctx *Context, options ListOptions) ([]Record, RecordPaginator, error) {
+		return loadRecords(ctx, options, load)
 	}
 
 	return t
+}
+
+func (t *Table) recordPage(ctx *Context, selection *resolvedList) (*RecordPage, error) {
+	options := selection.options
+	options.IsPaginated = t.paginatedRecords && (!options.IsReordering || selection.reordering.paginated)
+	options.Cursor, options.PaginationMode = selection.position.Native, selection.mode
+	options.ColumnSearches = maps.Clone(options.ColumnSearches)
+	if options.Search != nil {
+		options.Search = new(*options.Search)
+	}
+	if t.picker != nil {
+		return t.pickerRecords(ctx, selection, options)
+	}
+	rows, page, err := t.records(ctx, options)
+	if err != nil {
+		return nil, err
+	}
+	if options.IsReordering && page != nil {
+		// RecordPage would report the requested window, not the one the provider returned.
+		numbered, ok := page.(interface{ CurrentPage() int })
+		if !ok || numbered.CurrentPage() != options.Page || options.IsPaginated && page.PerPage() != options.PerPage {
+			return nil, orderConflict(ctx)
+		}
+	}
+	if options.IsReordering && !options.IsPaginated {
+		if page != nil && (page.HasMorePages() || page.PerPage() < len(rows)) {
+			return nil, errors.New("filament: return all records when reordering without pagination")
+		}
+
+		return &RecordPage{total: len(rows), items: rows, selection: selection}, nil
+	}
+	if page == nil {
+		page = pagination.New(rows, len(rows), pagination.Page{Number: 1, Size: options.PerPage})
+	}
+
+	return customPage(ctx, selection, page)
 }
 
 // WithoutRecords removes the custom provider so another source can supply records.
@@ -486,6 +495,8 @@ const (
 )
 
 type tableArguments struct {
+	Initialize        bool            `json:"initialize,omitempty"`
+	Confirm           bool            `json:"confirm,omitempty"`
 	Tab               json.RawMessage `json:"tab,omitempty"`
 	Filters           map[string]any  `json:"filters,omitempty"`
 	ResetFilters      any             `json:"resetFilters,omitempty"`
@@ -755,7 +766,7 @@ func (t *Table) selectedRecords(ctx *Context, arguments tableArguments, operatio
 		read.reordering = available
 		read.withSubjects = operation == refreshRecord || operation == saveOrder
 	}
-	if read.controls && t.hasBulkActions(ctx) {
+	if read.controls && t.picker == nil && t.hasBulkActions(ctx) {
 		if t.resource == nil {
 			return nil, errors.New("filament: bulk actions require a resource table")
 		}
@@ -831,7 +842,7 @@ func (t *Table) selectedRecords(ctx *Context, arguments tableArguments, operatio
 }
 
 func (t *Table) read(ctx *Context, arguments tableArguments, operation tableRead) (any, error) {
-	if resolved := ctx.where.tree; operation != openRecord && resolved != nil && (t.reorderColumn != nil || len(t.recordActions) > 0 || t.hasEditableColumns()) {
+	if resolved := ctx.where.tree; t.picker == nil && operation != openRecord && resolved != nil && (t.reorderColumn != nil || len(t.recordActions) > 0 || t.hasEditableColumns()) {
 		// Row controls and reordering inherit the table's disabled state, including on getRecords reads.
 		index := resolved.indexOf(ctx.where.key)
 		if operation == getRecords {
@@ -903,7 +914,7 @@ func (t *Table) read(ctx *Context, arguments tableArguments, operation tableRead
 		}
 		props["tabs"], props["activeTab"] = tabs, tab.key
 	}
-	if operation == getRecords {
+	if operation == getRecords && t.picker == nil {
 		// The draft may have changed since the table's schema last rendered.
 		resolved := ctx.where.tree
 		slots := resolved.entries[resolved.indexOf(ctx.where.key)].children
@@ -985,7 +996,7 @@ func (t *Table) load(ctx *Context, request ListOptions, read listRead) (*RecordP
 	if err := selection.resolveCursor(ctx, selection.tableCursorSource(ctx, read)); err != nil {
 		return nil, nil, err
 	}
-	page, err := t.records(ctx.Clone(), selection)
+	page, err := t.recordPage(ctx.Clone(), selection)
 	if err == nil && selection.grouping != nil {
 		page.items = slices.Clone(page.items)
 		options := selection.groupField.attribute.displayOptions(selection.groupField.columnType)
@@ -1095,7 +1106,9 @@ func (t *Table) renderRecord(ctx, here *Context, selected *selectedTablePage, in
 				continue
 			}
 			source = here
-			if canEdit == nil {
+			if t.picker != nil {
+				canEdit = new(false)
+			} else if canEdit == nil {
 				allowed, err := resourceAllowed(selected.authorizeEdit(here))
 				if err != nil {
 					return nil, err
@@ -1220,8 +1233,16 @@ func (t *Table) props(ctx *Context, arguments tableArguments, selected *selected
 	}
 	visible := selected.visibleColumns()
 	records := make([]map[string]any, len(rows))
+	if t.picker != nil {
+		if err := t.selectionControls(ctx, arguments, selected, records, props); err != nil {
+			return nil, err
+		}
+	}
 	withSubjects := selected.view != nil || len(t.recordActions) > 0 && selection.reordering == nil || manager.hasEditable
 	for index := range rows {
+		if t.picker != nil && records[index] == nil {
+			continue
+		}
 		var here *Context
 		if withSubjects {
 			here, err = selected.actionContext(ctx, index)
@@ -1229,10 +1250,15 @@ func (t *Table) props(ctx *Context, arguments tableArguments, selected *selected
 				return nil, err
 			}
 		}
-		records[index], err = t.renderRecord(ctx, here, selected, index, visible, newRowLoop(index, len(rows), nil))
+		record, err := t.renderRecord(ctx, here, selected, index, visible, newRowLoop(index, len(rows), nil))
 		if err != nil {
 			return nil, err
 		}
+		maps.Copy(record, records[index])
+		records[index] = record
+	}
+	if t.picker != nil {
+		records = slices.DeleteFunc(records, func(record map[string]any) bool { return record == nil })
 	}
 
 	props["records"] = records
@@ -1261,7 +1287,7 @@ func (t *Table) props(ctx *Context, arguments tableArguments, selected *selected
 	if selection.options.Cursor != "" {
 		props["cursor"] = selection.options.Cursor
 	}
-	if selection.tableRecords != nil {
+	if t.picker == nil && selection.tableRecords != nil {
 		if err := t.selectionControls(ctx, arguments, selected, records, props); err != nil {
 			return nil, err
 		}

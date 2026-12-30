@@ -933,7 +933,7 @@ pub use rule_shortcut::RuleShortcut;
 #[doc(hidden)]
 pub use rule_shortcut::{DatabaseRuleSettings, ModifyQuery, ModifyRule};
 #[cfg(feature = "database")]
-pub use select::Association;
+pub use select::{Association, ModalTableSelect, TableConfiguration};
 #[cfg(feature = "database")]
 pub(crate) use select::{RecordSelect, SelectionKey};
 pub use select::{

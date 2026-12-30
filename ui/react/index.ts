@@ -36,6 +36,7 @@ export type {
     BulkActionResult,
     ActionReplacement,
     ModalProps,
+    ModalTableSelectFieldProps,
     ModalSurfaceDefinition,
     SurfaceContent,
     SurfaceResponse,

@@ -1,5 +1,7 @@
 mod actions;
 #[cfg(feature = "database")]
+mod modal_table_select;
+#[cfg(feature = "database")]
 mod relationship;
 
 use std::borrow::Cow;
@@ -29,6 +31,8 @@ use crate::{Attribute, Attributes, Context, HasLabel, HtmlString};
 use actions::OptionActions;
 
 pub use actions::SelectActionCustomizer;
+#[cfg(feature = "database")]
+pub use modal_table_select::{ModalTableSelect, TableConfiguration};
 #[cfg(feature = "database")]
 pub use relationship::Association;
 #[cfg(feature = "database")]

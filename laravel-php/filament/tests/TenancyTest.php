@@ -20,6 +20,7 @@ use Filament\Facades\FilamentHistory;
 use Filament\Facades\FilamentRealtime;
 use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Form;
+use Filament\Forms\Components\ModalTableSelect;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
@@ -1294,7 +1295,7 @@ it('leaves a linked project outside the current tenant untouched', function (): 
     }
 });
 
-it('scopes relationship select queries, search and submissions to the current tenant', function (): void {
+it('scopes relationship select queries, search and submissions to the current tenant', function (bool $inModal): void {
     DB::statement('create table assignments (id integer primary key, project_id integer)');
     DB::statement('create table projects (id integer primary key, organization_id integer, sponsor_id integer, name text)');
 
@@ -1303,13 +1304,16 @@ it('scopes relationship select queries, search and submissions to the current te
     }
 
     $observed = [];
+    $field = $inModal
+        ? ModalTableSelect::make('project_id')->tableConfiguration(Table::make()->columns([TextColumn::make('name')->searchable()]))
+        : Select::make('project_id')->searchable()->preload();
     $page = Page::make('projects')->content([
         Form::make('form')->subject(Assignment::class)->persistence(ModelPersistence::make()->authorizeUsing(static fn (): bool => true))->schema([
-            Select::make('project_id')->relationship('project', 'name', modifyQueryUsing: static function (Builder $query) use (&$observed): Builder {
+            $field->relationship('project', 'name', modifyQueryUsing: static function (Builder $query) use (&$observed): Builder {
                 $observed[] = $query->clone()->whereKey(11)->orWhere('id', 12)->orderBy('id')->pluck('id')->all();
 
                 return $query->whereKey(11)->orWhere('id', '>', 11)->union(Project::query());
-            })->authorizeOptionUsing(static fn (): bool => true)->searchable()->preload(),
+            })->authorizeOptionUsing(static fn (): bool => true),
         ]),
     ]);
     Panel::make('app')->tenant(Organization::class, 'slug')->scopeModelToTenant(Project::class, 'organization')->pages([$page])->register();
@@ -1328,11 +1332,18 @@ it('scopes relationship select queries, search and submissions to the current te
         $response = $this->get($visit['path'], ['X-Inertia' => 'true'])->assertOk();
         $url = $response->json('props.page.methodsUrl');
         $read = fn (?string $search): array => $this->postJson($url, [
-            'component' => 'form.project_id', 'method' => 'optionsPage', 'arguments' => ['search' => $search, 'page' => 1],
-        ])->assertOk()->json('result.options');
-        $options = $read(null);
-        $results = $read('Project');
-        expect(array_column($options, 'value'))->toBe($expected)->and(array_column($results, 'value'))->toBe($expected);
+            'component' => 'form.project_id', 'method' => $inModal ? 'getRecords' : 'optionsPage', 'arguments' => ['search' => $search, 'page' => 1],
+        ])->assertOk()->json('result');
+
+        foreach ([null, 'Project'] as $search) {
+            $result = $read($search);
+
+            if ($inModal) {
+                expect(array_column($result['records'], 'key'))->toBe($expected)->and($result['total'])->toBe(count($expected));
+            } else {
+                expect(array_column($result['options'], 'value'))->toBe($expected);
+            }
+        }
 
         $submit = ['component' => 'form', 'method' => 'submit', 'state' => ['project_id' => '12']];
         $count = Assignment::count();
@@ -1347,7 +1358,7 @@ it('scopes relationship select queries, search and submissions to the current te
         }
         expect($observed)->not->toBeEmpty()->each->toBe($visit['modifierMatches']);
     }
-});
+})->with(['select' => false, 'modal table select' => true]);
 
 it('scopes the relationship action query and every write, including replacement queries', function (): void {
     DB::statement('create table projects (id integer primary key, organization_id integer, sponsor_id integer)');

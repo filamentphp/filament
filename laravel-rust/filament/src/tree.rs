@@ -691,11 +691,15 @@ impl Tree {
         index: usize,
         table: Option<Map<String, Value>>,
     ) -> Context {
+        let mut called = self.at(context, index);
+        // A field's table cursors and selection snapshots belong to this field instance.
+        if self.entries[index].field().is_some() {
+            called.component_key = self.entries[index].key.as_deref().map(Arc::from);
+        }
         if let Some(input) = table
             && let Some((owner, node)) = Entry::action_table(&self.entries, index)
             && let Some(table) = &node.table
         {
-            let mut called = self.at(context, index);
             called.table = Some(Arc::new(TableRequest {
                 table: Arc::clone(table),
                 context: self.at(context, owner),
@@ -703,9 +707,8 @@ impl Tree {
                 action: self.entries[index].key.as_deref().map(Arc::from),
                 input,
             }));
-            return called;
         }
-        self.at(context, index)
+        called
     }
 
     /// Whether the action or action group `index` is drawn in a dropdown menu: its group draws

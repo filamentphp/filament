@@ -113,7 +113,9 @@ trait HasBulkActions
      */
     private function selectionControls(Context $context, array $arguments, array $records, array $pagination, ListSelection $list, ?Resource $resource, ?Builder $query, ?string $activeTab): array
     {
-        if ($resource === null || $query === null) {
+        $picker = $this->pickerLabels;
+
+        if ($picker === null && ($resource === null || $query === null)) {
             throw new LogicException('Bulk actions require a resource table.');
         }
 
@@ -121,17 +123,55 @@ trait HasBulkActions
         $pageOnly = $context->evaluateBoolean($this->selectsCurrentPageOnly, $this);
         $clear = $context->evaluateBoolean($this->shouldDeselectAllRecordsWhenFiltered, $this);
         $listName = $activeTab === null ? $this->listName : $this->tabs[$activeTab]->getList();
-        $scope = TableSelection::scope($context, $resource, $listName, $activeTab, $query->getModel());
+        $scope = TableSelection::scope($context, $resource, $listName, $activeTab, $query?->getModel());
         $snapshot = TableSelection::restore($scope, $arguments['selection'] ?? null, $list, $pagination, $pageOnly, $clear);
         $selectable = $this->selectableRecord($context, $list);
         $changes = array_intersect_key($arguments, array_flip(['select', 'deselect', 'selectAll']));
 
-        if (count($changes) > 1 || ($changes && isset($arguments['selection']) && ! $snapshot)) {
+        if (count($changes) > 1 || (($changes || $picker) && isset($arguments['selection']) && ! $snapshot)) {
             throw ValidationException::withMessages(['arguments.selection' => Localization::get('filament-tables::validation.select_again')]);
         }
 
+        $controls = [];
+
+        if ($picker !== null) {
+            $chosen = $snapshot->targets ?? array_fill_keys($this->initialSelection, [null, null]);
+            $labels = $picker(array_map(strval(...), array_keys($chosen + $records)));
+            $targets = $query === null
+                ? array_fill_keys(array_keys($labels), [null, null])
+                : RecordSelection::collectTargets($resource, $query, array_keys($labels), false, $selectable);
+
+            if ($query === null && $chosen && ($snapshot === null || ($arguments['confirm'] ?? false) === true)) {
+                $pending = $chosen;
+
+                foreach ($this->customPickerBatches($context, $list, unfiltered: true) as $batch) {
+                    foreach (array_intersect_key($batch, $pending) as $key => $attributes) {
+                        if ($this->isCustomRecordSelectable($context, $key, $attributes)) {
+                            unset($pending[$key]);
+                        }
+                    }
+
+                    if (! $pending) {
+                        break;
+                    }
+                }
+
+                $targets = array_diff_key($targets, $pending);
+            }
+
+            foreach ($chosen as $key => $identity) {
+                if (! isset($targets[$key]) || ($snapshot !== null && $identity !== $targets[$key])) {
+                    throw ValidationException::withMessages(['arguments.selection' => Localization::get('filament-tables::validation.select_again')]);
+                }
+                $chosen[$key] = $targets[$key];
+            }
+
+            $snapshot ??= TableSelection::capture($list, $pagination, $chosen, false);
+            $records = array_intersect_key($records, $targets);
+        }
+
         if (isset($changes['selectAll'])) {
-            if ($pageOnly || $changes['selectAll'] !== true) {
+            if ($picker !== null || $pageOnly || $changes['selectAll'] !== true) {
                 throw ValidationException::withMessages(['arguments.selection' => Localization::get('filament-tables::validation.select_on_page')]);
             }
 
@@ -139,7 +179,7 @@ trait HasBulkActions
             $available = array_intersect_key($targets, $records);
             $snapshot = TableSelection::capture($list, $pagination, $targets, true);
         } else {
-            $available = RecordSelection::collectTargets($resource, $query, array_keys($records), false, $selectable);
+            $available = $picker !== null ? array_intersect_key($targets, $records) : RecordSelection::collectTargets($resource, $query, array_keys($records), false, $selectable);
 
             if ($changes) {
                 if (! $snapshot || ($maximum === 1 && isset($changes['select']))) {
@@ -150,7 +190,9 @@ trait HasBulkActions
             }
         }
 
-        $controls = [];
+        if ($picker !== null) {
+            $controls['selectedOptions'] = array_map(static fn (int | string $key): array => ['value' => (string) $key, 'label' => $labels[$key]], array_keys($snapshot->targets));
+        }
 
         if ($maximum !== null) {
             $controls['maxSelectableRecords'] = $maximum;

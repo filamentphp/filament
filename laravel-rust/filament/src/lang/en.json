@@ -363,6 +363,8 @@
     "filament-forms::components.key_value.actions.reorder.label": "Reorder row",
     "filament-forms::components.key_value.fields.key.label": "Key",
     "filament-forms::components.key_value.fields.value.label": "Value",
+    "filament-forms::components.modal_table_select.actions.select.actions.select.label": "Select",
+    "filament-forms::components.modal_table_select.actions.select.label": "Select",
     "filament-forms::components.radio.boolean.false": "No",
     "filament-forms::components.radio.boolean.true": "Yes",
     "filament-forms::components.repeater.actions.add.default_label": "Add",

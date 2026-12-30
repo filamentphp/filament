@@ -146,6 +146,8 @@ For `sharedPanels`, request in the first panel and decide in the second. Only th
 
 The [relationship select cases](relationship-select.json) use a post with one author and many tags. Both selects authorize `allowed` records. Authors start without options, search name and email and display `name (email)`. Tags query only active records in descending name order and preload pages of `limit` choices: `preload` is the first page and `preloadNextPage` the second and last. `create`, `edit` and `clear` are browser states. Save the selected tags with `pivotData`. Before editing, attach `protectedTags` with role `reader`: these links fall outside authorization or the query and must survive edits and clears unchanged. Excluded fields leave all links alone. Each `invalid` submission must fail without changing the post or its links.
 
+For `picker`, display the same active tags in ascending name order, `limit` per page. Open with `initial`, select `choose` on `page`, then apply `search` and `columnSearches`. The review list must still match `review`. Remove the initial choice while it is off the page and confirm `confirmed`. Revoking permission must invalidate both confirmation and submission without changing the saved links.
+
 ## A case
 
 Each file in `cases/<area>/` is one case, with steps that run in order against a fresh app:

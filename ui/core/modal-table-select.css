@@ -1,0 +1,39 @@
+.fi-fo-modal-table-select {
+    @apply gap-fi-action text-fi-text flex min-w-0 items-center wrap-anywhere;
+
+    &.fi-fo-modal-table-select-multiple {
+        @apply gap-fi-field grid justify-items-start;
+
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    &.fi-fo-modal-table-select-disabled,
+    & .fi-fo-modal-table-select-placeholder {
+        @apply text-fi-muted;
+    }
+
+    & .fi-fo-modal-table-select-badges-ctn {
+        @apply flex max-w-full flex-wrap gap-1.5;
+    }
+}
+
+.fi-fo-modal-table-select-review {
+    @apply gap-fi-field text-fi-tight text-fi-muted flex min-w-0 flex-wrap items-center tabular-nums;
+
+    font-weight: var(--font-weight-medium, 500);
+}
+
+.fi-fo-modal-table-select-table {
+    @apply min-w-0;
+}
+
+.fi-fo-modal-table-select :where(.fi-sr-only),
+.fi-fo-modal-table-select-review :where(.fi-sr-only) {
+    @apply sr-only;
+}
+
+.fi-fo-modal-table-select-error {
+    @apply text-fi-tight;
+
+    color: var(--fi-danger-text-color);
+}

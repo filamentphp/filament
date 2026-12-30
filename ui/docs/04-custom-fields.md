@@ -316,6 +316,14 @@ Pass the backend's option `label` and selected `optionLabels` through unchanged.
 
 An option's `description` appears below its label in the JavaScript control. Supplying a description enables that control automatically. The selected value still displays only the label.
 
+### Selecting records from a table in a modal
+
+Use `builtInRenderers.modalTableSelect` with `ModalTableSelectFieldProps`. Provide both `selectAction` and `modal` to let users open the picker. Omit `selectAction.trigger` to switch from a link to an icon button when a single choice is filled.
+
+Opening the modal calls `getRecords` with `{ initialize: true }`. Return the table props with `selectable: true` on eligible rows, `selected: true` on chosen rows and `selectedOptions` for the entire selection, including choices on other pages. For a nonempty selection, include `recordSelection: { token, count, all: false, excluded: 0 }`.
+
+The table sends the token as `selection` on subsequent reads and sends an array of keys as `select` or `deselect` to update the draft. On `{ confirm: true }`, recheck the selection and return `{ selectedOptions }` with the same keys and up-to-date labels. The renderer commits a single key or `null`, or a list of keys for `multiple`. Canceling discards the draft.
+
 ### Paginating options
 
 For a custom schema field, set `searchesServer` and `searchesPages` to `true`. Its `optionsPage` method receives `{ search, page }` and returns `{ options, hasMore }`. Opening the list or clearing the search requests page `1` with `search: null`.
