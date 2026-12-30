@@ -54,15 +54,18 @@ use Filament\Panel;
 use Filament\Resources\Attribute;
 use Filament\Resources\DataSource;
 use Filament\Resources\Filters\SelectFilter;
+use Filament\Resources\Filters\TextFilter;
 use Filament\Resources\Pages\CreateRecord;
 use Filament\Resources\Pages\EditRecord;
 use Filament\Resources\Pages\ListRecords;
 use Filament\Resources\Pages\ListTab;
 use Filament\Resources\Pages\ManageRecords;
+use Filament\Resources\Pages\ManageRelatedRecords;
 use Filament\Resources\Pages\RecordPage;
 use Filament\Resources\Pages\ViewRecord;
 use Filament\Resources\Record;
 use Filament\Resources\RecordList;
+use Filament\Resources\RelationManagers\RelationManager;
 use Filament\Resources\Resource;
 use Filament\Schema;
 use Filament\Schemas\Components\CollaborationCenter;
@@ -202,12 +205,21 @@ class FilamentServiceProvider extends ServiceProvider
                 'edit' => EditRecord::route('/{record}/edit'),
             ]);
 
+        $tasks = Table::make()
+            ->columns([TextColumn::make('position')->sortable(), TextColumn::make('name')->sortable()])
+            ->filters([TextFilter::make('name')])
+            ->persistFiltersInSession();
+
         $projects = Resource::make(Project::class)
             ->authorizeCreateUsing(static fn (User $user): bool => $user->is_admin)
             ->authorizeEditUsing(static fn (User $user): bool => $user->is_admin)
             ->attributes(ProjectAttribute::class)
             ->recordTitleAttribute('name')
             ->relationships(['brief'])
+            ->relations([
+                'tasks' => RelationManager::make('tasks')->table($tasks),
+                'templates' => RelationManager::make('templates')->relatedResource($templates),
+            ])
             ->lists(['briefed' => RecordList::make()->modifyQueryUsing(static fn (Builder $query) => $query->whereHas('brief'))])
             ->dataSource(static fn (DataSource $source) => $source
                 ->lists(['briefed'])
@@ -269,8 +281,12 @@ class FilamentServiceProvider extends ServiceProvider
                             Action::make('refresh')->label('Refresh')->color('gray')->refreshForm('edit'),
                             Action::make('summary')->label('Summary')->color('gray')
                                 ->url(static fn (Project $record): string => $projects->getUrl('summary', ['record' => $record])),
+                            Action::make('tasks')->label('View tasks')->color('gray')
+                                ->visible(static fn (Project $record): bool => $projects->canAccessRecordPage('tasks', $record))
+                                ->url(static fn (Project $record): string => $projects->getUrl('tasks', ['record' => $record])),
                         ]),
-                        'view' => ViewRecord::route('/{record}'),
+                        'view' => ViewRecord::route('/{record}')->combinedRelationManagerTabsWithContent(),
+                        'tasks' => ManageRelatedRecords::route('/{record}/tasks')->relationship('tasks')->table($tasks),
                         'brief' => EditRecord::route('/{record}/edit/brief')->form([
                             Section::make()->relationship('brief')->contained(false)->schema([
                                 TextInput::make('summary')->label('Brief summary')->required()->maxLength(255),

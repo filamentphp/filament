@@ -38,6 +38,9 @@ class Schema
     /** @internal */
     public bool $protectsEditorsByDefault = false;
 
+    /** @internal Wrapping the page in a content tab must preserve existing form and action targets. */
+    public bool $usesPageKeys = false;
+
     /** @internal The owner fills and submits these fields. An editor only validates and returns their draft. */
     public bool $editsDraft = false;
 
@@ -516,7 +519,7 @@ class Schema
                     throw new LogicException('A lazy child schema requires a keyed owner in an ordinary page or form.');
                 }
 
-                static::validateComponents($schema->getComponents(), $key, $keys, $targets, $form, $displayOnly, $direct, $allowed, $readOnly, $childFields, $pollingReadOnly);
+                static::validateComponents($schema->getComponents(), $schema->usesPageKeys ? '' : $key, $keys, $targets, $form, $displayOnly, $direct, $allowed, $readOnly, $childFields, $pollingReadOnly);
             }
         }
     }

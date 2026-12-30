@@ -122,6 +122,9 @@ test('a table header names the table and its modal refreshes the displayed page 
     await expect(
         page.getByRole('table', { name: 'Open projects' }),
     ).toHaveAccessibleDescription('Ready for review.')
+    await expect(
+        page.getByRole('navigation', { name: 'Pagination for Open projects' }),
+    ).toBeVisible()
     const filters = page.getByRole('button', { name: 'Filters 1', exact: true })
     await filters.click()
     await expect(
@@ -1729,6 +1732,37 @@ test('an editable first cell leaves the row button alone and stays disabled in a
             .filter({ hasText: 'Approved for Travel (r7): Saved' }),
     ).toHaveCount(1)
     expect(methods).toEqual(['updateTableColumnState'])
+})
+
+test('an inline edit refreshes every link to the same related record', async (context) => {
+    const links = (approved) => [
+        report('21', 'Travel', approved),
+        report('23', 'Travel', approved),
+    ]
+    const props = {
+        ...table.props,
+        columns: reportColumns,
+        records: links(false),
+        total: 2,
+        paginationPageOptions: [],
+    }
+    const page = await schemaPage(context, [{ ...table, props }], (request) => {
+        if (request.method === 'updateTableColumnState') {
+            return {
+                result: {
+                    columns: ['name', 'approved'],
+                    record: report(request.arguments.key, 'Travel', true),
+                    reload: true,
+                },
+            }
+        }
+        return { result: { ...props, records: links(true) } }
+    })
+    const controls = page.getByRole('checkbox', { name: /Travel/ })
+    await controls.first().click()
+    await expect(controls.first()).toBeChecked()
+    await expect(controls.last()).toBeChecked()
+    await expect(controls).toHaveCount(2)
 })
 
 test('row activation follows a custom first cell alongside an editable column', async (context) => {

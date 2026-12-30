@@ -230,4 +230,6 @@ Tabs::new("Settings")
 
 Opening `?settings=billing` selects Billing even if the browser remembers a different tab. Use `without_tab_in_query_string()` to disable query string persistence.
 
+By default, selecting a tab replaces the current browser history entry. Call `persist_tab_in_query_string_history(true)` after `persist_tab_in_query_string()` or `persist_tab_in_query_string_key()` to let users move between tabs with Back and Forward.
+
 <DynamicSetting language="rust" methods="persist_tab_in_query_string_key()" expressions="browser" />

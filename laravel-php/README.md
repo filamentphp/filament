@@ -38,6 +38,7 @@ Follow the [installation guide](docs/01-introduction/02-installation.md) to add 
 - [Exports](docs/06-actions/12-export.md) of filtered or selected records to private CSV and XLSX files
 - [Approvals](docs/06-actions/09-approvals.md) that bind a reviewer's decision to one execution of a shared action, including bulk actions, actions without a record, changes the reviewer edits and applies, and standalone decisions
 - [Resources](docs/08-resources/01-overview.md) with [list pages](docs/08-resources/03-listing-records.md), [create pages](docs/08-resources/04-creating-records.md), [edit pages](docs/08-resources/05-editing-records.md), [view pages](docs/08-resources/05-viewing-records.md), [custom record pages](docs/08-resources/07-custom-pages.md), scoped lookups, readable attributes, named lists, search, filters, sorting and pagination
+- [Relation managers and relation pages](docs/08-resources/07-managing-relationships.md) for listing a record's related records
 - An opt-in [resource API](docs/08-resources/02-api.md) for reading, creating, updating and deleting records, with searchable lists and an optional OpenAPI 3.1 document for reads and shared record actions
 - [Panel inspection](docs/02-panels/08-inspection.md) of which interfaces expose each read and action, and the restrictions each applies
 - [Localization](docs/02-panels/09-localization.md) with English and Arabic translations and right-to-left layouts

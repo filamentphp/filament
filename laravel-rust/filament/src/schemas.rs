@@ -190,6 +190,7 @@ pub struct Schema {
     pub(crate) loading_placeholder: Option<Arc<Prop<Option<HtmlString>>>>,
     /// An isolated editor validates browser values but leaves conversion and storage to the owner.
     pub(crate) edits_draft: bool,
+    pub(crate) uses_page_keys: bool,
     from_state: Option<bool>,
     inline_label: Option<bool>,
 }
@@ -244,6 +245,7 @@ impl Schema {
             lazy_loaded: None,
             loading_placeholder: None,
             edits_draft: false,
+            uses_page_keys: false,
             from_state: None,
             inline_label: None,
         }
@@ -342,6 +344,9 @@ impl Schema {
                 .as_ref()
                 .or(parent.action_host.as_ref())
                 .cloned(),
+            read_only_table: parent.read_only_table,
+            #[cfg(feature = "database")]
+            table_uses_link_keys: parent.table_uses_link_keys,
             local_items: parent.local_items.clone(),
         }
     }
@@ -1047,6 +1052,7 @@ pub struct CustomComponent {
 /// The settings of an action or action group node.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct ActionNode {
+    pub(crate) writes: bool,
     pub(crate) default_subject: Option<Subject>,
     pub(crate) scoped_subject: Option<Subject>,
     pub(crate) parent_form: Option<ParentForm>,

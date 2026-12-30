@@ -2,6 +2,8 @@
 mod cursor;
 mod grouping;
 #[cfg(feature = "database")]
+mod links;
+#[cfg(feature = "database")]
 mod model_groups;
 #[cfg(feature = "database")]
 mod source;
@@ -61,7 +63,6 @@ pub(crate) use summaries::is_summary_id;
 #[cfg(feature = "database")]
 pub(crate) use summaries::{
     GroupValues, GroupWindow, ListSummaries, ReadWithSummaries, RequestedSummaries, SummaryDisplay,
-    group_records,
 };
 #[cfg(feature = "database")]
 pub use summaries::{IntoSummaryIds, Summarize};
@@ -1908,15 +1909,17 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
         }
 
         // A resource table's query already contains the registered resource's conditions.
-        let scope = match &self.source {
+        let (scope, links) = match &self.source {
             ListSource::Resource(resource) => {
                 let mut scope = resource.scoped_query(self.access, None, mode)?;
                 for condition in layers.all().rev().flat_map(|list| &list.conditions) {
                     scope = scope.filter((condition.0)(self.access));
                 }
-                scope
+                (scope, None)
             }
-            ListSource::Query { query, .. } => layers.table_query(self.access, (**query).clone()),
+            ListSource::Query { table, query, .. } => {
+                table.relationship_query(layers.table_query(self.access, (**query).clone()))
+            }
         };
         let models = scoped_models(&scope, mode)?;
         let related_order = match display {
@@ -1938,6 +1941,8 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
         Ok(ListQuery {
             filtered,
             query,
+            links,
+            link_keys: Vec::new(),
             related_order,
             mode,
             scope,
@@ -2152,6 +2157,9 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
             };
             return Ok((models, pagination));
         }
+        if prepared.links.is_some() && prepared.mode != PaginationMode::Cursor {
+            return prepared.link_page(self.page).await;
+        }
         match prepared.mode {
             PaginationMode::Default => {
                 let page = prepared.query.paginate(size).page(self.page).await?;
@@ -2190,6 +2198,8 @@ pub(super) fn scoped_models<M: Model>(
 #[cfg(feature = "database")]
 pub(crate) struct ListQuery<M: Model, A> {
     pub query: Builder<M>,
+    links: Option<Builder>,
+    pub(crate) link_keys: Vec<u64>,
     related_order: Vec<db::Expr>,
     mode: PaginationMode,
     scope: Builder<M>,

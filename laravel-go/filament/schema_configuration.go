@@ -158,6 +158,7 @@ type Schema struct {
 	lazyLoaded         Prop[bool]
 	loadingPlaceholder Prop[*HTMLString]
 	editsDraft         bool
+	usesPageKeys       bool
 }
 
 // NewSchema returns a one-column schema containing components.

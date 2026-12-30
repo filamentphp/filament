@@ -173,6 +173,9 @@ func (t *Table) updateTableColumnState(ctx *Context, input map[string]any) (any,
 	if err != nil {
 		return nil, unconfirmedColumnSave(ctx, name, err)
 	}
+	if selected.selection.links != nil {
+		result["reload"] = true
+	}
 
 	return result, nil
 }

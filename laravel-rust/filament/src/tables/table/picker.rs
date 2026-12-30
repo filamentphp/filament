@@ -313,7 +313,7 @@ impl<A: Sync + 'static> Table<A> {
     where
         A: Send,
     {
-        arguments.selected(&selection.records.rows)?;
+        arguments.selected(&selection)?;
         if let Some(picker) = arguments.picker.take() {
             // A provider has no key lookup. For prefilled and confirmed selections, scan
             // its unfiltered pages again, including the table's current selectable policy.

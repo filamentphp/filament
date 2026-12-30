@@ -543,9 +543,10 @@ impl Form {
     ) -> laravel::Result<Context> {
         #[cfg(feature = "database")]
         let page_record = context.subject.clone();
-        let mut context = context
-            .with_subject(None)
-            .with_entry_scope(&EntryScope::default());
+        let mut context = context.with_subject(None).with_entry_scope(&EntryScope {
+            read_only_table: context.entry_scope.read_only_table,
+            ..EntryScope::default()
+        });
         context.form_key = Some(Arc::from(key));
         context.converts_for.clone_from(&context.form_key);
         context.edit = None;

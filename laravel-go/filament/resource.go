@@ -51,7 +51,7 @@ type ResourceReader interface {
 	checkReadIdentifiers(location) []error
 	checkFilters(location) []error
 	embeddedTable() *Table
-	tabBadges(ctx *Context, tabs []*ListTab) (map[string]string, error)
+	tabBadges(ctx *Context, table *Table) (map[string]string, error)
 	hasList(name string) bool
 	openAPIOperation(ctx context.Context, api API, endpoint apiRoute, path string) (map[string]any, error)
 	openAPIRecordProperties(ctx context.Context, api API) (map[string]any, error)
@@ -86,6 +86,7 @@ type Resource[T any] struct {
 	slug                string
 	panels              []*Panel
 	pages               map[string]*Page
+	relations           []Relation
 	modelLabel          string
 	pluralModelLabel    string
 	breadcrumb          string
@@ -461,12 +462,12 @@ func (r *Resource[T]) tableQuery(ctx context.Context, list *RecordList, tab *Lis
 	return applyListConditions(ctx, query, list.conditions)
 }
 
-func (r *Resource[T]) tabBadges(ctx *Context, tabs []*ListTab) (map[string]string, error) {
+func (r *Resource[T]) tabBadges(ctx *Context, table *Table) (map[string]string, error) {
 	if r.source != nil {
 		return nil, errors.New("filament: list tab badges require a model-backed resource table")
 	}
 	badges := map[string]string{}
-	for _, tab := range tabs {
+	for _, tab := range table.tabs {
 		enabled, err := tab.hasBadge.Resolve(ctx)
 		if err != nil {
 			return nil, err
@@ -482,7 +483,7 @@ func (r *Resource[T]) tabBadges(ctx *Context, tabs []*ListTab) (map[string]strin
 		if err != nil {
 			return nil, err
 		}
-		count, err := query.Count(ctx)
+		count, err := table.tabCount(ctx, query, &resolvedList{mode: PaginationModeDefault}, r.key.Column)
 		if err != nil {
 			return nil, err
 		}

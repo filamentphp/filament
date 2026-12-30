@@ -273,10 +273,22 @@ trait HasActionReceipts
         }
 
         $resource = $this->resource ?? abort(404);
-        $table = $row->wireRequest->table ?? null;
 
-        if ((! is_string($key) && $key !== null) || ($row !== null && (! $table instanceof stdClass || $key !== ($table->key ?? null)))) {
+        if (! is_string($key) && $key !== null) {
             abort(404);
+        }
+
+        if ($row !== null) {
+            $table = $row->wireRequest->table ?? null;
+
+            if (! $table instanceof stdClass) {
+                abort(404);
+            }
+
+            // A duplicate link's table key identifies the pivot, not the receipt target.
+            $subject = $row->getSubject();
+            $target = $subject instanceof Model ? $subject->getKey() : ($table->key ?? null);
+            abort_unless((is_string($target) || is_int($target)) && $key === (string) $target, 404);
         }
 
         $record = $this->authorizeReceipt($resource, $key, $requestId, null, $row);

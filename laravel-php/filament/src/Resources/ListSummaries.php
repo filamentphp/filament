@@ -34,12 +34,13 @@ class ListSummaries
         private array $summarizers,
         array $related = [],
         private ?Group $grouping = null,
+        private bool $hasDuplicateLinks = false,
     ) {
         $model = $records->getModel();
         $key = $model->getQualifiedKeyName();
         $base = $records->getQuery();
 
-        if ($base->joins || $base->groups || $base->havings || $base->unions || $base->distinct || ($base->columns !== null)) {
+        if (! $hasDuplicateLinks && ($base->joins || $base->groups || $base->havings || $base->unions || $base->distinct || ($base->columns !== null))) {
             // Joins and projections may repeat or rename the model's columns. Read each matching model once instead.
             // @phpstan-ignore filament.directQuery (The keys come from the scoped and filtered records.)
             $rows = $model->newModelQuery();
@@ -50,6 +51,11 @@ class ListSummaries
         }
 
         $rows->select($rows->qualifyColumn('*'));
+
+        if ($hasDuplicateLinks) {
+            // The relationship join contributes one row per link, even when the same model spans pages.
+            $rows->addSelect('filament_links.filament_link_key');
+        }
 
         foreach ($summarizers as [$attribute]) {
             if (isset($this->columns[$attribute])) {
@@ -81,6 +87,11 @@ class ListSummaries
         return $this->grouping !== null;
     }
 
+    public function getQualifiedRowKey(): string
+    {
+        return $this->hasDuplicateLinks ? 'filament_links.filament_link_key' : $this->rows->getModel()->getQualifiedKeyName();
+    }
+
     /**
      * @param  list<string>  $ids
      * @return array<string, mixed>
@@ -98,7 +109,7 @@ class ListSummaries
     public function page(array $ids, array $keys): array
     {
         $rows = clone $this->rows;
-        $rows->whereIn($rows->getModel()->getQualifiedKeyName(), $keys);
+        $rows->whereIn($this->getQualifiedRowKey(), $keys);
 
         return $this->calculate($rows, $ids);
     }
@@ -133,14 +144,14 @@ class ListSummaries
 
         if ($keys !== null) {
             $page = clone $rows;
-            $page->whereIn($model->getQualifiedKeyName(), $keys);
+            $page->whereIn($this->getQualifiedRowKey(), $keys);
             $outer = $grouping->restrictSummaryQuery($rows, $outer, $page);
         }
 
         $query = $grouping->groupSummaryQuery($rows, clone $outer, 'filament_group_key');
 
         if ($keys === null) {
-            $key = $this->wrap($model->getKeyName());
+            $key = $this->wrap($this->hasDuplicateLinks ? 'filament_link_key' : $model->getKeyName());
             // PostgreSQL has no `min()` for some key types, such as `uuid`.
             $this->selectRaw($query, [($query->getGrammar() instanceof PostgresGrammar) ? "min(cast({$key} as text)) as filament_group_record" : "min({$key}) as filament_group_record"]);
             // Keys can tie under a case-insensitive collation while their groups stay distinct.
@@ -173,7 +184,7 @@ class ListSummaries
         if (($keys === null) && ($separate !== [])) {
             // Separate summaries only need the groups in the window, each found through one of its records.
             $page = clone $rows;
-            $page->whereKey(array_column($groups, 'record'));
+            $page->whereIn($this->getQualifiedRowKey(), array_column($groups, 'record'));
             $outer = $grouping->restrictSummaryQuery($rows, $outer, $page);
         }
 

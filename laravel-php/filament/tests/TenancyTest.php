@@ -50,6 +50,7 @@ use Filament\Resources\Pages\RecordPage;
 use Filament\Resources\Pages\ViewRecord;
 use Filament\Resources\Record;
 use Filament\Resources\RecordList;
+use Filament\Resources\RelationManagers\RelationManager;
 use Filament\Resources\Resource;
 use Filament\Schema;
 use Filament\Schemas\Components\Modal;
@@ -218,6 +219,59 @@ it('scopes source lists, lookups, options and writes to the verified tenant', fu
     $this->call('PATCH', '/api/app/south/projects/007', server: $headers, content: $edit)->assertNotFound();
     $this->call('PATCH', '/api/app/north/projects/007', server: $headers, content: $edit)->assertOk();
     expect($rows['north']['007'])->toBe(['name' => 'Orion'])->and($rows['south'])->not->toHaveKey('007');
+});
+
+it('intersects the owner’s links with the related resource’s tenant scope', function (): void {
+    DB::statement('create table projects (id integer primary key, organization_id integer, sponsor_id integer)');
+    DB::table('projects')->insert($this->tenancy['projects']);
+    DB::statement('create table organization_project (organization_id integer, project_id integer)');
+    DB::table('organization_project')->insert([
+        ['organization_id' => 1, 'project_id' => 11],
+        ['organization_id' => 1, 'project_id' => 12],
+    ]);
+    $projects = Resource::make(Project::class)->table(Table::make()->columns([TextColumn::make('id')]));
+    $organizations = Resource::make(Organization::class)->scopeToTenant(false)
+        ->pages(['view' => ViewRecord::route('/{record}')->content([Text::make('Organization')])])
+        ->relations(['projects' => RelationManager::make('collaborations')->relatedResource($projects)]);
+    Panel::make('app')->tenant(Organization::class, 'slug')->resources([$organizations, $projects])->register();
+
+    $load = ['component' => 'relation-projects', 'method' => 'filament:load'];
+
+    foreach (['north' => '11', 'south' => '12'] as $tenant => $key) {
+        $page = $this->get("/app/{$tenant}/organizations/1", ['X-Inertia' => 'true'])->assertOk()->json('props.page');
+        $this->postJson($page['methodsUrl'], $load)->assertOk()
+            ->assertJsonPath('result.schema.0.props.total', 1)->assertJsonPath('result.schema.0.props.records.0.key', $key);
+    }
+
+    $projects->scopeToTenant(false);
+    $url = $this->get('/app/north/organizations/1', ['X-Inertia' => 'true'])->assertOk()->json('props.page.methodsUrl');
+    $this->postJson($url, $load)->assertOk()->assertJsonPath('result.schema.0.props.total', 2);
+});
+
+it('checks tenant ownership of the related record rather than the link when editing a relation manager cell', function (): void {
+    DB::statement('create table projects (id integer primary key, organization_id integer, sponsor_id integer, approved boolean default 0)');
+    DB::table('projects')->insert($this->tenancy['projects']);
+    DB::statement('create table organization_project (id integer primary key, organization_id integer, project_id integer)');
+    DB::table('organization_project')->insert([
+        ['id' => 31, 'organization_id' => 1, 'project_id' => 11],
+        ['id' => 32, 'organization_id' => 1, 'project_id' => 11],
+        ['id' => 11, 'organization_id' => 1, 'project_id' => 12],
+    ]);
+    $catalogue = Resource::make(Project::class)->slug('catalogue')->scopeToTenant(false)
+        ->table(Table::make()->columns([CheckboxColumn::make('approved')])->allowDuplicates());
+    $organizations = Resource::make(Organization::class)->scopeToTenant(false)
+        ->pages(['view' => ViewRecord::route('/{record}')->content([Text::make('Organization')])])
+        ->relations(['projects' => RelationManager::make('collaborations')->relatedResource($catalogue)->readOnly(false)->lazyLoaded(false)]);
+    Panel::make('app')->tenant(Organization::class, 'slug')->resources([$organizations, Resource::make(Project::class), $catalogue])->register();
+
+    $url = $this->get('/app/north/organizations/1', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.1.schema.0.props.records.2.cells.0.props.disabled', true)->json('props.page.methodsUrl');
+    $update = fn (string $key) => $this->postJson($url, [
+        'component' => 'relation-projects.catalogue', 'method' => 'updateTableColumnState', 'arguments' => ['key' => $key, 'column' => 'approved', 'input' => true],
+    ]);
+    $update('11')->assertNotFound();
+    $update('31')->assertOk()->assertJsonPath('result.record.key', '31')->assertJsonPath('result.reload', true);
+    expect(DB::table('projects')->where('approved', true)->pluck('id')->all())->toBe([11]);
 });
 
 it('creates records for the current API tenant and never edits or deletes another tenant’s records', function (): void {

@@ -44,7 +44,7 @@ type summaryGroup struct {
 // listSummaries calculates a list's summaries in the database over the records a query matches.
 type listSummaries struct {
 	*summaryPlan
-	// rows reads each matching record once, unordered, with related values.
+	// rows reads each matching row once, unordered, with related values.
 	rows *db.Query
 	// ordered reads the matching records in display order, with their group values.
 	ordered     *db.Query
@@ -134,9 +134,9 @@ func bindSummaries[T any](ctx context.Context, selection *resolvedList, filtered
 	for _, field := range db.Fields(reflect.TypeFor[T]()) {
 		columns = append(columns, field.Column)
 	}
-	// Name each record's columns once, so joins can't repeat or rename them.
-	rows := filtered.Reorder().Select(columns...)
-	ordered := filtered.Select(columns...)
+	// Group lookahead and summaries must see the same links as the displayed rows.
+	ordered := selection.selectRows(filtered, columns, key.Column)
+	rows := ordered.Reorder()
 	aliases := map[string]string{}
 	for index := range plan.entries {
 		entry := &plan.entries[index]
@@ -234,14 +234,18 @@ func (l *listSummaries) all(ctx context.Context, ids []string) (map[string]any, 
 	return l.calculate(ctx, l.outer(l.rows), ids)
 }
 
-func (l *listSummaries) page(ctx context.Context, ids []string, rows []Record) (map[string]any, error) {
-	keys := make([]any, len(rows))
-	for index, row := range rows {
+// Filter after naming the rows, which a union reads without the model's table.
+// One model can have links on several pages, but Record.Key stays the model key.
+func (l *listSummaries) pageRows(page *RecordPage) *db.Query {
+	if page.selection.links != nil {
+		return l.outer(l.rows).WhereIn(l.table+".filament_link_key", page.selection.linkKeys)
+	}
+	keys := make([]any, len(page.items))
+	for index, row := range page.items {
 		keys[index] = row.Key
 	}
 
-	// Filter by key after naming the rows, which a union reads without the model's table.
-	return l.calculate(ctx, l.outer(l.rows).WhereIn(l.table+"."+l.key, keys), ids)
+	return l.outer(l.rows).WhereIn(l.table+"."+l.key, keys)
 }
 
 // calculate selects the built-in calculations together. Narrowed and custom
@@ -389,22 +393,14 @@ func (l *listSummaries) minimum(expression string) string {
 }
 
 // restrict narrows the summarized rows to the groups of the records on the page.
-func (l *listSummaries) restrict(outer *db.Query, rows []Record) *db.Query {
-	keys := make([]any, len(rows))
-	for index, row := range rows {
-		keys[index] = row.Key
-	}
+func (l *listSummaries) restrict(outer, page *db.Query) *db.Query {
 	_, _, group, args := l.keyExpressions(l.column(l.groupColumn), true)
-	// The page's rows take the summarized rows' name, so the group expression refers to them.
-	page := func() *db.Query {
-		return l.outer(l.rows).WhereIn(l.table+"."+l.key, keys)
-	}
 	restricted := l.outer(outer.SelectRaw(l.dialect.Quote(l.table)+".*, "+group+" as "+l.dialect.Quote("filament_page_group"), args...))
 
 	return restricted.WhereGroup(func(query *db.Query) *db.Query {
-		return query.WhereIn(l.table+".filament_page_group", page().SelectRaw(group, args...)).
+		return query.WhereIn(l.table+".filament_page_group", page.SelectRaw(group, args...)).
 			OrWhereGroup(func(query *db.Query) *db.Query {
-				return query.WhereNull(l.table + ".filament_page_group").WhereExists(page().SelectRaw("1").WhereRaw(group+" is null", args...))
+				return query.WhereNull(l.table + ".filament_page_group").WhereExists(page.SelectRaw("1").WhereRaw(group+" is null", args...))
 			})
 	})
 }
@@ -449,10 +445,10 @@ func (l *listSummaries) countGroups(ctx context.Context) (int, error) {
 
 // groups summarizes the groups of the records on a page, or without a page
 // a window of every group in the order of their keys, each with one of its records.
-func (l *listSummaries) groups(ctx context.Context, ids []string, page []Record, window *groupWindow) ([]summaryGroup, error) {
+func (l *listSummaries) groups(ctx context.Context, ids []string, page *RecordPage, window *groupWindow) ([]summaryGroup, error) {
 	outer := l.outer(l.rows)
 	if page != nil {
-		outer = l.restrict(outer, page)
+		outer = l.restrict(outer, l.pageRows(page))
 	}
 	query, key := l.grouped(outer)
 	selects, builtins, separate, err := l.selects(ctx, ids, false)
@@ -633,7 +629,7 @@ func (l *listSummaries) pageProps(ctx context.Context, selection *resolvedList, 
 		}
 	}
 	if showPage && (hasPages || !showAll) {
-		if values["page"], err = l.page(ctx, ids, rows); err != nil {
+		if values["page"], err = l.calculate(ctx, l.pageRows(page), ids); err != nil {
 			return nil, err
 		}
 	}
@@ -641,7 +637,7 @@ func (l *listSummaries) pageProps(ctx context.Context, selection *resolvedList, 
 		return l.props(ctx, selection, values, nil, hasPages)
 	}
 
-	summaries, err := l.groups(ctx, ids, rows, nil)
+	summaries, err := l.groups(ctx, ids, page, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -846,7 +842,7 @@ func (l *listSummaries) finish(ctx context.Context, selection *resolvedList, pag
 		selection.summaryProps, err = l.pageProps(ctx, selection, page)
 	}
 	if err == nil && l.request != nil {
-		selection.apiSummaries, err = l.apiValues(ctx, selection, page.items)
+		selection.apiSummaries, err = l.apiValues(ctx, page)
 	}
 
 	return err
@@ -854,7 +850,8 @@ func (l *listSummaries) finish(ctx context.Context, selection *resolvedList, pag
 
 // apiValues calculates the raw summaries an API read requests. Each must be
 // one the list offers for that scope.
-func (l *listSummaries) apiValues(ctx context.Context, selection *resolvedList, rows []Record) (map[string]any, error) {
+func (l *listSummaries) apiValues(ctx context.Context, page *RecordPage) (map[string]any, error) {
+	selection, rows := page.selection, page.items
 	showPage, showAll, err := selection.definition.summaryScopes(ctx, selection.mode)
 	if err != nil {
 		return nil, err
@@ -876,14 +873,14 @@ func (l *listSummaries) apiValues(ctx context.Context, selection *resolvedList, 
 		}
 	}
 	if ids, requested := l.request["page"]; requested {
-		if result["page"], err = l.page(ctx, ids, rows); err != nil {
+		if result["page"], err = l.calculate(ctx, l.pageRows(page), ids); err != nil {
 			return nil, err
 		}
 	}
 	if ids, requested := l.request["groups"]; requested {
 		var groups []summaryGroup
 		if len(rows) > 0 {
-			if groups, err = l.groups(ctx, ids, rows, nil); err != nil {
+			if groups, err = l.groups(ctx, ids, page, nil); err != nil {
 				return nil, err
 			}
 		}

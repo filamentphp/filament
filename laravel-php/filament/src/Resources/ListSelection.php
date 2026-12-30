@@ -56,6 +56,12 @@ class ListSelection
 
     private string $cursorScope;
 
+    /** @internal */
+    public bool $hasDuplicateLinks = false;
+
+    /** @var array<array-key, int | string> */
+    public array $relatedKeys = [];
+
     public ?ListSearch $search = null;
 
     /** @var array<string, mixed> The summary props of a rendered table page. */
@@ -173,6 +179,7 @@ class ListSelection
             $user === null ? null : [$user::class, $user->getAuthIdentifier()],
             is_array($this->sortQuery) ? [$this->sort, $this->sortQuery[0]] : $this->sort,
             $this->direction, $this->perPage, $filters, $this->appliedSearch(),
+            ...($this->hasDuplicateLinks ? ['links'] : []),
         ]));
 
         if ($cursor === null) {
@@ -257,14 +264,14 @@ class ListSelection
 
     public function recordFor(Record $record, ?string $column = null): Record
     {
-        if (! $this->columnInputs) {
+        if (! $this->columnInputs && ! $this->hasDuplicateLinks) {
             return $record;
         }
 
         $inputs = $column === null ? [] : ($this->columnInputs[$column] ?? []);
 
         return app(Record::class, [
-            'key' => $record->key,
+            'key' => $this->hasDuplicateLinks ? $this->relatedKeys[$record->key] : $record->key,
             'attributes' => array_intersect_key($record->attributes, $this->attributes + $inputs),
         ]);
     }

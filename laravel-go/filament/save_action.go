@@ -66,7 +66,7 @@ func (a *Action) AfterFormValidated(hook func(*Context) error) *Action {
 // GetForm builds an inline form from a create or edit action.
 func (a *Action) GetForm() *Form {
 	if a.isRegistered == nil && a.save != nil {
-		bound, err := a.bindLocal(a.resourceAction.model)
+		bound, err := a.bindLocal(a.resourceAction.model, nil)
 		if err != nil {
 			panic(err)
 		}

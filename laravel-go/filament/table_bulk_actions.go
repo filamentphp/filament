@@ -280,6 +280,9 @@ func (s *tableSource[T]) collectTargets(ctx context.Context, page *selectedTable
 // Check fixed children at registration. On a request, reuse the resolved tree
 // so dynamic layouts and groups run only once and cannot change between checks.
 func (t *Table) hasBulkActions(ctx *Context) bool {
+	if t.usesLinkKeys() {
+		return false
+	}
 	if ctx != nil && ctx.where.tree != nil {
 		resolved := ctx.where.tree
 		if index := resolved.indexOf(ctx.where.key); index >= 0 {
@@ -305,18 +308,22 @@ func (t *Table) hasBulkActions(ctx *Context) bool {
 	return false
 }
 
+func isBulkAction(component Component) bool {
+	if _, ok := component.(*BulkAction); ok {
+		return true
+	}
+	action, ok := component.(*Action)
+
+	return ok && action.export != nil && action.export.bulk
+}
+
 func containsBulkActions[N any](nodes []N, resolve func(N) (Component, []N)) bool {
 	for _, node := range nodes {
 		component, children := resolve(node)
-		switch action := component.(type) {
-		case *BulkAction:
+		if isBulkAction(component) {
 			return true
-		case *Action:
-			if action.export != nil && action.export.bulk {
-				return true
-			}
-
-			continue
+		}
+		switch action := component.(type) {
 		case *Table, actionComponent:
 			continue
 		case *slot:
@@ -448,7 +455,8 @@ func resolveTableSelection[T any](ctx *Context) (*Resource[T], *RecordSelection[
 	selection := &RecordSelection[T]{
 		records: source.modelRecords, owner: settings.owner, targets: snapshot.Targets,
 		searchTargets: snapshot.SearchTargets,
-		request:       ListOptions{List: name, Filters: list.options.Filters}, tableFilters: filters, selectable: source.selectable,
+		request:       ListOptions{List: name, Filters: list.options.Filters},
+		table:         table, tableContext: here, tableFilters: filters, selectable: source.selectable,
 	}
 	selection.tableQuery = func() (*model.Builder[T], error) {
 		if settings.clear || settings.pageOnly {

@@ -109,6 +109,7 @@ func (p *RecordPage) metadata() map[string]any {
 type cursorPosition struct {
 	Scope  string
 	Key    jsontext.Value
+	Link   string
 	Value  jsontext.Value
 	Before bool
 	Native string
@@ -183,12 +184,12 @@ func (s *resolvedList) cursorRanges[T any](ctx context.Context, query *model.Bui
 			operator = "<"
 		}
 		sort := s.cursorColumn
+		var value any
 		if sort == "" || sort == key {
 			ranges[0] = query.Scope(func(branch *model.Builder[T]) *model.Builder[T] {
 				return branch.Where(key, operator, boundary)
 			})
 		} else {
-			var value any
 			for _, field := range db.Fields(reflect.TypeFor[T]()) {
 				if field.Column == sort {
 					value, err = cursorBinding[T](field, s.position.Value)
@@ -228,6 +229,14 @@ func (s *resolvedList) cursorRanges[T any](ctx context.Context, query *model.Bui
 					return branch.WhereNotNull(sort)
 				}))
 			}
+		}
+		if s.links != nil {
+			// The rest of this record's links precede the next record, even on a backward seek.
+			same := query.WhereEq(key, boundary).Where("filament_links.filament_link_key", operator, s.position.Link)
+			if sort != "" && sort != key {
+				same = same.WhereEq(sort, value)
+			}
+			ranges = slices.Insert(ranges, 0, same)
 		}
 	}
 	return ranges, nil
@@ -290,11 +299,15 @@ func (s *resolvedList) finishPage(ctx context.Context, rows []Record, positions 
 	if s.hasMore {
 		rows = rows[:s.options.PerPage]
 		positions = positions[:min(len(positions), s.options.PerPage)]
+		if s.links != nil {
+			s.linkKeys = s.linkKeys[:s.options.PerPage]
+		}
 	}
 	if s.mode == PaginationModeCursor && len(rows) > 0 {
 		if s.position.Before {
 			slices.Reverse(rows)
 			slices.Reverse(positions)
+			slices.Reverse(s.linkKeys)
 		}
 		var err error
 		if s.position.Before && s.hasMore || !s.position.Before && s.options.Cursor != "" {

@@ -196,9 +196,9 @@ pub(crate) struct ListSummary<A> {
 
 /// Which groups [`ListSummaries::groups()`] summarizes.
 #[cfg(feature = "database")]
-pub(crate) enum GroupWindow<K> {
-    /// The groups of the records with these keys.
-    Page(Vec<K>),
+pub(crate) enum GroupWindow {
+    /// The groups of the rows on this page.
+    Page(Condition),
     /// The groups from `skip` to `skip + take`, in the order of their keys.
     Ordered {
         direction: Direction,
@@ -214,6 +214,34 @@ pub(crate) struct GroupValues {
     /// The smallest record key in the group.
     pub record: Value,
     pub values: Vec<Value>,
+}
+
+#[cfg(feature = "database")]
+impl<M: Model, A> ListQuery<M, A> {
+    fn summary_query(&self, query: &Builder<M>) -> Builder {
+        self.linked(query, self.list.direction)
+            .unwrap_or_else(|| query.untyped())
+    }
+
+    pub(crate) fn summary_page(&self, page: &RecordPage<M::Key>) -> Condition {
+        if self.links.is_some() {
+            return db::col("filament_links.link_key").is_in(self.link_keys.clone());
+        }
+        M::META
+            .key
+            .expr()
+            .is_in(page.records.iter().map(|record| record.key.clone()))
+    }
+
+    pub(crate) fn group_representatives(mut self, groups: &[GroupValues]) -> laravel::Result<Self> {
+        let records: Vec<_> = groups.iter().map(|group| group.record.clone()).collect();
+        let driver = self.query.driver()?;
+        self.query = self.query.filter(group_records::<M>(driver, &records));
+        // Each representative is a scoped model. Repeating its links could crowd out later groups.
+        self.links = None;
+        self.list.size = groups.len() as u64;
+        Ok(self)
+    }
 }
 
 #[cfg(feature = "database")]
@@ -363,7 +391,10 @@ impl<'a, M: Model + Serialize, A: Sync> Paginate<'a, M, A> {
         }
         Ok(Some(ListSummaries {
             access: self.access,
-            rows: filtered.clone().unordered().untyped().select(selections),
+            rows: prepared
+                .summary_query(filtered)
+                .unordered()
+                .select(selections),
             model: PhantomData,
             summaries,
             group,
@@ -516,24 +547,23 @@ impl<M: Model, A> ListSummaries<'_, M, A> {
     pub(crate) async fn page(
         &self,
         which: &[usize],
-        keys: Vec<M::Key>,
+        page: Condition,
     ) -> laravel::Result<Vec<Value>> {
-        let rows = self.rows.clone().filter(M::META.key.expr().is_in(keys));
-        self.calculate(rows, which).await
+        self.calculate(self.rows.clone().filter(page), which).await
     }
 
     /// Summarizes the groups in `window`, and counts every group the window chooses from.
     pub(crate) async fn groups(
         &self,
         which: &[usize],
-        window: GroupWindow<M::Key>,
+        window: GroupWindow,
     ) -> laravel::Result<(Vec<GroupValues>, u64)> {
         let source = self.group.as_ref().expect("a summarized grouping");
         let mut outer = Self::outer(self.rows.clone());
         let driver = outer.driver()?;
         let (_, grouped, group_key) = source.expressions(Self::group_field(), driver);
-        if let GroupWindow::Page(keys) = &window {
-            outer = self.restrict_to(outer, &grouped, M::META.key.expr().is_in(keys.clone()));
+        if let GroupWindow::Page(page) = &window {
+            outer = self.restrict_to(outer, &grouped, page.clone());
         }
         let (mut selections, separate) = self.selects(which, false);
         selections.push(group_key.clone().alias("filament_group_key"));
@@ -648,7 +678,8 @@ impl<M: Model, A> ListSummaries<'_, M, A> {
             let representative = Self::outer(self.rows.clone())
                 .untyped()
                 .select([grouped.clone()])
-                .filter(comparable_key(Self::key_column(), driver).eq(bind_value(&group.record)));
+                .filter(comparable_key(Self::key_column(), driver).eq(bind_value(&group.record)))
+                .limit(1);
             outer
                 .clone()
                 .filter(db::raw!("({grouped}) = ({representative})"))
@@ -680,7 +711,7 @@ impl<M: Model, A> ListSummaries<'_, M, A> {
     /// The group key of the record at `offset` in the ordered list, or `None` without one.
     pub(crate) async fn key_at(
         &self,
-        ordered: &Builder<M>,
+        ordered: &ListQuery<M, A>,
         offset: u64,
     ) -> laravel::Result<Option<Option<String>>> {
         let source = self.group.as_ref().expect("a summarized grouping");
@@ -689,9 +720,9 @@ impl<M: Model, A> ListSummaries<'_, M, A> {
             GroupField::Related(expression) => expression.clone(),
             GroupField::Custom(_) => db::col("filament_unused"),
         };
-        let (value, _, _) = source.expressions(field, ordered.driver()?);
+        let (value, _, _) = source.expressions(field, ordered.query.driver()?);
         let Some(row) = ordered
-            .untyped()
+            .summary_query(&ordered.query)
             .select([value.alias("filament_group_key")])
             .offset(offset)
             .limit(1)
@@ -942,7 +973,7 @@ fn comparable_key(key: Expr, driver: Driver) -> Expr {
 
 /// Matches the representative records of summarized groups.
 #[cfg(feature = "database")]
-pub(crate) fn group_records<M: Model>(driver: Driver, records: &[Value]) -> Condition {
+fn group_records<M: Model>(driver: Driver, records: &[Value]) -> Condition {
     comparable_key(M::META.key.expr(), driver)
         .is_in(records.iter().map(bind_value).collect::<Vec<_>>())
 }
@@ -1158,7 +1189,7 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
         }
         let summaries = summaries.expect("offered summaries");
 
-        let (page, _, _) = self.read_prepared(prepared, None, false, None).await?;
+        let (page, query, _) = self.read_prepared(prepared, None, false, None).await?;
         let mut result = Map::new();
         for (scope, which) in chosen {
             let keyed = |values: Vec<Value>| -> Value {
@@ -1171,23 +1202,11 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
             };
             let value = match scope {
                 "all" => keyed(summaries.all(&which).await?),
-                "page" => {
-                    let keys = page
-                        .records
-                        .iter()
-                        .map(|record| record.key.clone())
-                        .collect();
-                    keyed(summaries.page(&which, keys).await?)
-                }
+                "page" => keyed(summaries.page(&which, query.summary_page(&page)).await?),
                 _ => {
                     let id = summaries.group().map_or("", Group::identifier);
-                    let keys = page
-                        .records
-                        .iter()
-                        .map(|record| record.key.clone())
-                        .collect();
-                    let (mut calculated, _) =
-                        summaries.groups(&which, GroupWindow::Page(keys)).await?;
+                    let window = GroupWindow::Page(query.summary_page(&page));
+                    let (mut calculated, _) = summaries.groups(&which, window).await?;
                     let mut groups = Vec::new();
                     // The groups on the page, in the order they appear.
                     for record in &page.records {

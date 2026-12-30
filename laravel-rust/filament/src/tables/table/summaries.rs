@@ -7,7 +7,7 @@ use serde_json::{Map, Value};
 use super::{ListOptions, Record, Table};
 use crate::props::Prop;
 #[cfg(feature = "database")]
-use crate::resources::{GroupValues, GroupWindow, ListSummaries, RecordPage};
+use crate::resources::{GroupValues, GroupWindow, ListQuery, ListSummaries, RecordPage};
 use crate::resources::{Pagination, Rule};
 use crate::tables::Group;
 use crate::tables::summarizers::{Settings, SummaryScope};
@@ -81,7 +81,7 @@ impl<A> Table<A> {
         (has_page, has_all): (bool, bool),
         page: &RecordPage<M::Key>,
         number: u64,
-        ordered: &laravel::db::Builder<M>,
+        ordered: &ListQuery<M, A>,
     ) -> laravel::Result<Map<String, Value>> {
         if page.records.is_empty() {
             return Ok(Map::new());
@@ -95,12 +95,7 @@ impl<A> Table<A> {
             None
         };
         let current = if has_page && (has_pages || all.is_none()) {
-            let keys = page
-                .records
-                .iter()
-                .map(|record| record.key.clone())
-                .collect();
-            Some(summaries.page(&which, keys).await?)
+            Some(summaries.page(&which, ordered.summary_page(page)).await?)
         } else {
             None
         };
@@ -108,12 +103,8 @@ impl<A> Table<A> {
         let mut groups = None;
         let mut in_header = false;
         if let Some(group) = summaries.group() {
-            let keys = page
-                .records
-                .iter()
-                .map(|record| record.key.clone())
-                .collect();
-            let (calculated, _) = summaries.groups(&which, GroupWindow::Page(keys)).await?;
+            let window = GroupWindow::Page(ordered.summary_page(page));
+            let (calculated, _) = summaries.groups(&which, window).await?;
             let records: Vec<_> = page
                 .records
                 .iter()

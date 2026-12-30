@@ -203,6 +203,8 @@ export function BillingPanel({ active, open, schema }: {
 
 For a tab list, use the built-in `tabs` renderer with keyed `tab` children. `TabsProps` configures the group and `TabProps` configures each header. Each tab's `schema` contains its panel content.
 
+Set `tabQueryStringKey` to the query parameter that stores the selected tab. Set `tabQueryStringHistory` to `true` to add a browser history entry when the user selects a tab.
+
 If you set `lazyLoadedBadge` on a tab, provide a `getBadge` method on that tab. Return `PreparedProps<TabBadgeProps>` with `props` and any `expressions` the browser should follow.
 
 ### Arranging children with flex

@@ -21,6 +21,7 @@ async function renderPage(
     errorNotifications,
     panelProps,
     pageProps,
+    encryptHistory = false,
 ) {
     const browser = await chromium.launch()
     context.after(() => browser.close())
@@ -86,6 +87,7 @@ async function renderPage(
             component: url === '?app' ? 'App' : 'filament/Page',
             url: `/edit${url}`,
             version: null,
+            encryptHistory,
             flash:
                 visit === 0 && notifications
                     ? { filamentNotifications: notifications }
@@ -134,7 +136,6 @@ async function renderPage(
                     heading: `${name} ${++visit}`,
                     methodsUrl: `/methods${url}`,
                     errorNotifications,
-                    ...pageProps?.(url),
                     schema: schema ?? [
                         {
                             type: 'form',
@@ -156,6 +157,7 @@ async function renderPage(
                             ],
                         },
                     ],
+                    ...pageProps?.(url),
                 },
             },
         }
@@ -438,6 +440,153 @@ test('a preserved visit and Back update the panel language, direction and browse
     await expect(icons.nth(0)).toHaveAccessibleName('Yes')
     await expect(icons.nth(1)).toHaveAccessibleName('No')
 })
+
+for (const mode of ['standard', 'fallback', 'encrypted fallback']) {
+    test(`tab history keeps drafts only within the same visit (${mode})`, async (context) => {
+        const { page } = await renderPage(
+            context,
+            [
+                {
+                    type: 'form',
+                    key: 'edit',
+                    props: {
+                        state: { name: 'Ada' },
+                        submitActionLabel: 'Save',
+                    },
+                    schema: [
+                        {
+                            type: 'text-input',
+                            key: 'edit.name',
+                            props: {
+                                name: 'name',
+                                label: 'Name',
+                                type: 'text',
+                            },
+                        },
+                    ],
+                },
+                {
+                    type: 'tabs',
+                    props: {
+                        label: 'Relations',
+                        tabQueryStringKey: 'tab',
+                        tabQueryStringHistory: true,
+                        persistTab: true,
+                        extraAttributes: { id: 'relations' },
+                    },
+                    schema: ['Tasks', 'Members'].map((label) => ({
+                        type: 'tab',
+                        key: label.toLowerCase(),
+                        props: { label },
+                        schema: [],
+                    })),
+                },
+                {
+                    type: 'tabs',
+                    props: { label: 'Details', tabQueryStringKey: 'section' },
+                    schema: ['Profile', 'Billing'].map((label) => ({
+                        type: 'tab',
+                        key: label.toLowerCase(),
+                        props: { label },
+                        schema: [],
+                    })),
+                },
+            ],
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            (url) =>
+                url === '?id=4'
+                    ? { schema: [] }
+                    : { unsavedDataChangesAlert: url === '?id=1' },
+            mode === 'encrypted fallback',
+        )
+        if (mode !== 'standard')
+            await page.evaluate(() => {
+                Object.defineProperty(window, 'navigation', {
+                    value: undefined,
+                })
+                Object.defineProperty(crypto, 'randomUUID', {
+                    value: undefined,
+                })
+            })
+        const dialogs = answerDialogs(page)
+        const draft = page.getByLabel('Name')
+        const selected = page.getByRole('tab', { selected: true })
+        await draft.fill('Draft')
+        await page.getByRole('tab', { name: 'Members' }).click()
+        await page.getByRole('tab', { name: 'Billing' }).click()
+        await page.evaluate(() => {
+            document.body.style.height = '3000px'
+            window.scrollTo(0, 500)
+        })
+        await page.waitForFunction(
+            () => history.state.documentScrollPosition?.top === 500,
+        )
+        await page.goBack()
+        await expect(selected).toHaveText(['Tasks', 'Profile'])
+        await expect(page).toHaveURL(/\/edit\?id=1$/)
+        await page.evaluate(() => window.scrollTo(0, 250))
+        await page.waitForFunction(
+            () => history.state.documentScrollPosition?.top === 250,
+        )
+        await page.goForward()
+        await expect(selected).toHaveText(['Members', 'Billing'])
+        await expect(page).toHaveURL(
+            /\/edit\?id=1&tab=members&section=billing$/,
+        )
+        await expect(draft).toHaveValue('Draft')
+        expect(dialogs.messages).toEqual([])
+        await page.getByRole('tab', { name: 'Tasks' }).click()
+        await page.goBack()
+        await expect(selected).toHaveText(['Members', 'Billing'])
+        dialogs.accept = true
+        await page.evaluate(() => window.visit('/edit?id=2'))
+        await expect(
+            page.getByRole('heading', { name: 'Grace 2' }),
+        ).toBeVisible()
+        expect(dialogs.messages).toEqual([unsavedChanges])
+        await page.getByRole('tab', { name: 'Tasks' }).click()
+        await page.goBack()
+        await expect(selected).toHaveText(['Members', 'Profile'])
+        await page.goBack()
+        await expect(page.getByRole('heading', { name: 'Ada 1' })).toBeVisible()
+        await draft.fill('Another draft')
+        await page.goBack()
+        await expect(selected).toHaveText(['Tasks', 'Profile'])
+        await expect(draft).toHaveValue('Another draft')
+        expect(dialogs.messages).toEqual([unsavedChanges])
+        expect(
+            await page.evaluate(() =>
+                localStorage.getItem('filament:tabs:active:relations'),
+            ),
+        ).not.toBe('members')
+        await page.goForward()
+        await expect(selected).toHaveText(['Members', 'Billing'])
+        await page.getByRole('tab', { name: 'Tasks' }).click()
+        await page.evaluate(() => {
+            localStorage.clear()
+            window.visit('/edit?id=2', true, true)
+        })
+        await expect(
+            page.getByRole('heading', { name: 'Grace 3' }),
+        ).toBeVisible()
+        await expect(selected).toHaveText(['Tasks', 'Profile'])
+        await page.goBack()
+        await expect(page.getByRole('heading', { name: 'Ada 1' })).toBeVisible()
+        await page.evaluate(() => window.visit('/edit?id=4', true, true))
+        await expect(
+            page.getByRole('heading', { name: 'Grace 4' }),
+        ).toBeVisible()
+        await page.goBack()
+        await expect(page.getByRole('heading', { name: 'Ada 1' })).toBeVisible()
+        await page.goForward()
+        await expect(
+            page.getByRole('heading', { name: 'Grace 4' }),
+        ).toBeVisible()
+    })
+}
 
 test('panel visits announce the title and focus main, including simple pages and history', async (context) => {
     const { page, current } = await renderNavigation(context)

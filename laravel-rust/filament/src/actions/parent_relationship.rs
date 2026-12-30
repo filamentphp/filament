@@ -100,11 +100,20 @@ impl<M: Model> ParentRelationship<M> {
     ) -> Self {
         let native = relation.__relation();
         Self::validate(native);
+        Self::for_resource(native, resource)
+    }
+
+    pub(crate) fn for_resource<P: Model, A: Authenticatable>(
+        native: &'static dyn AnyRelation<P, M>,
+        resource: &Resource<P, A>,
+    ) -> Self {
         // The parent can receive its pages, slug and policies after the child actions are built.
         let registration = Arc::clone(&resource.registration);
         let registered_parent = Arc::clone(&registration);
         Self(
             Box::new(move |context, key| {
+                // A manager may list other to-many relations without placing write actions.
+                Self::validate(native);
                 let resource = registration
                     .get()
                     .and_then(|(owner, _)| owner.upgrade())
@@ -126,9 +135,16 @@ impl<M: Model> ParentRelationship<M> {
                         let resource = Arc::clone(&resource);
                         let key = key.clone();
                         let context = context.clone();
+                        let standalone = access.is::<Context>();
                         let access = access.downcast_ref::<A>().cloned();
                         Box::pin(async move {
-                            let access = access.or_abort(403)?;
+                            // A standalone child form authenticates through `Context`, but the
+                            // page owner still needs its resource's typed caller and policies.
+                            let access = if standalone {
+                                context.request().user::<A>().await?.or_abort(403)?
+                            } else {
+                                access.or_abort(403)?
+                            };
                             resource.authorize_view_any(&access).await?;
                             let query = resource.scoped(&access, Some(&key))?;
                             let query = if lock { query.lock_for_update() } else { query };

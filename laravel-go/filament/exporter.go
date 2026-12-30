@@ -535,7 +535,7 @@ func (e *resolvedExport[T]) rows(ctx *Context, query *model.Builder[T], write fu
 	}
 	var values []Record
 	load := func(_ context.Context, bounded *db.Query) ([]T, error) {
-		models, aggregates, err := tableModels[T](ctx, bounded, columns, summaries)
+		models, aggregates, err := tableModels[T](ctx, bounded, columns, summaries, nil)
 		if err != nil {
 			return nil, err
 		}

@@ -91,6 +91,23 @@ class Resource
 
     protected ?Closure $readIdentifierUsing = null;
 
+    /** @var array<class-string<RelationManagers\RelationManager> | RelationManagers\RelationManager | RelationManagers\RelationGroup> */
+    protected array $relations = [];
+
+    /** @param array<class-string<RelationManagers\RelationManager> | RelationManagers\RelationManager | RelationManagers\RelationGroup> $relations */
+    public function relations(array $relations): static
+    {
+        $this->relations = $relations;
+
+        return $this;
+    }
+
+    /** @return array<class-string<RelationManagers\RelationManager> | RelationManagers\RelationManager | RelationManagers\RelationGroup> */
+    public function getRelations(): array
+    {
+        return $this->relations;
+    }
+
     /** @var list<string> | Closure */
     protected array | Closure $relationships = [];
 

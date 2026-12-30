@@ -26,8 +26,9 @@ import { PanelLayout } from '../panel-layout'
 import { PresenceScope } from '../presence'
 import { Schema } from '../schema'
 import { SimpleLayout } from '../simple-layout'
+import { bindTabPage } from '../tab-history'
 import { TranslationProvider } from '../translations'
-import { UnsavedChangesAlerts } from '../unsaved-changes'
+import { rememberShownPage, UnsavedChangesAlerts } from '../unsaved-changes'
 
 export interface PageProps {
     panel: Panel
@@ -53,6 +54,9 @@ export default function Page({ panel, page, localization }: PageProps) {
     }, [localization.locale, localization.direction])
 
     usePageNavigation(page)
+    useLayoutEffect(() => {
+        if (bindTabPage(page.methodsUrl)) rememberShownPage()
+    }, [page.methodsUrl])
 
     const scope =
         panel.databaseNotifications?.scope ??

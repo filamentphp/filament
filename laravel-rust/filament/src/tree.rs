@@ -2697,6 +2697,41 @@ impl<'a> Children<'a> {
         children
     }
 
+    fn component_scope(component: &Component, defaults: &EntryScope) -> Option<EntryScope> {
+        let mut scope = defaults.clone();
+        match &*component.0 {
+            // View actions can present a record using disabled form fields.
+            Inner::Form(form) if scope.read_only_table && form.disabled.value() != Some(&true) => {
+                return None;
+            }
+            Inner::Node(node) => {
+                // Bulk actions target model keys, not individual links. Omit them from routing too.
+                #[cfg(feature = "database")]
+                if scope.table_uses_link_keys && node.is_bulk_action() {
+                    return None;
+                }
+                if scope.read_only_table
+                    && (node
+                        .action
+                        .as_ref()
+                        .is_some_and(|action| action.writes || node.surfaces.opens_editor())
+                        || node.methods.values().any(|method| method.mode.writes()))
+                {
+                    return None;
+                }
+                if let Some(table) = &node.table {
+                    scope.read_only_table |= table.read_only();
+                    #[cfg(feature = "database")]
+                    {
+                        scope.table_uses_link_keys = table.uses_link_keys();
+                    }
+                }
+            }
+            _ => {}
+        }
+        Some(scope)
+    }
+
     fn location(&self, parent: Option<&Entry>, position: usize) -> String {
         match parent {
             // A collection's slot at position zero and its item keyed `0` are distinct.
@@ -2827,21 +2862,24 @@ pub(crate) async fn root(schema: &Schema, context: &Context) -> laravel::Result<
 }
 
 /// Resolves `children`, inside components whose absolute key has the levels `keys` and whose
-/// state path has the levels `state`.
+/// state path has the levels `state_path`.
 pub(crate) async fn resolve<'a>(
     children: impl Into<Children<'a>>,
     keys: &[String],
-    state: &[String],
+    state_path: &[String],
     mode: Mode<'_>,
 ) -> laravel::Result<Tree> {
-    let children = children.into();
+    let mut children = children.into();
     let mut entries = Vec::new();
     let values = match mode {
-        Mode::Live { state: values, .. } => {
-            settle(&mut entries, &children, keys, state, values, mode).await?
+        Mode::Live { context, state, .. } => {
+            // Mounted dialogs and forms start new trees, not new write permissions.
+            children.inherited.read_only_table |= context.entry_scope.read_only_table;
+            children.defaults.read_only_table |= context.entry_scope.read_only_table;
+            settle(&mut entries, &children, keys, state_path, state, mode).await?
         }
         Mode::Static(_) => {
-            walk(&mut entries, &children, keys, state, None, mode).await?;
+            walk(&mut entries, &children, keys, state_path, None, mode).await?;
             Arc::default()
         }
     };
@@ -3151,6 +3189,11 @@ fn walk<'f>(
     mode: Mode<'f>,
 ) -> WalkFuture<'f> {
     Box::pin(async move {
+        let keys = if children.body.uses_page_keys {
+            &[]
+        } else {
+            keys
+        };
         children.bind_lazy_schema(entries, parent)?;
         children.expect_collections(state, mode);
         let (inherited, body) = children
@@ -3191,12 +3234,16 @@ fn walk<'f>(
             let component = bound_action.as_ref().unwrap_or(component);
             let inherited_form = mode.inherited_form(component);
             let component = inherited_form.as_ref().unwrap_or(component);
+            let Some(defaults) = Children::component_scope(component, defaults) else {
+                continue;
+            };
             check_component(component, children, entries, parent, mode)?;
 
             #[cfg(feature = "database")]
             check_relationship(entries, component, parent)?;
 
             let mut here = Entry::new(Some(component), keys, state, location.clone(), parent);
+            here.defaults = defaults;
             here.may_submit_when_hidden = children.may_submit_when_hidden;
             // Slot visibility reads the owner's scope. Its schema still reads the child scope.
             if slot
@@ -3208,7 +3255,6 @@ fn walk<'f>(
             here.from_dynamic_schema = parent.is_some_and(|parent| {
                 entries[parent].from_dynamic_schema || (!slot && entries[parent].dynamic)
             });
-            here.defaults = defaults.clone();
 
             if let Mode::Live {
                 context,

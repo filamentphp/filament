@@ -190,8 +190,10 @@ trait CanSummarizeRecords
             $representatives = clone $selection;
             $representatives->perPage = count($groups);
             $representatives->paginationMode = PaginationMode::Simple;
+            $query = clone $records;
+            $query->whereIn($summaries->getQualifiedRowKey(), array_column($groups, 'record'));
 
-            foreach ($this->paginateFilteredQuery((clone $records)->whereKey(array_column($groups, 'record')), $representatives, 1, null)->items() as $record) {
+            foreach ($this->paginateFilteredQuery($query, $representatives, 1, null)->items() as $record) {
                 $titles[(string) $record->key] = $record->group['title'] ?? '';
             }
         }

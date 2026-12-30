@@ -3,6 +3,7 @@
 return [
     'title' => 'Edit :label',
     'breadcrumb' => 'Edit',
+    'content' => ['tab' => ['label' => 'Edit']],
     'form' => [
         'actions' => [
             'cancel' => [

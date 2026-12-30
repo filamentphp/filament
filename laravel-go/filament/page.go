@@ -15,6 +15,8 @@ import (
 type Page struct {
 	pageNavigation
 	listTabs
+	relationManagers
+	manageRelated           *RelationManager
 	authorizeAccess         func(*Context) error
 	fixedAccess             *error
 	registerNavigation      Prop[bool]
@@ -453,16 +455,22 @@ func (p *Page) resolveContent(ctx context.Context, state *FormState) (*tree, *Sc
 	}
 
 	mode := resolveMode{live: true, page: true, actionPage: p, viewing: p.viewRecord != nil, protectsEditors: p.protectsEditors, ctx: ctx, state: state}
+	page := *p
 	if p.viewRecord == nil || !p.viewRecord.useForm {
-		resolved, err := resolveTree(p.pageSchema(), nil, mode)
+		if err := page.withRelationManagers(record); err != nil {
+			return nil, nil, err
+		}
+		resolved, err := resolveTree(page.pageSchema(), nil, mode)
 		if err != nil || p.viewRecord == nil || len(resolved.fields()) == 0 {
-			return resolved, p.content, err
+			return resolved, page.content, err
 		}
 	}
 
 	// A section callback may introduce the first field only after binding the record.
-	page := *p
 	page.content = p.viewRecord.form(record)
+	if err := page.withRelationManagers(record); err != nil {
+		return nil, nil, err
+	}
 	resolved, err := resolveTree(page.pageSchema(), nil, mode)
 
 	return resolved, page.content, err
@@ -482,7 +490,11 @@ func (p *Page) props(ctx context.Context, url string) (pageProps, error) {
 			}
 			recordTitle = label
 			if p.title == "" {
-				title = localization.Get(ctx, p.titleKey, "label", label)
+				replacements := []any{"label", label}
+				if p.manageRelated != nil {
+					replacements = append(replacements, "relationship", p.manageRelated.relationshipTitle())
+				}
+				title = localization.Get(ctx, p.titleKey, replacements...)
 			}
 		}
 	}
@@ -778,7 +790,7 @@ func (t *tree) dispatch(ctx context.Context, request *methodRequest, surface *su
 
 		return response, err != nil, err
 	}
-	if request.readOnly && (method.writes || method.isolated) {
+	if (request.readOnly || entry.readOnlyRelation) && (method.writes || method.isolated) {
 		return response, true, errForbiddenSurface(ctx)
 	}
 

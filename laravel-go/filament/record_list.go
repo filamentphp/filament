@@ -626,6 +626,8 @@ type resolvedList struct {
 	fixedGrouping      bool
 	mode               PaginationMode
 	source             any
+	links              *db.Query
+	linkKeys           []string
 	position           cursorPosition
 	cursorColumn       string
 	cursorScope        string

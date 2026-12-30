@@ -212,6 +212,9 @@ pub(crate) struct EntryScope {
     pub(crate) record_actions: bool,
     #[cfg(feature = "database")]
     pub(crate) action_host: Option<ActionHost>,
+    pub(crate) read_only_table: bool,
+    #[cfg(feature = "database")]
+    pub(crate) table_uses_link_keys: bool,
     /// Collection paths and limits only while rendering a form's item template.
     pub(crate) local_items: Option<Arc<BTreeMap<String, usize>>>,
 }

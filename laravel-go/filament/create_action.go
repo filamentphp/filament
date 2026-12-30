@@ -114,7 +114,7 @@ func (r *Resource[T]) GetCreateFormContentComponent() (*Form, error) {
 	registered := r.action("create")
 	if registered.template == nil {
 		var err error
-		registered, err = NewCreateAction().bindLocal(r)
+		registered, err = NewCreateAction().bindLocal(r, nil)
 		if err != nil {
 			return nil, err
 		}

@@ -33,6 +33,7 @@ Follow the [installation guide](https://github.com/filamentphp/filament/blob/5.x
 - [Infolists](https://github.com/filamentphp/filament/blob/5.x/laravel-go/docs/05-infolists/01-overview.md) with text entries, [icon entries](https://github.com/filamentphp/filament/blob/5.x/laravel-go/docs/05-infolists/06-icon-entry.md), [key-value entries](https://github.com/filamentphp/filament/blob/5.x/laravel-go/docs/05-infolists/05-key-value-entry.md) and [repeatable entries](https://github.com/filamentphp/filament/blob/5.x/laravel-go/docs/05-infolists/03-repeatable-entry.md)
 - [Actions](https://github.com/filamentphp/filament/blob/5.x/laravel-go/docs/06-actions/01-overview.md), [modals](https://github.com/filamentphp/filament/blob/5.x/laravel-go/docs/06-actions/02-modals.md), [action groups](https://github.com/filamentphp/filament/blob/5.x/laravel-go/docs/06-actions/03-grouping-actions.md), and prebuilt [create](https://github.com/filamentphp/filament/blob/5.x/laravel-go/docs/06-actions/04-create.md), [edit](https://github.com/filamentphp/filament/blob/5.x/laravel-go/docs/06-actions/05-edit.md), [view](https://github.com/filamentphp/filament/blob/5.x/laravel-go/docs/06-actions/06-view.md) and [delete](https://github.com/filamentphp/filament/blob/5.x/laravel-go/docs/06-actions/07-delete.md) actions
 - [Resources](https://github.com/filamentphp/filament/blob/5.x/laravel-go/docs/08-resources/01-overview.md) with [list pages](https://github.com/filamentphp/filament/blob/5.x/laravel-go/docs/08-resources/03-listing-records.md), [create pages](https://github.com/filamentphp/filament/blob/5.x/laravel-go/docs/08-resources/04-creating-records.md), [edit pages](https://github.com/filamentphp/filament/blob/5.x/laravel-go/docs/08-resources/05-editing-records.md), [view pages](https://github.com/filamentphp/filament/blob/5.x/laravel-go/docs/08-resources/05-viewing-records.md), [custom record pages](https://github.com/filamentphp/filament/blob/5.x/laravel-go/docs/08-resources/07-custom-pages.md), scoped lookups, readable attributes, named lists, search, filters, sorting and pagination
+- [Relation managers and relation pages](https://github.com/filamentphp/filament/blob/5.x/laravel-go/docs/08-resources/07-managing-relationships.md) for listing a record's related records
 - [Shared actions](https://github.com/filamentphp/filament/blob/5.x/laravel-go/docs/06-actions/01-overview.md#sharing-an-action-across-interfaces) on panels and resources, callable from a schema or without a page
 - [Bulk actions](https://github.com/filamentphp/filament/blob/5.x/laravel-go/docs/06-actions/01-overview.md#running-an-action-on-selected-records) for selected resource records with a separate transaction and result for each key
 - [CSV imports](https://github.com/filamentphp/filament/blob/5.x/laravel-go/docs/06-actions/11-import.md) with column matching, background validation and private failed-row downloads
@@ -49,7 +50,7 @@ Follow the [installation guide](https://github.com/filamentphp/filament/blob/5.x
 
 See [notifications](https://github.com/filamentphp/filament/blob/5.x/laravel-go/docs/10-notifications/01-overview.md) for popup messages and action feedback.
 
-Standard view pages, widgets, and belongs-to and many-to-many persistence aren't available yet.
+Widgets and belongs-to and many-to-many persistence aren't available yet.
 
 ## Contributing
 

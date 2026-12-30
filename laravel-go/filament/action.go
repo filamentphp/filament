@@ -99,6 +99,7 @@ type actionComponent interface {
 	pageSubject() *Subject
 	bindActionSubject(*Context, string) (*Context, error)
 	authorizer() func(*Context) error
+	isWriting() bool
 	validatesParent() bool
 	formToRefresh() any
 	formComponentToSave() string
@@ -856,6 +857,10 @@ func (a *ActionBase[Self]) canRequireConfirmation() bool {
 }
 
 func (a *ActionBase[Self]) actionBase() *ActionBase[Self] { return a }
+
+func (a *ActionBase[Self]) isWriting() bool {
+	return a.handler.writes || a.submit != nil || a.surfaces["modal"] != nil && a.surfaces["modal"].apply != nil
+}
 
 func (a *ActionBase[Self]) pageSubject() *Subject {
 	if a.resourceAction != nil {

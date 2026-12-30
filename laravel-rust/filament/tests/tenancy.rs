@@ -24,6 +24,7 @@ use filament::resources::filters::{Filter, QueryBuilder, SelectFilter};
 use filament::resources::pages::{
     CreateRecord, EditRecord, ListRecords, ListTab, RecordPage, ViewRecord,
 };
+use filament::resources::relation_managers::{RelationGroup, RelationManager};
 use filament::resources::{Attribute, Record, RecordList, Resource};
 use filament::schemas::{Component, Method, Modal, Section, Text, Timeline};
 use filament::tables::{CheckboxColumn, PaginationMode, Table, TextColumn};
@@ -5439,6 +5440,65 @@ async fn checkbox_columns_check_panel_ownership_even_for_custom_saves_on_shared_
             response
                 .assert_ok()
                 .assert_json_path("result.record.cells.0.props.state", input);
+        }
+    }
+    Ok(())
+}
+
+#[laravel::test]
+async fn relation_managers_use_the_related_resources_ownership_or_the_standalone_model_default()
+-> laravel::Result<()> {
+    let sponsored = Resource::<_, User>::new(Project::query)
+        .slug("sponsored")
+        .tenant_ownership_relationship_name("sponsor");
+    let shared = Resource::<_, User>::new(Project::query)
+        .slug("catalogue")
+        .scope_to_tenant(false);
+    let manager = || {
+        RelationManager::new(Organization::projects)
+            .lazy_loaded(false)
+            .table(|table| table.columns([TextColumn::new(Project::id)]))
+    };
+    let projects = RelationGroup::new(
+        "Projects",
+        [
+            manager().related_resource(&shared),
+            manager().related_resource(&sponsored),
+            manager(),
+        ],
+    );
+    let organizations = Resource::<_, User>::new(Organization::query)
+        .scope_to_tenant(false)
+        .infolist([TextEntry::new(Organization::slug)])
+        .relations([("projects", projects)])
+        .pages([("view", ViewRecord::route("/{record}"))]);
+    let app = app([panel()
+        .scope_model_to_tenant::<Project>()
+        .resources([shared, sponsored])
+        .resources([organizations])]);
+    app.scope(seed_projects).await?;
+
+    for (tenant, sponsored, standalone) in [
+        ("north", vec![], vec!["11", "13"]),
+        ("south", vec!["11"], vec![]),
+    ] {
+        let response = app
+            .get(format!("/app/{tenant}/organizations/1"))
+            .acting_as(&member())
+            .header("X-Inertia", "true")
+            .await;
+        let page = response.assert_ok().json();
+        let schema = &page["props"]["page"]["schema"];
+        for (index, expected) in [vec!["11", "13"], sponsored, standalone].iter().enumerate() {
+            let table = &schema[index + 1]["schema"][0]["props"];
+            let keys: Vec<_> = table["records"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|row| row["key"].as_str().unwrap())
+                .collect();
+            assert_eq!(table["total"], expected.len());
+            assert_eq!(&keys, expected, "{tenant} manager {index}");
         }
     }
     Ok(())

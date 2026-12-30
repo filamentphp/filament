@@ -26,6 +26,8 @@ mod reads;
 mod record_list;
 #[cfg(feature = "database")]
 mod record_selection;
+#[cfg(feature = "database")]
+pub mod relation_managers;
 pub(crate) mod search;
 #[cfg(feature = "database")]
 pub(crate) mod source;
@@ -117,7 +119,7 @@ pub(crate) use record_list::is_summary_id;
 #[cfg(feature = "database")]
 pub(crate) use record_list::{
     GroupValues, GroupWindow, ListQuery, ListSource, ListSummaries, ReadWithSummaries,
-    RequestedSummaries, SummaryDisplay, group_records,
+    RequestedSummaries, SummaryDisplay,
 };
 pub(crate) use record_list::{Grouping, GroupingRequest};
 pub use record_list::{IntoDefaultGroup, IntoDefaultSort, IntoGroups, RecordList};

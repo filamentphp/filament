@@ -32,6 +32,7 @@ use Illuminate\Database\Query\Grammars\SqlServerGrammar;
 use Illuminate\Pagination\Cursor;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Pagination\Paginator;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 use LogicException;
@@ -226,6 +227,11 @@ trait ReadsModels
         if (! in_array($key, $orderedColumns, true) && ! in_array($model->getKeyName(), $orderedColumns, true)) {
             $query->orderBy($key, $direction);
         }
+
+        if ($selection->hasDuplicateLinks) {
+            $lastOrder = Arr::last($query->getQuery()->orders ?? []);
+            $query->orderBy('filament_links.filament_link_key', is_array($lastOrder) && ($lastOrder['direction'] ?? null) === 'desc' ? 'desc' : 'asc');
+        }
     }
 
     /**
@@ -256,7 +262,7 @@ trait ReadsModels
                 }
             }
 
-            $item = $this->toRecord($record, $attributes, $aliases);
+            $item = $this->toRecord($record, $attributes, $aliases, $selection->hasDuplicateLinks);
 
             if ($selection->grouping === null) {
                 return $item;
@@ -266,7 +272,7 @@ trait ReadsModels
                 'key' => $item->key,
                 'attributes' => array_intersect_key($item->attributes, $output),
                 'readIdentifier' => $item->readIdentifier,
-                'group' => $selection->describeGroup($item->key, $item->attributes),
+                'group' => $selection->describeGroup(self::modelKey($record), $item->attributes),
             ]);
         };
 
@@ -309,6 +315,7 @@ trait ReadsModels
                     [$keyIsBlob, $sortIsBlob] = $blobs[count($items)] ?? [false, false];
                     $positions[$item->key] = [
                         'key' => $record->getRawOriginal($model->getKeyName()),
+                        ...($selection->hasDuplicateLinks ? ['link' => $item->key] : []),
                         'value' => $record->getRawOriginal($column),
                         'keyIsBlob' => $keyIsBlob,
                         'sortIsBlob' => $sortIsBlob,
@@ -366,6 +373,12 @@ trait ReadsModels
 
             return $blob ? $query->getQuery()->newQuery()->selectRaw('cast(? as blob)', [$value]) : $value;
         }, $position->parameters(['key', 'value']), $position->parameters(['keyIsBlob', 'sortIsBlob']));
+
+        if (isset($position->toArray()['link'])) {
+            $link = $position->parameter('link');
+            $ties = (clone $query)->where($key, $boundary)->where('filament_links.filament_link_key', $operator, is_string($link) ? base64_decode($link) : $link);
+            yield $sort === $key ? $ties : $ties->where($sort, $value);
+        }
 
         if ($sort === $key) {
             yield $query->where($key, $operator, $boundary);
@@ -676,7 +689,7 @@ trait ReadsModels
         );
         $grouping = (($selection->grouping?->canSummarize() ?? false) && ($selection->paginationMode !== PaginationMode::Cursor) && ! $isGroupKeyRestricted) ? $selection->grouping : null;
 
-        return new ListSummaries($records, $available, $related, $grouping);
+        return new ListSummaries($records, $available, $related, $grouping, $selection->hasDuplicateLinks);
     }
 
     /** A summary needs an attribute the caller may view without a specific record, since a per-record rule can't apply to a total. */
@@ -869,18 +882,24 @@ trait ReadsModels
         return $values ? [$path => $values] : [];
     }
 
-    /**
-     * @param  array<string, Attribute>  $attributes
-     * @param  array<string, string>  $aliases
-     */
-    protected function toRecord(Model $record, array $attributes, array $aliases = []): Record
+    private static function modelKey(Model $record, bool $useLinkKey = false): int | string
     {
-        $key = $record->getKey();
+        $key = $useLinkKey ? $record->getRawOriginal('filament_link_key') : $record->getKey();
 
         if ((! is_int($key)) && (! is_string($key))) {
             throw new LogicException('The resource query must include an integer or string model key.');
         }
 
+        return $key;
+    }
+
+    /**
+     * @param  array<string, Attribute>  $attributes
+     * @param  array<string, string>  $aliases
+     */
+    protected function toRecord(Model $record, array $attributes, array $aliases = [], bool $useLinkKey = false): Record
+    {
+        $key = self::modelKey($record, $useLinkKey);
         $values = [];
 
         foreach ($this->viewableAttributes($this->visibleAttributes($record, $attributes), $record) as $definition) {

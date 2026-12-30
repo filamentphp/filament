@@ -42,6 +42,7 @@ type Panel struct {
 	id                       string
 	path                     string
 	brandName                string
+	readOnlyViewRelations    Prop[bool]
 	notifications            notificationSettings
 	errorNotifications       errorNotifications
 	databaseNotifications    Prop[bool]
@@ -108,6 +109,7 @@ func NewPanel(id string) *Panel {
 		id:                          id,
 		path:                        normalizePath(id),
 		panelPages:                  []*Page{NewPage("dashboard")},
+		readOnlyViewRelations:       fixed(true),
 		broadcasting:                fixed(true),
 		simpleProfilePage:           true,
 		emailChangeVerification:     new(fixed(false)),
@@ -575,6 +577,11 @@ func (p *Panel) authorizePage(r *web.Request, page *Page, record any) (*web.Requ
 	}
 	if err != nil {
 		return nil, err
+	}
+	if page.manageRelated != nil {
+		if err := page.manageRelated.authorize(here); err != nil {
+			return nil, err
+		}
 	}
 	if err := page.AccessAuthorization(here); err != nil {
 		return nil, err

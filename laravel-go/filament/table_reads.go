@@ -376,12 +376,21 @@ func tablePage[T any](ctx *Context, query *model.Builder[T], resource *Resource[
 		// On overrides the request connection, which registered handlers use to reload a key.
 		selection.explicitConnection = resource == nil && !reflect.DeepEqual(query, query.On(nil))
 	}
+	query, err = table.restrictQuery(ctx, query, selection, key.Column)
+	if err != nil {
+		return nil, nil, err
+	}
+	if relation := table.relationship; relation != nil {
+		selection.source = []any{selection.source, relation.name, relation.owner, selection.links != nil}
+	}
 	// Select leaves the model builder, losing With and On. Only project an
 	// untouched standalone builder: Laravel doesn't expose those settings.
 	// tenantquery:allow model.Query: Compare with a fresh builder without executing it.
-	grouped := resource == nil && read.reordering == nil && !selection.scopeQueryKeys && !reflect.DeepEqual(query, model.Query[T]())
+	grouped := resource == nil && table.relationship == nil && read.reordering == nil && !selection.scopeQueryKeys && !reflect.DeepEqual(query, model.Query[T]())
 	if read.key != "" {
-		if lookup, ok := parseKey(keyType, read.key); ok {
+		if selection.links != nil {
+			selection.links = selection.links.WhereEq(table.relationship.linkColumn, read.key)
+		} else if lookup, ok := parseKey(keyType, read.key); ok {
 			query = query.WhereEq(key.Column, lookup)
 		} else {
 			query = query.WhereRaw("0 = 1")
@@ -465,7 +474,7 @@ func tablePage[T any](ctx *Context, query *model.Builder[T], resource *Resource[
 			if table.picker != nil {
 				bounded = bounded.WhereIn(key.Column, model.Keys(models))
 			}
-			models, values, err = tableModels[T](ctx, bounded, columns, summaries)
+			models, values, err = tableModels[T](ctx, bounded, columns, summaries, selection)
 			if err != nil {
 				return nil, err
 			}
@@ -492,6 +501,11 @@ func tablePage[T any](ctx *Context, query *model.Builder[T], resource *Resource[
 			if err != nil {
 				return nil, err
 			}
+			if selection.links != nil {
+				for index := range boundaries {
+					boundaries[index].Link = selection.linkKeys[len(positions)+index]
+				}
+			}
 			positions = append(positions, boundaries...)
 		}
 		rows := make([]Record, len(models))
@@ -510,7 +524,7 @@ func tablePage[T any](ctx *Context, query *model.Builder[T], resource *Resource[
 
 		return rows, selection.describeGroups(ctx, rows, output)
 	}
-	selected := query.Select(columns...)
+	selected := selection.selectRows(query, columns, key.Column)
 	if table.picker != nil {
 		var total int
 		pickerModels, total, err = table.pickerModels(ctx, query, selection)
@@ -544,7 +558,7 @@ func tablePage[T any](ctx *Context, query *model.Builder[T], resource *Resource[
 	var result *RecordPage
 	if selection.mode != PaginationModeDefault {
 		rows, err := selection.loadUncounted(ctx, query, key.Column, func(bounded *model.Builder[T]) ([]Record, error) {
-			return load(ctx, bounded.Select(columns...))
+			return load(ctx, selection.selectRows(bounded, columns, key.Column))
 		})
 		if err != nil {
 			return nil, nil, err
@@ -607,8 +621,10 @@ func modelTable[T any]() string {
 
 // Scan summaries alongside the page, without requiring synthetic attributes
 // or aggregate fields on the application's model.
-func tableModels[T any](ctx *Context, query *db.Query, columns []string, summaries []*relatedValue) ([]T, []map[string]any, error) {
-	if len(summaries) == 0 {
+func tableModels[T any](ctx *Context, query *db.Query, columns []string, summaries []*relatedValue, selection *resolvedList) ([]T, []map[string]any, error) {
+	// Groups-only headings load one representative model, not its individual links.
+	links := selection != nil && selection.links != nil && !selection.groupsOnly
+	if len(summaries) == 0 && !links {
 		models, err := query.Get[T](ctx)
 
 		return models, nil, err
@@ -651,6 +667,9 @@ func tableModels[T any](ctx *Context, query *db.Query, columns []string, summari
 		}
 		scan = append(scan, reflect.StructField{Name: fmt.Sprintf("Summary%d", index), Type: valueType, Tag: reflect.StructTag(fmt.Sprintf("db:%q", alias))})
 	}
+	if links {
+		scan = append(scan, reflect.StructField{Name: "Link", Type: reflect.TypeFor[string](), Tag: `db:"filament_link_key"`})
+	}
 	rows := reflect.New(reflect.SliceOf(reflect.StructOf(scan)))
 	if err := query.GetInto(ctx, rows.Interface()); err != nil {
 		return nil, nil, err
@@ -659,6 +678,9 @@ func tableModels[T any](ctx *Context, query *db.Query, columns []string, summari
 	values := make([]map[string]any, len(models))
 	for index := range models {
 		row := rows.Elem().Index(index)
+		if links {
+			selection.linkKeys = append(selection.linkKeys, row.Field(len(scan)-1).String())
+		}
 		for position, field := range fields {
 			field.Value(reflect.ValueOf(&models[index]).Elem()).Set(row.Field(position))
 		}

@@ -54,7 +54,6 @@ func (p *Page) viewSettings() *viewRecord {
 func (r *Resource[T]) configureViewPage(page *Page) {
 	page.titleKey = "filament-panels::resources/pages/view-record.title"
 	page.titleReplacements = []any{"label", r.titleCaseSingularLabel()}
-	page.recordTitle = r.recordTitle
 	view := new(*page.viewRecord)
 	page.viewRecord = view
 	view.bind = r.bindViewRecord

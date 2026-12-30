@@ -1515,6 +1515,12 @@ class Action extends ActionTrigger
         return filled($this->url) && $this->getMethods() === [] && $this->getSurfaces() === [];
     }
 
+    /** @internal */
+    public function isWriting(): bool
+    {
+        return $this->submitsForm !== null || $this->action?->isWriting() === true;
+    }
+
     public function validate(): void
     {
         parent::validate();

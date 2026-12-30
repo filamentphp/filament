@@ -8157,6 +8157,9 @@
                         "null"
                     ]
                 },
+                "tabQueryStringHistory": {
+                    "type": "boolean"
+                },
                 "persistTab": {
                     "type": "boolean"
                 },

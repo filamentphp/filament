@@ -217,7 +217,9 @@ Sum::<Context>::new()
 
 ## Summarizing related values
 
-A table may summarize a related value it displays, such as `organization.marker`, through a readable to-one relationship. To summarize many-to-many links, which may repeat a record, base the list on a pivot model with its own key.
+A table may summarize a related value it displays, such as `organization.marker`, through a readable to-one relationship.
+
+On a many-to-many relationship table, [allow duplicate records](../resources/managing-relationships#allowing-duplicate-records) to include the related record's value once for each link. To summarize a column on the pivot table itself, base the list on a pivot model with its own key.
 
 ## Custom summaries
 

@@ -151,7 +151,7 @@ func (r *modelRecords[T]) titleCaseSingularLabel() string {
 // Also promoted by the typed relationship picker builders.
 func (a *Action) recordActionDefinition() *Action { return a }
 
-func (a *Action) bindLocal(source actionRecordSource) (registeredAction, error) {
+func (a *Action) bindLocal(source actionRecordSource, parent *parentRelationship) (registeredAction, error) {
 	if source == nil {
 		return registeredAction{}, fmt.Errorf("filament: provide a model or record for action %q", a.GetKey())
 	}
@@ -166,12 +166,15 @@ func (a *Action) bindLocal(source actionRecordSource) (registeredAction, error) 
 	template.resourceAction.definition = a
 	template.resourceAction.local = true
 	if resource, ok := source.(ResourceReader); ok && template.resourceAction.usesParent() {
-		if parent := resource.parentForActions(); parent != nil {
+		if nested := resource.parentForActions(); nested != nil {
 			if template.resourceAction.parent != nil {
 				return registeredAction{}, errors.New("filament: a nested action already has a parent relationship")
 			}
-			template.resourceAction.parent = parent
+			parent = nested
 		}
+	}
+	if template.resourceAction.usesParent() && template.resourceAction.parent == nil {
+		template.resourceAction.parent = parent
 	}
 
 	return source.bindRecordAction(template), nil
@@ -179,10 +182,17 @@ func (a *Action) bindLocal(source actionRecordSource) (registeredAction, error) 
 
 func (a *Action) bindDefaults(mode resolveMode, keys []string) (*Action, error) {
 	var source actionRecordSource
+	var parent *parentRelationship
 	page := mode.actionPage
 	if table := mode.actionTable; table != nil {
 		page = nil
-		if mode.live && table.resource != nil {
+		if table.relationship != nil {
+			parent = table.relationship.parent
+		}
+		if parent != nil && !mode.recordActions && a.resourceAction.ability == abilityRelationship {
+			// A relationship picker acts on the owner, not a child from the table.
+			source = parent.resource
+		} else if mode.live && table.resource != nil {
 			var err error
 			source, err = table.resource(newContext(mode.ctx, mode.state))
 			if err != nil {
@@ -200,13 +210,18 @@ func (a *Action) bindDefaults(mode resolveMode, keys []string) (*Action, error) 
 	}
 	if explicit := a.resourceAction.model; explicit != nil && (source == nil || explicit.resourceModel() != source.resourceModel()) {
 		source = explicit
+		parent = nil
 	}
 	if a.isRegistered == nil {
-		bound, err := a.bindLocal(source)
+		bound, err := a.bindLocal(source, parent)
 		if err != nil {
 			return nil, err
 		}
 		a = bound.placement()
+	}
+	if table := mode.actionTable; table != nil && table.relationship != nil && !mode.recordActions && !a.subject.set && a.pageSubject() != nil && a.resourceAction.ability != abilityRelationship {
+		// A header has no selected child. Don't fall back to the route record on a self-relationship.
+		a = a.snapshot().WithoutSubject()
 	}
 	resource, ok := source.(ResourceReader)
 	if !ok || a.lookup != nil && a.lookup.source != resource || a.url.dynamic() || a.url.value != "" {
@@ -300,7 +315,7 @@ func (a *Action) RunRecord[T any](ctx context.Context, data ...map[string]any) (
 	if explicit := a.resourceAction.model; explicit != nil && explicit.resourceModel() != records.resourceModel() {
 		return nil, errors.New("filament: RunRecord must match the action's model")
 	}
-	bound, err := a.bindLocal(records)
+	bound, err := a.bindLocal(records, nil)
 	if err != nil {
 		return nil, err
 	}

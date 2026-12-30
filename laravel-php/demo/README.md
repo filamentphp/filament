@@ -45,6 +45,8 @@ Select **north** or **south** to open that workspace’s project list. Click **N
 
 Choose **Project list** and click a row to view the project. As an administrator, click **Edit** and open the editor in two tabs. Rename the project in both and save in one tab. Save in the other to compare your draft with the saved name. To try **Refresh**, edit only the brief in one tab and save a new name in the other. Refresh brings in the new name and keeps your brief.
 
+Open **Website redesign** in **north**. Switch between **Tasks** and **Project Templates** to see the project's own tasks and its linked templates. On **Edit**, the tables appear below the form. Choose **View tasks** to open the [relation page](../docs/08-resources/07-managing-relationships.md).
+
 Switch workspaces to see the other organization’s list. A project’s view and edit URLs return 404 if you change only the workspace slug.
 
 To try losing access, open a project and set your user’s `is_admin` to `false` in the demo database. **Save changes** now denies the update. Restore `is_admin` to `true` when you’re done.

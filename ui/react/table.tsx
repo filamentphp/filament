@@ -3775,7 +3775,7 @@ export function Table({
                                   })}
                             label={t(
                                 'filament-tables::table.pagination.label',
-                                { table: componentKey },
+                                { table: tableLabel },
                             )}
                             pageOptions={table.paginationPageOptions}
                             onPerPageChange={(perPage) => load({ perPage })}
@@ -3885,7 +3885,7 @@ export function Table({
                                     label={t(
                                         'filament-tables::table.bulk_actions.pagination.label',
                                         {
-                                            table: componentKey,
+                                            table: tableLabel,
                                         },
                                     )}
                                     page={outcomes.offset / resultPageSize + 1}

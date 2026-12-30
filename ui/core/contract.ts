@@ -927,6 +927,7 @@ export interface TabsProps {
     /** One-based initial position. Defaults to the first available tab. */
     activeTab?: number
     tabQueryStringKey?: string | null
+    tabQueryStringHistory?: boolean
     persistTab?: boolean
     vertical?: boolean
     contained?: boolean

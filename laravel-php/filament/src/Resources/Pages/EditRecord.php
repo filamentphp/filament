@@ -19,6 +19,8 @@ use LogicException;
 
 class EditRecord extends RecordPage
 {
+    use Concerns\HasRelationManagers;
+
     protected ?Schema $form = null;
 
     protected function getRecordAccessResponse(): Response
@@ -136,6 +138,11 @@ class EditRecord extends RecordPage
         $writing->publishSubjects();
 
         return null;
+    }
+
+    public function getContent(): Schema
+    {
+        return $this->withRelationManagers(parent::getContent());
     }
 
     public function configureContent(Schema $schema): Schema

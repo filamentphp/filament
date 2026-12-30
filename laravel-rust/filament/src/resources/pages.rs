@@ -1,6 +1,7 @@
 //! Pages registered under a resource slug.
 
 mod list_tab;
+mod manage_related_records;
 mod view_record;
 
 use std::any::Any;
@@ -17,6 +18,7 @@ use laravel::url::RouteParam;
 use serde::Serialize;
 use url::form_urlencoded;
 
+use super::relation_managers::Relations;
 use super::{
     Record, Resource, ResourceRecord, request_extension_access, request_user_access, valid_segment,
 };
@@ -32,6 +34,8 @@ use crate::props::Prop;
 use crate::tables::{ResolveAccess, Table};
 use crate::{Context, Schema};
 pub use list_tab::ListTab;
+pub(crate) use manage_related_records::Managers;
+pub use manage_related_records::{ContentTabPosition, ManageRelatedRecords};
 pub use view_record::ViewRecord;
 pub(crate) use view_record::{ViewFill, ViewPage, disabled_view_form, has_fields};
 
@@ -314,6 +318,8 @@ type BindActions<M, A> = fn(&Resource<M, A>, &mut Page, &str);
 
 pub(super) struct Pages<M: ResourceRecord, A> {
     pub(super) panels: Panels,
+    pub(super) relations: Option<Relations>,
+    pub(super) uses_extension: bool,
     routes: Vec<(String, Page)>,
     authorize: Option<AuthorizePage>,
     #[cfg(feature = "agents")]
@@ -337,6 +343,8 @@ impl<M: ResourceRecord, A> Pages<M, A> {
     pub(super) fn new(label: &str) -> Self {
         Self {
             panels: Panels::default(),
+            relations: None,
+            uses_extension: false,
             routes: Vec::new(),
             authorize: None,
             #[cfg(feature = "agents")]
@@ -393,7 +401,6 @@ impl<M: Model, A: 'static> Resource<M, A> {
         self.pages.edit_page = Some(Self::edit_page);
         self.with_pages(
             pages,
-            #[cfg(feature = "agents")]
             false,
             |context, slug, creating| {
                 Box::pin(async move {
@@ -709,6 +716,33 @@ impl<M: Model, A: 'static> Resource<M, A> {
         }))
     }
 
+    /// Whether the named page binds this record and permits the current caller.
+    ///
+    /// # Errors
+    /// Returns a policy or record resolution failure.
+    pub async fn can_access_record_page(
+        &self,
+        context: &Context,
+        name: &str,
+        record: &M,
+    ) -> laravel::Result<bool>
+    where
+        M: Serialize,
+        A: Send + Sync,
+    {
+        let Some(page) = context.panel.resource_page(&self.slug, name) else {
+            return Ok(false);
+        };
+        let Some(caller) = self.table_access else {
+            return Ok(false);
+        };
+        let access = caller(context).await?;
+        Ok(self
+            .authorized_record_page_key(context, page, &access, record)
+            .await?
+            .is_some())
+    }
+
     pub(crate) async fn authorized_record_page_key(
         &self,
         context: &Context,
@@ -763,7 +797,6 @@ impl<M: Model, A: 'static> Resource<M, A> {
         self.pages.edit_page = None;
         self.with_pages(
             pages,
-            #[cfg(feature = "agents")]
             true,
             |context, slug, creating| {
                 Box::pin(async move {
@@ -802,7 +835,7 @@ impl<M: Model, A: 'static> Resource<M, A> {
     fn with_pages(
         mut self,
         pages: impl IntoIterator<Item = (impl Into<String>, Page)>,
-        #[cfg(feature = "agents")] uses_extension: bool,
+        uses_extension: bool,
         authorize: AuthorizePage,
         table: ListTable<M, A>,
     ) -> Self
@@ -810,6 +843,7 @@ impl<M: Model, A: 'static> Resource<M, A> {
         M: Serialize + RouteModel<Key: IntoExpr> + RouteParam,
         A: Send + Sync,
     {
+        self.pages.uses_extension = uses_extension;
         self.pages.view_page = Some(Self::configure_view_page);
         self.pages.record_title = Some(Self::record_title_prop);
         self.pages.bind_record = Some(|context| {
@@ -1265,12 +1299,28 @@ impl<M: ResourceRecord, A: 'static> Resource<M, A> {
                         page.bind_record = self.pages.bind_record;
                         let title = self.pages.record_title.expect("record title");
                         page.route_kind = Some(Kind::Record(title(self)));
-                        PageTitle::Fixed(name.headline())
+                        if let Some(related) = &page.managers.related {
+                            page.breadcrumb.get_or_insert_with(|| related.label.clone());
+                            PageTitle::Translated(
+                                "filament-panels::resources/pages/manage-related-records.title",
+                                vec![
+                                    ("label", self.title_case_label()),
+                                    ("relationship", related.label.clone()),
+                                ],
+                            )
+                        } else {
+                            PageTitle::Fixed(name.headline())
+                        }
                     }
                     Kind::Custom => PageTitle::Fixed(name.headline()),
                 };
                 if let Some(bind) = self.pages.bind_actions {
                     bind(self, &mut page, name);
+                }
+                if matches!(kind, Kind::View(_) | Kind::Edit(_))
+                    && page.managers.relations.is_none()
+                {
+                    page.managers.relations.clone_from(&self.pages.relations);
                 }
                 let resource = ResourcePage {
                     slug: self.slug.clone(),

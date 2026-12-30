@@ -16,6 +16,7 @@ import type {
     TabsProps,
 } from '../core/contract'
 import { Badge } from './badge'
+import { MethodsUrlContext } from './call-method'
 import { useComponentMethod } from './component-methods'
 import type { ComponentRendererContext } from './components'
 import { DisabledFieldsetContext } from './disclosure'
@@ -25,9 +26,11 @@ import { withAttributes } from './input-attributes'
 import { useInlineContent } from './rich-content'
 import { Schema, useSchemaProps, useSchemaVisibility } from './schema'
 import { SchemaPanel } from './schema-panel'
+import { pushTab, tabEntry, trackTabs } from './tab-history'
 import { TabLabel } from './tabs'
 import { withTooltip } from './tooltip'
 import { useTranslations } from './translations'
+import { rememberShownPage } from './unsaved-changes'
 
 interface Panel {
     key: string
@@ -52,6 +55,7 @@ function useTabSelection(
         activeTab = 1,
         persistTab,
         tabQueryStringKey,
+        tabQueryStringHistory,
         extraAttributes,
     }: TabsProps,
 ) {
@@ -60,6 +64,7 @@ function useTabSelection(
         persistTab && id ? `filament:tabs:active:${id}` : undefined
     const [choice, setChoice] = useState<string | null>(null)
     const [revealed, setRevealed] = useState<string>()
+    const methodsUrl = useContext(MethodsUrlContext)
     function select(value: string | null) {
         setRevealed(undefined)
         setChoice(value)
@@ -81,7 +86,7 @@ function useTabSelection(
         available.find((panel) => panel.value === preferred) ??
         (initial && !initial.disabled ? initial : available[0])
     useLayoutEffect(() => {
-        function restore() {
+        function restore(fromHistory = false) {
             const query =
                 tabQueryStringKey &&
                 new URLSearchParams(location.search).get(tabQueryStringKey)
@@ -93,13 +98,42 @@ function useTabSelection(
                             panel.props.extraPanelAttributes?.id === query,
                     ))
             previous.current = { activeTab }
-            select(requested ? requested.value : storedTab(storageKey) || null)
+            const saved =
+                tabQueryStringKey &&
+                tabEntry(methodsUrl)?.selected[tabQueryStringKey]
+            if (fromHistory && !query && !saved && storageKey) {
+                try {
+                    localStorage.removeItem(storageKey)
+                } catch {
+                    // Storage can be unavailable in a private browsing context.
+                }
+            }
+            select(
+                requested
+                    ? requested.value
+                    : saved || (!fromHistory && storedTab(storageKey)) || null,
+            )
         }
         restore()
         if (!tabQueryStringKey) return
-        window.addEventListener('popstate', restore)
-        return () => window.removeEventListener('popstate', restore)
-    }, [storageKey, tabQueryStringKey])
+        rememberShownPage()
+        // Storage reflects the tab we're leaving, not the entry we're restoring.
+        const traverse = () => restore(true)
+        const stop = trackTabs(
+            tabQueryStringKey,
+            () => previous.current.value,
+            traverse,
+        )
+        function onPopState(event: PopStateEvent) {
+            // Inertia will mount the destination's own tabs for page visits.
+            if (!event.state?.page) restore()
+        }
+        window.addEventListener('popstate', onPopState)
+        return () => {
+            stop()
+            window.removeEventListener('popstate', onPopState)
+        }
+    }, [storageKey, tabQueryStringKey, methodsUrl])
 
     const value = selected?.value
     useLayoutEffect(() => {
@@ -117,14 +151,35 @@ function useTabSelection(
         }
         if (tabQueryStringKey) {
             const url = new URL(location.href)
+            if (
+                !url.searchParams.has(tabQueryStringKey) &&
+                tabEntry(methodsUrl)?.selected[tabQueryStringKey] === value
+            )
+                return
             if (url.searchParams.get(tabQueryStringKey) !== value) {
                 url.searchParams.set(tabQueryStringKey, value)
                 history.replaceState(history.state, '', url)
+                rememberShownPage()
             }
         }
     }, [activeTab, choice, storageKey, tabQueryStringKey, value, revealed])
 
-    return { selected, select, reveal: setRevealed }
+    function activate(value: string | null) {
+        if (
+            value &&
+            value !== selected?.value &&
+            tabQueryStringHistory &&
+            tabQueryStringKey
+        ) {
+            const url = new URL(location.href)
+            url.searchParams.set(tabQueryStringKey, value)
+            pushTab(url, methodsUrl)
+            rememberShownPage()
+        }
+        select(value)
+    }
+
+    return { selected, select, activate, reveal: setRevealed }
 }
 
 function useOverflow(
@@ -338,7 +393,10 @@ export function SchemaTabs({
                 attributes?.['aria-disabled'] === 'true',
         })
     }
-    const { selected, select, reveal } = useTabSelection(panels, props)
+    const { selected, select, activate, reveal } = useTabSelection(
+        panels,
+        props,
+    )
     const list = useRef<HTMLDivElement>(null)
     useLayoutEffect(() => {
         const container = list.current?.parentElement
@@ -386,7 +444,7 @@ export function SchemaTabs({
                     .filter(Boolean)
                     .join(' '),
                 value: selected?.value ?? null,
-                onValueChange: (value: string | null) => select(value),
+                onValueChange: activate,
                 activation: activateTabOnFocus
                     ? ('automatic' as const)
                     : ('manual' as const),
@@ -460,7 +518,7 @@ export function SchemaTabs({
                                         tooltip={badge?.badgeTooltip}
                                         onClick={() => {
                                             picked.current = true
-                                            select(value)
+                                            activate(value)
                                         }}
                                     >
                                         {(typeof props.label === 'string'

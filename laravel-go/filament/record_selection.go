@@ -21,6 +21,8 @@ type RecordSelection[T any] struct {
 	filters       map[string]listCondition
 	targets       map[string]string
 	searchTargets map[string]selectionSearchTargets
+	table         *Table
+	tableContext  *Context
 	tableFilters  func(context.Context) (*resolvedList, error)
 	tableQuery    func() (*model.Builder[T], error)
 	models        map[string]T
@@ -94,7 +96,7 @@ func (r *Resource[T]) selectRecords[K any](ctx context.Context, requested []K, a
 	if err != nil {
 		return nil, err
 	}
-	query, err := r.selectionQuery(ctx, list)
+	query, err := s.query(ctx, list)
 	if err != nil {
 		return nil, err
 	}
@@ -264,10 +266,20 @@ func (r *Resource[T]) selectionList(ctx context.Context, request ListOptions, fi
 	return list, nil
 }
 
-func (r *Resource[T]) selectionQuery(ctx context.Context, list *resolvedList) (*model.Builder[T], error) {
+func (s *RecordSelection[T]) query(ctx context.Context, list *resolvedList) (*model.Builder[T], error) {
+	r := s.records.host
 	query, err := r.tableQuery(ctx, list.definition, list.tab, PaginationModeDefault)
 	if err != nil {
 		return nil, err
+	}
+	if s.table != nil {
+		// Keep the verified owner but run the mandatory scopes in this target's transaction.
+		transaction := s.tableContext.Clone()
+		transaction.Context = ctx
+		query, err = s.table.restrictQuery(transaction, query, list, r.key.Column)
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	return list.filteredQuery(ctx, query, r.key.Column, PaginationModeDefault)

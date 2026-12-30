@@ -263,6 +263,81 @@ type Story = StoryObj<typeof meta>
 /** Sorting, filters and pagination request pages from the story's in-memory server. */
 export const Default: Story = {}
 
+const relatedRows = (selection: Selection) => ({
+    ...viewRows(selection),
+    heading: 'Projects',
+})
+
+const relatedProjects = component(
+    'group',
+    {},
+    {
+        key: 'relationManagerTabs.projects.relation-projects',
+        schema: [table(relatedRows({ ...firstPage, perPage: 5 }))],
+    },
+)
+
+export const RelationManager: Story = {
+    parameters: {
+        server: ((request) => {
+            if (request.method === 'filament:load') return { result: relatedProjects }
+            if (request.method === 'getRecords') {
+                return { result: relatedRows(request.arguments as unknown as Selection) }
+            }
+            return viewServer(request)
+        }) satisfies Server,
+    },
+    render: () => (
+        <SchemaStory
+            wide
+            schema={[
+                component(
+                    'tabs',
+                    {
+                        label: null,
+                        contained: false,
+                        tabQueryStringKey: 'relation',
+                        tabQueryStringHistory: true,
+                    },
+                    {
+                        key: 'relationManagerTabs',
+                        schema: [
+                            component(
+                                'tab',
+                                { label: 'View' },
+                                {
+                                    key: 'relationManagerTabs._content',
+                                    schema: [
+                                        section({ heading: 'Workspace' }, [
+                                            text('North'),
+                                        ]),
+                                    ],
+                                },
+                            ),
+                            component(
+                                'tab',
+                                { label: 'Projects' },
+                                {
+                                    key: 'relationManagerTabs.projects',
+                                    schema: [
+                                        component('group', {}, {
+                                            key: relatedProjects.key,
+                                            lazyLoaded: {
+                                                target: 'schema',
+                                                fields: [],
+                                            },
+                                        }),
+                                    ],
+                                },
+                            ),
+                        ],
+                    },
+                ),
+            ]}
+        />
+    ),
+}
+
 function projectHeader(
     position: 'adaptive' | 'bottom',
     areas: SchemaComponent[] = [],
@@ -1563,16 +1638,14 @@ function viewRows(selection: Selection) {
     }
 }
 
+const viewServer: Server = ({ method, arguments: selection }) =>
+    method === 'openRecord'
+        ? { result: `#project-${String(selection.key)}` }
+        : { result: viewRows(selection as unknown as Selection) }
+
 /** Only Website redesign and Billing migration have accessible View pages. */
 export const ViewRecord: Story = {
-    parameters: {
-        server: (({ method, arguments: selection }) =>
-            method === 'openRecord'
-                ? { result: `#project-${String(selection.key)}` }
-                : {
-                      result: viewRows(selection as unknown as Selection),
-                  }) satisfies Server,
-    },
+    parameters: { server: viewServer },
     render: () => (
         <SchemaStory
             wide

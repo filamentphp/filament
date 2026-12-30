@@ -44,7 +44,7 @@ impl ColumnManager {
         } else if table.persist_columns_in_session.resolve(context).await?
             && let Ok(session) = context.request().session()
         {
-            let key = session_key(context).await?;
+            let key = table.session_key(context, "columns").await?;
             stored = session.get::<Value>(&key);
             manager.session_key = Some(key);
             arguments.column_manager.as_ref().or(stored.as_ref())
@@ -190,13 +190,22 @@ impl<'a> Choices<'a> {
     }
 }
 
-async fn session_key(context: &Context) -> laravel::Result<String> {
-    let scope = serde_json::to_vec(&(
-        context.panel_id(),
-        context.viewer_key().await?,
-        context.request().current_route().map(CurrentRoute::uri),
-        context.surface_path.as_ref(),
-        context.table_definition_key.as_deref(),
-    ))?;
-    Ok(format!("filament.tables.{}.columns", sha256_hex(scope)))
+impl<A> Table<A> {
+    pub(super) async fn session_key(
+        &self,
+        context: &Context,
+        setting: &str,
+    ) -> laravel::Result<String> {
+        let mut scope = serde_json::to_vec(&(
+            context.panel_id(),
+            context.viewer_key().await?,
+            context.request().current_route().map(CurrentRoute::uri),
+            context.surface_path.as_ref(),
+            context.table_definition_key.as_deref(),
+        ))?;
+        if let Some(owner) = &self.owner_key {
+            scope.extend_from_slice(owner.as_bytes());
+        }
+        Ok(format!("filament.tables.{}.{setting}", sha256_hex(scope)))
+    }
 }

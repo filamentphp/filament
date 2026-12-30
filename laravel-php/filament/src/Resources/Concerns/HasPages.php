@@ -129,7 +129,6 @@ trait HasPages
         ], fn (): string => $this->getUrl(), destination: true);
     }
 
-    /** @internal */
     public function canAccessRecordPage(string $name, Model $record): bool
     {
         $key = $record->getRouteKey();

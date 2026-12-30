@@ -223,25 +223,40 @@ func (p *columnPreferences) reconcile(names []string, columns map[string]Column,
 	return order, choices, nil
 }
 
+func (t *Table) sessionKey(ctx *Context, persist Prop[bool], suffix string) (string, error) {
+	request := ctx.Request()
+	if request == nil || !request.HasSession() {
+		return "", nil
+	}
+	if enabled, err := persist.Resolve(ctx); err != nil || !enabled {
+		return "", err
+	}
+	panel, tenant, err := recordScope(ctx)
+	if err != nil {
+		return "", err
+	}
+	memo := memoOf(ctx)
+	identity := []any{
+		panel, tenant, fmt.Sprintf("%T", memo.panel.auth), auth.ID(ctx),
+		request.Route().URI, memo.surfacePath, ctx.where.surfaceOwnerKey(), t.GetKey(),
+	}
+	if relation := t.relationship; relation != nil {
+		identity = append(identity, relation.name, relation.owner)
+	}
+
+	return "filament.tables." + fingerprint(identity) + "." + suffix, nil
+}
+
 func (m *columnManager) load(ctx *Context, table *Table, arguments *tableArguments) (*columnPreferences, error) {
-	persist, err := table.persistColumnsInSession.Resolve(ctx)
+	key, err := table.sessionKey(ctx, table.persistColumnsInSession, "columns")
 	if err != nil {
 		return nil, err
 	}
 	raw := arguments.ColumnManager
-	if request := ctx.Request(); persist && request != nil && request.HasSession() {
-		panel, tenant, err := recordScope(ctx)
-		if err != nil {
-			return nil, err
-		}
-		memo := memoOf(ctx)
-		identity := []any{
-			panel, tenant, fmt.Sprintf("%T", memo.panel.auth), auth.ID(ctx),
-			request.Route().URI, memo.surfacePath, ctx.where.surfaceOwnerKey(), table.GetKey(),
-		}
-		m.sessionKey = "filament.tables." + fingerprint(identity) + ".columns"
+	if key != "" {
+		m.sessionKey = key
 		if raw == nil {
-			state, _ := request.Session().Value[*columnPreferences](m.sessionKey)
+			state, _ := ctx.Request().Session().Value[*columnPreferences](key)
 
 			return state, nil
 		}

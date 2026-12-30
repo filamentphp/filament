@@ -284,7 +284,9 @@ A summary needs an attribute the caller may view without a specific record. Fila
 
 [Data sources](../resources/data-sources) don't support summaries, so adding one to a source's list, or to a resource or table that reads a source, returns a configuration error.
 
-A resource may also summarize a related value, such as `customer.credit`, through a readable to-one relationship, and a table may summarize a relationship aggregate column it displays. To summarize many-to-many links, which may repeat a record, base the list on a pivot model with its own key.
+A resource may also summarize a related value, such as `customer.credit`, through a readable to-one relationship, and a table may summarize a relationship aggregate column it displays.
+
+On a many-to-many relationship table, [allow duplicate records](../resources/managing-relationships#allowing-duplicate-records) to include the related record's value once for each link. To summarize a column on the pivot table itself, base the list on a pivot model with its own key.
 
 ## Choosing which summaries to show
 

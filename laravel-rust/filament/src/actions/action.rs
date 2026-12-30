@@ -33,6 +33,8 @@ use super::delete_action;
 use super::handle::RecordBinding;
 use super::handle::Signature;
 #[cfg(feature = "database")]
+use super::parent_relationship::ParentRelationship;
+#[cfg(feature = "database")]
 use super::receipts::BoundReceipts;
 #[cfg(feature = "database")]
 use super::resource_action::{Inline, Prebuilt, Source, Standalone};
@@ -2582,7 +2584,7 @@ pub(crate) struct ActionHost(Arc<BindAction>);
 
 #[cfg(feature = "database")]
 impl ActionHost {
-    pub(crate) fn query<M: Model + Serialize>(
+    pub(crate) fn for_query<M: Model + Serialize>(
         query: Prop<db::Builder<M>>,
         owner: Option<&Context>,
     ) -> Self {
@@ -2612,6 +2614,24 @@ impl ActionHost {
             }
             let bound = (binding.place)(action.clone(), Some(query.clone()))?;
             Ok(Some(bound.into()))
+        }))
+    }
+
+    pub(crate) fn with_parent<M: Model>(self, parent: Arc<ParentRelationship<M>>) -> Self {
+        Self(Arc::new(move |definition| {
+            // Install the default before placement builds the form and its persistence mapping.
+            if definition.inline.is_some()
+                && definition.parent_relationship.is_none()
+                && matches!(
+                    definition.resource_ability(),
+                    Some(ResourceAbility::Create | ResourceAbility::Edit | ResourceAbility::Delete)
+                )
+            {
+                let mut action = definition.clone();
+                action.parent_relationship = Some(parent.clone());
+                return (self.0)(&action);
+            }
+            (self.0)(definition)
         }))
     }
 
@@ -2791,6 +2811,10 @@ impl fmt::Debug for ActionHost {
 
 impl From<Action> for Component {
     fn from(mut action: Action) -> Self {
+        action.component.action_node().writes = matches!(&action.operation, Some(Operation::Call(method, _)) if method.mode.writes())
+            || matches!(action.operation, Some(Operation::Submit(_)))
+            || action.lifecycle.before.is_some()
+            || action.lifecycle.after.is_some();
         #[cfg(feature = "database")]
         {
             action = match action.place_host_action() {

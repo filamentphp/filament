@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/filamentphp/filament-laravel-go/internal/keys"
 	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"go.laravel.com/web"
 )
@@ -168,7 +169,16 @@ func (p *selectedTablePage) actionContext(ctx *Context, index int) (*Context, er
 		return recordContext(ctx, &p.rows[index]), nil
 	}
 
-	return p.selection.actionSubjects[p.identities[index]](ctx)
+	key := p.identities[index]
+	if p.selection.links != nil {
+		var err error
+		key, err = keys.Model(p.rows[index].Key)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	return p.selection.actionSubjects[key](ctx)
 }
 
 func recordActionsKey(table, key string) string {
@@ -186,8 +196,12 @@ func resolveTableActions(ctx *Context, root string, recordActions bool, actions 
 	source := ctx.where.tree
 	resolved := &tree{source: source, rootKeys: source.rootKeys, flags: map[int]ownFlags{}, hiddenUsing: map[int]bool{}, values: ctx.State, stale: true}
 	mode := resolveMode{live: true, recordActions: recordActions, ctx: ctx, state: ctx.State, entryScope: ctx.where.entryScope}
-	if recordActions {
-		mode.actionTable, _ = source.entries[source.indexOf(ctx.where.key)].component.(*Table)
+	if index := source.indexOf(ctx.where.key); index >= 0 {
+		mode.readOnlyRelation = source.entries[index].readOnlyRelation
+		if table, ok := source.entries[index].component.(*Table); ok {
+			mode.actionTable = table
+			mode.usesLinkKeys = table.usesLinkKeys()
+		}
 	}
 	if err := resolved.walk(NewSchema(actions...), levels(root), ctx.where.container, -1, mode); err != nil {
 		return nil, err
@@ -305,11 +319,18 @@ func (t *tree) appendRecordActions(ctx context.Context, request *methodRequest, 
 		if err != nil {
 			return err
 		}
+		if table.usesLinkKeys() {
+			// Receipt targets identify the model, never a link with the same key.
+			key, err = keys.Model(selected.rows[position].Key)
+			if err != nil {
+				return err
+			}
+		}
 	}
 	var missingFrom ResourceReader
 	if here == nil {
 		// Only a registered result read can outlive its row. Never inherit a page subject.
-		if request.Method != "actionResult" || table.resource == nil {
+		if request.Method != "actionResult" || table.resource == nil || table.usesLinkKeys() {
 			return web.Errorf(http.StatusNotFound, "%s", localization.Get(ctx, "filament-actions::action.errors.record_unavailable"))
 		}
 		missingFrom, err = table.resource(source)
@@ -321,6 +342,8 @@ func (t *tree) appendRecordActions(ctx context.Context, request *methodRequest, 
 	}
 	children := owner.children
 	mode := resolveMode{live: true, recordActions: true, actionTable: table, ctx: here, state: state, entryScope: owner.entryScope}
+	mode.readOnlyRelation = owner.readOnlyRelation
+	mode.usesLinkKeys = table.usesLinkKeys()
 	if err := t.walk(NewSchema(table.recordActions...), levels(root), owner.container, index, mode); err != nil {
 		return err
 	}

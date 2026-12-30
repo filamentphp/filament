@@ -936,9 +936,14 @@ impl<'a, A: Sync + 'static, M: Model + Serialize> Attempt<'a, A, M> {
             if !matches!(self.guard, Target::Record(_)) {
                 return Err(laravel::abort(404));
             }
+            // A link key routes to a verified child, but only the child's key identifies
+            // the receipt. Without the link there is no model key to recover by.
+            let link = context.entry_scope.table_uses_link_keys;
             self.row = Some(match context.subject::<M>()? {
-                Some(row) if M::META.key.get(&row).to_string() == request.key => Row::Present(row),
-                None if request.result_for.is_some() => Row::Missing(request.key.clone()),
+                Some(row) if link || M::META.key.get(&row).to_string() == request.key => {
+                    Row::Present(row)
+                }
+                None if !link && request.result_for.is_some() => Row::Missing(request.key.clone()),
                 _ => return Err(laravel::abort(404)),
             });
         }

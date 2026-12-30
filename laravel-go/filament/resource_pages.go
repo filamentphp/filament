@@ -23,7 +23,7 @@ func NewResourcePage(path string) *Page {
 	page := NewPage(path)
 	page.resourcePage = true
 
-	return page
+	return page.RelationManagerTabsInQueryString("relation", false)
 }
 
 // NewListRecords starts a resource page with the resource's table as its content.
@@ -150,6 +150,16 @@ func (r *Resource[T]) Pages(pages map[string]*Page) *Resource[T] {
 // HasPage reports whether the resource offers a page by this name.
 func (r *Resource[T]) HasPage(name string) bool { return r.pages[name] != nil }
 
+// CanAccessRecordPage checks the destination route, resource and record before linking to it.
+func (r *Resource[T]) CanAccessRecordPage(ctx *Context, name string, record *T) (bool, error) {
+	if record == nil || !r.HasPage(name) {
+		return false, nil
+	}
+	key, err := r.recordPageKey(recordContext(ctx, record), name)
+
+	return key != "", err
+}
+
 // ProtectAgainstConflicts checks eligible forms on this resource's pages for concurrent edits by default.
 func (r *Resource[T]) ProtectAgainstConflicts(condition bool) *Resource[T] {
 	r.protectsEditors = condition
@@ -262,7 +272,7 @@ func (p *Page) authorizeResource(ctx context.Context) error {
 	if (p.createRecord || p.editRecord) && auth.ID(ctx) == "" {
 		return auth.ErrUnauthenticated
 	}
-	if p.viewRecord != nil && auth.ID(ctx) == "" {
+	if (p.viewRecord != nil || p.manageRelated != nil) && auth.ID(ctx) == "" {
 		return auth.DenyAsNotFound()
 	}
 	if p.createRecord {
@@ -357,8 +367,22 @@ func (r *Resource[T]) resourcePages() ([]*Page, error) {
 		if !resourcePagePath.MatchString(page.slug) || records > 1 || name == "index" && records != 0 {
 			return nil, fmt.Errorf("filament: invalid resource page path %q", page.slug)
 		}
+		if page.bindsRecord() {
+			page.recordTitle = r.recordTitle
+		}
+		if (page.editRecord || page.viewRecord != nil) && page.managers == nil {
+			page.managers = r.relations
+		}
 
 		switch {
+		case page.manageRelated != nil:
+			if page.manageRelated.ownerType != r.resourceModel() {
+				return nil, fmt.Errorf("filament: related records page %q requires a relationship on its resource model", page.slug)
+			}
+			relationship := page.manageRelated.relationshipTitle()
+			page.titleKey = "filament-panels::resources/pages/manage-related-records.title"
+			page.titleReplacements = []any{"label", r.titleCaseSingularLabel(), "relationship", relationship}
+			page.breadcrumb = cmp.Or(page.breadcrumb, relationship)
 		case page.listRecords:
 			page.title = cmp.Or(page.title, plural)
 			if page.content == nil {
@@ -381,7 +405,6 @@ func (r *Resource[T]) resourcePages() ([]*Page, error) {
 		case page.editRecord:
 			page.titleKey = "filament-panels::resources/pages/edit-record.title"
 			page.titleReplacements = []any{"label", r.titleCaseSingularLabel()}
-			page.recordTitle = r.recordTitle
 			if page.content != nil && page.form != nil {
 				return nil, fmt.Errorf("filament: edit page %q can't combine Content with Form", name)
 			}
@@ -400,9 +423,6 @@ func (r *Resource[T]) resourcePages() ([]*Page, error) {
 			r.configureViewPage(&page)
 		default:
 			page.title = cmp.Or(page.title, str.Headline(name))
-			if page.recordPage {
-				page.recordTitle = r.recordTitle
-			}
 		}
 
 		defaults := r.navigation

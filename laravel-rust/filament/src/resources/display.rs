@@ -30,7 +30,7 @@ use crate::{Context, Subject};
 
 pub(super) struct Loaded {
     pub(super) values: Vec<Value>,
-    calculations: Vec<(usize, Row)>,
+    calculations: Vec<(usize, Arc<Row>)>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -181,11 +181,11 @@ async fn related<M: Model + Serialize, R: Relation<M>>(
         });
     }
 
+    // Several links can display the same parent. Share its related rows across all occurrences.
     let key = M::META.key;
-    let indices: HashMap<_, _> = parents
+    let mut models: HashMap<_, _> = parents
         .iter()
-        .enumerate()
-        .map(|(index, parent)| (key.get(parent).clone(), index))
+        .map(|parent| (key.get(parent).clone(), (Vec::new(), None)))
         .collect();
     let calculated = calculations.is_some();
     let query = if rows == RelatedRows::None {
@@ -208,7 +208,7 @@ async fn related<M: Model + Serialize, R: Relation<M>>(
             )
             .add_select([db::col("filament_items.*")])
     } else {
-        let items = many(context, parent, relation, indices.keys().cloned())?;
+        let items = many(context, parent, relation, models.keys().cloned())?;
         // Without an order, MySQL can return each record's related values in join order.
         let order = |table: &str| db::col(format!("{table}.{}", R::Related::META.key.name())).asc();
         match calculations {
@@ -222,8 +222,6 @@ async fn related<M: Model + Serialize, R: Relation<M>>(
             None => items.order_by(order(R::Related::META.table)),
         }
     };
-    let mut models = vec![Vec::new(); parents.len()];
-    let mut results = Vec::new();
     let parent_column = if calculated || definition.holds_one() {
         "filament_key"
     } else {
@@ -231,36 +229,34 @@ async fn related<M: Model + Serialize, R: Relation<M>>(
     };
     let mut cursor = query.into_query().cursor();
     while let Some(row) = cursor.try_next().await? {
-        let index = *indices
-            .get(&row.try_get::<M::Key>(parent_column)?)
-            .or_abort(404)?;
-        if rows != RelatedRows::All {
-            results.push((index, row));
-            continue;
-        }
-        let first = models[index].is_empty();
-        if row
-            .try_get::<Option<<R::Related as Model>::Key>>(R::Related::META.key.name())?
-            .is_some()
+        let parent_key = row.try_get::<M::Key>(parent_column)?;
+        let (items, result) = models.get_mut(&parent_key).or_abort(404)?;
+        if rows == RelatedRows::All
+            && row
+                .try_get::<Option<<R::Related as Model>::Key>>(R::Related::META.key.name())?
+                .is_some()
         {
-            models[index].push(R::Related::from_row(&row)?);
+            items.push(R::Related::from_row(&row)?);
         }
-        if calculated && first {
-            results.push((index, row));
+        if calculated && result.is_none() {
+            *result = Some(Arc::new(row));
         }
     }
-    let values = if rows == RelatedRows::All {
-        parents
-            .iter()
-            .zip(models)
-            .map(|(parent, models)| published_models(parent, relation, &models))
-            .collect::<laravel::Result<_>>()?
-    } else {
-        Vec::new()
-    };
+
+    let mut values = Vec::new();
+    let mut calculations = Vec::new();
+    for (index, parent) in parents.iter().enumerate() {
+        let (items, result) = &models[key.get(parent)];
+        if rows == RelatedRows::All {
+            values.push(published_models(parent, relation, items)?);
+        }
+        if let Some(row) = result {
+            calculations.push((index, Arc::clone(row)));
+        }
+    }
     Ok(Loaded {
         values,
-        calculations: results,
+        calculations,
     })
 }
 

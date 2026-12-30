@@ -83,10 +83,11 @@ func (t *tree) forget() { t.stale = true }
 
 // entry is one component of a [tree], or one repeater item.
 type entry struct {
-	surfaces surfaceSet
-	slots    []int
-	buttons  []int
-	position int
+	readOnlyRelation bool
+	surfaces         surfaceSet
+	slots            []int
+	buttons          []int
+	position         int
 	// component is nil for a repeater item, and field is how a form uses a
 	// field, or nil.
 	component Component
@@ -235,20 +236,22 @@ func (e *entry) kind() string {
 // holds its own values. dynamic is whether a [ComponentBase.Schema]
 // callback returned the components, which the startup checks couldn't check.
 type resolveMode struct {
-	protectsEditors bool
-	live            bool
-	page            bool // Only the page schema can contain forms that submit directly.
-	viewing         bool // Only Filament's disabled display form can occur in a record view.
-	actionPage      *Page
-	actionTable     *Table
-	recordActions   bool // A reused action or group must not replace the row selected by the table.
-	modal           *modalSettings
-	direct          bool
-	dynamic         bool
-	ctx             context.Context
-	state           *FormState
-	draftEdits      map[string]draftEdit
-	entryScope      entryScope
+	readOnlyRelation bool
+	usesLinkKeys     bool
+	protectsEditors  bool
+	live             bool
+	page             bool // Only the page schema can contain forms that submit directly.
+	viewing          bool // Only Filament's disabled display form can occur in a record view.
+	actionPage       *Page
+	actionTable      *Table
+	recordActions    bool // A reused action or group must not replace the row selected by the table.
+	modal            *modalSettings
+	direct           bool
+	dynamic          bool
+	ctx              context.Context
+	state            *FormState
+	draftEdits       map[string]draftEdit
+	entryScope       entryScope
 	// Descendants inherit this restriction until another form owns their state.
 	fieldRestriction error
 	// Only the persistent form and mapped relationships change the owner.
@@ -626,6 +629,9 @@ func (t *tree) enclosingForm(parent int) string {
 }
 
 func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inherited resolveMode, slots ...*slot) error {
+	if schema != nil && schema.usesPageKeys {
+		keys = nil
+	}
 	item := parent >= 0 && t.entries[parent].item != ""
 	itemRoot := statePath
 	if item {
@@ -689,6 +695,11 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 		}
 		if table, ok := component.(*Table); ok {
 			mode.actionTable = table
+			mode.readOnlyRelation = mode.readOnlyRelation || table.relationshipReadOnly
+			mode.usesLinkKeys = table.usesLinkKeys()
+		}
+		if mode.usesLinkKeys && isBulkAction(component) {
+			continue
 		}
 		if button, ok := component.(interface{ recordActionDefinition() *Action }); ok {
 			if action := button.recordActionDefinition(); action.resourceAction != nil {
@@ -697,6 +708,14 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 					return err
 				}
 				component = bound
+			}
+		}
+		if mode.readOnlyRelation {
+			if action, ok := component.(actionComponent); ok && action.isWriting() {
+				continue
+			}
+			if form, ok := component.(formComponent); ok && !form.formBase().isViewForm() {
+				continue
 			}
 		}
 		statePath := statePath
@@ -708,7 +727,7 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 			location = t.entries[parent].location + "/" + location
 		}
 
-		here := entry{component: component, keys: keys, container: statePath, location: location, parent: parent, entryScope: mode.entryScope, direct: mode.direct, fromDynamicSchema: mode.dynamic}
+		here := entry{component: component, keys: keys, container: statePath, location: location, parent: parent, entryScope: mode.entryScope, direct: mode.direct, fromDynamicSchema: mode.dynamic, readOnlyRelation: mode.readOnlyRelation}
 		if child, ok := component.(*slot); ok && (child.name == "beforeLabel" || child.name == "afterLabel") {
 			if owner := settingsOf(t.entries[parent].component); owner != nil && owner.slotLabel != nil {
 				// Visibility reads the owner's scope. The slot schema still reads the child scope.
@@ -825,6 +844,12 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 				}
 			}
 			action, _ := component.(actionComponent)
+			if _, ok := component.(*slot); ok && parent >= 0 {
+				// A header action has no row, even on a self-relationship.
+				if table, ok := t.entries[parent].component.(*Table); ok && table.relationship != nil {
+					setting = subjectSetting{set: true}
+				}
+			}
 			if mode.recordActions {
 				setting = subjectSetting{}
 			}

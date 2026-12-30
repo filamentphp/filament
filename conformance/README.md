@@ -108,6 +108,8 @@ The [record page cases](record-pages.json) add a `statement` record page, a `con
 
 The [shared schema cases](shared-schema.json) build a project resource's form, create action schema and infolist from one function that takes the operation. It disables `budget` unless creating and hides `status` when viewing. Each host opens the create, edit and view pages, then the same three dialogs from the list page of a resource without those pages, and checks each field's state.
 
+The [relation manager cases](relation-managers.json) list Atlas's tasks on the record and on a separate page. The resource query excludes `Excluded`. The table lists and counts `Private`, but its record policy prevents opening it or running row actions. A second owner tests filter isolation. The many-to-many table sorts by name descending with two links per page, including ties across page boundaries and a link to the same task from another owner.
+
 The [rich editor import cases](rich-editor.json) check how each `RichContentRenderer` converts stored HTML to safe HTML. Browser requests use the compact document format in the [editor HTTP cases](cases/rich-editor).
 
 Shared HTTP cases keep Filament's implementations aligned with each other and with the props `ui/core/contract.ts` describes. Laravel PHP, Laravel Rust and Laravel Go discover and run every case. Native database tests in each implementation exercise actual persistence writes, authorization, ownership and rollback separately from the shared custom-save protocol fixture.

@@ -2,6 +2,7 @@ import { router } from '@inertiajs/react'
 import { createContext, type ReactNode, useMemo } from 'react'
 
 import type { Page, Panel } from '../core/contract'
+import { restoreTabs, tabEntry } from './tab-history'
 
 /** Whether the page's own forms and dialogs that don't choose ask before navigation discards their edits. */
 export const UnsavedChangesAlertsContext = createContext({
@@ -45,7 +46,14 @@ let leaving: string | symbol | undefined
 let redirected: string | undefined
 let stopListening: (() => void)[] = []
 // Inertia changes the URL before it tells anyone about Back and Forward.
-let shown: { state: unknown; url: string; index?: number } | undefined
+let shown:
+    | {
+          state: { page?: unknown } | null
+          url: string
+          index?: number
+          visit?: string
+      }
+    | undefined
 // The user stayed, so the history step back to the shown page must not swap it.
 let restoring = false
 
@@ -65,8 +73,13 @@ function historyIndex() {
         : navigation.currentEntry?.index
 }
 
-function show() {
-    shown = { state: history.state, url: location.href, index: historyIndex() }
+export function rememberShownPage() {
+    shown = {
+        state: history.state,
+        url: location.href,
+        index: historyIndex(),
+        visit: tabEntry()?.visit,
+    }
 }
 
 function beforeHistory(event: PopStateEvent) {
@@ -75,6 +88,11 @@ function beforeHistory(event: PopStateEvent) {
         // Another step the user took meanwhile still asks.
         if (historyIndex() === shown?.index)
             return event.stopImmediatePropagation()
+    }
+    // Switching tabs within a visit keeps every mounted form and its draft.
+    if (restoreTabs(shown?.visit, shown?.state?.page)) {
+        rememberShownPage()
+        return event.stopImmediatePropagation()
     }
     // Inertia handles an entry without state, such as an anchor, in place. It remounts the page for every other entry.
     if (!event.state || !shown || leaving !== undefined) return
@@ -100,7 +118,7 @@ if (typeof window !== 'undefined') {
     window.addEventListener('popstate', beforeHistory)
     // Following an anchor adds an entry without a visit.
     window.addEventListener('hashchange', () => {
-        if (!restoring) show()
+        if (!restoring) rememberShownPage()
     })
 }
 
@@ -124,7 +142,7 @@ export function guardUnsavedChanges(
 ) {
     const draft = { dirty, message }
     if (!drafts.size) {
-        show()
+        rememberShownPage()
         window.addEventListener('beforeunload', beforeUnload)
         stopListening = [
             router.on('before', (event) => {
@@ -174,12 +192,12 @@ export function guardUnsavedChanges(
             }),
             // Prefetched and history visits never finish.
             router.on('navigate', () => {
-                show()
+                rememberShownPage()
                 if (typeof leaving === 'string') leaving = undefined
             }),
             // Replacing a history entry skips `navigate`.
-            router.on('success', show),
-            router.on('clientVisit', show),
+            router.on('success', rememberShownPage),
+            router.on('clientVisit', rememberShownPage),
         ]
     }
     drafts.add(draft)

@@ -169,6 +169,8 @@ impl Panel {
                 #[cfg(feature = "database")]
                 resources: Vec::new(),
                 #[cfg(feature = "database")]
+                read_only_relation_managers: true.into(),
+                #[cfg(feature = "database")]
                 global_search: global_search::Settings::default(),
                 #[cfg(feature = "database")]
                 realtime_navigation_badges: Vec::new(),
@@ -221,6 +223,17 @@ impl Panel {
 }
 
 impl<User, Tenant> Panel<User, Tenant> {
+    /// Whether relation managers on View pages block writes unless overridden.
+    #[cfg(feature = "database")]
+    #[must_use]
+    pub fn read_only_relation_managers_on_resource_view_pages_by_default(
+        mut self,
+        condition: impl Into<Prop<bool>>,
+    ) -> Self {
+        self.settings.read_only_relation_managers = condition.into();
+        self
+    }
+
     /// Serves the panel at another path, such as `/` or `/app`. It gets a leading `/` and loses
     /// any trailing one.
     #[must_use]
@@ -644,6 +657,8 @@ pub(crate) struct Settings {
     embeddable_schemas: Vec<Schema>,
     #[cfg(feature = "database")]
     pub(crate) resources: Vec<Registration>,
+    #[cfg(feature = "database")]
+    pub(crate) read_only_relation_managers: Prop<bool>,
     #[cfg(feature = "database")]
     global_search: global_search::Settings,
     #[cfg(feature = "database")]

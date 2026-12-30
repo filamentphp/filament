@@ -316,6 +316,8 @@ trait HasBulkActions
                 throw new InvalidSelection('scope');
             }
 
+            $this->restrictTableQuery($query, $context, $resource, $list->paginationMode, false);
+
             if ($clear || $pageOnly) {
                 $this->applyListFilters($query, $current, true);
             }

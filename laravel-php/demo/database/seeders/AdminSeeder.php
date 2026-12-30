@@ -53,6 +53,10 @@ class AdminSeeder extends Seeder
             'is_admin' => true,
         ]);
 
+        foreach (['Product launch', 'Design review', 'Team retreat'] as $name) {
+            ProjectTemplate::firstOrCreate(['name' => $name]);
+        }
+
         $projects = [
             'north' => ['Website redesign' => 'Refresh the marketing site', 'Mobile app' => null, 'Customer portal' => 'Self-service billing and support', 'Data warehouse' => null, 'Brand guidelines' => 'One voice across every channel', 'Partner API' => null],
             'south' => ['Office move' => 'Relocate the team in March', 'Hiring plan' => null],
@@ -64,6 +68,14 @@ class AdminSeeder extends Seeder
             foreach ($projects[$slug] as $name => $summary) {
                 $project = Project::firstOrCreate(['organization_id' => $organization->getKey(), 'name' => $name], ['owner' => (string) $user->getKey()]);
 
+                if ($name === 'Website redesign') {
+                    foreach (['Review wireframes', 'Prepare launch copy', 'Schedule accessibility review'] as $position => $task) {
+                        $project->tasks()->firstOrCreate(['name' => $task], ['position' => $position + 1]);
+                    }
+
+                    $project->templates()->syncWithoutDetaching(ProjectTemplate::whereIn('name', ['Design review', 'Product launch'])->pluck('id'));
+                }
+
                 if (($summary !== null) && ! $project->brief()->exists()) {
                     $project->brief()->create(['summary' => $summary]);
                 }
@@ -74,10 +86,6 @@ class AdminSeeder extends Seeder
         Product::firstOrCreate(['name' => 'Oak desk lamp'], ['price' => '89.00', 'stock' => 24]);
         Product::firstOrCreate(['name' => 'Felt desk mat'], ['price' => '29.50', 'stock' => 0]);
         Product::firstOrCreate(['name' => 'Walnut bookends'], ['price' => '45.00', 'stock' => 12]);
-
-        foreach (['Product launch', 'Design review', 'Team retreat'] as $name) {
-            ProjectTemplate::firstOrCreate(['name' => $name]);
-        }
 
         foreach (['Northwind Traders' => 120000, 'Contoso' => 4550] as $customer => $amount) {
             Invoice::firstOrCreate(['customer' => $customer], ['amount' => $amount, 'currency' => 'GBP']);

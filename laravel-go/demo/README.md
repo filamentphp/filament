@@ -47,6 +47,8 @@ Select **north** or **south** to open that workspace’s project list. Click **N
 
 Choose **Project list** and open a row to view the project name and creation date. Administrators can click **Edit** to change the name and brief.
 
+Open **Website redesign** in **north**. Switch between **Tasks** and **Templates** to see the project's own tasks and its linked templates. On **Edit**, the tables appear below the form. Choose **View tasks** to open the [relation page](../docs/08-resources/07-managing-relationships.md).
+
 Open the editor in two tabs. Rename the project in both and save in one tab. Save in the other to compare your draft with the saved name. To try **Refresh**, edit only the brief in one tab and save a new name in the other. Refresh brings in the new name and keeps your brief.
 
 Switch workspaces to see the other organization’s list. A project’s view and edit URLs return 404 if you change only the workspace slug.

@@ -37,6 +37,7 @@ use Filament\Panel\Concerns\HasTopNavigation;
 use Filament\Panel\Concerns\HasUnsavedChangesAlerts;
 use Filament\Resources\Pages\CreateRecord;
 use Filament\Resources\Pages\EditRecord;
+use Filament\Resources\Pages\ManageRelatedRecords;
 use Filament\Resources\Pages\Page as ResourcePage;
 use Filament\Resources\Pages\RecordPage;
 use Filament\Resources\Pages\ViewRecord;
@@ -107,6 +108,9 @@ class Panel
     /** @var list<NavigationItem> */
     protected array $navigationItems = [];
 
+    /** @var bool | Closure(mixed ...): bool */
+    protected bool | Closure $hasReadOnlyRelationManagersOnResourceViewPagesByDefault = true;
+
     public function __construct(
         protected string $id,
     ) {
@@ -117,6 +121,18 @@ class Panel
     public static function make(string $id): static
     {
         return app(static::class, ['id' => $id]);
+    }
+
+    public function readOnlyRelationManagersOnResourceViewPagesByDefault(bool | Closure $condition = true): static
+    {
+        $this->hasReadOnlyRelationManagersOnResourceViewPagesByDefault = $condition;
+
+        return $this;
+    }
+
+    public function hasReadOnlyRelationManagersOnResourceViewPagesByDefault(): bool
+    {
+        return app(Context::class)->evaluate($this->hasReadOnlyRelationManagersOnResourceViewPagesByDefault);
     }
 
     public function getId(): string
@@ -756,7 +772,7 @@ class Panel
             return AccessResponse::denyWithStatus(401);
         }
 
-        if ($page instanceof ViewRecord && Context::currentUser() === null) {
+        if (($page instanceof ViewRecord || $page instanceof ManageRelatedRecords) && Context::currentUser() === null) {
             return AccessResponse::denyAsNotFound();
         }
 

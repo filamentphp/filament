@@ -186,6 +186,9 @@ class Context
 
     protected string $surfaceOwnerContainer = '';
 
+    /** @internal */
+    public bool $isReadOnlyRelationship = false;
+
     /** @internal Null outside a mounted form. */
     public ?bool $hasDynamicSurfaceSchema = null;
 
@@ -359,6 +362,7 @@ class Context
         $context = app(static::class, ['request' => $this->request])->withArguments($this->arguments);
         $context->ancestorDrafts = [...$this->ancestorDrafts, $this->state->all()];
         $context->surfaceOwnerContainer = $this->container;
+        $context->isReadOnlyRelationship = $this->isReadOnlyRelationship || ($this->resolvedComponent?->isInReadOnlyRelationship() ?? false);
 
         if ($name !== null) {
             $context->surfacePath = [...$this->getComponentDefinitionPath(), $name];
@@ -1005,6 +1009,16 @@ class Context
                 $named[$name] = $get ??= app(Get::class, ['context' => $this]);
             } elseif ($name === 'set' && ! array_key_exists($name, $named)) {
                 $named[$name] = $set ??= app(Set::class, ['context' => $this]);
+            } elseif ($name === 'ownerRecord' && ! array_key_exists($name, $named)) {
+                $table = $component instanceof Table ? $component : $this->resolvedComponent?->component;
+
+                if (! $table instanceof Table) {
+                    $table = array_find(array_reverse($this->resolvedComponent->ancestors ?? []), static fn (ResolvedComponent $ancestor): bool => $ancestor->component instanceof Table)?->component;
+                }
+
+                if ($table instanceof Table) {
+                    $named[$name] = $table->getOwnerRecord();
+                }
             } elseif ($name === 'state' && $component instanceof ActionTrigger && ! array_key_exists($name, $named)) {
                 $ancestors = $this->resolvedComponent->ancestors ?? [];
 

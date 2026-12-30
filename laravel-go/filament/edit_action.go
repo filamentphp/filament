@@ -163,7 +163,7 @@ func (r *Resource[T]) refreshEditPage(ctx *Context, response *methodResponse) er
 
 func (r *Resource[T]) editPageAction() (*Action, error) {
 	if r.action("edit").template == nil {
-		bound, err := NewEditAction().bindLocal(r)
+		bound, err := NewEditAction().bindLocal(r, nil)
 		if err != nil {
 			return nil, err
 		}

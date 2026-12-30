@@ -24,6 +24,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Database\QueryException;
 use LogicException;
 use Throwable;
@@ -124,8 +125,12 @@ abstract class RecordAction extends Action
         return $this->records = $records;
     }
 
-    /** @internal */
-    public function bindDefaults(Context $context, ?ActionRecords $source, string $address): bool
+    /**
+     * @internal
+     *
+     * @param  Relation<covariant Model, covariant Model, mixed> | null  $relationship
+     */
+    public function bindDefaults(Context $context, ?ActionRecords $source, string $address, ?Relation $relationship = null): bool
     {
         if ($this->hasStandaloneSource) {
             $this->records($context);
@@ -156,6 +161,16 @@ abstract class RecordAction extends Action
             if ($model === null || $source->getRecordType() === $model) {
                 $this->useRecords($source);
             }
+        }
+
+        if ($relationship !== null && $this->parentRelationship === null &&
+            ($this instanceof CreateAction || $this instanceof EditAction || $this instanceof DeleteAction) &&
+            $this->records?->getRecordType() === $relationship->getRelated()::class) {
+            if (! $relationship instanceof HasMany && ! $relationship instanceof BelongsToMany) {
+                throw new LogicException('Use a has-many or many-to-many relationship for related record actions.');
+            }
+
+            $this->parentRelationship = app(ParentRelationship::class, ['relationship' => $relationship]);
         }
 
         if ($this instanceof RelationshipAction) {
