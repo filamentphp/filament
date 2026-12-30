@@ -208,8 +208,17 @@ func (f agentFields) resolve(ctx *Context) ([]string, map[string]bool, error) {
 	return fields, preselected, nil
 }
 
-// resolveAgentSource returns nil when the page offers no agent to the current viewer.
-func resolveAgentSource(ctx context.Context, panel *Panel, page *Page) (*agentSource, error) {
+type resolvedAgent struct {
+	agent    *Agent
+	ctx      *Context
+	location agentLocation
+	login    agentLogin
+	resource agentResource
+	record   *agentRecord
+}
+
+// Resolve access without loading a private conversation's audience, data or tools.
+func resolveAgentRegistration(ctx context.Context, panel *Panel, page *Page) (*resolvedAgent, error) {
 	agent, level := panel.agentFor(page)
 	login, ok := panel.auth.(agentLogin)
 	if agent == nil || page.simple || !ok {
@@ -240,12 +249,7 @@ func resolveAgentSource(ctx context.Context, panel *Panel, page *Page) (*agentSo
 		return nil, err
 	}
 
-	source := &agentSource{agent: agent, values: map[string]any{}, targets: map[string]func() (map[string]agentTarget, error){}, tools: map[string]ai.Tool{}}
-	var err error
-	if source.participants, err = agentParticipants(here, agent, login, resource, record); err != nil {
-		return nil, err
-	}
-	source.location = agentLocation{Page: panel.pageRouteName(page), Record: request.PathValue("record"), Query: agentQuery(request.URL.RawQuery)}
+	location := agentLocation{Page: panel.pageRouteName(page), Record: request.PathValue("record"), Query: agentQuery(request.URL.RawQuery)}
 	var model, identity string
 	if resource != nil {
 		model = resource.agentModel().PkgPath() + "." + resource.agentModel().Name()
@@ -253,8 +257,25 @@ func resolveAgentSource(ctx context.Context, panel *Panel, page *Page) (*agentSo
 	if record != nil {
 		identity = record.identity
 	}
-	source.key = agentHash(source.location.Page, source.location.Record, source.location.Query, level, agent.advisor.Name(), model, identity)
-	source.location.Key = source.key
+	location.Key = agentHash(location.Page, location.Record, location.Query, level, agent.advisor.Name(), model, identity)
+
+	return &resolvedAgent{agent: agent, ctx: here, location: location, login: login, resource: resource, record: record}, nil
+}
+
+// resolveAgentSource returns nil when the page offers no agent to the current viewer.
+func resolveAgentSource(ctx context.Context, panel *Panel, page *Page) (*agentSource, error) {
+	registration, err := resolveAgentRegistration(ctx, panel, page)
+	if err != nil || registration == nil {
+		return nil, err
+	}
+	agent, here, resource, record := registration.agent, registration.ctx, registration.resource, registration.record
+	source := &agentSource{
+		agent: agent, location: registration.location, key: registration.location.Key,
+		values: map[string]any{}, targets: map[string]func() (map[string]agentTarget, error){}, tools: map[string]ai.Tool{},
+	}
+	if source.participants, err = agentParticipants(here, agent, registration.login, resource, record); err != nil {
+		return nil, err
+	}
 	source.title = page.localizedTitle(ctx)
 	if record != nil {
 		source.title += " #" + source.location.Record

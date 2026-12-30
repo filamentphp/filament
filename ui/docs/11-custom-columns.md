@@ -28,9 +28,19 @@ export const components = {
 
 `TextColumnProps.state` is a string, number, boolean or `null`. To reuse the built-in labels, colors, icons and badges, pass the props to `<TextColumn {...props} />` from `@filament-hq/ui/react`. For a list, `state` is `null` and each element of `items` has its own `state` and optional `color` and `icon`. The column's `badge` setting applies to every item.
 
-Return the cell's content, not a `<td>`. Give it a readable text equivalent. The table uses the first data cell to name the button that opens a record URL or runs a record action. Put actions in the table's record actions rather than inside the cell.
+Return the cell's content, not a `<td>`. Give it a readable text equivalent. The button that opens a record URL or runs a record action uses the first visible cell outside the collapsible group and the record key. If that cell is a checkbox, the button uses the key alone. Put actions in the table's record actions rather than inside the cell.
 
 For an editable boolean, use the built-in `checkbox-column`. It labels the checkbox with the column and record, saves changes independently of the surrounding form and displays validation errors in the cell.
+
+## Arranging columns within a record
+
+Set `TableProps.stackedOnMobile` to stack values with their labels below `sm`. For a custom layout, set `hasColumnsLayout` and give each record a `layout` of `TableLayout` items instead of sending a column manager.
+
+A `split`, `stack`, `grid` or `panel` groups `children`. Each leaf refers to a column by `name`. Keep `cells` in column order even when a column is hidden for one record. Omit that leaf from the layout and send a hidden cell with empty props in its place.
+
+Use `visibleFrom` or `hiddenFrom` on a group, leaf or ordinary column to change visibility by viewport width. Set `collapsed` on one top-level group to give it a disclosure button. These settings leave the data in the browser, so check permissions before sending values.
+
+For an ordinary table, `record.columnVisibility` maps column names to replacement bounds for that record. An empty object for a column clears both bounds. When `updateTableColumnState` refreshes a record, return its current layout or visibility overrides with its cells.
 
 ## Managing columns
 
@@ -44,6 +54,32 @@ Check each name against the current user's permissions before loading data. When
 
 ## Sorting without a matching column
 
-For an order that doesn't correspond to a column, include its `name` and `label` in `TableProps.sorts`. Include a hidden column's sort only while it's active. The table shows these choices alongside visible sortable columns in the **Sort by** dropdown.
+For an order that doesn't correspond to a column, include its `name` and `label` in `TableProps.sorts`. Include a column hidden by the manager only while its sort is active. Responsive columns stay in `columns`, so the **Sort by** dropdown already includes them.
 
 The table sends the chosen name as `sort` and `asc` or `desc` as `direction` to `getRecords()`. Choosing **Default** sends `null` for `sort`.
+
+## Grouping rows
+
+List each grouping's `id` and `label` in `TableProps.groups`. Set `grouping` to the active ID and `groupingDirection` to `asc` or `desc`. Choosing **No grouping** sends `grouping: ''` without a direction, overriding the default on subsequent reads.
+
+Order records by group before applying the sort and pagination. Include a `group` on each grouped record, with its grouping `id`, a string or `null` `key`, a `title` and an optional `description`. The table starts a heading when the ID or key changes, even if two groups have the same title. The grouping doesn't need a visible column.
+
+Set `titlePrefixedWithLabel: false` to show the title without the grouping label. Set `collapsible: true` to let users collapse groups and `collapsedGroupsByDefault: true` to start them collapsed.
+
+### Customizing the grouping controls
+
+The controls appear in a dropdown on narrow tables. Set `groupingSettingsInDropdownOnDesktop: true` to use the dropdown on wider tables too. To customize the trigger, pass action trigger props such as `groupRecordsTriggerAction: { trigger: 'button', label: 'Group projects' }`.
+
+Set `groupingDirectionSettingHidden: true` to hide only the direction. For a fixed grouping, include its label in `groups` and set `groupingSettingsHidden: true` to hide both controls.
+
+## Reordering records
+
+Provide a `button` schema component in `TableProps.reorderRecordsTriggerAction` to let users switch modes. Include the label, trigger style and any icon in its `props`. Omit the component to hide the trigger.
+
+In a custom header or footer, place `table-reorder-trigger` for the button and `table-reordering-indicator` for instructions and save progress.
+
+When `getRecords()` receives `reordering: true`, return ungrouped records in position order, `reordering: true` and an opaque `reorderToken` for that window. Keep the requested `sort` and `direction` for when the user finishes. Return empty `paginationPageOptions` to show all matching records.
+
+Dropping a record calls `reorderTable()` with the displayed query, `reorderToken`, the record's string key as `movedKey` and its zero-based final index in the displayed window as `toIndex`. Recheck access and the exact window before saving.
+
+Return `null` on success so the table reloads. Return HTTP 409 if the order changed, or HTTP 422 if the positions are ambiguous. The table also reloads after an inline edit to get a fresh token before another move.

@@ -1,67 +1,49 @@
 #[cfg(test)]
 mod tests;
 
-use std::any::TypeId;
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 use std::slice;
 
 use laravel::OrAbort;
 use laravel::auth::Authenticatable;
+use laravel::crypt::Encrypter;
 use laravel::db::{self, col, values};
-use laravel::http::{IntoResponse, Json, Request, Response};
-use laravel::model::Model;
+use laravel::http::{IntoResponse, Json, Response};
 use laravel::str::{Uuid, uuid7};
 use laravel::time::Timestamp;
 use laravel_core::crypt::hmac;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
-use crate::Context;
-use crate::notifications::Notification;
+use crate::notifications::{Destination, Notification, Recipient, Recipients, broadcast, token};
+use crate::panel::MethodRequest;
 use crate::panel::origin::{Location, Origin, accessible};
-use crate::panel::tenancy::Verified;
-use crate::panel::{MethodRequest, PanelIds, PanelTypes, Settings, auth};
+use crate::{Context, models, realtime};
 
 pub(crate) const COMPONENT: &str = "filament:databaseNotifications";
 
-/// The current panel context, a panel ID, or a `(panel_id, &tenant)` pair.
-#[derive(Debug)]
-pub struct Destination {
-    panel: String,
-    tenant: Option<(TypeId, String)>,
-}
-
 impl Destination {
-    fn scope(&self, recipient: &Value) -> laravel::Result<String> {
-        Ok(auth::digest(serde_json::to_vec(&(
-            &self.panel,
-            self.tenant.as_ref().map(|(_, key)| key),
-            recipient,
-        ))?))
-    }
-
     async fn store<User: Authenticatable>(
         &self,
         users: &[User],
         kind: &str,
         data: impl Serialize,
+        dispatch: bool,
     ) -> laravel::Result<()> {
-        let panels = laravel::container::resolve::<PanelIds>().await?;
-        let types = PanelTypes {
-            user: TypeId::of::<User>(),
-            tenant: self.tenant.as_ref().map(|(model, _)| *model),
-        };
-        if panels.0.lock().expect("panel IDs lock").get(&self.panel) != Some(&types) {
-            return Err(laravel::Error::msg(
-                "specify a registered panel and its matching user and tenant types for notifications",
-            ));
-        }
+        self.validate::<User>().await?;
+        let encrypter = dispatch
+            .then(|| Encrypter::from_config(&laravel::config().app))
+            .transpose()?;
         let data = serde_json::to_string(&data)?;
         for batch in users.chunks(100) {
             let mut rows = Vec::with_capacity(batch.len());
+            let mut channels = Vec::new();
             for user in batch {
                 let scope = self.scope(&serde_json::to_value(user.auth_id())?)?;
+                if let Some(encrypter) = &encrypter {
+                    channels.push(broadcast::channel(&token(encrypter.key(), &scope)));
+                }
                 rows.push(values! {
                     id: uuid7(),
                     scope: scope,
@@ -71,68 +53,17 @@ impl Destination {
                 });
             }
             table().insert(rows).await?;
+            if dispatch {
+                models::after_commit(&db::default_connection()?, move || async move {
+                    for channel in channels {
+                        realtime::send(channel).await?;
+                    }
+                    Ok(())
+                })
+                .await?;
+            }
         }
         Ok(())
-    }
-}
-
-impl From<&Context> for Destination {
-    fn from(context: &Context) -> Self {
-        Self {
-            panel: context.panel.id.clone(),
-            tenant: context
-                .request()
-                .extension::<Verified>()
-                .map(|tenant| (tenant.model.as_ref().type_id(), tenant.key.clone())),
-        }
-    }
-}
-
-impl From<&str> for Destination {
-    fn from(panel: &str) -> Self {
-        Self {
-            panel: panel.to_owned(),
-            tenant: None,
-        }
-    }
-}
-
-impl<T: Model> From<(&str, &T)> for Destination {
-    fn from((panel, tenant): (&str, &T)) -> Self {
-        Self {
-            panel: panel.to_owned(),
-            tenant: Some((TypeId::of::<T>(), T::META.key.get(tenant).to_string())),
-        }
-    }
-}
-
-/// A user or a collection of users receiving the same notification.
-pub trait Recipients<User: Authenticatable> {
-    /// The individual recipients, in delivery order.
-    fn recipients(&self) -> &[User];
-}
-
-impl<User: Authenticatable> Recipients<User> for User {
-    fn recipients(&self) -> &[User] {
-        slice::from_ref(self)
-    }
-}
-
-impl<User: Authenticatable> Recipients<User> for [User] {
-    fn recipients(&self) -> &[User] {
-        self
-    }
-}
-
-impl<User: Authenticatable> Recipients<User> for Vec<User> {
-    fn recipients(&self) -> &[User] {
-        self
-    }
-}
-
-impl<User: Authenticatable, const N: usize> Recipients<User> for [User; N] {
-    fn recipients(&self) -> &[User] {
-        self
     }
 }
 
@@ -148,7 +79,22 @@ impl Notification {
     ) -> laravel::Result<()> {
         destination
             .into()
-            .store(users.recipients(), "notification", self)
+            .store(users.recipients(), "notification", self, false)
+            .await
+    }
+
+    /// Stores a copy for each recipient and signals their open pages after commit.
+    ///
+    /// # Errors
+    /// Fails for an invalid destination, missing title, invalid configuration or database error.
+    pub async fn send_to_database_and_dispatch<User: Authenticatable>(
+        &self,
+        users: &(impl Recipients<User> + ?Sized),
+        destination: impl Into<Destination>,
+    ) -> laravel::Result<()> {
+        destination
+            .into()
+            .store(users.recipients(), "notification", self, true)
             .await
     }
 
@@ -163,7 +109,7 @@ impl Notification {
     ) -> laravel::Result<()> {
         destination
             .into()
-            .store(slice::from_ref(user), "popup", self.popup()?)
+            .store(slice::from_ref(user), "popup", self.popup()?, false)
             .await
     }
 }
@@ -173,23 +119,8 @@ impl Notification {
     reason = "notification rows use an explicit panel, tenant and typed recipient scope, not a model relationship"
 )]
 fn table() -> db::Builder {
-    db::table("filament_notifications")
-}
-
-#[derive(Clone)]
-struct Recipient(Value);
-
-pub(crate) fn identify(
-    request: &mut Request,
-    user: &impl Authenticatable,
-    panel: &Settings,
-) -> laravel::Result<()> {
-    if panel.database_notifications.is_some() {
-        request
-            .extensions_mut()
-            .insert(Recipient(serde_json::to_value(user.auth_id())?));
-    }
-    Ok(())
+    // A signal can trigger a separate request before replicas catch up.
+    db::table("filament_notifications").use_write_connection()
 }
 
 #[derive(Serialize, Deserialize)]
@@ -217,7 +148,7 @@ pub(crate) async fn store_reference(
         reference,
     };
     Destination::from(context)
-        .store(slice::from_ref(user), "reference", data)
+        .store(slice::from_ref(user), "reference", data, false)
         .await
 }
 
@@ -329,18 +260,18 @@ impl<'a> Mailbox<'a> {
         Ok(visible)
     }
 
-    pub(crate) async fn props(&self) -> laravel::Result<Value> {
+    async fn unread_count(&self) -> laravel::Result<u64> {
         let unread = self
             .scoped()
             .filter(col("kind").eq("notification") & col("read_at").is_null())
             .count()
             .await?;
-        let count = unread + self.references(true).await?.len() as u64;
-        let token = hmac::sign(
-            self.context.request().encrypter()?.key(),
-            [self.scope.as_bytes()],
-        );
-        Ok(json!({ "scope": token, "unreadCount": count }))
+        Ok(unread + self.references(true).await?.len() as u64)
+    }
+
+    pub(crate) async fn props(&self) -> laravel::Result<Value> {
+        let token = token(self.context.request().encrypter()?.key(), &self.scope);
+        Ok(json!({ "scope": token, "unreadCount": self.unread_count().await? }))
     }
 
     pub(crate) async fn handle(
@@ -358,6 +289,9 @@ impl<'a> Mailbox<'a> {
             token,
         ) {
             return Err(laravel::abort(404));
+        }
+        if method == "getUnreadCount" {
+            return Ok(json!({ "unreadCount": self.unread_count().await? }));
         }
         let page = match arguments.get("page") {
             None => 1,

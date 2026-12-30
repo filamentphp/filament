@@ -118,8 +118,11 @@ const filters = [
 
 interface Selection {
     filters: Record<string, FormValue>
+    resetFilters?: string[]
     search?: string
     columnSearches?: Record<string, string>
+    grouping?: 'status' | 'owner' | ''
+    groupingDirection?: 'asc' | 'desc'
     sort: string | null
     direction: 'asc' | 'desc'
     page: number
@@ -148,6 +151,13 @@ function page(selection: Selection, source = projects) {
             return selection.direction === 'desc' ? -order : order
         })
     }
+    const { grouping, groupingDirection } = selection
+    if (grouping) {
+        matching.sort((first, second) => {
+            const order = first[grouping].localeCompare(second[grouping])
+            return groupingDirection === 'desc' ? -order : order
+        })
+    }
     const start = (selection.page - 1) * selection.perPage
 
     return {
@@ -157,6 +167,26 @@ function page(selection: Selection, source = projects) {
             .map((project) => ({
                 key: project.key,
                 cells: cells(project),
+                ...(grouping && {
+                    group: {
+                        id: grouping,
+                        key: project[grouping],
+                        title:
+                            grouping === 'owner'
+                                ? project.owner
+                                : project.status[0].toUpperCase() +
+                                  project.status.slice(1),
+                        description:
+                            grouping === 'status'
+                                ? {
+                                      active: 'Work is underway.',
+                                      archived:
+                                          'Completed projects kept for reference.',
+                                      paused: 'Work is on hold until the next review.',
+                                  }[project.status]
+                                : undefined,
+                    },
+                }),
                 recordAction: `actions.duplicate-${project.key}`,
                 recordActions: [
                     confirmedButton(
@@ -230,6 +260,173 @@ type Story = StoryObj<typeof meta>
 
 /** Sorting, filters and pagination request pages from the story's in-memory server. */
 export const Default: Story = {}
+
+function projectHeader(
+    position: 'adaptive' | 'bottom',
+    areas: SchemaComponent[] = [],
+): Story {
+    const content = (selection: Selection): TableProps => ({
+        ...page(selection),
+        heading: 'Project schedule',
+        headingLevel: 'h2',
+        description: 'Review project owners, progress and open tasks.',
+        headerActionsPosition: position,
+        groups: [{ id: 'owner', label: 'Owner' }],
+        grouping: selection.grouping ?? '',
+        groupingDirection: selection.groupingDirection,
+        sorts: [{ name: 'statusThenName', label: 'Status then name' }],
+    })
+
+    return {
+        parameters: {
+            server: ((request) =>
+                request.method === 'getRecords'
+                    ? {
+                          result: content(
+                              request.arguments as unknown as Selection,
+                          ),
+                      }
+                    : server(request)) satisfies Server,
+        },
+        render: () => (
+            <SchemaStory
+                wide
+                schema={[
+                    table(content({ ...firstPage, perPage: 5 }), [
+                        noResults,
+                        slot('headerActions', [
+                            confirmedButton(
+                                'Send schedule',
+                                'send',
+                                {
+                                    heading: 'Send project schedule?',
+                                    description:
+                                        'Email the current schedule to project owners.',
+                                    submitActionLabel: 'Send schedule',
+                                },
+                                { icon: 'heroicon-paper-airplane' },
+                            ),
+                        ]),
+                        slot('toolbarActions', [
+                            button(
+                                'Refresh totals',
+                                {
+                                    color: 'gray',
+                                    icon: 'heroicon-arrow-path',
+                                    action: { method: 'action', writing: true },
+                                },
+                                { key: 'projects.toolbarActions.refresh' },
+                            ),
+                        ]),
+                        ...areas,
+                    ]),
+                ]}
+            />
+        ),
+    }
+}
+
+export const Header: Story = projectHeader('adaptive')
+export const HeaderActionsBelow: Story = projectHeader('bottom')
+
+function toolbar(...schema: SchemaComponent[]) {
+    return component(
+        'table-toolbar',
+        { from: 'default', alignment: 'between', verticalAlignment: 'center' },
+        { schema },
+    )
+}
+
+export const CustomHeader: Story = projectHeader('adaptive', [
+    slot('header', [
+        toolbar(
+            component('table-heading', {}),
+            component('table-header-actions', {}),
+        ),
+        toolbar(
+            component('table-search', {}),
+            component('table-grouping', {}),
+            component('table-sorting', {}),
+            component('table-filters', { layout: 'dropdown' }, { grow: false }),
+            component('table-column-manager', {}),
+        ),
+        component('table-selection-indicator', {}),
+        component('table-filter-indicators', {}),
+    ]),
+    slot('footer', [
+        toolbar(
+            component('table-toolbar-actions', {}),
+            component('table-pagination', {}),
+        ),
+    ]),
+])
+
+let priorities = projects.slice(0, 7)
+
+function priorityPage(
+    selection: Selection & { reordering?: true },
+): TableProps {
+    const { reordering } = selection
+    const label = reordering ? 'Finish reordering' : 'Reorder projects'
+    const result = page(
+        reordering
+            ? { ...selection, sort: null, page: 1, perPage: priorities.length }
+            : selection,
+        priorities,
+    )
+    return {
+        ...result,
+        sort: selection.sort,
+        perPage: selection.perPage,
+        reorderRecordsTriggerAction: button(
+            label,
+            {
+                trigger: 'iconButton',
+                icon: reordering
+                    ? 'tables::actions.disable-reordering'
+                    : 'tables::actions.enable-reordering',
+            },
+            { key: 'reorderRecords' },
+        ),
+        ...(reordering && {
+            reordering,
+            reorderToken: 'project-priorities',
+            records: result.records.map(({ key, cells }) => ({ key, cells })),
+            paginationPageOptions: [],
+        }),
+    }
+}
+
+/** Drag a handle, or press Space, move with the arrow keys and press Space again. */
+export const Reordering: Story = {
+    parameters: {
+        server: (({ method, arguments: input }) => {
+            if (method === 'getRecords')
+                return { result: priorityPage(input as unknown as Selection) }
+            if (method === 'reorderTable') {
+                const order = priorityPage(
+                    input as unknown as Selection,
+                ).records.map(({ key }) => key)
+                const movedKey = input.movedKey as string
+                order.splice(order.indexOf(movedKey), 1)
+                order.splice(input.toIndex as number, 0, movedKey)
+                const visible = new Map(
+                    priorities.map((project) => [project.key, project]),
+                )
+                let index = 0
+                priorities = priorities.map((project) =>
+                    order.includes(project.key)
+                        ? visible.get(order[index++])!
+                        : project,
+                )
+            }
+            return { result: null }
+        }) satisfies Server,
+    },
+    render: () => (
+        <SchemaStory wide schema={[table(priorityPage(firstPage))]} />
+    ),
+}
 
 const reports = [
     {
@@ -509,6 +706,53 @@ export const Arabic: Story = {
     ),
 }
 
+function filterStory(settings: Partial<TableProps>): Story {
+    function records(selection: Selection) {
+        const filters = selection.filters ?? { status: 'active' }
+        return {
+            ...page({ ...selection, filters }),
+            ...settings,
+            appliedFilters: filters,
+        }
+    }
+    const server: Server = ({ arguments: selection }) => ({
+        result: records(selection as unknown as Selection),
+    })
+
+    return {
+        parameters: { server },
+        render: () => (
+            <SchemaStory
+                wide
+                schema={[
+                    table(
+                        records({
+                            ...firstPage,
+                            filters: { status: 'active' },
+                        }),
+                    ),
+                ]}
+            />
+        ),
+    }
+}
+
+export const LiveFilters = filterStory({
+    filtersLayout: 'above_content',
+    filtersFormColumns: { md: 2 },
+    deferredFilters: false,
+    hiddenFilterIndicators: true,
+})
+
+export const ModalFilters = filterStory({ filtersLayout: 'modal' })
+export const SideFilters = filterStory({
+    filtersLayout: 'before_content_collapsible',
+})
+export const FiltersBelow = filterStory({
+    filtersLayout: 'below_content',
+    filtersFormColumns: { sm: 2 },
+})
+
 function uncounted(
     selection: Selection & { cursor?: string },
     cursorMode: boolean,
@@ -627,6 +871,82 @@ export const NamedSorts: Story = {
         />
     ),
 }
+
+function groupingStory(settings: Partial<TableProps> = {}): Story {
+    const grouped = ({
+        grouping = 'status',
+        groupingDirection,
+        ...selection
+    }: Selection): TableProps => ({
+        ...page(
+            { ...selection, grouping, groupingDirection },
+            projects.slice(0, 9),
+        ),
+        groups: [
+            { id: 'status', label: 'Status' },
+            { id: 'owner', label: 'Owner' },
+        ],
+        grouping,
+        groupingDirection: grouping ? (groupingDirection ?? 'asc') : undefined,
+        collapsible: true,
+        ...settings,
+    })
+    return {
+        parameters: {
+            server: (({ method, arguments: selection }) => ({
+                result:
+                    method === 'getRecords'
+                        ? grouped(selection as unknown as Selection)
+                        : null,
+            })) satisfies Server,
+        },
+        render: () => <SchemaStory wide schema={[table(grouped(firstPage))]} />,
+    }
+}
+
+export const Grouping = groupingStory()
+export const GroupingArabic: Story = {
+    ...Grouping,
+    globals: { direction: 'rtl' },
+    decorators: [
+        (Story) => (
+            <TranslationProvider
+                locale="ar"
+                direction="rtl"
+                translations={{
+                    'filament-tables::table.actions.group.label': 'مجموعة',
+                    'filament-tables::table.grouping.fields.group.label':
+                        'تجميع حسب',
+                    'filament-tables::table.grouping.fields.group.options.none':
+                        'بدون تجميع',
+                    'filament-tables::table.grouping.fields.direction.label':
+                        'اتجاه التجميع',
+                    'filament-tables::table.grouping.fields.direction.options.asc':
+                        'تصاعدي',
+                    'filament-tables::table.grouping.fields.direction.options.desc':
+                        'تنازلي',
+                }}
+            >
+                <Story />
+            </TranslationProvider>
+        ),
+    ],
+}
+export const GroupingDropdown = groupingStory({
+    groupingSettingsInDropdownOnDesktop: true,
+    groupingDirectionSettingHidden: true,
+    groupRecordsTriggerAction: {
+        trigger: 'button',
+        label: 'Group projects',
+        icon: 'tables::actions.group',
+    },
+    titlePrefixedWithLabel: false,
+    collapsedGroupsByDefault: true,
+})
+export const FixedGrouping = groupingStory({
+    groups: [{ id: 'status', label: 'Status' }],
+    groupingSettingsHidden: true,
+})
 
 function searchedPage(selection: Selection): TableProps {
     const { search, columnSearches } = selection
@@ -920,6 +1240,84 @@ function queryPage(selection: Selection): TableProps {
     }
 }
 
+export const SplitFilters: Story = {
+    parameters: {
+        server: (({ arguments: selection }) => ({
+            result: splitFilters(selection as unknown as Selection),
+        })) satisfies Server,
+    },
+    render: () => (
+        <SchemaStory
+            wide
+            schema={[
+                table(splitFilters(firstPage), [
+                    slot('header', [
+                        toolbar(
+                            component('table-heading', {}),
+                            component(
+                                'table-filters',
+                                {
+                                    names: ['status'],
+                                    layout: 'dropdown',
+                                    triggerAction: {
+                                        props: {
+                                            trigger: 'button',
+                                            label: 'Status',
+                                            color: 'gray',
+                                        },
+                                    },
+                                },
+                                { grow: false },
+                            ),
+                            component(
+                                'table-filters',
+                                {
+                                    layout: 'modal',
+                                    triggerAction: {
+                                        props: {
+                                            trigger: 'button',
+                                            label: 'More filters',
+                                            color: 'gray',
+                                        },
+                                        modal: {
+                                            props: {
+                                                heading: 'Filter projects',
+                                                description: null,
+                                                slideOver: true,
+                                                submitActionLabel:
+                                                    'Apply filters',
+                                                cancelActionLabel: 'Close',
+                                            },
+                                        },
+                                    },
+                                },
+                                { grow: false },
+                            ),
+                        ),
+                        component('table-filters', {
+                            names: ['queryBuilder'],
+                            columns: { lg: 1 },
+                        }),
+                        component('table-filter-indicators', {}),
+                    ]),
+                    noResults,
+                ]),
+            ]}
+        />
+    ),
+}
+
+function splitFilters(selection: Selection): TableProps {
+    const applied = { ...selection.filters }
+    for (const name of selection.resetFilters ?? []) delete applied[name]
+    const table = queryPage({ ...selection, filters: applied })
+    return {
+        ...table,
+        heading: 'Projects',
+        filters: [...table.filters, ...filters],
+    }
+}
+
 /** Open Filters to edit the nested group or reset to an empty rule builder. */
 export const RuleBuilder: Story = {
     parameters: {
@@ -1161,6 +1559,97 @@ const bulkServer: Server = (request) => {
         } satisfies BulkActionResult,
     }
 }
+
+function layoutPage(
+    input: Record<string, unknown>,
+    stacked: boolean,
+): TableProps {
+    const result = bulkPage(input)
+    if (stacked)
+        return {
+            ...result,
+            stackedOnMobile: true,
+            columns: columns.map((column) =>
+                column.name === 'updated'
+                    ? { ...column, visibleFrom: 'lg' }
+                    : column,
+            ),
+        }
+    return {
+        ...result,
+        hasColumnsLayout: true,
+        records: result.records.map((record) => {
+            const project = bulkProjects.find(({ key }) => key === record.key)!
+            return {
+                ...record,
+                cells: [
+                    ...record.cells.slice(0, 3),
+                    text(`Open tasks: ${project.tasks}`),
+                    text(`Updated: ${project.updated}`),
+                ],
+                layout: [
+                    {
+                        type: 'split',
+                        from: 'md',
+                        children: [
+                            {
+                                type: 'stack',
+                                space: 1,
+                                children: [{ name: 'name' }, { name: 'owner' }],
+                            },
+                            { name: 'status', grow: false },
+                        ],
+                    },
+                    {
+                        type: 'panel',
+                        collapsed: true,
+                        children: [
+                            {
+                                type: 'grid',
+                                columns: { sm: 2 },
+                                children: [
+                                    { name: 'tasks' },
+                                    { name: 'updated' },
+                                ],
+                            },
+                        ],
+                    },
+                ],
+            }
+        }),
+    }
+}
+
+function layoutStory(stacked: boolean): Story {
+    const server: Server = (request) =>
+        request.method === 'getRecords'
+            ? { result: layoutPage(request.arguments, stacked) }
+            : bulkServer(request)
+    return {
+        parameters: { server },
+        render: () => (
+            <SchemaStory
+                wide
+                schema={[
+                    table(layoutPage({}, stacked), [
+                        noResults,
+                        slot('toolbarActions', [
+                            confirmedButton(
+                                'Archive selected',
+                                'archive',
+                                { heading: 'Archive selected projects?' },
+                                { bulk: true },
+                            ),
+                        ]),
+                    ]),
+                ]}
+            />
+        ),
+    }
+}
+
+export const ColumnLayout = layoutStory(false)
+export const StackedOnMobile = layoutStory(true)
 
 /** Select rows or all matching projects, exclude rows, then archive or inspect a partial result. */
 export const BulkSelection: Story = {

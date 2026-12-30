@@ -135,6 +135,7 @@ func TestTableQueriesFilterSortAndPageEligibleModelsWithoutChangingTheBuilder(t 
 	for _, source := range []string{"fixed", "contextual"} {
 		t.Run(source, func(t *testing.T) {
 			table := tables.NewTable().
+				List(filament.NewRecordList().Groups([]string{"status", "active"})).
 				Columns(
 					tables.NewTextColumn("name").Sortable(true).Searchable(true).SearchableIsIndividual(true),
 					tables.NewTextColumn("status").Sortable([]string{"status", "budget"}).Searchable(true),

@@ -60,7 +60,7 @@ class OpenApiController
                 $paths[$path]['get'] = [
                     'operationId' => "{$panel->getId()}.{$slug}.{$operation}",
                     'parameters' => $this->parameters($path, $slug, array_map(strval(...), array_keys($properties)), $selection),
-                    'responses' => $this->responses($slug, $properties, $selection?->paginationMode),
+                    'responses' => $this->responses($slug, $properties, $selection, $resource->hasReadIdentifier()),
                 ];
             }
 
@@ -345,6 +345,28 @@ class OpenApiController
             $parameters[] = ['name' => 'sort', 'in' => 'query', 'schema' => $schema];
         }
 
+        $groups = [];
+
+        foreach ($selection->groups as $group) {
+            $id = $group->getId();
+
+            if (array_all(explode('.', $id), JsonApi::isMember(...))) {
+                $groups[] = $id;
+                $groups[] = "-{$id}";
+            }
+        }
+
+        if ($groups !== []) {
+            $schema = ['type' => 'string', 'enum' => ['', ...$groups]];
+            $default = $selection->grouping?->getId();
+
+            if (($default !== null) && in_array($default, $groups, true)) {
+                $schema['default'] = ($selection->groupingDirection === 'desc' ? '-' : '') . $default;
+            }
+
+            $parameters[] = ['name' => 'groupBy', 'in' => 'query', 'allowEmptyValue' => true, 'schema' => $schema];
+        }
+
         $sizes = array_filter(array_unique($selection->pageOptions), static fn (int $size): bool => $size <= JsonApi::MAX_PAGE_VALUE);
         $maximumPage = min(JsonApi::MAX_PAGE_VALUE, intdiv(PHP_INT_MAX, min($sizes ?: [$selection->perPage])));
         $parameters[] = $selection->paginationMode === PaginationMode::Cursor
@@ -368,7 +390,7 @@ class OpenApiController
      * @param  array<array-key, mixed>  $properties
      * @return array<int | string, mixed>
      */
-    private function responses(string $slug, array $properties, ?PaginationMode $mode): array
+    private function responses(string $slug, array $properties, ?ListSelection $selection, bool $hasReadIdentifier): array
     {
         $record = [
             'type' => 'object', 'required' => ['type', 'id', 'attributes'],
@@ -378,9 +400,28 @@ class OpenApiController
                 'attributes' => ['type' => 'object', 'properties' => array_is_list($properties) ? new ArrayObject($properties) : $properties, 'additionalProperties' => false],
             ],
         ];
+        $recordMeta = $hasReadIdentifier ? ['readIdentifier' => ['type' => 'string']] : [];
+
+        if ($selection && ($selection->groups || $selection->grouping)) {
+            $recordMeta['group'] = [
+                'type' => 'object', 'required' => ['id', 'key', 'title'],
+                'properties' => [
+                    'id' => ['type' => 'string'],
+                    'key' => ['type' => ['string', 'null']],
+                    'title' => ['type' => 'string'],
+                    'description' => ['type' => 'string'],
+                ],
+            ];
+        }
+
+        if ($recordMeta !== []) {
+            $record['properties']['meta'] = ['type' => 'object', 'properties' => $recordMeta];
+        }
+
         $body = ['data' => $record];
 
-        if ($mode !== null) {
+        if ($selection !== null) {
+            $mode = $selection->paginationMode;
             $body['data'] = ['type' => 'array', 'items' => $record];
             $meta = [
                 ...($mode === PaginationMode::Cursor ? [] : ['page' => ['type' => 'integer', 'minimum' => 1]]),

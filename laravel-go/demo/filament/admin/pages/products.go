@@ -29,13 +29,22 @@ func Products(products *filament.Resource[models.Product]) *filament.Page {
 		if err != nil {
 			return nil, err
 		}
+		if params := ctx.Request().URL.Query(); params.Has("product") {
+			record, err := query.Find(ctx, params.Get("product"))
+
+			return &record, err
+		}
 		record, err := query.WhereEq("name", "Oak desk lamp").First(ctx)
 
 		return &record, err
 	})
 
 	return filament.NewPage("products").Content([]filament.Component{
-		products.GetTable().ToolbarActions(export, exportSelected),
+		products.GetTable().
+			Heading("Product inventory").
+			Description("Review prices and stock levels.").
+			HeaderActions(export).
+			ToolbarActions(exportSelected),
 		schemas.NewSection(func(ctx *filament.Context) (string, error) {
 			record, err := ctx.Subject[models.Product]()
 			if err != nil || record == nil {

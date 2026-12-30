@@ -23,6 +23,7 @@ type Choice = 'draft' | 'saved'
 
 export interface EditReview {
     reason?: Conflict['reason']
+    component?: string
     fields: (Omit<Conflict['fields'][number], 'token'> & {
         token?: string
         choice?: Choice
@@ -74,6 +75,8 @@ type Call = Pick<
         retain: string[]
         useFreshDefaults?: boolean
         surfaces?: MethodResponse['surfaces']
+        schemaLayout?: MethodResponse['schemaLayout']
+        gridPlacement?: MethodResponse['gridPlacement']
     }
 }
 
@@ -125,12 +128,27 @@ function resetSubmission(
     const visible = new Set<string>()
     const loaded = new Map<string, SchemaComponent[]>()
     const rows = new Map<string, Map<string, SchemaComponent>>()
+    const typed = new Set<string>()
+
+    function collectTypes(node: Exclude<SchemaComponent, { hidden: true }>) {
+        if (
+            'itemIdentity' in node.props &&
+            node.props.itemIdentity === 'type' &&
+            typeof node.props.name === 'string'
+        )
+            typed.add(node.props.name)
+        for (const path of node.lazyLoaded?.typedCollections ?? [])
+            typed.add(path)
+    }
 
     function collect(node: SchemaComponent, source: boolean) {
         if (node.hidden) return
+        collectTypes(node)
         if (source && node.key && node.schema) loaded.set(node.key, node.schema)
         const name = 'name' in node.props && node.props.name
         if (source && typeof name === 'string') visible.add(name)
+        if (source)
+            for (const path of node.lazyLoaded?.fields ?? []) visible.add(path)
         for (const child of node.schema ?? []) {
             if (
                 typeof name === 'string' &&
@@ -151,7 +169,7 @@ function resetSubmission(
     current.forEach((node) => collect(node, true))
     submitted.forEach((node) => collect(node, false))
 
-    const values = resetFormValues(state, sent, retain, preserve, visible)
+    const kept = resetFormValues({}, sent, retain, preserve, visible)
     const paths = new Set<string>()
     const collections: string[] = []
     // Keep the opening controls, but use the rows that belong to the retained keys.
@@ -160,12 +178,23 @@ function resetSubmission(
         allowed?: Set<string>,
     ): SchemaComponent {
         if (node.hidden) return node
+        collectTypes(node)
         // Check the loaded fields against the reset values without replacing the placeholder.
         if (
             node.key &&
             (node.lazyLoaded?.target === 'schema' || node.lazyLoaded?.fields)
         ) {
             const fields = new Set(node.lazyLoaded.fields)
+            for (const field of fields) {
+                if (
+                    (!allowed || allowed.has(field)) &&
+                    [...typed].some(
+                        (name) =>
+                            field === name || field.startsWith(`${name}.`),
+                    )
+                )
+                    paths.add(field)
+            }
             // The placeholder's own children, such as an entry's slots, aren't deferred.
             const own = node.schema ?? []
             const eager = (child: SchemaComponent) =>
@@ -189,11 +218,11 @@ function resetSubmission(
         let children = node.schema
         if ('name' in node.props && typeof node.props.name === 'string') {
             const name = node.props.name
-            const order = ownValue(values, name)
+            const order = ownValue(kept, name)
             const available = rows.get(name)
             if (
                 Array.isArray(order) &&
-                order !== ownValue(state, name) &&
+                (typed.size > 0 || order !== ownValue(state, name)) &&
                 (available || children?.some((child) => 'item' in child.props))
             ) {
                 if (!order.every((item) => typeof item === 'string'))
@@ -227,15 +256,40 @@ function resetSubmission(
             : node
     }
     const restored = schema.map((node) => restore(node))
-    return {
-        ...opening,
-        state: withoutRemovedItems(
-            { ...state, ...shownValues(values, paths) },
-            state,
-            collections,
-        ),
-        schema: restored,
+    const defaults = { ...state }
+    // A block type belongs to its retained key, including in unloaded schemas.
+    // Record selectors never carry over to a new record.
+    for (const name of typed) {
+        const order = ownValue(kept, name)
+        if (!paths.has(name) || !Array.isArray(order)) continue
+        if (!collections.includes(name)) collections.push(name)
+        for (const key of order) {
+            if (typeof key !== 'string') continue
+            const prefix = `${name}.${key}.`
+            const type = `${prefix}type`
+            if (!Object.hasOwn(sent, type)) continue
+            if (Object.hasOwn(state, type) && state[type] !== sent[type]) {
+                for (const path of Object.keys(defaults)) {
+                    if (path.startsWith(prefix)) delete defaults[path]
+                }
+            }
+            kept[type] = sent[type]
+            paths.add(type)
+        }
     }
+    const draft = withoutRemovedItems(
+        { ...defaults, ...shownValues(kept, paths) },
+        state,
+        collections,
+    )
+    if (typed.size) {
+        // Only reuse a server-filtered picker when its entire draft matches.
+        if (sameValue(draft, state)) return opening
+        if (sameValue(draft, sent))
+            return { ...opening, state: draft, schema: current }
+        return { ...opening, state: draft, render: true }
+    }
+    return { ...opening, state: draft, schema: restored }
 }
 
 export function isSubmitResponse(response: MethodResponse | null) {
@@ -297,6 +351,7 @@ export interface FormUpdatesOptions {
     editBaseline?: string
     onReview?: (review?: EditReview) => void
     baseline?: () => Record<string, FormValue>
+    onSaved?: (baseline: Record<string, FormValue>) => void
     hasChildDraft?: () => boolean
     onStale?: (request: { only?: string[]; scope?: string }) => void
     onRefreshed?: (
@@ -364,6 +419,17 @@ export interface WriteOptions {
     appendTo?: string
 }
 
+/** Run requests in order without letting one failure block later edits. */
+export class RequestQueue {
+    private tail: Promise<unknown> = Promise.resolve()
+
+    run<T>(request: () => T | Promise<T>, release?: () => void): Promise<T> {
+        const task = this.tail.then(request).finally(release)
+        this.tail = task.catch(() => {})
+        return task
+    }
+}
+
 /**
  * Sends a form's changes to the server through its writing methods:
  * `afterStateUpdated`, which runs the changed fields' hooks and renders the
@@ -395,7 +461,7 @@ export class FormUpdates {
     private readonly suggestions = new Set<string>()
     private readonly generated = new Map<string, FormValue>()
     private batch = 0
-    private queue: Promise<unknown> = Promise.resolve()
+    private readonly queue = new RequestQueue()
     private resetVersion = 0
     private readonly destroyed = new AbortController()
     private readonly options: FormUpdatesOptions
@@ -624,8 +690,8 @@ export class FormUpdates {
         signal?: AbortSignal,
     ): Promise<boolean> {
         const lifetime = this.destroyed.signal
-        const task = this.queue
-            .then(async () => {
+        return this.queue
+            .run(async () => {
                 if (lifetime.aborted || signal?.aborted || !this.editBaseline)
                     return false
                 // A proof and its values are indivisible. If typing crossed a changed
@@ -748,6 +814,8 @@ export class FormUpdates {
                         this.options.setValues(next, schema, {
                             result: response.result,
                             surfaces: response.surfaces,
+                            schemaLayout: response.schemaLayout,
+                            gridPlacement: response.gridPlacement,
                         })
                     } finally {
                         this.applying = undefined
@@ -774,8 +842,6 @@ export class FormUpdates {
                 }
                 return false
             })
-        this.queue = task
-        return task
     }
 
     unavailable() {
@@ -846,71 +912,59 @@ export class FormUpdates {
 
         // Another request may already have sent this batch by the time a
         // debounce or blur reaches the front of the queue. Leave newer edits alone.
-        const task = this.queue
-            .then(() => {
-                if (batch !== undefined && batch !== this.batch) return null
+        return this.queue.run(() => {
+            if (batch !== undefined && batch !== this.batch) return null
 
-                if (schema && values && !this.destroyed.signal.aborted) {
-                    const current = this.options.values()
-                    const rendered = this.options.schema!()
-                    const target = appendTo
-                        ? { component: appendTo, method: call.method }
-                        : call
+            if (schema && values && !this.destroyed.signal.aborted) {
+                const current = this.options.values()
+                const rendered = this.options.schema!()
+                const target = appendTo
+                    ? { component: appendTo, method: call.method }
+                    : call
 
-                    if (
-                        (current !== values || rendered !== schema) &&
-                        !sameValue(
-                            writeTarget(target, schema, values) ?? [],
-                            writeTarget(target, rendered, current) ?? [],
-                        )
-                    ) {
-                        const failure = new FormResponseError(
-                            this.t('filament-forms::form.errors.list_changed'),
-                        )
-                        this.options.failed(failure)
-                        throw failure
-                    }
-                }
-
-                // Only a list append has no dependency on the previous draft.
                 if (
-                    call.component &&
-                    version !== this.resetVersion &&
-                    !appendTo
-                ) {
-                    throw new DOMException(
-                        'The form has been reset.',
-                        'AbortError',
+                    (current !== values || rendered !== schema) &&
+                    !sameValue(
+                        writeTarget(target, schema, values) ?? [],
+                        writeTarget(target, rendered, current) ?? [],
                     )
-                }
-
-                if (canStart && !canStart()) {
+                ) {
                     const failure = new FormResponseError(
-                        this.t('filament-forms::form.errors.action_changed'),
+                        this.t('filament-forms::form.errors.list_changed'),
                     )
                     this.options.failed(failure)
                     throw failure
                 }
-                // A preceding write may have changed the controls since the click.
-                // In that case have the server check the operation again.
-                return this.send(
-                    call,
-                    signal,
-                    isCurrent,
-                    onDetached,
-                    edit &&
-                        schema &&
-                        values === this.options.values() &&
-                        schema === this.options.schema?.()
-                        ? { edit, schema }
-                        : undefined,
-                    transport,
-                )
-            })
-            .finally(() => release?.())
-        this.queue = task.catch(() => {})
+            }
 
-        return task
+            // Only a list append has no dependency on the previous draft.
+            if (call.component && version !== this.resetVersion && !appendTo) {
+                throw new DOMException('The form has been reset.', 'AbortError')
+            }
+
+            if (canStart && !canStart()) {
+                const failure = new FormResponseError(
+                    this.t('filament-forms::form.errors.action_changed'),
+                )
+                this.options.failed(failure)
+                throw failure
+            }
+            // A preceding write may have changed the controls since the click.
+            // In that case have the server check the operation again.
+            return this.send(
+                call,
+                signal,
+                isCurrent,
+                onDetached,
+                edit &&
+                    schema &&
+                    values === this.options.values() &&
+                    schema === this.options.schema?.()
+                    ? { edit, schema }
+                    : undefined,
+                transport,
+            )
+        }, release)
     }
 
     private async send(
@@ -1036,7 +1090,9 @@ export class FormUpdates {
 
         let response: MethodResponse<unknown>
         const resolutions =
-            isSubmit &&
+            (isSubmit ||
+                (method === 'action' &&
+                    component === this.review?.component)) &&
             this.review?.fields.flatMap(({ path, token, choice }) =>
                 token !== undefined && choice
                     ? [[path, { token, choice }] as const]
@@ -1216,6 +1272,8 @@ export class FormUpdates {
                                     ...response.submitted,
                                     retain: repeat.retain,
                                     surfaces: response.surfaces,
+                                    schemaLayout: response.schemaLayout,
+                                    gridPlacement: response.gridPlacement,
                                 }
                               : repeat,
                           sent,
@@ -1224,6 +1282,30 @@ export class FormUpdates {
                           response.actionSuccess?.preserve,
                       )
                     : undefined
+            if (reset && 'render' in reset && reset.render) {
+                // Neither the opening nor the submitted picker describes this mixed draft.
+                // Ask for its schema without reporting user edits or running change hooks.
+                const rendered = await this.options.send(
+                    {
+                        method: 'afterStateUpdated',
+                        arguments: { render: true },
+                        state: reset.state,
+                        updated: [],
+                        old: {},
+                    },
+                    AbortSignal.any([
+                        this.destroyed.signal,
+                        AbortSignal.timeout(updateTimeout),
+                    ]),
+                )
+                this.destroyed.signal.throwIfAborted()
+                if (!rendered.schema) throw new Error('Missing reset schema.')
+                reset.schema = rendered.schema
+                reset.surfaces = rendered.surfaces
+                reset.schemaLayout = rendered.schemaLayout
+                reset.gridPlacement = rendered.gridPlacement
+                reset.state = { ...reset.state, ...rendered.state }
+            }
             const reloaded = reset?.state ?? response.submitted?.state
             const schema =
                 reset?.schema ?? response.submitted?.schema ?? response.schema
@@ -1281,6 +1363,7 @@ export class FormUpdates {
                 protectedDraft ||
                 (current !== sent &&
                     (response.conflict ||
+                        response.savedPaths ||
                         (protectedEdit &&
                             (reloaded || hasValidationErrors(response)))))
             ) {
@@ -1313,9 +1396,11 @@ export class FormUpdates {
                         fields: [],
                     }
                     this.setReview(
-                        reloaded ? { ...conflict, refilled: true } : conflict,
+                        reloaded || response.savedPaths
+                            ? { ...conflict, refilled: true }
+                            : conflict,
                     )
-                    return response.conflict
+                    return response.conflict || response.savedPaths
                         ? { ...response, conflict }
                         : response
                 }
@@ -1328,6 +1413,8 @@ export class FormUpdates {
                         ...response,
                         submitted: { state: reloaded, schema: reset.schema },
                         surfaces: reset.surfaces,
+                        schemaLayout: reset.schemaLayout,
+                        gridPlacement: reset.gridPlacement,
                     }
                 } else if (protectedEdit) {
                     for (const { path, draft, saved } of unsavedEdits(
@@ -1356,6 +1443,35 @@ export class FormUpdates {
                     this.setReview({ refilled: true, fields })
             } else {
                 this.serverValues = server
+                if (
+                    response.savedPaths &&
+                    this.review?.component === component &&
+                    component
+                )
+                    this.setReview()
+                if (response.savedPaths && this.options.onSaved) {
+                    const paths = new Set(response.savedPaths)
+                    const saved = (name: string) => {
+                        while (!paths.has(name)) {
+                            const separator = name.lastIndexOf('.')
+                            if (separator === -1) return false
+                            name = name.slice(0, separator)
+                        }
+
+                        return true
+                    }
+                    // The acknowledged value can differ from both the opening value and a newer edit.
+                    this.options.onSaved(
+                        Object.fromEntries([
+                            ...Object.entries(
+                                this.options.baseline?.() ?? {},
+                            ).filter(([name]) => !saved(name)),
+                            ...Object.entries(server).filter(([name]) =>
+                                saved(name),
+                            ),
+                        ]),
+                    )
+                }
                 if (isUpdate) {
                     for (const path of changedNames) {
                         if (
@@ -1401,7 +1517,11 @@ export class FormUpdates {
                 for (const { path, token, choice } of previous.values()) {
                     if (token && choice) fields.push({ path, token, choice })
                 }
-                this.setReview({ fields, again: !!this.review })
+                this.setReview({
+                    fields,
+                    again: !!this.review,
+                    ...(component && { component }),
+                })
                 this.invalidateChoices(this.serverValues, currentSchema)
                 return response
             }
@@ -1415,7 +1535,7 @@ export class FormUpdates {
 
             return response
         } catch (error) {
-            if (response.submitted) {
+            if (response.submitted || response.savedPaths) {
                 this.destroyed.abort(error)
                 return { result: response.result, savedWithoutReload: true }
             }

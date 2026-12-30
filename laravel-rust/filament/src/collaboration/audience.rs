@@ -102,6 +102,7 @@ fn database_identity(source: &str) -> laravel::Result<Value> {
     Ok(json!([url.path().trim_start_matches('/'), schema]))
 }
 
+#[derive(Clone)]
 pub(crate) struct Audience<User> {
     pub(crate) context: Context,
     pub(crate) key: String,
@@ -164,7 +165,7 @@ impl<User: Model + Authenticatable<Id = <User as Model>::Key>> Audience<User> {
         }))
     }
 
-    pub(crate) async fn participant(&self, identity: &str) -> laravel::Result<Option<User>> {
+    pub(super) async fn user(&self, identity: &str) -> laravel::Result<Option<User>> {
         let Ok((kind, id)) = serde_json::from_str::<(String, User::Key)>(identity) else {
             return Ok(None);
         };
@@ -177,6 +178,13 @@ impl<User: Model + Authenticatable<Id = <User as Model>::Key>> Audience<User> {
         if identify(&user)? != identity || !allows_participant(self.context.request(), &user) {
             return Ok(None);
         }
+        Ok(Some(user))
+    }
+
+    pub(crate) async fn participant(&self, identity: &str) -> laravel::Result<Option<User>> {
+        let Some(user) = self.user(identity).await? else {
+            return Ok(None);
+        };
         if let Some(tenant) = self.context.request().extension::<Verified>()
             && !(tenant.allows)(&user, tenant.model.as_ref()).await?
         {

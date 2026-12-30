@@ -102,6 +102,18 @@ fn responsive_column_spans_cannot_be_empty() {
     let _ = Form::new("settings").column_span([]);
 }
 
+#[test]
+fn table_column_spans_require_nonempty_positive_counts_or_full() {
+    let column = || TextColumn::<Context>::new("name");
+    let _ = column().column_span([(Breakpoint::Md, Span::Full)]);
+    assert!(std::panic::catch_unwind(|| column().column_span(0)).is_err());
+    assert!(std::panic::catch_unwind(|| column().column_span([])).is_err());
+    assert!(
+        std::panic::catch_unwind(|| column().column_span([(Breakpoint::Md, Span::Count(0))]))
+            .is_err()
+    );
+}
+
 #[laravel::test]
 async fn partial_render_targets_inside_dynamic_items_are_deferred_without_running_callbacks() {
     let dynamic = |name| {

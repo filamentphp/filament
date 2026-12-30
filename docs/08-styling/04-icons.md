@@ -283,6 +283,7 @@ Using class `Filament\View\PanelsIconAlias`
 - `PanelsIconAlias::SIDEBAR_EXPAND_BUTTON_RTL` - Button to expand the sidebar (right-to-left direction)
 - `PanelsIconAlias::SIDEBAR_GROUP_COLLAPSE_BUTTON` - Collapse button for a sidebar group
 - `PanelsIconAlias::SIDEBAR_OPEN_DATABASE_NOTIFICATIONS_BUTTON` - Button to open the database notifications modal
+- `PanelsIconAlias::SIDEBAR_OPEN_GLOBAL_SEARCH_BUTTON` - Button to open the global search in a collapsed sidebar
 - `PanelsIconAlias::SUB_NAVIGATION_MOBILE_MENU_BUTTON` - Button to open the sub-navigation menu on mobile
 - `PanelsIconAlias::TENANT_MENU_BILLING_BUTTON` - Billing button in the tenant menu
 - `PanelsIconAlias::TENANT_MENU_PROFILE_BUTTON` - Profile button in the tenant menu

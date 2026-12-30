@@ -1,7 +1,39 @@
 mod common;
 
-use app::models::User;
+use app::models::{Product, User};
+use app::seeders;
 use laravel::testing::prelude::*;
+
+#[laravel::test]
+async fn global_search_opens_the_selected_product(app: Application) -> laravel::Result<()> {
+    app.seed(seeders::admin).await;
+    let product = Product::query()
+        .filter(Product::name.eq("Felt desk mat"))
+        .first_or_fail()
+        .await?;
+    let url = format!("/admin/products?product={}", product.id);
+    let admin = common::as_admin(&app).await;
+    admin.get("/admin/dashboard").await.assert_inertia().equals(
+        "panel.globalSearch.keyBindings",
+        json!(["command+k", "ctrl+k"]),
+    );
+    admin.post("/admin/dashboard")
+        .json(json!({"component":"filament:globalSearch", "method":"getResults", "arguments":{"search":"desk"}}))
+        .await.assert_ok()
+        .assert_json_path("result.0.results.0.title", "Oak desk lamp")
+        .assert_json_path("result.0.results.1.url", url.clone())
+        .assert_json_path("result.0.results.1.details", json!([{"label":"In stock", "value":"0"}]));
+    admin
+        .get(url)
+        .await
+        .assert_inertia()
+        .equals("page.schema.1.props.heading", product.name);
+    admin
+        .get("/admin/products?product=invalid")
+        .await
+        .assert_not_found();
+    Ok(())
+}
 
 #[laravel::test]
 async fn the_admin_panel_lists_its_pages(app: Application) {

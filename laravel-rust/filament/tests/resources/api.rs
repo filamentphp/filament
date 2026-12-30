@@ -8,7 +8,7 @@ use filament::forms::{Checkbox, Select, SelectOption, TextInput};
 use filament::query_builder::{EqualsOperator, TextConstraint};
 use filament::resources::filters::{BaseFilter, Filter, QueryBuilder, SelectFilter, TextFilter};
 use filament::resources::{Api, Attribute, AttributeGroup, RecordList, Resource};
-use filament::tables::{PaginationMode, TextColumn};
+use filament::tables::{Group, PaginationMode, TextColumn};
 use filament::{Attribute as RecordAttribute, Attributes, Context, Panel};
 use laravel::Enum;
 use laravel::auth::{
@@ -116,7 +116,10 @@ fn projects() -> Resource<Project, Caller> {
             RecordList::new().filters((
                 TextFilter::new("cost").attribute(Project::budget),
                 SelectFilter::new(Project::status)
-                    .options([("open", "Open"), ("closed", "Closed")]),
+                    .options([("open", "Open"), ("closed", "Closed")])
+                    .default(|_: &Caller| -> &str {
+                        panic!("API reads must not resolve table defaults")
+                    }),
                 QueryBuilder::new().constraints([
                     TextConstraint::new("title")
                         .attribute(Project::name)
@@ -939,6 +942,113 @@ async fn named_api_overrides_respect_explicit_limits_and_resolve_settings_once_w
         get(&format!("{path}?{query}")).await.assert_status(400);
     }
     assert_eq!(calls()[3], 2);
+}
+
+#[laravel::test]
+async fn grouping_in_api_lists_uses_the_same_choices_as_open_api() {
+    let app = staff_api(
+        projects()
+            .list(
+                RecordList::new()
+                    .groups((Project::status, Project::budget))
+                    .default_group(Project::status)
+                    .default_group_direction(Direction::Desc),
+            )
+            .api(|api: Api<Caller>| {
+                api.lists(["summary"])
+                    .modify_list_using("summary", |_, list| {
+                        list.groups(["budget", "name"]).default_group("name")
+                    })
+            }),
+    );
+    app.scope(seed).await.unwrap();
+    let path = "/api/staff/projects";
+    let document = app
+        .get("/api/staff/openapi.json")
+        .token("member")
+        .await
+        .assert_ok()
+        .json();
+    let operation = &document["paths"][path]["get"];
+    let schema = &parameters(operation)["groupBy"]["schema"];
+    assert_eq!(schema["enum"], json!(["", "status", "-status"]));
+    assert_eq!(schema["default"], "-status");
+    let body = app
+        .get(format!(
+            "{path}?groupBy=-status&sort=name&fields[projects]=name"
+        ))
+        .token("member")
+        .await
+        .assert_ok()
+        .json();
+    let first = &body["data"][0];
+    assert_eq!(first["attributes"], json!({"name":"Ash"}));
+    assert_eq!(
+        first["meta"]["group"],
+        json!({"id":"status", "key":"open", "title":"open"})
+    );
+    assert!(jsonschema::is_valid(response_schema(operation), &body));
+    let clear = app
+        .get(format!("{path}?groupBy="))
+        .token("member")
+        .await
+        .assert_ok()
+        .json();
+    assert!(clear["data"][0].get("meta").is_none());
+    for (role, suffix) in [
+        ("member", "?groupBy=budget"),
+        ("manager", "/lists/summary?groupBy=name"),
+        ("manager", "/lists/summary?groupBy=status"),
+    ] {
+        app.get(format!("{path}{suffix}"))
+            .token(role)
+            .await
+            .assert_status(400)
+            .assert_json_path("errors.0.source.parameter", "groupBy");
+    }
+}
+
+#[laravel::test]
+async fn grouping_overrides_can_select_but_not_redefine_the_sources_fixed_default() {
+    let app = staff_api(
+        projects()
+            .list(
+                RecordList::new().default_group(
+                    Group::new("stage")
+                        .column(Project::status)
+                        .get_title_from_record_using(|_, _| "Source title"),
+                ),
+            )
+            .api(
+                Api::new()
+                    .default_list(
+                        RecordList::new()
+                            .groups([Group::new("stage").column(Project::budget)])
+                            .default_group(Group::new("stage").column(Project::name)),
+                    )
+                    .lists(["active", "summary"])
+                    .modify_list_using("active", |_, list| list.without_default_group())
+                    .modify_list_using("summary", |_, list| list.groups([]).default_group("stage")),
+            ),
+    );
+    app.scope(seed).await.unwrap();
+    let get = async |suffix: &str| {
+        app.get(format!("/api/staff/projects{suffix}"))
+            .token("manager")
+            .await
+    };
+    for suffix in ["", "/lists/active?groupBy=stage"] {
+        let response = get(suffix).await.assert_ok().json();
+        assert_eq!(
+            response["data"][0]["meta"]["group"],
+            json!({"id":"stage","key":"closed","title":"Source title"})
+        );
+    }
+    for suffix in ["/lists/active", "/lists/summary"] {
+        let response = get(suffix).await.assert_ok().json();
+        assert!(response["data"][0].get("meta").is_none());
+    }
+    get("/lists/summary?groupBy=stage").await.assert_status(400);
 }
 
 #[laravel::test]

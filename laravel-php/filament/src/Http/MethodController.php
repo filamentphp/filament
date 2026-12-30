@@ -7,10 +7,12 @@ use Filament\Auth\Pages\AuthPage;
 use Filament\Context;
 use Filament\Forms\Components\Form;
 use Filament\Localization;
+use Filament\Notifications\FilamentBroadcastChannel;
 use Filament\Notifications\Notification;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Persistence\AfterSaveException;
+use Filament\Resources\InvalidSelection;
 use Filament\Schemas\Tree;
 use Illuminate\Container\Attributes\RouteParameter;
 use Illuminate\Http\JsonResponse;
@@ -164,11 +166,34 @@ class MethodController
         // Associative decoding loses the distinction between an empty object and an explicit empty list.
         $context->wireRequest = $body;
 
+        if ($decoded['component'] === 'filament:globalSearch') {
+            $panel = Panel::fromRequest($request);
+            abort_unless($decoded['method'] === 'getResults' && $request->route('filamentPage') && ! $page->isSimple() && $panel->isGlobalSearchEnabled(), 404);
+            $search = $decoded['arguments']['search'] ?? null;
+
+            if (! is_string($search)) {
+                abort(422);
+            }
+
+            try {
+                return response()->json(['result' => $panel->getGlobalSearchResults($search)]);
+            } catch (InvalidSelection) {
+                abort(422);
+            }
+        }
+
         if ($decoded['component'] === 'filament:agent') {
             abort_if($readOnly, 403);
             $conversations = Panel::fromRequest($request)->getAgentConversations($context, $page) ?? abort(404);
 
             return response()->json(['result' => $conversations->handle($decoded['method'], $decoded['arguments'])]);
+        }
+
+        if ($decoded['component'] === 'filament:broadcastNotifications') {
+            abort_if($page->isSimple(), 404);
+            $subscription = Panel::fromRequest($request)->getBroadcastNotifications($context) ?? abort(404);
+
+            return response()->json(['result' => FilamentBroadcastChannel::handle($subscription, $decoded['method'], $decoded['arguments'])]);
         }
 
         if ($decoded['component'] === 'filament:databaseNotifications') {
@@ -189,7 +214,10 @@ class MethodController
         } catch (Throwable $exception) {
             $completed = $request->attributes->get('filament.savedForm') ?? $request->attributes->get('filament.appliedForm');
 
-            if ($target->method === 'submit' && is_string($target->component) && ($exception instanceof AfterSaveException || $completed === $target->component)) {
+            if (is_string($target->component) && (
+                ($target->method === 'submit' && ($exception instanceof AfterSaveException || $completed === $target->component))
+                || ($target->method === 'action' && is_string($completed) && str_starts_with($target->component, $completed . '.'))
+            )) {
                 report($exception instanceof AfterSaveException ? $exception : new RuntimeException("Form [{$target->component}] was saved but could not reload.", previous: $exception));
                 $response = ['result' => null, 'savedWithoutReload' => true];
             } elseif (is_array($feedback = $request->attributes->get('filament.actionFeedback'))) {

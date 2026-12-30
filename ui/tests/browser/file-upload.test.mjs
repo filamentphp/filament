@@ -602,6 +602,18 @@ test('parent validation waits for the transfer and only rows with portable value
                             validateParentForm: true,
                         },
                     },
+                    {
+                        type: 'button',
+                        key: 'files.saveRows',
+                        props: {
+                            label: 'Save rows',
+                            action: {
+                                method: 'action',
+                                writing: true,
+                                savesFormComponent: true,
+                            },
+                        },
+                    },
                 ],
             },
         ],
@@ -612,11 +624,13 @@ test('parent validation waits for the transfer and only rows with portable value
             ),
     )
     const review = page.getByRole('button', { name: 'Review' })
+    const save = page.getByRole('button', { name: 'Save rows' })
     const duplicate = page.getByRole('button', { name: /Clone item/ })
     await page
         .locator('input[name="rows.first.documents"]')
         .setInputFiles(text('draft.txt'))
     await expect(review).toBeDisabled()
+    await expect(save).toBeDisabled()
     await duplicate.first().click()
     const dialog = page.getByRole('dialog')
     await expect(dialog).toBeVisible()
@@ -628,6 +642,7 @@ test('parent validation waits for the transfer and only rows with portable value
     ).toBeVisible()
     await dialog.getByRole('button', { name: 'Cancel' }).click()
     await expect(review).toBeEnabled()
+    await expect(save).toBeEnabled()
     await expect(duplicate.first()).toBeDisabled()
     await expect(duplicate.last()).toBeEnabled()
     await page.getByRole('button', { name: 'Remove draft.txt' }).click()

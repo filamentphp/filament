@@ -59,7 +59,7 @@ impl Section {
                 heading: heading.into(),
                 description: Prop::fixed(String::new()),
                 label: Prop::fixed(String::new()),
-                heading_level: Prop::fixed(HeadingLevel::H2),
+                heading_level: Prop::fixed(None),
                 icon: Prop::fixed(String::new()),
                 icon_color: None,
                 icon_size: None,
@@ -101,11 +101,11 @@ impl Section {
         self
     }
 
-    /// Sets the semantic heading level, defaulting to [`HeadingLevel::H2`]: a level,
+    /// Overrides the inherited semantic heading level with a level,
     /// a closure or an expression. This does not change the heading's appearance.
     #[must_use]
     pub fn heading_level(mut self, level: impl Into<Prop<HeadingLevel>>) -> Self {
-        self.settings.heading_level = level.into();
+        self.settings.heading_level = level.into().optional();
         self
     }
 
@@ -359,7 +359,7 @@ struct Settings {
     heading: Prop<String>,
     description: Prop<String>,
     label: Prop<String>,
-    heading_level: Prop<HeadingLevel>,
+    heading_level: Prop<Option<HeadingLevel>>,
     icon: Prop<String>,
     icon_color: Option<Prop<Color>>,
     icon_size: Option<Prop<IconSize>>,
@@ -423,8 +423,7 @@ impl Settings {
             heading: non_empty(self.heading.value()?.clone()),
             description: non_empty(self.description.value()?.clone()),
             label: non_empty(self.label.value()?.clone()),
-            heading_level: Some(*self.heading_level.value()?)
-                .filter(|level| *level != HeadingLevel::H2),
+            heading_level: *self.heading_level.value()?,
             icon: non_empty(self.icon.value()?.clone()),
             icon_color: match &self.icon_color {
                 Some(color) => Some(color.value()?.clone()),
@@ -458,7 +457,7 @@ impl Settings {
                 .prop_map("label", &self.label, context, non_empty)
                 .await?;
         }
-        if self.heading_level.value() != Some(&HeadingLevel::H2) {
+        if self.heading_level.value() != Some(&None) {
             props = props
                 .prop("headingLevel", &self.heading_level, context)
                 .await?;

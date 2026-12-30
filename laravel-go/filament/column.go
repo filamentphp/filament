@@ -16,6 +16,7 @@ import (
 // Column displays a scalar cell. Embed [ColumnBase] and optionally override
 // Props to send additional settings to a custom renderer.
 type Column interface {
+	ColumnLayout
 	columnBase() *columnSettings
 	Props(ctx *Context, state any) (map[string]any, error)
 }
@@ -59,7 +60,10 @@ type columnSearch struct {
 type columnAggregate struct {
 	operation            string
 	relationship, column Prop[string]
+	condition            any
 }
+
+type aggregateCondition[T any] = func(ctx *Context, query *model.Builder[T]) *model.Builder[T]
 
 type aggregateName interface {
 	string | func(*Context) (string, error)
@@ -67,8 +71,8 @@ type aggregateName interface {
 
 // ColumnBase binds a column to its named attribute unless State is set.
 type ColumnBase[Self any] struct {
+	columnLayoutBase[Self]
 	settings columnSettings
-	self     Self
 }
 
 // NewColumnBase uses kind as the registered cell type and derives a label from name.
@@ -78,7 +82,10 @@ func NewColumnBase[Self any](self Self, kind, name string) ColumnBase[Self] {
 		panic("filament: a table column needs a type and name")
 	}
 
-	return ColumnBase[Self]{self: self, settings: columnSettings{kind: kind, Attribute: NewAttribute(name), label: fixed(label)}}
+	return ColumnBase[Self]{
+		columnLayoutBase: columnLayoutBase[Self]{self: self},
+		settings:         columnSettings{kind: kind, Attribute: NewAttribute(name), label: fixed(label)},
+	}
 }
 
 // Label changes the column heading. The server works out an [Expression].
@@ -261,16 +268,73 @@ func (c *ColumnBase[Self]) Max[R, C aggregateName](relationship R, column C) Sel
 	return c.aggregate("max", relationship, column)
 }
 
+// CountsWhere counts the related records matching the condition.
+func (c *ColumnBase[Self]) CountsWhere[R aggregateName, T any](relationship R, condition aggregateCondition[T]) Self {
+	c.Counts(relationship)
+	return c.where(condition)
+}
+
+// ExistsWhere checks whether a related record matches the condition.
+func (c *ColumnBase[Self]) ExistsWhere[R aggregateName, T any](relationship R, condition aggregateCondition[T]) Self {
+	c.Exists(relationship)
+	return c.where(condition)
+}
+
+// SumWhere totals a column of the matching related records.
+func (c *ColumnBase[Self]) SumWhere[R, C aggregateName, T any](relationship R, column C, condition aggregateCondition[T]) Self {
+	c.Sum(relationship, column)
+	return c.where(condition)
+}
+
+// AvgWhere averages a column of the matching related records.
+func (c *ColumnBase[Self]) AvgWhere[R, C aggregateName, T any](relationship R, column C, condition aggregateCondition[T]) Self {
+	c.Avg(relationship, column)
+	return c.where(condition)
+}
+
+// MinWhere shows the lowest value among the matching related records.
+func (c *ColumnBase[Self]) MinWhere[R, C aggregateName, T any](relationship R, column C, condition aggregateCondition[T]) Self {
+	c.Min(relationship, column)
+	return c.where(condition)
+}
+
+// MaxWhere shows the highest value among the matching related records.
+func (c *ColumnBase[Self]) MaxWhere[R, C aggregateName, T any](relationship R, column C, condition aggregateCondition[T]) Self {
+	c.Max(relationship, column)
+	return c.where(condition)
+}
+
+func (c *ColumnBase[Self]) where[T any](condition aggregateCondition[T]) Self {
+	c.settings.aggregate.constrain(condition)
+	return c.self
+}
+
+func (a *columnAggregate) constrain[T any](condition aggregateCondition[T]) {
+	if condition == nil {
+		panic("filament: an aggregate condition needs a callback")
+	}
+	a.condition = condition
+}
+
 func (c *ColumnBase[Self]) aggregate[R, C aggregateName](operation string, relationship R, column C) Self {
 	c.settings.state = nil
 	c.settings.stateCallback = false
-	c.settings.aggregate = &columnAggregate{operation, NewProp[string](relationship), NewProp[string](column)}
+	c.settings.aggregate = &columnAggregate{operation: operation, relationship: NewProp[string](relationship), column: NewProp[string](column)}
 
 	return c.self
 }
 
 func (c *columnSettings) bound() bool {
 	return c.state == nil && c.aggregate == nil && !strings.Contains(c.name, ".")
+}
+
+// Bare search and sort fields on a related column belong to its relationship.
+func (c *columnSettings) mappedName(name string) string {
+	if relation, _, related := strings.Cut(c.name, "."); related && c.state == nil && c.aggregate == nil && !strings.Contains(name, ".") {
+		return relation + "." + name
+	}
+
+	return name
 }
 
 // FormatStateUsing changes only the displayed value, not its source or ordering.

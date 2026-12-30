@@ -47,6 +47,16 @@ pub struct AttributeName<S = &'static str> {
 
 #[cfg(feature = "database")]
 impl<S: AsRef<str>> AttributeName<S> {
+    pub(crate) fn relative_to(&self, column: &str) -> String {
+        let field = self.name.as_ref();
+        if let Some((relationship, _)) = column.split_once('.')
+            && !field.contains('.')
+        {
+            return format!("{relationship}.{field}");
+        }
+        field.to_owned()
+    }
+
     pub(crate) fn resolve<M: Model>(&self) -> laravel::Result<&str> {
         if self.model.is_some_and(|model| model != TypeId::of::<M>()) {
             return Err(laravel::Error::msg(

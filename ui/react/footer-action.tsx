@@ -1,7 +1,9 @@
 import {
     createContext,
+    type ContextType,
     useCallback,
     useContext,
+    useLayoutEffect,
     useState,
     type ReactNode,
 } from 'react'
@@ -9,12 +11,19 @@ import { createPortal } from 'react-dom'
 
 import type { SchemaComponent, SchemaComponentProps } from '../core/contract'
 import { ButtonScopeContext } from './action'
+import { useFieldState } from './form'
+import { GridItemContext } from './grid'
 import { OperationScopeContext } from './operation-scope'
 import { Schema } from './schema'
 
+interface FooterTarget {
+    element: HTMLElement
+    cell: ContextType<typeof GridItemContext>
+}
+
 interface FooterTargets {
-    places: Map<string, HTMLElement>
-    register: (key: string, element: HTMLElement | null) => void
+    places: Map<string, FooterTarget>
+    register: (key: string, target: FooterTarget | null) => void
     busy: boolean
 }
 
@@ -27,11 +36,11 @@ export function FooterTargets({
     children: ReactNode
     busy: boolean
 }) {
-    const [places, setPlaces] = useState(() => new Map<string, HTMLElement>())
-    const register = useCallback((key: string, element: HTMLElement | null) => {
+    const [places, setPlaces] = useState(() => new Map<string, FooterTarget>())
+    const register = useCallback((key: string, target: FooterTarget | null) => {
         setPlaces((current) => {
             const next = new Map(current)
-            if (element) next.set(key, element)
+            if (target) next.set(key, target)
             else next.delete(key)
             return next
         })
@@ -47,9 +56,11 @@ export function FooterAction({
     action,
 }: SchemaComponentProps['footer-action']) {
     const register = useContext(FooterContext)?.register
+    const cell = useContext(GridItemContext)
     const target = useCallback(
-        (element: HTMLElement | null) => register?.(action, element),
-        [action, register],
+        (element: HTMLElement | null) =>
+            register?.(action, element && { element, cell }),
+        [action, register, cell],
     )
     return <div className="fi-modal-footer-action" ref={target} />
 }
@@ -64,6 +75,16 @@ export function FormFooter({
     form: string
 }) {
     const targets = useContext(FooterContext)
+    const values = useFieldState()?.shownValues
+    useLayoutEffect(() => {
+        if (!targets || !values) return
+        for (const action of actions) {
+            if (action.key && !action.hidden)
+                targets.places
+                    .get(action.key)
+                    ?.cell?.update({ placement: action, values })
+        }
+    }, [targets, actions, values])
     if (!targets) return null
     return (
         <OperationScopeContext.Provider value={{ busy: targets.busy }}>
@@ -73,7 +94,7 @@ export function FormFooter({
                     return target
                         ? createPortal(
                               <Schema schema={[action]} />,
-                              target,
+                              target.element,
                               action.key,
                           )
                         : null

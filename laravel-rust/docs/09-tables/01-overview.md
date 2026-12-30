@@ -87,7 +87,7 @@ The bound column names also supply the list's default `only()` selection. If you
 
 ### Displaying data from relationships
 
-Declare the direct relationships the resource may read with `relationships()`. Use a dot-separated path for a field on a single related record, or `counts()` for the number of related records:
+Declare the direct relationships the resource may read with `relationships()`. Use dot notation to display a single value from a `BelongsTo` or `HasOne` relationship, or a list of values from a `HasMany` or `BelongsToMany` relationship:
 
 ```rust
 use filament::resources::Resource;
@@ -102,6 +102,7 @@ fn projects() -> Resource<Project, User> {
             .columns([
                 TextColumn::new(Project::name),
                 TextColumn::new("organization.slug"),
+                TextColumn::new("tasks.title"),
                 TextColumn::new("tasks_count")
                     .counts(Project::tasks),
             ]))
@@ -110,19 +111,56 @@ fn projects() -> Resource<Project, User> {
 
 Restrict each relationship to records the caller may read. Filament applies the panel's tenant scope for each related model, not the policies of another resource.
 
-Only direct relationships are supported. You may pass a callback receiving the caller to `relationships()` or clear the selection with `without_relationships()`.
+Only direct relationships are supported. For tenant-scoped related models, use a direct relationship without `of_many`, `latest_of_many` or `oldest_of_many`, since Laravel picks the record before applying the tenant filter.
 
-Standalone queries and relationships the resource doesn't allow leave related columns blank. If you set `attributes()` explicitly, include `organization.slug` and `tasks_count` in the allowed attributes.
+You may pass a callback receiving the caller to `relationships()` or clear the selection with `without_relationships()`.
 
-The relationship and its fields must serialize under their original names. `find()` and `paginate()` omit related columns and aggregates.
+Standalone queries and relationships the resource doesn't allow leave related columns blank. If you set `attributes()` explicitly, include `organization.slug`, `tasks.title` and `tasks_count` in the allowed attributes.
+
+To display related fields, the relationship and its fields must serialize under their original names. `find()` and `paginate()` omit related columns and aggregates.
 
 The HTTP API ignores dotted names and reads `tasks_count` from the model independently of the table. If it's only a table aggregate, exclude it from lists and lookups with the [API's `only()`](../resources/api#choosing-attributes-and-lists).
 
 Use `.api(Api::new().only([Project::name]))` to limit both record and list reads. To choose different fields for each, use `Api::record_only()` for lookups and `RecordList::only()` on each published list.
 
+#### Querying relationships without per-record Serde checks
+
+By default, Filament loads related records on the page to check Serde visibility, even for a count. Searching or sorting checks the entire query in batches and rejects the request if Serde hides the relationship or requested field on any record.
+
+Use `queryable_relationships()` to skip those checks for searches, sorts and aggregates. Only include relationships whose fields the caller may query even when Serde hides them:
+
+```rust
+use filament::resources::Resource;
+
+use crate::models::{Project, User};
+
+fn projects() -> Resource<Project, User> {
+    Resource::new(Project::query)
+        .relationships((Project::organization, Project::tasks))
+        .queryable_relationships([Project::tasks])
+}
+```
+
+Filament still applies `relationships()`, tenant scopes and attribute permissions. Displaying `tasks.title` still respects Serde.
+
+You may pass a callback receiving the caller to `queryable_relationships()`. Use `without_queryable_relationships()` to restore all Serde checks.
+
 #### Counting relationships
 
-`counts(Project::tasks)` counts tasks without loading them. To count only open tasks, define and allow a filtered `Project::open_tasks` relationship and call `counts(Project::open_tasks)`.
+`counts(Project::tasks)` counts tasks. To count only open tasks, add filters with `counts_where()`:
+
+```rust
+use filament::tables::TextColumn;
+
+use crate::models::{Project, Task};
+
+fn open_tasks<A>() -> TextColumn<A> {
+    TextColumn::new("open_tasks_count")
+        .counts_where(Project::tasks, |_context, query| query.filter(Task::open.eq(true)))
+}
+```
+
+`exists_where()`, `sum_where()`, `avg_where()`, `min_where()` and `max_where()` also take the callback last. Its conditions apply in addition to the relationship's own filters and the tenant scope.
 
 #### Determining relationship existence
 
@@ -130,20 +168,24 @@ Use `exists(Project::tasks)` to check whether the project has any tasks.
 
 #### Aggregating relationships
 
-`sum()`, `avg()`, `min()` and `max()` take a typed column on the related model. For example, to display the highest task ID:
+`sum()`, `avg()`, `min()` and `max()` take a field name or a typed column on the related model. To display the total hours logged on a project's tasks:
 
 ```rust
 use filament::tables::TextColumn;
 
 use crate::models::{Project, Task};
 
-fn highest_task_id<A>() -> TextColumn<A> {
-    TextColumn::new("tasks_max_id")
-        .max(Project::tasks, Task::id)
+fn total_hours<A>() -> TextColumn<A> {
+    TextColumn::new("tasks_sum_hours")
+        .sum(Project::tasks, Task::hours)
 }
 ```
 
-Each column displays one aggregate. The last aggregate replaces the previous one. Use `without_aggregate()` to restore the column's ordinary binding. Put constraints on the relationship itself.
+You may use `sum(Project::tasks, "hours")` to select the same field by name.
+
+Each column displays one aggregate. The last aggregate replaces the previous one. Use `without_aggregate()` to restore the column's ordinary binding.
+
+You can grant access to a total without declaring the underlying field. If you do declare `tasks.hours`, denying access to it or setting an `authorize_view()` callback also excludes its summaries from table values, exports, sorting and searching.
 
 ### Filtering and sorting records
 
@@ -151,9 +193,35 @@ Use [`Filter`](filters) for a checkbox, toggle or custom filter form, or the [qu
 
 The resource's table settings also define its [filters, sorting](../resources/overview#filtering-and-sorting-a-list) and [page sizes](../resources/overview#setting-the-page-size) for `paginate()`. Changing them on a page's table affects only that table.
 
-Users can open **Filters** and choose **Apply filters** to update the table. They can remove an applied filter from the toolbar or choose **Reset** to return to the default filters.
+By default, users open **Filters** and choose **Apply filters** to update the table. You may [change the layout](filters#positioning-filters) or [apply changes immediately](filters#applying-filters-as-users-edit).
 
 `sortable(true)` makes the column sortable in the table. Use `sortable(false)` on the column to hide sorting in the table.
+
+### Sorting by related values
+
+Use `sortable(true)` to order records by a related value or an aggregate:
+
+```rust
+use filament::tables::{Table, TextColumn};
+
+use crate::models::Project;
+
+Table::new()
+    .columns([
+        TextColumn::new("organization.name")
+            .sortable(true),
+        TextColumn::new("tasks_count")
+            .counts(Project::tasks)
+            .sortable(true),
+    ])
+    .default_sort("tasks_count")
+```
+
+For a list such as `tasks.title`, Filament sorts by the lowest readable value in both directions. Related sorts apply only to tables and their exports, not to `paginate()` or the HTTP API. Use counted or simple pagination.
+
+Any `authorize_view()` callback on the related attribute disables built-in sorting and searching for it, even if the callback doesn't inspect the record.
+
+Searching and sorting, including a default sort, apply [Serde checks](#querying-relationships-without-per-record-serde-checks) to the entire query by default.
 
 ### Customizing how a column sorts
 
@@ -223,6 +291,137 @@ fn cursor_table<A>(table: Table<A>) -> Table<A> {
 
 Pass `PaginationMode::Default` to `pagination_mode()` to count records or use `without_pagination_mode()` to clear the current setting and restore the [inherited mode](../resources/overview#choosing-a-pagination-mode).
 
+## Reordering records
+
+Use `reorderable()` to let signed-in users drag records into order. Pass an integer field name or model column to store the position. To display that order outside reordering mode, use `default_sort()`:
+
+```rust
+use filament::tables::{Table, TextColumn};
+
+Table::new()
+    .columns([TextColumn::new("sort"), TextColumn::new("name")])
+    .reorderable("sort")
+    .default_sort("sort")
+```
+
+Choose **Reorder records** to start. Drag a handle or click it to move a record up or down. With a handle focused, press Space to pick up the record, use the arrow keys to move it, then press Space to drop it or Escape to cancel.
+
+Each move saves immediately. **Finish reordering records** restores the previous sort and grouping.
+
+Filament numbers the full list from 1. Use `reorderable_direction(Direction::Desc)` to put the highest position first, or `without_reordering()` to remove reordering. Like `default_sort()`, the field and direction can be callbacks that receive `&A`.
+
+### Authorizing reordering
+
+Use `authorize_reorder_using()` on the resource to check a policy method. You can also set a condition with `reorderable_condition()` or restrict access with `authorize_reorder()` on the table:
+
+```rust
+use filament::resources::Resource;
+use filament::tables::TextColumn;
+use laravel::model::model;
+
+use crate::models::User;
+
+#[model]
+struct Task {
+    id: u64,
+    name: String,
+    position: i64,
+}
+
+fn tasks() -> Resource<Task, User> {
+    Resource::new(Task::query)
+        .authorize_reorder_using(|user: &User| user.is_admin)
+        .table(|table| table
+            .columns([TextColumn::new(Task::position), TextColumn::new(Task::name)])
+            .reorderable(Task::position)
+            .default_sort(Task::position))
+}
+```
+
+<DynamicSetting language="rust" methods="reorderable_condition() authorize_reorder()" expressions="none" />
+
+Use `reorderable_condition(true)` to remove the condition without changing the authorization checks.
+
+Filament reloads the records in the current scope before saving. It rejects the entire move if the order has changed or a resource's view or edit policy denies any record in it. For a standalone `query()`, restrict the query to records the user may change.
+
+### Enabling pagination while reordering
+
+By default, reordering shows all matching records. Use `paginated_while_reordering(true)` to restrict moves to the current page. Cursor pagination switches to simple pagination while reordering:
+
+```rust
+use filament::tables::Table;
+
+Table::new()
+    .reorderable("sort")
+    .paginated_while_reordering(true)
+```
+
+<DynamicSetting language="rust" methods="paginated_while_reordering()" expressions="none" />
+
+Filters, searches and tabs stay active. When reordering a subset, Filament reuses its positions and leaves other records alone. For example, dragging a record from position 12 to the top of a filtered list with positions 4, 8 and 12 leaves position 6 unchanged. Give each record a distinct integer position.
+
+### Customizing the reorder trigger action
+
+Use `reorder_records_trigger_action()` to customize the button that starts and finishes reordering:
+
+```rust
+use filament::tables::Table;
+
+Table::new()
+    .reorderable("sort")
+    .reorder_records_trigger_action(|_context, action, is_reordering| action
+        .button()
+        .label(if is_reordering { "Done" } else { "Prioritize" }))
+```
+
+Use `without_reorder_records_trigger_action()` to restore the default button.
+
+### Customizing how the order is saved
+
+To replace the default update, register a [shared action without a record](../actions/overview#registering-an-action-without-a-record). This example uses your application's `async fn save_priorities(user: &User, input: ProjectOrder) -> laravel::Result<()>`:
+
+```rust
+use std::sync::Arc;
+
+use filament::actions::Action;
+use filament::resources::Resource;
+use filament::tables::TextColumn;
+use filament::{Page, Panel};
+
+use crate::models::{Project, User, save_priorities};
+
+fn panel() -> laravel::Result<Panel<User>> {
+    let prioritize = Action::new("prioritize")
+        .handler(save_priorities);
+    let projects = Arc::new(Resource::<_, User>::new(Project::query)
+        .actions([&prioritize]));
+    let table = projects
+        .get_table()
+        .columns([TextColumn::new(Project::name)])
+        .reorderable("sort")
+        .reorder_records_using(prioritize.for_user(&projects)?);
+
+    Ok(Panel::new("admin")
+        .login::<User>()
+        .resources([projects])
+        .pages([Page::new("priorities").content([table])]))
+}
+```
+
+Derive `Deserialize` on `ProjectOrder`. It receives the displayed keys in `order: Vec<String>` and their new integer positions at the same indexes in `positions: Vec<i64>`. You can call the same action outside the table with `prioritize.run(&projects, user, input).await?`. Authorize and validate the input in the handler for callers outside the table.
+
+Use `before_reordering()` and `after_reordering()` to run code around either save. Both async callbacks receive `Context` and the new list of keys as `Vec<String>` and return `laravel::Result<()>`. For model queries, an error in either hook rolls back the transaction.
+
+Remove either hook with `without_before_reordering()` or `without_after_reordering()`. Use `without_reorder_records_using()` to restore the default model update without removing the hooks.
+
+With [custom records](#supplying-your-own-records), supply a save action and restrict the records to those the user can change. When `options.is_reordering` is `true`, return records in the requested order, including their positions for partial lists.
+
+When `options.is_paginated` is `true`, return a paginator using `options.page` and `options.per_page` from your `records()` callback. Otherwise, return all matches.
+
+## Arranging columns
+
+Use a [responsive layout](layout) to stack values on mobile, arrange columns side by side or collapse extra details.
+
 ## Searching records
 
 Use `searchable(true)` on a column to include it in the table search. Use `searchable_is_individual(true)` to add a search field below its heading and `searchable_is_global(false)` to search that column only from its own field:
@@ -250,9 +449,31 @@ Each search must match, along with any filters. Changing a search returns to the
 
 Configure [API searches](../resources/api#searching-and-sorting-by-attribute) separately. To prevent searches from revealing a hidden value, [deny access to its attribute](../resources/attributes#restricting-access-to-an-attribute) without a record too.
 
-### Searching other database columns
+### Searching related values
 
-Built-in searches match readable columns on the model. They don't search relationships or aggregates.
+Use `searchable(true)` on a [related column](#displaying-data-from-relationships) to match any readable value in a list or the result of an aggregate:
+
+```rust
+use filament::tables::{Table, TextColumn};
+
+use crate::models::Project;
+
+Table::new()
+    .columns([
+        TextColumn::new("tasks.title")
+            .searchable(true),
+        TextColumn::new("tasks_count")
+            .counts(Project::tasks)
+            .searchable_is_individual(true)
+            .searchable_is_global(false),
+    ])
+```
+
+Scope the relationship to records the caller may search. The same [authorization restrictions as for sorting](#sorting-by-related-values) apply.
+
+On `organization.name`, `searchable("email")` and `sortable(["email"])` refer to `organization.email`. You can also pass the related model's typed column. Allow both paths in `attributes()` and `only()` if you use them. An explicit search path such as `tasks.title` and the table's own `searchable()` fields start at the resource model.
+
+### Searching other database columns
 
 Pass a column name, typed model column or list to the column's `searchable()` method to search different values from the one displayed. Pass a list to the table's `searchable()` method to include additional columns without displaying them:
 
@@ -406,6 +627,60 @@ where
 Once the changes are available, call `realtime::broadcast_change_for_key("shipments.7").await` [with the same key](../schemas/realtime#refreshing-data-from-an-api). A separate count or summary can listen to the same key. For sources without change notifications, use [polling](../schemas/polling) instead.
 
 Filament combines nearby changes and refreshes on reconnect. If the connection drops or a refresh fails temporarily, users see an [out-of-date notice](../schemas/realtime#recovering-missed-updates) and can choose **Try again** without losing the previous results. Filament removes the list if access is refused.
+
+## Adding a heading and description
+
+Use `heading()` to name the table and `description()` to add supporting text. The heading defaults to an `h2`. If the table sits inside a section with an `h2`, use `heading_level()` to make it an `h3`:
+
+```rust
+use filament::schemas::HeadingLevel;
+use filament::tables::Table;
+
+Table::new()
+    .heading("Open tasks")
+    .description("Tasks awaiting review.")
+    .heading_level(HeadingLevel::H3)
+```
+
+<DynamicSetting language="rust" methods="heading() description() heading_level()" expressions="browser" />
+
+Use `without_heading()` or `without_description()` to remove the corresponding setting.
+
+You may also add [actions to the header or toolbar](actions#adding-actions-to-the-header).
+
+## Replacing the header and footer
+
+Use `header()` to replace everything above the records, or `footer()` to replace the pagination area below them. Each accepts a schema of ordinary components and table controls. Use `Toolbar` to arrange controls in a row:
+
+```rust
+use filament::actions::Action;
+use filament::schemas::Text;
+use filament::tables::{HeaderActions, Heading, Pagination, Search, Table, Toolbar};
+
+Table::new()
+    .heading("Open tasks")
+    .searchable(["name"])
+    .header_actions([Action::new("create")
+        .url("/tasks/create")])
+    .header([
+        Toolbar::new((
+            Heading::new(),
+            HeaderActions::new(),
+        ))
+            .align_between(),
+        Toolbar::new([Search::new()]),
+    ])
+    .footer((
+        Text::new("Only open tasks are listed."),
+        Pagination::new(),
+    ))
+```
+
+<DynamicSetting language="rust" methods="header() footer()" expressions="none" />
+
+If the table is inside a form, use an action with a modal form to collect input. The header and footer can't contain a nested form or fields bound to the surrounding form.
+
+`Heading` includes the description. You may also place `ToolbarActions`, `SelectionIndicator`, `ReorderRecordsTrigger`, `ReorderingIndicator`, `Grouping`, `Sorting`, [`Filters`](filters#displaying-filters-in-multiple-places), `FilterIndicators` and `ColumnManager` from `filament::tables`. Each control appears only when the table can use it. Pass `filament::Schema::default()` to hide an area or call `without_header()` or `without_footer()` to restore its default layout.
 
 ## Customizing headings
 

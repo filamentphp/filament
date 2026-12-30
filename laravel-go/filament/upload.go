@@ -474,7 +474,7 @@ type uploadMoves []func(saved bool)
 
 // Validation has already checked every reference, including existing IDs.
 // Only replace references in the submitted copy, never in the browser draft.
-func (b BoundUpload) storeSubmitted(value any, move bool, custom func(*Context, string) (string, error), moves *uploadMoves) (any, error) {
+func (b BoundUpload) storeSubmitted(value any, move bool, custom func(*Context, string) (string, error), moves *uploadMoves, canStore bool) (any, error) {
 	if value == nil {
 		return nil, nil
 	}
@@ -496,6 +496,11 @@ func (b BoundUpload) storeSubmitted(value any, move bool, custom func(*Context, 
 		// a write check, so a disabled field can still submit what it holds.
 		if !strings.HasPrefix(reference, "tmp:") {
 			continue
+		}
+		// A scoped save leaves the editor open. Only a server fill can
+		// supply an authorized reference for the next submission.
+		if !canStore {
+			return nil, errors.New("filament: storing an upload in a component save requires FillUsing or Persistence")
 		}
 
 		var stored string

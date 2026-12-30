@@ -18,6 +18,9 @@ class FormTargets
     /** @var array<string, true> */
     private array $required = [];
 
+    /** @var array<string, true> */
+    private array $componentsToSave = [];
+
     public function __construct(
         public ?string $primary = null,
         public ?string $footerKey = null,
@@ -36,6 +39,14 @@ class FormTargets
 
     public function collect(Action $action, ?string $enclosingForm): void
     {
+        if (($component = $action->getFormComponentToSave()) !== null) {
+            if ($enclosingForm === null) {
+                throw new LogicException('saveFormComponentOnly() requires an enclosing form.');
+            }
+
+            $this->componentsToSave[$enclosingForm . '.' . $component] = true;
+        }
+
         $target = $action->getFormToRefresh();
 
         if ($target === null) {
@@ -51,8 +62,18 @@ class FormTargets
         $this->required[$key] = true;
     }
 
-    public function validate(): void
+    /** @param array<string, true> | null $fixedKeys */
+    public function validate(?array $fixedKeys = null): void
     {
+        if ($fixedKeys !== null) {
+            foreach (array_keys($this->componentsToSave) as $key) {
+                if (! isset($fixedKeys[$key]) && ! array_any($this->dynamicPrefixes, static fn (string $prefix): bool => str_starts_with($key, $prefix))) {
+                    throw new LogicException("saveFormComponentOnly() must target a component in the form [{$key}].");
+                }
+            }
+        }
+        $this->componentsToSave = [];
+
         foreach (array_keys($this->required) as $key) {
             if (! isset($this->forms[$key])) {
                 if (array_any($this->dynamicPrefixes, static fn (string $prefix): bool => str_starts_with((string) $key, $prefix))) {

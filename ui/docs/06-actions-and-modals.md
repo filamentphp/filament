@@ -84,11 +84,15 @@ When a form has `requiresRequestId`, send `requestId` in the `submit` arguments 
 
 The form displays `errors` beside fields with matching state paths and below wrapped `layoutOnly` components with matching form-relative keys. It also lists the messages in the summary.
 
+### Rendering table header and toolbar actions
+
+Use the built-in `Action` renderer for buttons in the `headerActions` and `toolbarActions` slots. The table sends applied filters, grouping, sort, tab and pagination with action and modal requests separately from your application arguments. Ordinary actions receive no row key or selection token. After a successful write, the table refreshes without applying pending filter edits.
+
+The `header` and `footer` slots replace the default areas above and below the records. Within either schema, `table-header-actions` and `table-toolbar-actions` place the configured actions. You can also put buttons and groups directly in a `table-toolbar` row.
+
 ### Rendering bulk actions
 
-A resource table enables record selection when its `toolbarActions` slot contains a visible button with `bulk: true`. Bulk buttons, including those nested in action groups, appear only while records are selected; ordinary toolbar actions remain visible.
-
-Use the built-in `Action` renderer for toolbar buttons. The table supplies the applied filters, sort, tab and pagination to action and modal requests separately from your application arguments. Only bulk buttons receive the server-owned selection token. Do not copy selected record keys or selection tokens into action arguments.
+A resource table enables record selection when its rendered header, toolbar or footer contains a visible button with `bulk: true`. Bulk buttons, including those nested in action groups, appear only while records are selected. Only bulk buttons receive the server-owned selection token. Do not copy selected record keys or selection tokens into action arguments.
 
 The table displays each record's `completed`, `rejected`, `failed`, `unknown` or `unattempted` status from `BulkActionResult`, including partial outcomes. Completion refreshes only the owning table, preserving other forms and unapplied filter drafts; the server decides whether to retain the selection.
 

@@ -895,6 +895,72 @@ for (const status of [200, 503]) {
     })
 }
 
+test('a single poll during live filter edits refreshes the accepted rows if validation fails', async (context) => {
+    const props = {
+        columns: [{ name: 'name', label: 'Project', sortable: false }],
+        records: [],
+        filtersLayout: 'above_content',
+        deferredFilters: false,
+        filters: [
+            {
+                type: 'text-input',
+                props: { name: 'name', label: 'Name', type: 'text' },
+            },
+        ],
+        page: 1,
+        perPage: 10,
+        paginationPageOptions: [],
+        sort: null,
+        direction: 'asc',
+        total: 0,
+        hasRecordUrl: false,
+    }
+    const table = { type: 'table', key: 'projects', props }
+    const reads = []
+    const page = await schemaPage(
+        context,
+        [{ ...table, pollingInterval: 1000 }],
+        (request) => {
+            if (request.method === 'filament:refresh') return { result: table }
+            reads.push(request.arguments.filters)
+            return {
+                result: { ...props, appliedFilters: request.arguments.filters },
+            }
+        },
+        pauseClock,
+    )
+    const name = page.getByLabel('Name', { exact: true })
+    await name.fill('Oak')
+    await page.clock.runFor(900)
+    await expect(page.getByText('Name: Oak')).toBeVisible()
+    await page.route('http://filament.test/', (route) => {
+        const value = route.request().postDataJSON().arguments?.filters?.name
+        if (!value?.includes('?')) return route.fallback()
+        reads.push({ name: value })
+        return route.fulfill({
+            status: 422,
+            json: { errors: { 'arguments.filters.name': ['Enter a name.'] } },
+        })
+    })
+    const poll = page.waitForResponse(
+        (response) =>
+            response.request().postDataJSON().method === 'filament:refresh',
+    )
+    await name.fill('?')
+    await page.clock.runFor(110)
+    await poll
+    await name.fill('??')
+    await name.fill('???')
+    await page.clock.runFor(800)
+    await expect(
+        page.getByRole('group').getByText('Enter a name.'),
+    ).toBeVisible()
+    await expect
+        .poll(() => reads)
+        .toEqual([{ name: 'Oak' }, { name: '???' }, { name: 'Oak' }])
+    await expect(name).toHaveValue('???')
+})
+
 test('a table inside a polled section keeps its searches, page and draft filters', async (context) => {
     const row = (name) => ({
         key: name,
@@ -915,17 +981,26 @@ test('a table inside a polled section keeps its searches, page and draft filters
                     individuallySearchable: true,
                 },
             ],
+            activeTab: 'recent',
+            grouping: '',
             records: [row('Page 1')],
-            filters: [
-                {
-                    type: 'text-input',
-                    props: {
-                        name: 'name',
-                        label: 'Project name',
-                        type: 'text',
+            filters: [],
+            filterForms: {
+                project: [
+                    {
+                        type: 'text-input',
+                        props: {
+                            name: 'name',
+                            label: 'Project name',
+                            type: 'text',
+                        },
                     },
-                },
-            ],
+                    {
+                        type: 'text-input',
+                        props: { name: 'owner', label: 'Owner', type: 'text' },
+                    },
+                ],
+            },
             page: 1,
             perPage: 1,
             paginationPageOptions: [1],
@@ -995,6 +1070,7 @@ test('a table inside a polled section keeps its searches, page and draft filters
     expect(pending[0].request().postDataJSON().arguments).toMatchObject({
         search: 'Page',
         columnSearches: { name: 'ag' },
+        grouping: '',
     })
     const started = polls
     await expect.poll(() => polls).toBeGreaterThan(started + 1)
@@ -1003,16 +1079,24 @@ test('a table inside a polled section keeps its searches, page and draft filters
     await expect
         .poll(() => pending[1]?.request().postDataJSON().arguments.page)
         .toBe(2)
+    expect(pending[1].request().postDataJSON().arguments.tab).toBe('recent')
     await pending[1].fulfill({
         json: {
-            result: { ...table.props, page: 2, records: [row('Restored')] },
+            result: {
+                ...table.props,
+                page: 2,
+                records: [row('Restored')],
+                appliedFilters: { project: { owner: 'Jo' } },
+            },
         },
     })
     await expect(page.getByText('Restored')).toBeVisible()
     await expect(name).toHaveValue('Oak')
+    await expect(page.getByLabel('Owner', { exact: true })).toHaveValue('Jo')
     await expect.poll(() => pending.length).toBe(3)
     await page.getByRole('button', { name: 'Apply filters' }).click()
     await expect
         .poll(() => pending[3]?.request().postDataJSON().arguments.filters)
-        .toEqual({ name: 'Oak' })
+        .toEqual({ project: { name: 'Oak', owner: 'Jo' } })
+    expect(pending[3].request().postDataJSON().arguments.grouping).toBe('')
 })

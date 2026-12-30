@@ -291,10 +291,10 @@ it('configures fresh login fields and subheadings for each panel and request', f
             return Schema::center($schema);
         }
     };
-    $login->title('Log in')->heading('Welcome back')->form([$email])->subheading('Ignored')->subheadingSchema([$message]);
+    $login->title('Log in')->heading('Welcome back')->form([$email])->subheading('Ignored')->subheading([$message]);
     Panel::make('staff')->brandName('Staff')->login($login)->passwordReset()->canAccessPanel(true)->register();
     Panel::make('client')->brandName('Client')->login($login)->canAccessPanel(true)->register();
-    Panel::make('app')->login(Login::make()->form([$email])->subheadingSchema([$message]))->canAccessPanel(true)->register();
+    Panel::make('app')->login(Login::make()->form([$email])->subheading([$message]))->canAccessPanel(true)->register();
 
     $card = 'props.page.schema.0.schema.0.schema';
 
@@ -314,9 +314,9 @@ it('configures fresh login fields and subheadings for each panel and request', f
 
 it('distinguishes empty account schemas from restoring the defaults', function (): void {
     Panel::make('staff')->canAccessPanel(true)
-        ->login(Login::make()->form([])->subheadingSchema([]))
-        ->registration(Register::make()->subheadingSchema([])->subheading('Join our team'))
-        ->passwordReset(RequestPasswordReset::make()->content(['Contact support']), ResetPassword::make()->form([])->form(null)->subheadingSchema([])->subheadingSchema(null))
+        ->login(Login::make()->form([])->subheading([]))
+        ->registration(Register::make()->subheading([])->subheading('Join our team'))
+        ->passwordReset(RequestPasswordReset::make()->content(['Contact support']), ResetPassword::make()->form([])->form(null)->subheading([])->subheading(null))
         ->register();
 
     $headers = ['X-Inertia' => 'true'];

@@ -156,6 +156,74 @@ test('a table in a form built in the browser requests only its columns from its 
     })
 })
 
+test('grouping a browser-built table keeps the group out of requested attributes', async (context) => {
+    const requests = []
+    const grouped = {
+        ...table,
+        props: {
+            ...table.props,
+            groups: [{ id: 'owner', label: 'Owner' }],
+        },
+    }
+    const page = await schemaPage(
+        context,
+        [
+            {
+                type: 'browser-built',
+                columnSpan: { default: 'full' },
+                props: {
+                    nodes: [grouped],
+                    bindings: { projects: { url: '/_data/projects' } },
+                },
+            },
+        ],
+        undefined,
+        (page) =>
+            page.route('**/_data/projects', (route) => {
+                const input = route.request().postDataJSON()
+                requests.push(input)
+                const grouping = input.grouping ?? 'owner'
+                return route.fulfill({
+                    json: {
+                        grouping: grouping || undefined,
+                        groupingDirection: grouping ? 'desc' : undefined,
+                        records: [
+                            {
+                                ...projects[0],
+                                group: grouping
+                                    ? {
+                                          id: 'owner',
+                                          key: null,
+                                          title: 'Unassigned',
+                                      }
+                                    : undefined,
+                            },
+                        ],
+                        page: 1,
+                        perPage: 2,
+                        total: 1,
+                    },
+                })
+            }),
+    )
+    await expect(page.locator('.fi-ta-group-heading')).toHaveText(
+        'Owner: Unassigned',
+    )
+    expect(requests[0]).not.toHaveProperty('grouping')
+    expect(requests[0].attributes).toEqual(['name', 'brief.summary'])
+    await expect(page.getByRole('combobox', { name: 'Group by' })).toHaveText(
+        'Owner',
+    )
+    await expect(
+        page.getByRole('combobox', { name: 'Group direction' }),
+    ).toHaveText('Descending')
+    await page.getByRole('combobox', { name: 'Group by' }).click()
+    await page.getByRole('option', { name: 'No grouping' }).click()
+    await expect(page.locator('.fi-ta-group-heading')).toHaveCount(0)
+    expect(requests[1].grouping).toBe('')
+    expect(requests[1]).not.toHaveProperty('groupingDirection')
+})
+
 test('a browser-built table replaces its numbered placeholder with the source’s cursors', async (context) => {
     const requests = []
     const page = await browserBuilt(context, requests, true)

@@ -31,11 +31,13 @@ impl ColumnManager {
             return Ok(manager);
         }
         let mut cells = available_cells(context, table, list).await?;
-        let reorderable = table.reorderable_columns.resolve(context).await?;
-        let enabled = match &table.column_manager {
-            Some(condition) => condition.resolve(context).await?,
-            None => reorderable || cells.iter().any(|(_, toggleable)| *toggleable),
-        };
+        let plain = !table.has_columns_layout();
+        let reorderable = plain && table.reorderable_columns.resolve(context).await?;
+        let enabled = plain
+            && match &table.column_manager {
+                Some(condition) => condition.resolve(context).await?,
+                None => reorderable || cells.iter().any(|(_, toggleable)| *toggleable),
+            };
         let stored;
         let state = if !enabled {
             None
@@ -89,6 +91,9 @@ impl ColumnManager {
                 if list.search.individual.contains_key(name) {
                     column["individuallySearchable"] = true.into();
                 }
+                if plain && let Some(placement) = &cell.placement {
+                    placement.render_bounds(context, &mut column).await?;
+                }
                 manager.columns.push(column);
                 manager.visible.push(index);
                 manager.has_visible_editable_columns |= cell.is_editable();
@@ -138,9 +143,12 @@ async fn available_cells<A>(
     list: &ResolvedList<A>,
 ) -> laravel::Result<Vec<(usize, bool)>> {
     let mut cells = Vec::new();
+    let plain = !table.has_columns_layout();
     for (index, column) in table.columns.iter().enumerate() {
         let cell = &column.cell;
-        if list.hidden_columns.contains(cell.name.name)
+        if list.denied_columns.contains(cell.name.name)
+            || (list.hidden_columns.contains(cell.name.name)
+                && !list.row_only_columns.contains(cell.name.name))
             || (cell.bound()
                 && list
                     .fields
@@ -149,7 +157,7 @@ async fn available_cells<A>(
         {
             continue;
         }
-        cells.push((index, cell.toggleable.resolve(context).await?));
+        cells.push((index, plain && cell.toggleable.resolve(context).await?));
     }
     Ok(cells)
 }

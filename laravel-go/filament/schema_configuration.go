@@ -1,7 +1,7 @@
 package filament
 
 import (
-	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -9,9 +9,8 @@ import (
 	"go.laravel.com/validation"
 )
 
-// Columns sets positive column counts by minimum viewport width: default,
-// sm (40rem), md (48rem), lg (64rem), xl (80rem) and 2xl (96rem).
-// Each count applies until the next configured breakpoint, starting at one.
+// Columns sets counts, starts or orders by viewport or container breakpoint.
+// Counts and starts must be positive. Orders may be zero or negative.
 type Columns map[string]int
 
 // ColumnSpan sets either a positive Count or Full to span every available column.
@@ -24,59 +23,125 @@ type ColumnSpan struct {
 // Each span applies until the next configured breakpoint, starting at one.
 type ColumnSpans map[string]ColumnSpan
 
-// A nil gap or dense leaves the usual spacing.
 type schemaLayout struct {
-	Columns   Columns
-	gap       *bool
-	dense     *bool
-	alignment Alignment
+	Columns          any       `json:"columns,omitempty"`
+	Gap              string    `json:"gap,omitempty"`
+	Alignment        Alignment `json:"alignment,omitempty"`
+	RootHeadingLevel int       `json:"rootHeadingLevel,omitzero"`
 }
 
-func (l schemaLayout) wireGap() string {
-	switch {
-	case l.gap != nil && !*l.gap:
-		return "none"
-	case l.dense != nil && *l.dense:
-		return "compact"
-	default:
-		return ""
+type layoutSettings struct {
+	columns          gridSetting
+	gap, dense       *spacing
+	defaultColumns   int
+	alignment        Alignment
+	rootHeadingLevel int
+}
+
+func (l layoutSettings) configured() bool {
+	return len(l.columns) > 0 || l.gap != nil || l.dense != nil || l.alignment != "" || l.rootHeadingLevel != 0
+}
+
+func (l layoutSettings) hasCallbacks() bool {
+	return l.columns.hasCallback() || l.gap.hasCallback() || l.dense.hasCallback()
+}
+
+func (l layoutSettings) apply(schema *Schema) layoutSettings {
+	var layout layoutSettings
+	if schema != nil {
+		layout = schema.layout
 	}
-}
-
-func (l schemaLayout) IsZero() bool {
-	return len(l.Columns) == 0 && l.wireGap() == "" && l.alignment == ""
-}
-
-func (l schemaLayout) MarshalJSON() ([]byte, error) {
-	return json.Marshal(struct {
-		Columns   Columns   `json:"columns,omitempty"`
-		Gap       string    `json:"gap,omitempty"`
-		Alignment Alignment `json:"alignment,omitempty"`
-	}{l.Columns, l.wireGap(), l.alignment})
-}
-
-// A nil pointer inherits the schema's setting, unlike an explicit reset.
-type schemaLayoutOverrides struct {
-	columns *Columns
-	gap     *bool
-	dense   *bool
-}
-
-func (o schemaLayoutOverrides) apply(layout schemaLayout) schemaLayout {
-	if o.columns != nil {
-		layout.Columns = *o.columns
+	if len(l.columns) > 0 {
+		layout.columns = l.columns
+	} else if len(layout.columns) == 0 {
+		layout.defaultColumns = l.defaultColumns
 	}
-	if o.gap != nil {
-		layout.gap = o.gap
-	}
-	if o.dense != nil {
-		layout.dense = o.dense
-	}
+	layout.gap = l.gap.override(layout.gap)
+	layout.dense = l.dense.override(layout.dense)
 
 	return layout
 }
 
-type wireColumnSpan map[string]any
+func (l layoutSettings) resolve(ctx *Context) (schemaLayout, error) {
+	columns, err := l.columns.resolve(ctx)
+	if err != nil {
+		return schemaLayout{}, err
+	}
+	if l.defaultColumns > 0 {
+		columns = Columns{"lg": l.defaultColumns}
+	}
+	layout := schemaLayout{Columns: columns, Alignment: l.alignment, RootHeadingLevel: l.rootHeadingLevel}
+	gap, err := l.gap.resolve(ctx, true)
+	if err != nil {
+		return schemaLayout{}, err
+	}
+	if !gap {
+		layout.Gap = "none"
+	} else if dense, err := l.dense.resolve(ctx, false); err != nil {
+		return schemaLayout{}, err
+	} else if dense {
+		layout.Gap = "compact"
+	}
+
+	return layout, nil
+}
+
+// SpacingSetting accepts a fixed flag or a callback that may inherit the schema's setting.
+type SpacingSetting interface{ spacingSetting }
+
+type spacingSetting interface {
+	bool | func(*Context) (bool, error) | func(*Context) (*bool, error)
+}
+
+type spacing struct {
+	Prop[*bool]
+	fallback *spacing
+}
+
+func newSpacing[V spacingSetting](value V) *spacing {
+	switch value := any(value).(type) {
+	case bool:
+		return &spacing{Prop: fixed(&value)}
+	case func(*Context) (bool, error):
+		if value == nil {
+			panic("filament: a spacing callback cannot be nil")
+		}
+
+		return &spacing{Prop: NewProp[*bool](func(ctx *Context) (*bool, error) {
+			resolved, err := value(ctx)
+			return &resolved, err
+		})}
+	default:
+		return &spacing{Prop: NewProp[*bool](value)}
+	}
+}
+
+func (s *spacing) override(inherited *spacing) *spacing {
+	if s == nil {
+		return inherited
+	}
+	if inherited == nil || !s.hasCallback() {
+		return s
+	}
+
+	return &spacing{Prop: s.Prop, fallback: inherited}
+}
+
+func (s *spacing) hasCallback() bool { return s != nil && s.Prop.hasCallback() }
+
+func (s *spacing) resolve(ctx *Context, fallback bool) (bool, error) {
+	for ; s != nil; s = s.fallback {
+		value, err := s.Resolve(ctx)
+		if err != nil {
+			return false, err
+		}
+		if value != nil {
+			return *value, nil
+		}
+	}
+
+	return fallback, nil
+}
 
 // Schema configures a fixed component list, its layout, subject and entry defaults.
 // It adds no key, state path or persistence boundary. Assigning it
@@ -86,12 +151,13 @@ type Schema struct {
 	name               string
 	inputs             map[string][]validation.Rule
 	components         []Component
-	layout             schemaLayout
+	layout             layoutSettings
 	subject            subjectSetting
 	fromState          *bool
 	inlineLabel        *bool
 	lazyLoaded         Prop[bool]
 	loadingPlaceholder Prop[*HTMLString]
+	editsDraft         bool
 }
 
 // NewSchema returns a one-column schema containing components.
@@ -187,22 +253,35 @@ func (s *Schema) WithoutLoadingPlaceholder() *Schema {
 
 // Columns updates individual breakpoints. An int sets the count from 64rem.
 // Empty maps, unknown breakpoints and non-positive counts panic.
-func (s *Schema) Columns[V int | Columns](columns V) *Schema {
-	s.layout.Columns = mergeColumns(&s.layout.Columns, columns)
+func (s *Schema) Columns[V columnSetting](columns V) *Schema {
+	s.layout.columns = s.layout.columns.add("columns", columns)
+
+	return s
+}
+
+// RootHeadingLevel sets the starting level for headings in this schema, at least one.
+func (s *Schema) RootHeadingLevel(level int) *Schema {
+	s.layout.rootHeadingLevel = max(1, level)
 
 	return s
 }
 
 // Gap sets whether the components have space between them: false removes it.
-func (s *Schema) Gap(gap bool) *Schema {
-	s.layout.gap = &gap
+func (s *Schema) Gap[V spacingSetting](gap V) *Schema {
+	s.layout.gap = newSpacing(gap)
+	if value, fixed := s.layout.gap.Value(); fixed && *value {
+		s.layout.gap = nil
+	}
 
 	return s
 }
 
 // Dense sets whether the space between the components is halved.
-func (s *Schema) Dense(dense bool) *Schema {
-	s.layout.dense = &dense
+func (s *Schema) Dense[V spacingSetting](dense V) *Schema {
+	s.layout.dense = newSpacing(dense)
+	if value, fixed := s.layout.dense.Value(); fixed && !*value {
+		s.layout.dense = nil
+	}
 
 	return s
 }
@@ -273,12 +352,12 @@ func (s entryScope) nested(settings *componentSettings) entryScope {
 	return s
 }
 
-func (s *Schema) wireLayout() schemaLayout {
+func (s *Schema) wireLayout(ctx *Context) (schemaLayout, error) {
 	if s == nil {
-		return schemaLayout{}
+		return schemaLayout{}, nil
 	}
 
-	return s.layout
+	return s.layout.resolve(ctx)
 }
 
 // NewColumns validates and snapshots the column counts used by [Schema.Columns].
@@ -292,7 +371,9 @@ func NewColumns[V int | Columns](columns V) Columns {
 
 		return Columns{"lg": columns}
 	case Columns:
-		checkBreakpoints(columns)
+		if err := checkBreakpoints(columns); err != nil {
+			panic(err)
+		}
 		for _, count := range columns {
 			checkCount(count)
 		}
@@ -308,7 +389,7 @@ func (s *Schema) snapshot() *Schema {
 		return NewSchema()
 	}
 
-	// Setters replace the layout's private map, never mutating it in place.
+	// Layout declarations are immutable once assigned.
 	copied := *s
 	copied.components = slices.Clone(s.components)
 
@@ -323,70 +404,29 @@ func (s *Schema) children() []Component {
 	return s.components
 }
 
-func mergeColumns[V int | Columns](previous *Columns, columns V) Columns {
-	next := NewColumns(columns)
-	if next == nil {
-		next = Columns{"lg": 1}
-	}
-	if previous != nil {
-		for breakpoint, count := range *previous {
-			if _, set := next[breakpoint]; !set {
-				next[breakpoint] = count
-			}
-		}
-	}
-
-	return next
-}
-
-func columnSpan[V int | ColumnSpans](previous wireColumnSpan, span V) wireColumnSpan {
-	resolved := make(wireColumnSpan, len(previous))
-	maps.Copy(resolved, previous)
-	switch span := any(span).(type) {
-	case int:
-		checkCount(span)
-		resolved["default"] = 1
-		resolved["lg"] = span
-
-		return resolved
-	case ColumnSpans:
-		checkBreakpoints(span)
-		for breakpoint, value := range span {
-			if value.Full {
-				if value.Count != 0 {
-					panic("filament: a full column span cannot also set a count")
-				}
-				resolved[breakpoint] = "full"
-
-				continue
-			}
-			checkCount(value.Count)
-			resolved[breakpoint] = value.Count
-		}
-
-		return resolved
-	}
-
-	panic("filament: invalid column span")
-}
-
 func checkCount(count int) {
 	if count < 1 {
 		panic("filament: column counts and spans must be positive integers")
 	}
 }
 
-func checkBreakpoints[V any](values map[string]V) {
+func checkBreakpoints[V any](values map[string]V) error {
 	if len(values) == 0 {
-		panic("filament: configure at least one breakpoint")
+		return errors.New("filament: configure at least one breakpoint")
 	}
 	for breakpoint := range values {
+		if Breakpoint(breakpoint).valid() {
+			continue
+		}
 		switch breakpoint {
-		case "default", "sm", "md", "lg", "xl", "2xl":
+		case "@3xs", "@2xs", "@xs", "@sm", "@md", "@lg", "@xl", "@2xl", "@3xl", "@4xl", "@5xl", "@6xl", "@7xl",
+			"!@sm", "!@md", "!@lg", "!@xl", "!@2xl":
 		default:
-			panic(fmt.Sprintf("filament: unsupported breakpoint %q", breakpoint))
+			return fmt.Errorf("filament: unsupported breakpoint %q", breakpoint)
 		}
 	}
+
+	return nil
 }
 
 func textComponents[T string | HTMLString](items []T) []Component {
@@ -401,6 +441,9 @@ func textComponents[T string | HTMLString](items []T) []Component {
 func fixedSchema[V fixedSlotContent](value V) *Schema {
 	return schemaSetting(value).value
 }
+
+// NewSchemaProp snapshots a fixed schema or resolves one from a callback.
+func NewSchemaProp[V SchemaContent](value V) Prop[*Schema] { return schemaSetting(value) }
 
 func schemaSetting[V SlotContent | *Action](value V) Prop[*Schema] {
 	switch value := any(value).(type) {

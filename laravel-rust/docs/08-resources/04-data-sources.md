@@ -136,6 +136,39 @@ For a standalone source, apply the searches in `records()` before counting or pa
 
 An option request uses `options.search` to match the title instead. It supplies `DataSourceOptions::search` without list search terms.
 
+## Grouping a list
+
+Call `groups()` on the list to offer a choice of [groupings](../tables/grouping). Use `default_group()` to group records when the request omits `grouping`:
+
+```rust
+use crate::models::{Project, User};
+use filament::resources::RecordList;
+use filament::tables::Direction;
+
+RecordList::<User>::new()
+    .groups([Project::status])
+    .default_group(Project::status)
+    .default_group_direction(Direction::Desc)
+```
+
+The data source may narrow the list's groupings by ID, including a fixed default set with `default_group()` alone. It can't add a grouping or replace a source definition.
+
+With numbered or simple pagination, send the group ID in `grouping` and `asc` or `desc` in `groupingDirection`:
+
+```json
+{ "grouping": "status", "groupingDirection": "asc", "attributes": ["name"] }
+```
+
+When grouping is active, the response includes `grouping` and `groupingDirection` alongside `records`, even on an empty page.
+
+Each grouped record includes `group` alongside `attributes`, even when you don't request the grouping attribute. Use `id` and the nullable `key` to identify the group, and `title` and the optional `description` to display it.
+
+Send `{"grouping": ""}` to clear a selectable default and receive records without `group`.
+
+For a standalone source, read `options.list.grouping` and `options.list.grouping_direction` in `records()`. The grouping is `None` for ungrouped lists, options and key lookups.
+
+Order by the selected group first, then apply the list sort before paginating. Return the grouping attribute with each row so Filament can describe the group.
+
 ## Sending a data request
 
 Send a JSON object with `Content-Type: application/json`. Use the [React data helpers](../../../ui/docs/02-pages-and-schemas.md#building-a-schema-in-the-browser) rather than calling the route yourself. Each request reads one thing:

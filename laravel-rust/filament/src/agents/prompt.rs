@@ -1,9 +1,11 @@
 use std::collections::HashSet;
 use std::future::pending;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use laravel::OrAbort;
-use laravel::ai::{Agent, FinishReason, Response, StoppedBy, Tool, ToolOutput, Tools};
+use laravel::ai::{
+    Agent, FinishReason, Message, Response, StoppedBy, Tool, ToolOutput, Tools, middleware_fn,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::map::Entry;
 use serde_json::{Map, Value, json};
@@ -15,6 +17,77 @@ use crate::Context;
 pub(super) const READ: &str = "readContext";
 pub(super) const SUGGEST: &str = "suggestChange";
 pub(super) const EDIT: &str = "editDraft";
+
+pub(super) async fn discuss<A: Agent<Output = String>>(
+    agent: A,
+    text: String,
+) -> laravel::Result<String> {
+    if !agent.messages().await?.is_empty() {
+        return Err(laravel::Error::msg(
+            "panel agents must not supply additional history",
+        ));
+    }
+    // A discussion turn has neither a conversation owner nor authority to use any tool.
+    let expected = [Message::user(text.clone())];
+    let instructions = agent.instructions();
+    let initial = expected.clone();
+    let completed = Arc::new(OnceLock::new());
+    let provider = Arc::clone(&completed);
+    let response = agent
+        .prompt(text)
+        .tools(Tools::new())
+        .max_steps(1)
+        .repair_unknown_tools(false)
+        .repair_tool_call(|_| async { Err(laravel::abort(409)) })
+        .prepare_step(move |step| {
+            let valid = step.initial_messages == initial
+                && step.messages == initial
+                && step.response_messages.is_empty()
+                && step.tools.is_empty()
+                && step.provider_options.entries.is_empty();
+            async move {
+                if !valid {
+                    return Err(laravel::abort(409));
+                }
+                Ok(step)
+            }
+        })
+        // Check the final request too. If a dynamic hook bypasses the provider or substitutes
+        // another response, Laravel won't run the original result's completion callback.
+        .middleware(middleware_fn(move |step, next| {
+            let provider = Arc::clone(&provider);
+            let valid = step.messages == expected
+                && step.instructions.as_deref().unwrap_or_default() == instructions
+                && step.tools.is_empty()
+                && step.tool_choice.is_none()
+                && step.provider_options.entries.is_empty();
+            async move {
+                if !valid {
+                    return Err(laravel::abort(409));
+                }
+                Ok(next.run(step).await?.on_complete(move |_| {
+                    let _ = provider.set(());
+                }))
+            }
+        }))
+        .await?;
+    let [step] = response.steps.as_slice() else {
+        return Err(laravel::abort(409));
+    };
+    if completed.get().is_none()
+        || response.conversation_id.is_some()
+        || response.stopped_by != StoppedBy::Model
+        || response.finish_reason != FinishReason::Stop
+        || !step.tool_calls.is_empty()
+        || !step.tool_results.is_empty()
+        || !response.pending_approvals.is_empty()
+        || response.output.trim().is_empty()
+        || response.output.chars().count() > 5000
+    {
+        return Err(laravel::abort(409));
+    }
+    Ok(response.output)
+}
 
 pub(super) struct Read {
     pub item: String,

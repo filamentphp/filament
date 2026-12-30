@@ -250,6 +250,21 @@ trait HasFilters
         });
     }
 
+    protected function applyFilterBaseQueriesToTableQuery(Builder $query): Builder
+    {
+        $table = $this->getTable();
+
+        // Records can stay selected after the filters have changed, but finding them
+        // can still need the filters' base queries, like `TrashedFilter`'s.
+        return $table->withAppliedFiltersFormState(function () use ($query, $table): Builder {
+            foreach ($table->getFilters() as $filter) {
+                $filter->applyToBaseQuery($query, $this->getTableFilterState($filter->getName()) ?? []);
+            }
+
+            return $query;
+        });
+    }
+
     #[Unexposed]
     public function getTableFilterState(string $name): ?array
     {

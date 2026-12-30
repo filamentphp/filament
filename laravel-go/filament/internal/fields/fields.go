@@ -35,6 +35,9 @@ var NewEnumOption func(key any) any
 // IsEnumOption excludes named keys used as record IDs in NewSelectOption.
 var IsEnumOption func(option any) bool
 
+// DefaultLabel turns a field or block name into its default label.
+var DefaultLabel func(name string) string
+
 // DefaultLabelFrom changes the name used for a field's generated label.
 var DefaultLabelFrom func(field any, name string)
 
@@ -65,6 +68,10 @@ var SelectFilterValues = func(ctx context.Context, filter any) (context.Context,
 // ShareSelectFilterOptions resolves a loader shared by a list and its API
 // override only once. Package filters sets it when imported.
 var ShareSelectFilterOptions = func(ctx context.Context, source, override any) context.Context { return ctx }
+
+// IsLocked reports whether the server prevents editing a rendered ResolvedField,
+// as opposed to a disabled expression the browser can reevaluate.
+var IsLocked func(field any) bool
 
 // PropExpression returns a copy of a setting's Expression[T], or nil for
 // callbacks and fixed values, so a component can map its results per request.
@@ -123,6 +130,9 @@ var DistinctWhen func(field any, condition any)
 // the default label, newAction makes the button's action, and configure returns a
 // replacement component, or nil to keep the action. Package filament sets it.
 var CollectionActionUsing func(collection any, operation string, label any, newAction func() any, configure func(ctx context.Context, action any) (any, error))
+
+// DraftAction edits an existing form draft without converting its items to JSON.
+var DraftAction func(action any, operation string, schema func(context.Context) (any, error), save func(context.Context, map[string]any) (any, error))
 
 // KeyValueSettings are the settings of a key-value field's inputs, each a
 // filament.Prop[string], or a filament.Prop[bool] for the editable ones.

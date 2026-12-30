@@ -95,6 +95,24 @@ export interface FieldWrapperProps
     children: ReactNode
 }
 
+/** Focuses a control that mounts after its field wrapper, unless focus has moved elsewhere. */
+export function useFieldAutofocus(autofocus?: boolean, id?: string) {
+    // A step holds focus while its deferred fields load. Never take it from another control.
+    useEffect(() => {
+        if (!autofocus || !id) return
+        const active = document.activeElement
+        const control = document.getElementById(id)
+        if (
+            !active ||
+            active === document.body ||
+            (active.matches('[data-fi-schema-panel]') &&
+                active.contains(control))
+        ) {
+            control?.focus()
+        }
+    }, [])
+}
+
 /**
  * The label, hint, helper text, error and content slots around a field's
  * control. A UI SDK control inside it connects to them itself. A group or
@@ -130,20 +148,7 @@ export function FieldWrapper({
     const fallbackId = useId()
     const labelId = `${fallbackId}-label`
 
-    // A step holds focus while its deferred fields load. Never take it from another control.
-    useEffect(() => {
-        if (!autofocus || !field.id) return
-        const active = document.activeElement
-        const control = document.getElementById(field.id)
-        if (
-            !active ||
-            active === document.body ||
-            (active.matches('[data-fi-schema-panel]') &&
-                active.contains(control))
-        ) {
-            control?.focus()
-        }
-    }, [])
+    useFieldAutofocus(autofocus, field.id)
 
     const errors = validationMessages(field.error)
     const presence = useFieldPresence(name)

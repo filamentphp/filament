@@ -1,6 +1,8 @@
 pub mod auth;
 mod embedding;
 #[cfg(feature = "database")]
+mod global_search;
+#[cfg(feature = "database")]
 pub(crate) mod inspection;
 #[cfg(feature = "database")]
 mod json_api;
@@ -62,10 +64,12 @@ use crate::collaboration::audience::{PageSlug, Participant};
 use crate::database_notifications::{self, Mailbox};
 use crate::error_notifications::ErrorNotifications;
 use crate::navigation::{GroupProps, Navigation, NavigationGroup, NavigationItem, setting};
+use crate::notifications::broadcast;
 use crate::page::{Page, PageProps, ResourcePage, filled};
 use crate::props::Prop;
 #[cfg(feature = "database")]
 use crate::realtime::Realtime;
+use crate::realtime::Subscription;
 #[cfg(feature = "database")]
 use crate::resources::{RegisteredResource, Registration, Resource, open_api, valid_segment};
 use crate::schemas::{Dispatch, Node};
@@ -140,6 +144,7 @@ impl Panel {
                 brand_name: None,
                 notifications: None,
                 error_notifications: ErrorNotifications::default(),
+                broadcasting: true.into(),
                 #[cfg(feature = "database")]
                 database_notifications: None,
                 #[cfg(feature = "agents")]
@@ -159,6 +164,8 @@ impl Panel {
                 embeddable_schemas: Vec::new(),
                 #[cfg(feature = "database")]
                 resources: Vec::new(),
+                #[cfg(feature = "database")]
+                global_search: global_search::Settings::default(),
                 #[cfg(feature = "database")]
                 tenancy: None,
                 #[cfg(feature = "database")]
@@ -242,6 +249,21 @@ impl<User, Tenant> Panel<User, Tenant> {
     #[must_use]
     pub fn without_agent(mut self) -> Self {
         self.settings.agent = None;
+        self
+    }
+
+    /// Sets whether regular panel pages receive live notifications. Enabled by default.
+    ///
+    /// # Panics
+    /// Panics for a form expression. Use a fixed flag or a context callback.
+    #[must_use]
+    pub fn broadcasting(mut self, condition: impl Into<Prop<bool>>) -> Self {
+        let condition = condition.into();
+        assert!(
+            !condition.is_expression(),
+            "broadcast notifications do not support form expressions"
+        );
+        self.settings.broadcasting = condition;
         self
     }
 
@@ -581,6 +603,7 @@ pub(crate) struct Settings {
     brand_name: Option<String>,
     notifications: Option<crate::notifications::Settings>,
     error_notifications: ErrorNotifications,
+    pub(crate) broadcasting: Prop<bool>,
     #[cfg(feature = "database")]
     pub(crate) database_notifications: Option<crate::props::Prop<bool>>,
     #[cfg(feature = "agents")]
@@ -600,6 +623,8 @@ pub(crate) struct Settings {
     embeddable_schemas: Vec<Schema>,
     #[cfg(feature = "database")]
     pub(crate) resources: Vec<Registration>,
+    #[cfg(feature = "database")]
+    global_search: global_search::Settings,
     #[cfg(feature = "database")]
     tenancy: Option<tenancy::Tenancy>,
     #[cfg(feature = "database")]
@@ -738,6 +763,13 @@ impl Settings {
             .unwrap_or_else(|| laravel::config().app.name.clone())
     }
 
+    #[cfg_attr(
+        feature = "database",
+        expect(
+            clippy::too_many_lines,
+            reason = "the page resolves panel props and drains eligible notifications in one request"
+        )
+    )]
     async fn render_page(
         &self,
         context: &Context,
@@ -781,10 +813,22 @@ impl Settings {
             path: path.to_owned(),
             brand_name: self.brand_name(),
             notifications: self.notifications,
+            broadcast_notifications: if show_navigation {
+                broadcast::subscription(context).await?
+            } else {
+                None
+            },
             #[cfg(feature = "database")]
             database_notifications: match &mailbox {
                 Some(mailbox) => Some(mailbox.props().await?),
                 None => None,
+            },
+            #[cfg(feature = "database")]
+            global_search: match current {
+                Some(page) if context.has_global_search(page).await? => {
+                    Some(self.global_search.props(context).await?)
+                }
+                _ => None,
             },
             #[cfg(feature = "agents")]
             agent: match current {
@@ -1167,7 +1211,11 @@ impl Context {
 
     fn page_context(mut request: Request, panel: Arc<Settings>, page: &Page) -> Self {
         #[cfg(feature = "database")]
-        if request.extension::<Participant>().is_some()
+        if (request.extension::<Participant>().is_some()
+            || panel
+                .resources
+                .iter()
+                .any(|resource| resource.global_search.is_some()))
             && panel
                 .pages
                 .iter()
@@ -1536,8 +1584,19 @@ async fn dispatch(
     }
     let input: MethodRequest = request.parse()?;
     input.require()?;
-    #[cfg(feature = "database")]
     match (input.component.as_str(), dispatch) {
+        (broadcast::COMPONENT, Dispatch::Page) if !page.is_simple => {
+            return broadcast::respond(context, input).await.map(Some);
+        }
+        (broadcast::COMPONENT, _) => return Err(laravel::abort(404)),
+        #[cfg(feature = "database")]
+        ("filament:globalSearch", Dispatch::Page) => {
+            return Box::pin(global_search::respond(context, page, input))
+                .await
+                .map(Some);
+        }
+        #[cfg(feature = "database")]
+        ("filament:globalSearch", _) => return Err(laravel::abort(404)),
         #[cfg(feature = "agents")]
         ("filament:agent", Dispatch::Page) => {
             return Box::pin(Conversations::respond(context, page, input))
@@ -1546,9 +1605,11 @@ async fn dispatch(
         }
         #[cfg(feature = "agents")]
         ("filament:agent", _) => return Err(laravel::abort(403)),
+        #[cfg(feature = "database")]
         (database_notifications::COMPONENT, Dispatch::Page) => {
             return Mailbox::respond(context, input).await.map(Some);
         }
+        #[cfg(feature = "database")]
         (database_notifications::COMPONENT, _) => return Err(laravel::abort(404)),
         _ => {}
     }
@@ -1666,9 +1727,14 @@ struct PanelProps {
     brand_name: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     notifications: Option<crate::notifications::Settings>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    broadcast_notifications: Option<Subscription>,
     #[cfg(feature = "database")]
     #[serde(skip_serializing_if = "Option::is_none")]
     database_notifications: Option<Value>,
+    #[cfg(feature = "database")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    global_search: Option<Value>,
     #[cfg(feature = "agents")]
     #[serde(skip_serializing_if = "Option::is_none")]
     agent: Option<Value>,

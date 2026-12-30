@@ -13,8 +13,10 @@ use Filament\Panel;
 use Filament\Persistence\ModelPersistence;
 use Filament\QueryBuilder\Constraints\TextConstraint;
 use Filament\Resources\Api;
+use Filament\Resources\Attribute as ResourceAttribute;
 use Filament\Resources\Filters\QueryBuilder;
 use Filament\Resources\Filters\TextFilter;
+use Filament\Resources\InvalidSelection;
 use Filament\Resources\RecordList;
 use Filament\Resources\Resource;
 use Filament\Schema;
@@ -89,6 +91,29 @@ beforeEach(function (): void {
     foreach ($this->cases['orders'] as $order) {
         AccessOrder::create($order);
     }
+});
+
+it('checks both the resource and column before grouping by an order total', function (): void {
+    $orders = Resource::make(AccessOrder::class)->slug('orders')
+        ->attributes([ResourceAttribute::make('total'), ResourceAttribute::make('note')])
+        ->list(RecordList::make()->groups(['total'])->defaultGroup('total'))
+        ->table(Table::make()->columns([TextColumn::fromAttribute(AccessOrderAttribute::Total), TextColumn::make('note')]));
+    Panel::make('admin')->resources([$orders])->pages([Page::make('overview')->content([$orders->getTable()])])->register();
+
+    $this->actingAs(new GenericUser(['id' => 1, 'role' => 'support']));
+    $this->get('/admin/overview', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.props.records.0.group.key', null)
+        ->assertJsonPath('props.page.schema.0.props.records.0.group.title', '')
+        ->assertJsonPath('props.page.schema.0.props.records.1.group.key', '1250');
+
+    $this->actingAs(new GenericUser(['id' => 2, 'role' => 'guest']));
+    $this->get('/admin/overview', ['X-Inertia' => 'true'])->assertOk()->assertJsonMissingPath('props.page.schema.0.props.groups');
+
+    $inferred = Resource::make(AccessOrder::class)
+        ->list(RecordList::make()->defaultGroup('total'))
+        ->table(Table::make()->columns([TextColumn::fromAttribute(AccessOrderAttribute::Total), TextColumn::make('note')]));
+    expect($inferred->paginate()->first()->group)->toBeNull()
+        ->and(static fn () => $inferred->paginate(grouping: 'total'))->toThrow(InvalidSelection::class);
 });
 
 it('rechecks each deferred attribute before invoking a shared or individual loader', function (): void {

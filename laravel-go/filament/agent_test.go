@@ -28,8 +28,10 @@ import (
 
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/agents"
+	"github.com/filamentphp/filament-laravel-go/collaboration"
 	"github.com/filamentphp/filament-laravel-go/filters"
 	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
 	"github.com/filamentphp/filament-laravel-go/tables"
 )
 
@@ -143,7 +145,7 @@ func newAgentClient(t *testing.T, panel *filament.Panel) *laraveltest.Client {
 	client := laraveltest.New(t, laravel.Options{
 		Packages: []laravel.Package{panel},
 		Migrations: []db.Migration{
-			userMigration, resourceMigration, tenancyMigration,
+			userMigration, resourceMigration, tenancyMigration, discussionMigration, discussionOriginsMigration,
 			{Name: "2026_12_26_000000_create_ai_tables", Run: ai.CreateTables},
 			{Name: "2026_12_26_000001_create_filament_agent_conversations", Run: agents.CreateTables},
 		},
@@ -301,6 +303,279 @@ func (a *agentApp) assertReads(question string, items []string, want map[string]
 		a.t.Fatalf("want a prompt containing only %q", question)
 	}
 	assertJSONEqual(a.t, got, want)
+}
+
+func TestDiscussionAgentSharesOnlyTheSelectedMessageAndQuestionWithNoPrivateConversation(t *testing.T) {
+	var fixture struct {
+		Agent struct{ Message, Question, Answer, Withheld string }
+	}
+	raw, err := os.ReadFile("../../conformance/discussions.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(raw, &fixture); err != nil {
+		t.Fatal(err)
+	}
+	shared := fixture.Agent
+	allow := func(_ *filament.Context, user *panelUser) error { return auth.Allow(user.Name != "Revoked") }
+	dispatch := collaboration.ForPage[panelUser]().Name("dispatch").AuthorizeUsing(allow)
+	projectDiscussion := collaboration.ForRecord[panelUser]().AllowAgentParticipation(true).
+		AuthorizeUsing(func(ctx *filament.Context, _ *panelUser) error {
+			record, err := ctx.Subject[project]()
+			if err != nil {
+				return err
+			}
+
+			return auth.Allow(record != nil && record.Active)
+		})
+	subject := filament.NewSubject[project]().ResolveUsing(func(ctx *filament.Context) (*project, error) {
+		query, err := ctx.NewQuery[project]()
+		if err != nil {
+			return nil, err
+		}
+		record, err := query.Find(ctx, 1)
+
+		return &record, err
+	})
+	timeline := schemas.NewTimeline().Subject(subject).Sources([]filament.TimelineSource{dispatch, projectDiscussion})
+	page := filament.NewPage("orders").Content([]filament.Component{timeline}).AgentContext(agents.NewAgentContext().DefaultPage(map[string]any{"private": "Secret"}))
+	panel := filament.NewPanel("admin").CanAccessPanel[panelUser](true).Agent(agents.NewAgent(projectAssistant)).Pages(page)
+	client := newAgentClient(t, panel)
+	if err := db.Table("projects").Insert(client.Context(), db.Values{"id": 1, "organization_id": 1, "active": true, "name": "Atlas", "status": "open", "budget": 42000}); err != nil {
+		t.Fatal(err)
+	}
+	fake := aitest.New(client).PreventStrayPrompts()
+	alice, bob := client.ActingAs(&panelUser{ID: 1}), client.ActingAs(&panelUser{ID: 2})
+	const path = "/admin/orders"
+	const source = "page.schema.0.props.sources.0."
+	const record = "page.schema.0.props.sources.1."
+	open := func(user *laraveltest.Client) *webtest.Response { return user.Get(path).AssertOK() }
+	open(alice).AssertPropMissing(source + "props.agent")
+	dispatch.AllowAgentParticipation(func(_ *filament.Context, user *panelUser) (bool, error) { return user.Name == "Alice", nil })
+	visit := open(alice)
+	arguments := map[string]any{"body": shared.Question, "scope": visit.Prop[string](source + "props.scope"), "agent": visit.Prop[string](source + "props.agent")}
+	post := func(method string, extra map[string]any) *webtest.Response {
+		return alice.PostJSON(path, call("timeline", "dispatch:"+method, holding(arguments, extra), nil))
+	}
+	parent := post("post", map[string]any{"body": shared.Message}).AssertOK().JSON[struct {
+		Result string `json:"result"`
+	}]().Result
+	post("askAgent", map[string]any{"mentions": []string{"Bob"}}).AssertStatus(422)
+	recordArguments := map[string]any{"body": shared.Question, "scope": visit.Prop[string](record + "props.scope"), "agent": visit.Prop[string](record + "props.agent")}
+	alice.PostJSON(path, call("timeline", "discussion:askAgent", holding(recordArguments, map[string]any{"replyTo": parent}), nil)).AssertNotFound()
+	fake.AssertNothingPrompted()
+
+	fake.For("project-assistant", aitest.Text(shared.Answer))
+	post("askAgent", map[string]any{"replyTo": parent, "choices": []string{"private"}, "confirmed": true}).AssertOK().AssertJSONPath("result", true)
+	fake.AssertPromptedCount(1)
+	request := fake.Requests()[0]
+	if len(request.Request.Tools) != 0 || len(request.Request.Messages) != 1 {
+		t.Fatal("expected only the question with no tools or history")
+	}
+	var prompt map[string]string
+	if err := json.Unmarshal([]byte(request.LastUserText()), &prompt); err != nil {
+		t.Fatal(err)
+	}
+	assertJSONEqual(t, prompt, map[string]string{"replyTo": shared.Message, "question": shared.Question})
+	client.AssertDatabaseCount("agent_conversations", 0).AssertDatabaseCount("filament_agent_conversations", 0)
+	open(alice).AssertProp(source+"entries.0.data.read", false).AssertProp(source+"entries.1.data.read", true)
+	other := open(bob).AssertPropMissing(source+"props.agent").AssertProp(source+"entries.0.data.agent", true).
+		AssertProp(source+"entries.0.data.author", nil).AssertProp(source+"entries.0.data.body", shared.Answer)
+	other.AssertProp(source+"entries.0.data.replyTo", other.Prop[string](source+"entries.1.id"))
+	bob.PostJSON(path, call("timeline", "dispatch:askAgent", holding(arguments, map[string]any{"scope": other.Prop[string](source + "props.scope")}), nil)).AssertForbidden()
+
+	fake.RespondFunc(func(request aitest.RecordedRequest) (aitest.Reply, error) {
+		if request.LastUserText() != shared.Question || len(request.Request.Messages) != 1 {
+			t.Errorf("got %q, want only the saved question", request.LastUserText())
+		}
+		_, err := db.Table("projects").WhereEq("id", 1).Update(client.Context(), db.Values{"active": false})
+
+		return aitest.Text(shared.Withheld), err
+	})
+	alice.PostJSON(path, call("timeline", "discussion:askAgent", recordArguments, nil)).AssertOK().AssertJSONPath("result", false)
+	fake.AssertPromptedCount(2)
+	client.AssertDatabaseCount("filament_discussion_messages", 4).AssertDatabaseMissing("filament_discussion_messages", db.Values{"body": shared.Withheld})
+
+	dispatch.AllowAgentParticipation(false)
+	open(alice).AssertPropMissing(source + "props.agent")
+	post("askAgent", nil).AssertForbidden()
+	dispatch.AllowAgentParticipation(true).Replyable(false)
+	post("askAgent", nil).AssertForbidden()
+	dispatch.Replyable(true)
+	page.Agent(agents.NewAgent(projectAssistant))
+	post("askAgent", nil).AssertForbidden()
+	fake.AssertPromptedCount(2)
+}
+
+func TestDiscussionAgentDeniesRestoredToolsAndKeepsQuestionsWhenAnAnswerFails(t *testing.T) {
+	tool := ai.Function("projectSummary", "Read a project.", func(context.Context, struct{}) (string, error) {
+		t.Error("the discussion agent ran a tool")
+
+		return "", nil
+	}).WithSchema(ai.NoInput)
+	advisor := projectAssistant.Tools(tool).OnStepStart(func(_ context.Context, step *ai.PendingStep) error {
+		step.Tools = append(step.Tools, tool)
+
+		return nil
+	}).Use(ai.Middleware{Step: func(ctx context.Context, step *ai.PendingStep, next ai.NextStep) (ai.StepOutcome, error) {
+		if len(step.Tools) != 0 {
+			t.Error("an advisor hook restored a tool")
+		}
+		step.Tools = append(step.Tools, tool)
+		step.Messages = append(step.Messages, ai.UserMessage("Private"))
+
+		return next(ctx, step)
+	}})
+	discussion := collaboration.ForPage[panelUser]().AllowAgentParticipation(true).AuthorizeUsing(func(*filament.Context, *panelUser) error { return nil })
+	timeline := schemas.NewTimeline().Sources([]filament.TimelineSource{discussion})
+	page := filament.NewPage("orders").Agent(agents.NewAgent(advisor).Tools([]ai.Tool{tool})).Content([]filament.Component{timeline})
+	client := newAgentClient(t, filament.NewPanel("admin").CanAccessPanel[panelUser](true).Pages(page))
+	fake := aitest.New(client).PreventStrayPrompts().Respond(aitest.Call("projectSummary", nil), aitest.Text("Partial").WithFinishReason(ai.FinishLength), aitest.Fail(errors.New("provider offline")))
+	alice := client.ActingAs(&panelUser{ID: 1})
+	visit := alice.Get("/admin/orders").AssertOK()
+	arguments := map[string]any{"body": "Question", "scope": visit.Prop[string]("page.schema.0.props.sources.0.props.scope"), "agent": visit.Prop[string]("page.schema.0.props.sources.0.props.agent")}
+	for range 3 {
+		alice.PostJSON("/admin/orders", call("timeline", "discussion:askAgent", arguments, nil)).AssertOK().AssertJSONPath("result", false)
+	}
+	fake.AssertPromptedCount(3)
+	for _, request := range fake.Requests() {
+		if len(request.Request.Tools) != 0 || len(request.Request.Messages) != 1 || request.LastUserText() != "Question" {
+			t.Fatal("the agent received a tool or private context")
+		}
+	}
+	client.AssertDatabaseCount("filament_discussion_messages", 3)
+}
+
+func askDiscussionAgent(client *laraveltest.Client, path string) *webtest.Response {
+	visit := client.Get(path).AssertOK()
+
+	return client.PostJSON(visit.Prop[string]("page.methodsUrl"), call("timeline", "discussion:askAgent", map[string]any{
+		"body":  "Question",
+		"scope": visit.Prop[string]("page.schema.0.props.sources.0.props.scope"),
+		"agent": visit.Prop[string]("page.schema.0.props.sources.0.props.agent"),
+	}, nil)).AssertOK()
+}
+
+func TestDiscussionAgentRechecksMembershipAgainstTheCurrentTenantBeforePosting(t *testing.T) {
+	discussion := collaboration.ForPage[panelUser]().AllowAgentParticipation(true).AuthorizeUsing(func(*filament.Context, *panelUser) error { return nil })
+	page := filament.NewPage("orders").Agent(agents.NewAgent(projectAssistant)).Content([]filament.Component{
+		schemas.NewTimeline().Sources([]filament.TimelineSource{discussion}),
+	})
+	client := newAgentClient(t, filament.NewPanel("admin").CanAccessPanel[panelUser](true).Tenant[organization]().Pages(page))
+	seedTenants(t, client)
+	alice := client.ActingAs(&panelUser{ID: 1})
+	fake := aitest.New(client).PreventStrayPrompts().Respond(aitest.Text("Public answer"))
+	askDiscussionAgent(alice, "/admin/1/orders").AssertJSONPath("result", true)
+
+	fake.RespondFunc(func(aitest.RecordedRequest) (aitest.Reply, error) {
+		_, err := db.Table("organizations").WhereEq("id", 1).Update(client.Context(), db.Values{"slug": "suspended"})
+
+		return aitest.Text("Withheld"), err
+	})
+	askDiscussionAgent(alice, "/admin/1/orders").AssertJSONPath("result", false)
+	client.AssertDatabaseHas("organizations", db.Values{"id": 1, "slug": "suspended"})
+
+	fake.RespondFunc(func(aitest.RecordedRequest) (aitest.Reply, error) {
+		_, err := db.Table("organizations").WhereEq("id", 2).Delete(client.Context())
+
+		return aitest.Text("Withheld"), err
+	})
+	askDiscussionAgent(alice, "/admin/2/orders").AssertJSONPath("result", false)
+	fake.AssertPromptedCount(3)
+	client.AssertDatabaseMissing("organizations", db.Values{"id": 2}).AssertDatabaseCount("filament_discussion_messages", 4).
+		AssertDatabaseMissing("filament_discussion_messages", db.Values{"body": "Withheld"})
+}
+
+func TestDiscussionAgentOnlyPostsAnUnmodifiedProviderAnswerWithTheRegisteredInstructions(t *testing.T) {
+	advisor := projectAssistant.Instructions("Public").PrepareStep(func(_ context.Context, step *ai.PendingStep) error {
+		step.Instructions = "Private preparation"
+
+		return nil
+	}).OnStepStart(func(_ context.Context, step *ai.PendingStep) error {
+		step.Instructions += " and private instructions"
+
+		return nil
+	})
+	discussion := collaboration.ForPage[panelUser]().AllowAgentParticipation(true).AuthorizeUsing(func(*filament.Context, *panelUser) error { return nil })
+	page := filament.NewPage("orders").Content([]filament.Component{
+		schemas.NewTimeline().Sources([]filament.TimelineSource{discussion}),
+	})
+	client := newAgentClient(t, filament.NewPanel("admin").CanAccessPanel[panelUser](true).Pages(page))
+	fake := aitest.New(client).PreventStrayPrompts().Respond(aitest.Text("Answer"), aitest.Text("Answer"))
+	alice := client.ActingAs(&panelUser{ID: 1})
+
+	for _, mode := range []string{"cached", "rewritten", "unchanged"} {
+		middleware := ai.Middleware{Step: func(ctx context.Context, step *ai.PendingStep, next ai.NextStep) (ai.StepOutcome, error) {
+			if step.Instructions != "Public" {
+				t.Error("the agent hooks changed the registered instructions")
+			}
+			if mode == "cached" {
+				return ai.StepOutcome{Step: ai.Step{Text: "Private", FinishReason: ai.FinishStop}}, nil
+			}
+			step.Instructions = "Private middleware"
+			outcome, err := next(ctx, step)
+			if mode == "rewritten" {
+				outcome.Step.Text = "Private"
+			}
+
+			return outcome, err
+		}}
+		page.Agent(agents.NewAgent(advisor.Use(middleware)))
+		askDiscussionAgent(alice, "/admin/orders").AssertJSONPath("result", mode == "unchanged")
+	}
+	fake.AssertPromptedCount(2)
+	for _, request := range fake.Requests() {
+		if request.Request.Instructions != "Public" {
+			t.Errorf("got instructions %q, want Public", request.Request.Instructions)
+		}
+	}
+	client.AssertDatabaseCount("filament_discussion_messages", 4).AssertDatabaseHas("filament_discussion_messages", db.Values{"body": "Answer"}).
+		AssertDatabaseMissing("filament_discussion_messages", db.Values{"body": "Private"})
+}
+
+func TestDiscussionAgentHidesIncompatibleDefinitionsAndBlocksRuntimeProviderOverrides(t *testing.T) {
+	discussion := collaboration.ForPage[panelUser]().AllowAgentParticipation(true).AuthorizeUsing(func(*filament.Context, *panelUser) error { return nil })
+	page := filament.NewPage("orders").Agent(agents.NewAgent(projectAssistant)).Content([]filament.Component{
+		schemas.NewTimeline().Sources([]filament.TimelineSource{discussion}),
+	})
+	client := newAgentClient(t, filament.NewPanel("admin").CanAccessPanel[panelUser](true).Pages(page))
+	fake := aitest.New(client).PreventStrayPrompts().Respond(aitest.Text("Answer"))
+	alice := client.ActingAs(&panelUser{ID: 1})
+	visit := alice.Get("/admin/orders").AssertOK()
+	const source = "page.schema.0.props.sources.0.props."
+	arguments := map[string]any{"body": "Question", "scope": visit.Prop[string](source + "scope"), "agent": visit.Prop[string](source + "agent")}
+	provider := ai.Provider("openai")
+	for _, advisor := range []ai.Definition[string]{
+		projectAssistant.Schema(ai.Schema{}),
+		projectAssistant.Provider(provider.Option("previous_response_id", "private")),
+		projectAssistant.Failover(provider, ai.Failover(provider.Option("input", "private"))),
+	} {
+		page.Agent(agents.NewAgent(advisor))
+		alice.Get("/admin/orders").AssertOK().AssertPropMissing(source + "agent")
+		alice.PostJSON(visit.Prop[string]("page.methodsUrl"), call("timeline", "discussion:askAgent", arguments, nil)).AssertForbidden()
+	}
+	client.AssertDatabaseCount("filament_discussion_messages", 0)
+
+	advisor := projectAssistant.Provider(provider).Use(ai.Middleware{
+		Step: func(ctx context.Context, step *ai.PendingStep, next ai.NextStep) (ai.StepOutcome, error) {
+			step.Provider = step.Provider.Option("tools", []string{"web_search"})
+
+			return next(ctx, step)
+		},
+	})
+	page.Agent(agents.NewAgent(advisor))
+	askDiscussionAgent(alice, "/admin/orders").AssertJSONPath("result", false)
+	fake.AssertNothingPrompted()
+	client.AssertDatabaseCount("filament_discussion_messages", 1)
+
+	clean := projectAssistant.Failover(provider, ai.Failover(provider)).Option("previous_response_id", "private").Option("input", "private").Option("tools", []string{"web_search"})
+	page.Agent(agents.NewAgent(clean))
+	askDiscussionAgent(alice, "/admin/orders").AssertJSONPath("result", true)
+	fake.AssertPromptedCount(1)
+	request := fake.Requests()[0]
+	if request.Provider != "openai" || len(request.Request.ProviderOptions) != 0 || len(request.Request.Tools) != 0 || len(request.Request.Messages) != 1 || request.LastUserText() != "Question" {
+		t.Fatal("expected only the saved question sent to the selected provider without request overrides")
+	}
 }
 
 func TestAgentKeepsHistoryInItsVerifiedTenantEvenForMembersOfBothTenants(t *testing.T) {

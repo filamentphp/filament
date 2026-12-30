@@ -21,7 +21,7 @@ func NewStep(label string) *Step {
 
 // Label sets the step's name in the header.
 func (s *Step) Label[V TextContent](label V) *Step {
-	s.label = wizardLabel(label)
+	s.label = PlainTextProp(label)
 
 	return s
 }

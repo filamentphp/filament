@@ -5,15 +5,21 @@ namespace Filament\Tests\DataSources;
 use Filament\Attribute as RecordAttribute;
 use Filament\Contracts\HasAttribute;
 use Filament\Forms\Components\TextInput;
+use Filament\Page;
 use Filament\Panel;
 use Filament\Resources\Attribute as ResourceAttribute;
 use Filament\Resources\DataSource;
 use Filament\Resources\Filters\Filter;
 use Filament\Resources\Filters\SelectFilter;
 use Filament\Resources\Filters\TrashedFilter;
+use Filament\Resources\Record;
 use Filament\Resources\RecordList;
 use Filament\Resources\Resource;
+use Filament\Tables\Columns\CheckboxColumn;
+use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Enums\PaginationMode;
+use Filament\Tables\Grouping\Group;
+use Filament\Tables\Table;
 use Illuminate\Auth\Access\Response;
 use Illuminate\Auth\GenericUser;
 use Illuminate\Contracts\Auth\Authenticatable;
@@ -100,7 +106,7 @@ function registerFixture(): void
         ->relationships(['organization'])
         ->attributes(ProjectAttribute::class)
         ->recordTitleAttribute('name')
-        ->list(RecordList::make()->filters([$statuses, $cost])->defaultSort('name')->paginated([2, 5]))
+        ->list(RecordList::make()->groups(['organization.name'])->filters([$statuses, $cost])->defaultSort('name')->paginated([2, 5]))
         ->lists([
             'simple' => RecordList::make()->paginationMode(PaginationMode::Simple),
             'cursor' => RecordList::make()->paginationMode(PaginationMode::Cursor),
@@ -162,6 +168,16 @@ beforeEach(function (): void {
     DB::statement('create table organizations (id integer primary key, name text)');
     DB::table('projects')->insert($projects);
     DB::table('organizations')->insert(fixture()['organizations']);
+});
+
+it('groups resource data by a relationship offered alongside the attribute enum', function (): void {
+    registerFixture();
+    $this->actingAs(new GenericUser(['id' => 1]));
+
+    $this->postJson('/admin/_data/projects', ['attributes' => ['name'], 'grouping' => 'organization.name'])
+        ->assertOk()->assertJsonPath('grouping', 'organization.name')->assertJsonPath('groupingDirection', 'asc')
+        ->assertJsonPath('records.0.group.key', 'North')
+        ->assertJsonCount(1, 'records.0.attributes');
 });
 
 it('omits attributes hidden by a model scope when listing trashed records', function (): void {
@@ -343,6 +359,69 @@ it('describes the allowed list searches before a service reads records', functio
     foreach ([['columnSearches' => ['name' => 'a']], ['columnSearches' => []], ['options' => [], 'search' => 'abc'], ['key' => 'fr', 'columnSearches' => ['region' => 'a']]] as $invalid) {
         $this->postJson('/_data/places', $invalid)->assertUnprocessable();
     }
+});
+
+enum CountryAccess: string implements HasAttribute
+{
+    case Active = 'active';
+
+    public function getAttribute(): RecordAttribute
+    {
+        return RecordAttribute::make($this)->authorizeView(static fn (?Record $record): Response => $record?->key === 'jp' ? Response::deny() : Response::allow());
+    }
+}
+
+it('checks grouping access on each custom table record', function (): void {
+    $table = Table::make()
+        ->list(RecordList::make()->only(['region', 'active'])->defaultGroup(Group::make('region')
+            ->getTitleFromRecordUsing(static fn (Record $record): string => implode(':', $record->attributes))))
+        ->columns([TextColumn::fromAttribute(CountryAttribute::Region), CheckboxColumn::fromAttribute(CountryAccess::Active), TextColumn::make('name')])
+        ->records(static fn (): array => [
+            'jp' => ['name' => 'Japan', 'region' => 'asia', 'active' => true],
+            'fr' => ['name' => 'France', 'region' => 'europe', 'active' => true],
+        ]);
+    Panel::make('admin')->pages([Page::make('overview')->content([$table])])->register();
+    $this->actingAs(new GenericUser(['id' => 2]));
+
+    $this->get('/admin/overview', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.props.records.*.group.key', [null, 'europe'])
+        ->assertJsonPath('props.page.schema.0.props.records.*.group.title', ['', 'europe:1']);
+});
+
+it('passes only authorized list grouping to `records()` and keeps group keys outside sparse attributes', function (): void {
+    $reads = [];
+    DataSource::make('countries')
+        ->attributes(CountryAttribute::class)
+        ->recordTitleAttribute('name')
+        ->list(RecordList::make()->groups(['region', 'population'])->defaultGroup('region', direction: 'desc'))
+        ->records(static function (?string $grouping, string $groupingDirection) use (&$reads): array {
+            $reads[] = [$grouping, $groupingDirection];
+
+            return ['fr' => ['name' => 'France', 'region' => 'europe']];
+        })
+        ->register();
+    $this->actingAs(new GenericUser(['id' => 2]));
+
+    $this->postJson('/_data/countries', ['attributes' => ['name']])->assertOk()
+        ->assertJsonPath('grouping', 'region')->assertJsonPath('groupingDirection', 'desc')
+        ->assertJsonPath('records.0.attributes', ['name' => 'France'])
+        ->assertJsonPath('records.0.group', ['id' => 'region', 'key' => 'europe', 'title' => 'europe']);
+    $this->postJson('/_data/countries', ['grouping' => 'region', 'groupingDirection' => 'asc'])->assertOk();
+    $this->postJson('/_data/countries', ['grouping' => ''])->assertOk()->assertJsonMissingPath('records.0.group');
+    $this->postJson('/_data/countries', ['options' => []])->assertOk()->assertJsonPath('options.0.label', 'France');
+
+    foreach ([
+        ['grouping' => 'population'],
+        ['grouping' => []],
+        ['grouping' => 'region', 'groupingDirection' => 'invalid'],
+        ['options' => [], 'grouping' => 'region'],
+        ['optionLabels' => ['fr'], 'groupingDirection' => 'asc'],
+        ['key' => 'fr', 'grouping' => 'region'],
+    ] as $invalid) {
+        $this->postJson('/_data/countries', $invalid)->assertUnprocessable();
+    }
+
+    expect($reads)->toBe([['region', 'desc'], ['region', 'asc'], [null, 'asc'], [null, 'asc']]);
 });
 
 it('cannot widen the search attributes of a standalone source through `defaultList()`', function (): void {

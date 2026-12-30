@@ -7,7 +7,6 @@ use Closure;
 use Filament\Contracts\HasAttribute;
 use Filament\EnumPresentation;
 use Filament\Forms\SelectOption;
-use Filament\Resources\Concerns\EvaluatesResourceCallbacks;
 use Illuminate\Contracts\Support\Arrayable;
 use Illuminate\Database\Eloquent\Model;
 use LogicException;
@@ -16,8 +15,6 @@ use UnitEnum;
 
 class SelectFilter extends TextFilter
 {
-    use EvaluatesResourceCallbacks;
-
     /** @var array<array-key, string | UnitEnum | SelectOption> | class-string<UnitEnum> | Closure | null */
     protected array | string | Closure | null $options = null;
 

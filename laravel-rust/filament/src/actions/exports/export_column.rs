@@ -1,7 +1,8 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use laravel::model::{Column as ModelColumn, Model, Numeric, Ordered, Relation};
+use laravel::db::Builder;
+use laravel::model::{Model, Relation};
 use laravel::str::Str;
 use serde_json::Value;
 
@@ -9,7 +10,7 @@ use crate::expression::blank;
 use crate::forms::SelectOption;
 use crate::props::{Prop, default_label};
 use crate::resources::AttributeName;
-use crate::tables::Column;
+use crate::tables::{Column, IntoNumericColumn, IntoOrderedColumn};
 use crate::{Attribute, Attributes, Context};
 
 /// A named, independently authorized export value.
@@ -56,16 +57,28 @@ macro_rules! reset {
 }
 
 macro_rules! aggregate {
-    ($method:ident, $bound:ident) => {
+    ($method:ident, $filtered:ident, $bound:ident) => {
         #[doc = concat!("Calculates the related `", stringify!($method), "`.")]
         #[must_use]
-        pub fn $method<M: Model, N: Model, T: $bound + 'static>(
+        pub fn $method<M: Model, N: Model>(
             mut self,
             relation: impl Relation<M, Related = N>,
-            column: ModelColumn<N, T>,
+            column: impl $bound<N>,
         ) -> Self {
             self.state = None;
             self.column = self.column.$method(relation, column);
+            self
+        }
+        #[doc = concat!("Calculates the related `", stringify!($method), "` with additional filters.")]
+        #[must_use]
+        pub fn $filtered<M: Model, N: Model>(
+            mut self,
+            relation: impl Relation<M, Related = N>,
+            column: impl $bound<N>,
+            modify: impl Fn(&Context, Builder<N>) -> Builder<N> + Send + Sync + 'static,
+        ) -> Self {
+            self.state = None;
+            self.column = self.column.$filtered(relation, column, modify);
             self
         }
     };
@@ -278,10 +291,34 @@ impl ExportColumn {
         self
     }
 
-    aggregate!(sum, Numeric);
-    aggregate!(avg, Numeric);
-    aggregate!(min, Ordered);
-    aggregate!(max, Ordered);
+    /// Counts related records matching the additional filters.
+    #[must_use]
+    pub fn counts_where<M: Model, N: Model>(
+        mut self,
+        relation: impl Relation<M, Related = N>,
+        modify: impl Fn(&Context, Builder<N>) -> Builder<N> + Send + Sync + 'static,
+    ) -> Self {
+        self.state = None;
+        self.column = self.column.counts_where(relation, modify);
+        self
+    }
+
+    /// Checks for related records matching the additional filters.
+    #[must_use]
+    pub fn exists_where<M: Model, N: Model>(
+        mut self,
+        relation: impl Relation<M, Related = N>,
+        modify: impl Fn(&Context, Builder<N>) -> Builder<N> + Send + Sync + 'static,
+    ) -> Self {
+        self.state = None;
+        self.column = self.column.exists_where(relation, modify);
+        self
+    }
+
+    aggregate!(sum, sum_where, IntoNumericColumn);
+    aggregate!(avg, avg_where, IntoNumericColumn);
+    aggregate!(min, min_where, IntoOrderedColumn);
+    aggregate!(max, max_where, IntoOrderedColumn);
 
     pub(crate) fn name(&self) -> &'static str {
         self.column.cell.name.name

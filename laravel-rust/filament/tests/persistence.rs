@@ -26,7 +26,7 @@ use filament::forms::{
 use filament::infolists::{RepeatableEntry, TextEntry};
 use filament::persistence::{ModelPersistence, Operation};
 use filament::props::Props;
-use filament::schemas::{Component, Fieldset, Method, Modal, Section};
+use filament::schemas::{Component, Fieldset, Grid, Group, Method, Modal, Section};
 use filament::{Context, Page, Panel, Schema, Subject};
 use laravel::config::database::ConnectionConfig;
 use laravel::db;
@@ -606,6 +606,21 @@ async fn refreshing_a_driver_compares_the_newly_displayed_attribute() -> laravel
         )
         .persistence(ModelPersistence::<Article>::new().authorize_using(|_, _| async { Ok(()) }))
         .protect_against_conflicts(true)
+        .columns(|context: Context| async move {
+            Ok(if context.get("owner") == "Grace" {
+                2
+            } else {
+                1
+            })
+        })
+        .column_span_full()
+        .column_order(|context: Context| async move {
+            Ok(if context.get("owner") == "Grace" {
+                -1
+            } else {
+                0
+            })
+        })
         .schema((
             TextInput::new(Article::title),
             Section::new("Details").schema(|context: Context| async move {
@@ -627,6 +642,11 @@ async fn refreshing_a_driver_compares_the_newly_displayed_attribute() -> laravel
         article.update().title("Published").owner("Grace").await?;
         let read = app.post(METHODS).json(request).await.assert_ok().json();
         assert_eq!(read["state"], json!({"title":"Published","owner":"Grace"}));
+        assert_eq!(read["schemaLayout"], json!({"columns":{"lg":2}}));
+        assert_eq!(
+            read["gridPlacement"],
+            json!({"columnSpan":{"default":"full"},"columnOrder":{"lg":-1}})
+        );
         app.post(METHODS)
             .json(submit_revealed(
                 &read,
@@ -689,23 +709,46 @@ async fn persistence_loads_and_saves_separate_attributes_with_the_same_name_in_f
 }
 
 #[laravel::test]
-async fn persistence_loads_and_writes_fields_in_root_section_slots_and_related_fieldsets() {
-    for fieldset in [false, true] {
-        let selected = Arc::new(AtomicU64::new(0));
-        let editing = Arc::clone(&selected);
-        let details: Component = if fieldset {
-            Fieldset::new("Details")
-                .key("details")
-                .relationship(Article::details)
-                .schema([TextInput::new(Details::summary).required(true)])
-                .into()
-        } else {
+async fn persistence_loads_and_writes_fields_in_root_section_slots_and_related_layouts() {
+    let summary = || [TextInput::new(Details::summary).required(true)];
+    for (details, summary_path) in [
+        (
+            Component::from(
+                Fieldset::new("Details")
+                    .key("details")
+                    .relationship(Article::details)
+                    .schema(summary()),
+            ),
+            "footer.details.summary",
+        ),
+        (
             Section::new("Details")
                 .key("details")
                 .relationship(Article::details)
-                .after_header([TextInput::new(Details::summary).required(true)])
-                .into()
-        };
+                .after_header(summary())
+                .into(),
+            "footer.details.afterHeader.summary",
+        ),
+        (
+            Group::new(summary())
+                .key("details")
+                .state_path("about")
+                .relationship(Article::details)
+                .into(),
+            "footer.about.summary",
+        ),
+        (
+            Grid::new()
+                .key("details")
+                .relationship(Article::details)
+                .state_path("about")
+                .schema(summary())
+                .into(),
+            "footer.about.summary",
+        ),
+    ] {
+        let selected = Arc::new(AtomicU64::new(0));
+        let editing = Arc::clone(&selected);
         let app =
             common::configure([Panel::new("admin").pages([Page::new("settings").content([
                 Form::new("settings")
@@ -737,11 +780,6 @@ async fn persistence_loads_and_writes_fields_in_root_section_slots_and_related_f
                 .summary("Original summary")
                 .await
                 .expect("details");
-            let summary_path = if fieldset {
-                "footer.details.summary"
-            } else {
-                "footer.details.afterHeader.summary"
-            };
             app.get(PAGE).await.assert_ok().assert_inertia().equals(
                 "page.schema.0.props.state",
                 json!({"afterHeader.headline": "Original", (summary_path): "Original summary"}),

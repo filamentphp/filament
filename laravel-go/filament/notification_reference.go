@@ -41,7 +41,7 @@ func StoreNotificationReference(ctx *Context, user auth.Authenticatable, sourceK
 
 	return storeNotifications(ctx, NewNotification(), []auth.Authenticatable{user}, "reference", notificationReference{
 		ComponentOrigin: *origin, Source: sourceKey, Reference: encoded,
-	})
+	}, false)
 }
 
 func notificationOrigin(ctx *Context) *ComponentOrigin {

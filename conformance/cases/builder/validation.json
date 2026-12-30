@@ -1,0 +1,132 @@
+{
+    "description": "A declared type selects the validation rules. Untrusted types and malformed item envelopes never reach the save callback. The per-type maximum is independent of the total and the processing budget.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/builder",
+                "json": {
+                    "component": "article",
+                    "method": "submit",
+                    "state": {
+                        "body": ["b", "a"],
+                        "body.b.type": "paragraph",
+                        "body.b.data.title": "Wrong field",
+                        "body.a.type": "heading",
+                        "body.a.data.title": "News"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "errors": { "body.b.data.text": "$any" }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/builder",
+                "json": {
+                    "component": "article",
+                    "method": "submit",
+                    "state": {
+                        "body": ["a", "b"],
+                        "body.a.type": "heading",
+                        "body.a.data.title": "One",
+                        "body.b.type": "heading",
+                        "body.b.data.title": "Two"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": { "$etc": true, "errors": { "body": "$any" } }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/builder",
+                "json": {
+                    "component": "article",
+                    "method": "submit",
+                    "state": { "body": ["a"], "body.a.type": "unknown" }
+                }
+            },
+            "response": { "status": 422 }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/builder",
+                "json": {
+                    "component": "article",
+                    "method": "submit",
+                    "state": { "body": ["a"], "body.a.type": "private" }
+                }
+            },
+            "response": { "status": 403 }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/builder",
+                "json": {
+                    "component": "article",
+                    "method": "submit",
+                    "state": {
+                        "body": ["a"],
+                        "body.a.type": "heading",
+                        "body.a.data": "invalid"
+                    }
+                }
+            },
+            "response": { "status": 422 }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/builder",
+                "json": {
+                    "component": "article",
+                    "method": "submit",
+                    "state": { "body": ["a"], "body.a.type": ["heading"] }
+                }
+            },
+            "response": { "status": 422 }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/builder",
+                "json": {
+                    "component": "article.body.@addButton.button",
+                    "method": "action",
+                    "arguments": { "block": "private" },
+                    "state": { "body": [] }
+                }
+            },
+            "response": { "status": 403 }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/builder",
+                "json": {
+                    "component": "article.body.@addButton.button",
+                    "method": "action",
+                    "arguments": { "block": "heading" },
+                    "state": {
+                        "body": ["a"],
+                        "body.a.type": "heading",
+                        "body.a.data.title": "Title"
+                    }
+                }
+            },
+            "response": { "status": 403 }
+        }
+    ]
+}

@@ -18,6 +18,7 @@ use Filament\Tables\Enums\PaginationMode;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
@@ -190,6 +191,34 @@ trait ReadsModels
             }
         }
 
+        if ($selection->grouping !== null) {
+            // Neither callback may replace the other's order or change which rows the caller can read.
+            $groupQuery = clone $query;
+            $groupQuery->reorder();
+            $grouped = $selection->grouping->orderQuery($groupQuery, $selection->groupingDirection)->getQuery();
+            $ordered = $query->getQuery();
+            // SQL Server rejects a second order on the same column, even in the opposite direction.
+            $orders = [];
+            $columns = [];
+
+            foreach ([...($grouped->orders ?? []), ...($ordered->orders ?? [])] as $order) {
+                if (is_array($order) && is_string($order['column'] ?? null)) {
+                    $column = $model->qualifyColumn($order['column']);
+
+                    if (isset($columns[$column])) {
+                        continue;
+                    }
+
+                    $columns[$column] = true;
+                }
+
+                $orders[] = $order;
+            }
+
+            $ordered->orders = $orders;
+            $ordered->setBindings([...$grouped->getRawBindings()['order'], ...$ordered->getRawBindings()['order']], 'order');
+        }
+
         $orderedColumns = array_column($query->getQuery()->orders ?? [], 'column');
 
         if (! in_array($key, $orderedColumns, true) && ! in_array($model->getKeyName(), $orderedColumns, true)) {
@@ -207,7 +236,37 @@ trait ReadsModels
         $key = $model->getQualifiedKeyName();
         $direction = $position?->pointsToPreviousItems() ? ($selection->direction === 'asc' ? 'desc' : 'asc') : $selection->direction;
         $this->applyListOrder($query, $selection, $direction);
-        $aliases = $this->selectDisplayAttributes($query, $selection);
+        $output = $selection->attributes;
+
+        if ($selection->grouping !== null) {
+            $column = $selection->grouping->getColumn();
+            $selection = clone $selection;
+            $selection->attributes[$column] = $selection->groupingInputs[$column];
+        }
+
+        $aliases = $this->selectDisplayAttributes($query, $selection, $selection->search->related ?? []);
+        $project = function (Model $record) use ($selection, $aliases, $output): Record {
+            $attributes = $selection->attributes;
+
+            foreach ($selection->columnViewRules as $name => $column) {
+                if (! $column->canViewAttribute($record)) {
+                    unset($attributes[$name]);
+                }
+            }
+
+            $item = $this->toRecord($record, $attributes, $aliases);
+
+            if ($selection->grouping === null) {
+                return $item;
+            }
+
+            return app(Record::class, [
+                'key' => $item->key,
+                'attributes' => array_intersect_key($item->attributes, $output),
+                'readIdentifier' => $item->readIdentifier,
+                'group' => $selection->describeGroup($item->key, $item->attributes),
+            ]);
+        };
 
         if ($selection->paginationMode === PaginationMode::Cursor) {
             $column = is_array($selection->sortQuery) ? $selection->sortQuery[0] : ($selection->sort ?? $model->getKeyName());
@@ -244,7 +303,7 @@ trait ReadsModels
                 $range->limit($selection->perPage + 1 - count($items));
 
                 foreach ($range->get() as $record) {
-                    $item = $this->toRecord($record, $selection->attributes, $aliases);
+                    $item = $project($record);
                     [$keyIsBlob, $sortIsBlob] = $blobs[count($items)] ?? [false, false];
                     $positions[$item->key] = [
                         'key' => $record->getRawOriginal($model->getKeyName()),
@@ -267,8 +326,6 @@ trait ReadsModels
                 'positions' => $positions,
             ]);
         }
-
-        $project = fn (Model $record): Record => $this->toRecord($record, $selection->attributes, $aliases);
 
         if ($selection->paginationMode === PaginationMode::Simple) {
             $results = $query->simplePaginate($selection->perPage, page: $page);
@@ -398,23 +455,31 @@ trait ReadsModels
 
     /**
      * @param  Builder<Model>  $query
+     * @param  array<string, Closure(): Builder<Model>>  $related
      * @return array<string, string>
      */
-    private function selectDisplayAttributes(Builder $query, ListSelection $selection): array
+    private function selectDisplayAttributes(Builder $query, ListSelection $selection, array $related = []): array
     {
+        // Aggregate aliases aren't stored columns, but their view rules still need the whole parent.
+        if ($query->getQuery()->columns === null && ($selection->columnViewRules || array_any($selection->attributes, static fn (Attribute $attribute): bool => $attribute->getAttributeCase()?->getAttribute()->hasViewAuthorizationCallback() ?? false))) {
+            $query->select($query->qualifyColumn('*'));
+        }
+
         $this->selectAttributes($query, array_diff_key($selection->attributes, $selection->aggregates));
         $aliases = [];
         $computed = [];
 
-        foreach ($selection->aggregates as $name => [$operation, $relationship, $column]) {
-            $alias = array_search([$operation, $relationship, $column], $computed, true);
+        foreach ($selection->aggregates as $name => $aggregate) {
+            $alias = array_search($aggregate, $computed, true);
 
             if ($alias === false) {
-                $this->validateDisplayRelationship($query->getModel(), $relationship);
                 $alias = 'filament_aggregate_' . count($aliases);
-                $computed[$alias] = [$operation, $relationship, $column];
-                // @phpstan-ignore filament.directQuery (The declared Eloquent relationship retains its constraints and the related model's panel tenancy scope.)
-                $query->withAggregate($relationship . ' as ' . $alias, $column, $operation);
+                $computed[$alias] = $aggregate;
+                $query->selectSub(isset($related[$name]) ? $related[$name]() : $this->relatedQuery($query, $aggregate), $alias);
+
+                if ($aggregate[0] === 'exists') {
+                    $query->withCasts([$alias => 'bool']);
+                }
             }
 
             $aliases[$name] = $alias;
@@ -423,14 +488,157 @@ trait ReadsModels
         return $aliases;
     }
 
+    /**
+     * @param  array<string, Attribute>  $requested
+     * @param  array<string, Attribute> | null  $offered
+     * @return array<string, Attribute>
+     */
+    private function groupingAttributes(Model $model, ?Resource $resource, array $requested, ?array $offered = null): array
+    {
+        $attributes = match (true) {
+            $offered !== null => array_intersect_key($offered, $requested),
+            $resource?->hasDeclaredAttributes() => $resource->readableDisplayAttributes($model, array_keys($requested)),
+            default => $this->visibleAttributes($model, $requested),
+        };
+        $relationships = null;
+
+        foreach ($attributes as $path => $attribute) {
+            if (! str_contains($path, '.')) {
+                continue;
+            }
+
+            [$name, $field] = explode('.', $path, 2);
+            $relationships ??= $resource?->getRelationships() ?? [];
+
+            if (! in_array($name, $relationships, true) || str_contains($field, '.')) {
+                unset($attributes[$path]);
+
+                continue;
+            }
+
+            $this->validateDisplayRelationship($model, $name);
+            $relation = Relation::noConstraints(static fn () => $model->{$name}());
+
+            if ((! $relation instanceof BelongsTo && ! $relation instanceof HasOne) || $relation instanceof MorphTo || ! $this->visibleAttributes($relation->getRelated(), [$field => $attribute])) {
+                unset($attributes[$path]);
+            }
+        }
+
+        return $this->viewableAttributes($attributes);
+    }
+
+    /**
+     * @param  Builder<Model>  $query
+     * @param  array{?string, string, string, ?Closure}  $target
+     * @return Builder<Model>
+     */
+    private function relatedQuery(Builder $query, array $target, bool $sort = false): Builder
+    {
+        [$operation, $relationship, $column, $constraint] = $target;
+        $relation = $query->getRelation($relationship);
+        $eagerLoad = $query->getEagerLoads()[$relationship] ?? null;
+
+        if ($eagerLoad !== null) {
+            if (! is_callable($eagerLoad)) {
+                throw new LogicException("Expected an eager load callback for [{$relationship}].");
+            }
+
+            $eagerLoad($relation);
+        }
+
+        // @phpstan-ignore filament.directQuery (The relationship and tenant predicates are already applied. Don't apply them twice when the callback executes a clone.)
+        $scope = $relation->getQuery()->applyScopes()->withoutGlobalScopes();
+
+        if ($constraint !== null) {
+            // Group even raw alternatives separately from the readable rows, keeping joins on the same query.
+            $base = $scope->getQuery();
+            $readable = clone $base;
+            $constraint($scope);
+            $conditions = $base->forNestedWhere()->mergeWheres(
+                array_slice($base->wheres, count($readable->wheres)),
+                array_slice($base->getRawBindings()['where'], count($readable->getRawBindings()['where'])),
+            );
+            $base->wheres = [];
+            $base->setBindings([], 'where')->addNestedWhereQuery($readable)->addNestedWhereQuery($conditions);
+        }
+
+        if ($relation instanceof BelongsToMany) {
+            // Keep each pivot row with its own parent. Matching only the related key would admit a link belonging to a different parent.
+            $links = $scope->toBase()->reorder()->select([
+                $relation->getQualifiedForeignPivotKeyName() . ' as filament_parent_key',
+                $scope->qualifyColumn($column === '*' ? $relation->getRelatedKeyName() : $column),
+            ]);
+            $model = (clone $scope->getModel())->setTable('filament_links');
+            // @phpstan-ignore filament.directQuery (The derived table is the fully scoped relationship, including the pivot restrictions.)
+            $related = $model->newModelQuery();
+            $related->fromSub($links, $model->getTable())->whereColumn('filament_links.filament_parent_key', $relation->getQualifiedParentKeyName());
+        } else {
+            // @phpstan-ignore filament.directQuery (The relationship's applied scopes below include tenancy.)
+            $related = $relation->getRelationExistenceQuery((clone $relation->getRelated())->newModelQuery(), $query);
+            $this->restrictQuery($related, $scope, PaginationMode::Default);
+        }
+
+        if ($operation === 'exists') {
+            $related->select([])->selectRaw('case when count(*) > 0 then 1 else 0 end');
+        } elseif ($operation === null) {
+            $field = $related->qualifyColumn($column);
+            $related->select($field);
+
+            if ($relation instanceof BelongsTo || $relation instanceof HasOne) {
+                $related->getQuery()->orders = $scope->getQuery()->orders;
+                $related->getQuery()->setBindings($scope->getQuery()->getRawBindings()['order'], 'order');
+                $related->limit(1);
+            } elseif ($sort) {
+                // Reverse the order of the parents, not which list item represents each one.
+                $related->whereNotNull($field)->orderBy($field)->limit(1);
+            }
+        } else {
+            $related->getQuery()->aggregate = [
+                'function' => $operation,
+                'columns' => [$column === '*' ? '*' : $related->qualifyColumn($column)],
+            ];
+        }
+
+        return $related;
+    }
+
+    /**
+     * @param  Builder<Model>  $query
+     * @param  array{?string, string, string, ?Closure}  $aggregate
+     */
+    private function canReadRelatedValue(Builder $query, array $aggregate, ?Resource $resource): bool
+    {
+        [$operation, $relationship, $column] = $aggregate;
+        $model = $query->getModel();
+        $path = $column === '*' ? $relationship : $relationship . '.' . $column;
+
+        if (($column !== '*' && ! preg_match('/^[a-zA-Z_][a-zA-Z0-9_]*$/D', $column)) || ! $this->visibleAttributes($model, [$path => Attribute::make($path)])) {
+            return false;
+        }
+
+        if ($operation !== null && $column !== '*' && $resource?->hasDeclaredAttributes()) {
+            // An aggregate can have its own grant, but it can't override a restriction on its source.
+            $declared = [];
+            $source = $resource->readableDisplayAttributes($model, [$path], $declared)[$path] ?? null;
+
+            if (isset($declared[$path]) && (! $source || $source->getAttributeCase()?->getAttribute()->hasViewAuthorizationCallback() || ! $source->canViewAttribute())) {
+                return false;
+            }
+        }
+
+        $this->validateDisplayRelationship($model, $relationship);
+
+        return $column === '*' || $this->visibleAttributes($query->getRelation($relationship)->getRelated(), [$column => Attribute::make($column)]);
+    }
+
     private function validateDisplayRelationship(Model $model, string $name): void
     {
         $method = method_exists($model, $name) ? new ReflectionMethod($model, $name) : null;
         $type = $method?->getReturnType();
 
         if (! $method?->isPublic() || $method->isStatic() || $method->getNumberOfRequiredParameters()
-            || ! $type instanceof ReflectionNamedType || ! in_array($type->getName(), [BelongsTo::class, HasOne::class, HasMany::class], true)) {
-            throw new LogicException("Expected a public relationship [{$name}] returning BelongsTo, HasOne or HasMany.");
+            || ! $type instanceof ReflectionNamedType || ! in_array($type->getName(), [BelongsTo::class, HasOne::class, HasMany::class, BelongsToMany::class], true)) {
+            throw new LogicException("Expected a public relationship [{$name}] returning BelongsTo, HasOne, HasMany or BelongsToMany.");
         }
     }
 
@@ -464,11 +672,14 @@ trait ReadsModels
             if ($relation instanceof BelongsTo && ! $relation instanceof MorphTo) {
                 $fields[] = $relation->getForeignKeyName();
                 $columns[] = $relation->getOwnerKeyName();
-            } elseif ($relation instanceof HasOne) {
+            } elseif ($relation instanceof HasOne || $relation instanceof HasMany) {
                 $fields[] = $relation->getLocalKeyName();
                 $columns[] = $relation->getForeignKeyName();
+            } elseif ($relation instanceof BelongsToMany) {
+                $fields[] = $relation->getParentKeyName();
+                $columns[] = $relation->getRelatedKeyName();
             } else {
-                throw new LogicException("Display attributes require a belongs-to or has-one relationship [{$name}].");
+                throw new LogicException("Expected a BelongsTo, HasOne, HasMany or BelongsToMany relationship [{$name}].");
             }
 
             $loads[$name] = function (Relation $relation) use ($columns): void {
@@ -481,10 +692,7 @@ trait ReadsModels
         }
 
         if ($query->getQuery()->columns === null) {
-            // An attribute's view callback receives the whole record.
-            $query->select(array_any($attributes, static fn (Attribute $attribute): bool => $attribute->getAttributeCase()?->getAttribute()->hasViewAuthorizationCallback() ?? false)
-                ? [$query->qualifyColumn('*')]
-                : $this->readColumns($query, $fields));
+            $query->select($this->readColumns($query, $fields));
         }
 
         if ($loads !== []) {
@@ -580,10 +788,27 @@ trait ReadsModels
     private function relatedValues(Model $record, string $path): array
     {
         [$relationship, $field] = explode('.', $path, 2);
-
         $related = $record->getRelations()[$relationship] ?? null;
+        $attributes = [$field => Attribute::make($field)];
+        $values = [];
 
-        return $related instanceof Model && $this->visibleAttributes($related, [$field => Attribute::make($field)]) && $related->hasAttribute($field) ? [$path => $related->getAttributeValue($field)] : [];
+        foreach ($related instanceof Collection ? $related : [$related] as $row) {
+            if (! $row instanceof Model || ! $this->visibleAttributes($row, $attributes) || ! $row->hasAttribute($field)) {
+                continue;
+            }
+
+            $value = $row->getAttributeValue($field);
+
+            if (! $related instanceof Collection) {
+                return [$path => $value];
+            }
+
+            if (filled($value)) {
+                $values[] = $value;
+            }
+        }
+
+        return $values ? [$path => $values] : [];
     }
 
     /**

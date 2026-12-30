@@ -2,6 +2,7 @@
 
 return [
     'title' => 'إضافة :label',
+    'breadcrumb' => 'إضافة',
     'form' => [
         'actions' => [
             'cancel' => [

@@ -1,0 +1,241 @@
+{
+    "description": "A typed builder keeps stable keys for repeated types. The picker omits hidden, denied and full types. Saving follows the supplied order and only submits declared fields of the selected schema.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/builder",
+                "headers": { "X-Inertia": "true" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "props": {
+                                        "$etc": true,
+                                        "state": {
+                                            "body": ["0"],
+                                            "body.0.type": "heading",
+                                            "body.0.data.title": "Welcome"
+                                        }
+                                    },
+                                    "schema": [
+                                        {
+                                            "$etc": true,
+                                            "type": "builder",
+                                            "props": {
+                                                "$etc": true,
+                                                "itemIdentity": "type",
+                                                "blocks": [
+                                                    {
+                                                        "name": "paragraph",
+                                                        "group": "Content",
+                                                        "icon": null,
+                                                        "label": "Paragraph"
+                                                    }
+                                                ],
+                                                "blockPickerColumns": {
+                                                    "default": 1,
+                                                    "md": 2
+                                                },
+                                                "blockPickerWidth": "md",
+                                                "itemNumbers": true,
+                                                "collapsible": true,
+                                                "searchable": true
+                                            },
+                                            "schema": [
+                                                "$any",
+                                                {
+                                                    "$etc": true,
+                                                    "type": "builder-item",
+                                                    "key": "article.body.0",
+                                                    "props": {
+                                                        "$etc": true,
+                                                        "item": "0",
+                                                        "label": "Heading",
+                                                        "icon": "heroicon-o-h1",
+                                                        "cloneable": false
+                                                    }
+                                                }
+                                            ]
+                                        },
+                                        "$any"
+                                    ]
+                                },
+                                {
+                                    "$etc": true,
+                                    "props": {
+                                        "$etc": true,
+                                        "state": { "body": [] }
+                                    },
+                                    "schema": [
+                                        {
+                                            "$etc": true,
+                                            "props": {
+                                                "$etc": true,
+                                                "blockPreviews": true,
+                                                "interactiveBlockPreviews": true
+                                            }
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/builder",
+                "json": {
+                    "component": "article",
+                    "method": "afterStateUpdated",
+                    "arguments": { "render": true },
+                    "updated": [],
+                    "state": {
+                        "body": ["kept"],
+                        "body.kept.type": "paragraph",
+                        "body.kept.data.text": "Draft"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "schema": [
+                        {
+                            "$etc": true,
+                            "props": {
+                                "$etc": true,
+                                "blocks": [
+                                    { "$etc": true, "name": "heading" },
+                                    { "$etc": true, "name": "paragraph" }
+                                ]
+                            }
+                        },
+                        "$any"
+                    ]
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/builder",
+                "json": {
+                    "component": "article",
+                    "method": "submit",
+                    "state": {
+                        "body": ["b", "a", "c"],
+                        "body.a.type": "heading",
+                        "body.a.data.title": "News",
+                        "body.a.data.text": "Ignored",
+                        "body.b.type": "paragraph",
+                        "body.b.data.text": "Before",
+                        "body.c.type": "paragraph",
+                        "body.c.data.text": "After"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "submitted": {
+                        "$etc": true,
+                        "schema": [
+                            "$any",
+                            {
+                                "$etc": true,
+                                "props": {
+                                    "$etc": true,
+                                    "content": "body.0.data.text: \"Before\", body.0.type: \"paragraph\", body.1.data.title: \"News\", body.1.type: \"heading\", body.2.data.text: \"After\", body.2.type: \"paragraph\""
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/builder",
+                "json": {
+                    "component": "article.body",
+                    "method": "reorder",
+                    "arguments": { "items": ["b", "a"] },
+                    "state": {
+                        "body": ["a", "b"],
+                        "body.a.type": "heading",
+                        "body.a.data.title": "One",
+                        "body.b.type": "paragraph",
+                        "body.b.data.text": "Two"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": { "$etc": true, "state": { "body": ["b", "a"] } }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/builder",
+                "json": {
+                    "component": "article.body.a.@moveDownButton.button",
+                    "method": "action",
+                    "arguments": {
+                        "identity": "heading",
+                        "items": ["b", "a", "hidden"]
+                    },
+                    "state": {
+                        "body": ["a", "hidden", "b"],
+                        "body.a.type": "heading",
+                        "body.a.data.title": "One",
+                        "body.hidden.type": "draft",
+                        "body.b.type": "paragraph",
+                        "body.b.data.text": "Two"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "state": { "body": ["b", "a", "hidden"] }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/builder",
+                "json": {
+                    "component": "article.body.@addButton.button",
+                    "method": "action",
+                    "arguments": { "block": "paragraph" },
+                    "state": { "body": [] }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "state": { "body": "$any", "$etc": true }
+                }
+            }
+        }
+    ]
+}

@@ -9,7 +9,7 @@
 
 /// Adds the builder methods that every field has to the [`Field`] type `$field`, which keeps
 /// what they set in its [`FieldBase`]: `key()`, `id()`, `without_id()`, `default()`, `column_span()`, `column_span_full()`,
-/// `label()`, `helper_text()`, `required()`,
+/// `column_start()`, `column_order()`, `grid_container()`, `label()`, `helper_text()`, `required()`,
 /// `disabled()`, `hidden()`, `visible()`, `submitted()`, `fill_using()`, `submit_using()`,
 /// `after_state_updated()`, `live()`, the partial renders, `max_items_for_processing()`, `validated()`, `rules()`,
 /// `validation_attribute()`, `validation_messages()`, the hint, label and attribute settings, and
@@ -92,26 +92,7 @@ macro_rules! field_builders {
                 self
             }
 
-            /// Updates the field's span in its parent schema with a number for `Lg`
-            /// or an array of `(Breakpoint, Span)` pairs.
-            ///
-            /// # Panics
-            ///
-            /// Panics for a zero count or an empty array.
-            #[must_use]
-            pub fn column_span(
-                mut self,
-                span: impl Into<$crate::schemas::Responsive<$crate::schemas::Span>>,
-            ) -> Self {
-                $crate::forms::Field::base_mut(&mut self).column_span.merge(span.into());
-                self
-            }
-
-            /// Spans the whole row by default, retaining larger breakpoints.
-            #[must_use]
-            pub fn column_span_full(self) -> Self {
-                self.column_span([($crate::schemas::Breakpoint::Default, $crate::schemas::Span::Full)])
-            }
+            $crate::component_builders!(@grid self, $crate::forms::Field::base_mut(&mut self).placement);
 
             /// Sets the label shown above the field: text, a closure that works it out from the
             /// [`Context`]($crate::Context) each time the form renders, such as from another
@@ -833,8 +814,13 @@ macro_rules! field_builders {
 
 mod affixes;
 mod after_state_updated;
+pub mod builder;
 mod checkbox;
 mod content_slot;
+mod date_picker;
+mod date_range_picker;
+mod date_time_picker;
+mod date_time_state;
 mod field;
 mod field_name;
 mod file_upload;
@@ -853,6 +839,7 @@ mod state;
 mod text_input;
 mod text_lengths;
 mod textarea;
+mod time_picker;
 mod toggle;
 
 use std::future::Future;
@@ -862,8 +849,12 @@ use serde_json::Value;
 
 pub use affixes::Affixes;
 pub use after_state_updated::AfterStateUpdated;
+pub use builder::Builder;
 pub use checkbox::Checkbox;
 pub use content_slot::ContentSlot;
+pub use date_picker::DatePicker;
+pub use date_range_picker::{DateRangePicker, DateRangePreset};
+pub use date_time_picker::{DateTimePicker, PickerSetting};
 #[doc(hidden)]
 pub use field::FieldTransform;
 #[doc(hidden)]
@@ -906,6 +897,7 @@ pub use state::FormState;
 pub(crate) use state::{get_path, item_keys, join, relative, set_path, skeleton};
 pub use text_input::{InputType, IntoNumericBound, TextInput};
 pub use textarea::Textarea;
+pub use time_picker::TimePicker;
 pub use toggle::Toggle;
 
 pub(crate) type CallbackFuture<T> = Pin<Box<dyn Future<Output = laravel::Result<T>> + Send>>;

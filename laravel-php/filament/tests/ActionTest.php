@@ -592,6 +592,18 @@ function refreshableActionForm(): Form
         ->submitUsing(static fn (): never => throw new RuntimeException('Unexpected submission'));
 }
 
+it('checks fixed `saveFormComponentOnly()` targets without evaluating dynamic schemas', function (): void {
+    $save = Action::make('save')->saveFormComponentOnly('details.title');
+    expect(static fn () => Schema::validate([Form::make('editor')->schema([$save])]))
+        ->toThrow(LogicException::class, 'editor.details.title');
+
+    Schema::validate([Form::make('editor')->schema([
+        $save,
+        Section::make()->key('details')->schema(static fn (): never => throw new RuntimeException('Resolved during registration')),
+    ])]);
+    Schema::validate([Form::make('editor')->schema([$save->submit()])]);
+});
+
 it('keeps `refreshForm()` independent of handler order and only exposes the configured handler', function (): void {
     $events = [];
     $handler = static function () use (&$events): void {
@@ -872,6 +884,38 @@ it('resolves dependent defaults when an action changes a select mode', function 
             'component' => "settings.{$action}", 'method' => 'action', 'state' => ['mode' => 'one', 'choice' => 'a'],
         ])->assertOk()->assertJsonPath('result', 'a')->assertJsonPath('state.choice', ['a'])->assertJsonPath('state.company', 'Acme');
     }
+});
+
+it('copies only static grid placement to the footer and resolves callbacks in the local form', function (): void {
+    $calls = 0;
+    $review = Action::make('review')->parentForm('editor')->columnSpanFull()->columnOrder(static function (Get $get) use (&$calls): int {
+        $calls++;
+
+        return $get('title') === 'Draft' ? -1 : 0;
+    });
+
+    Panel::make('admin')->pages([Page::make('dashboard')->content([
+        Action::make('edit')->modal(Modal::make()
+            ->schema([Form::make('editor')->schema([TextInput::make('title')->default('Draft')])])
+            ->footerActions([
+                $review,
+                (clone $review)->key('hidden')->hidden(),
+                Action::make('fixed')->parentForm('editor')->columnSpanFull()->columnStart(1)->columnOrder(0)->gridContainer(),
+            ])),
+    ])])->register();
+
+    $this->postJson('/admin/dashboard', [
+        'component' => 'edit', 'method' => 'prepareSurface', 'arguments' => ['surface' => 'modal'],
+    ])->assertOk()->assertJsonPath('result.schema.0.schema.1.schema.0.columnOrder.lg', -1)
+        ->assertJsonMissingPath('result.schema.1.schema.0.columnOrder')
+        ->assertJsonMissingPath('result.schema.1.schema.0.columnSpan')
+        ->assertJsonMissingPath('result.schema.1.schema.1.columnOrder')
+        ->assertJsonPath('result.schema.1.schema.2.columnSpan.default', 'full')
+        ->assertJsonPath('result.schema.1.schema.2.columnStart.lg', 1)
+        ->assertJsonPath('result.schema.1.schema.2.columnOrder.lg', 0)
+        ->assertJsonPath('result.schema.1.schema.2.gridContainer', true);
+
+    expect($calls)->toBe(1);
 });
 
 it('binds footer groups to the selected local form without changing other mounts of the same form', function (): void {

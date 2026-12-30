@@ -49,6 +49,8 @@ This example lets every caller read all projects. [Restrict the resource](../res
 
 Use a [checkbox column](checkbox-column) to let users change a boolean value directly in the table.
 
+You may [group rows](grouping) by a shared value, such as a status, customer or date.
+
 ## Displaying a resource table
 
 [Add a list page](../resources/listing-records) before [registering the resource](../resources/overview#registering-a-resource-on-a-panel), or place its `getTable()` on a [custom page](../panels/pages). To display a [named list](../resources/overview#defining-named-lists), use `getTableForList()`:
@@ -80,7 +82,7 @@ On a resource instance, `table()` supplies the table that `configureTable()` rec
 
 ### Displaying data from relationships
 
-Use dot notation for an attribute on a direct `BelongsTo` or `HasOne` relationship. On the registered resource, list the relationships the caller may read using `relationships()`:
+Use dot notation to display a single value from a `BelongsTo` or `HasOne` relationship, or a list of values from a `HasMany` or `BelongsToMany` relationship. On the registered resource, list the direct relationships the caller may read using `relationships()`:
 
 ```php
 use App\Models\Project;
@@ -94,14 +96,17 @@ Resource::make(Project::class)
         ->columns([
             TextColumn::make('name'),
             TextColumn::make('owner.name'),
+            TextColumn::make('tasks.title'),
             TextColumn::make('tasks_count')
                 ->counts('tasks'),
         ]));
 ```
 
-Declare each relationship's return type (`BelongsTo`, `HasOne` or `HasMany`) and scope it to the records the caller may see. Standalone queries and relationships the resource doesn't allow leave related columns blank.
+Declare each relationship's return type and scope it to the records the caller may see. Standalone queries and relationships the resource doesn't allow leave related columns blank.
 
-If you set `attributes()` explicitly, include `owner.name` and `tasks_count` in the allowed attributes. These display values don't appear in `find()` or `paginate()`.
+For example, if `editors()` uses `wherePivot('role', 'editor')`, both `editors.name` and `counts('editors')` include only editors of the current project.
+
+If you set `attributes()` explicitly, include `owner.name`, `tasks.title` and `tasks_count` in the allowed attributes. These display values don't appear in `find()` or `paginate()`.
 
 The HTTP API reads `tasks_count` from the model independently of the table. If it's only a table aggregate, exclude it from lists and lookups with the [API's `only()`](../resources/api#choosing-attributes-and-lists).
 
@@ -109,7 +114,19 @@ The HTTP API reads `tasks_count` from the model independently of the table. If i
 
 #### Counting relationships
 
-`counts('tasks')` counts tasks without loading them. To count only open tasks, define and allow an `openTasks` relationship and call `counts('openTasks')`.
+`counts('tasks')` or `counts(['tasks'])` counts tasks without loading them. To count only open tasks, pass a query callback keyed by the relationship name:
+
+```php
+use Filament\Tables\Columns\TextColumn;
+use Illuminate\Database\Eloquent\Builder;
+
+TextColumn::make('open_tasks_count')
+    ->counts([
+        'tasks' => static fn (Builder $query) => $query->where('open', true),
+    ]);
+```
+
+You can use the same callback with `exists()`, `sum()`, `avg()`, `min()` and `max()`. Its conditions apply in addition to the relationship's own constraints and tenant scope.
 
 #### Determining relationship existence
 
@@ -126,6 +143,8 @@ TextColumn::make('tasks_sum_hours')
     ->sum('tasks', 'hours');
 ```
 
+You may allow `tasks_sum_hours` in `attributes()` without listing `tasks.hours`. If you declare `tasks.hours` too, Filament omits the summary when that attribute or its group is unreadable, or the attribute has an `authorizeView()` callback.
+
 <DynamicSetting language="php" methods="counts() exists() avg() max() min() sum()" expressions="none" />
 
 ### Filtering and sorting records
@@ -134,11 +153,30 @@ TextColumn::make('tasks_sum_hours')
 
 The resource's table settings also define its [filters, sorting](../resources/overview#filtering-and-sorting-a-list) and [page sizes](../resources/overview#setting-the-page-size) for `paginate()`. Changing them on a page's table affects only that table.
 
-Users can open **Filters** and choose **Apply filters** to update the table. They can remove an applied filter from the toolbar or choose **Reset** to return to the default filters.
+By default, users open **Filters** and choose **Apply filters** to update the table. You may [change the layout](filters#positioning-filters) or [apply changes immediately](filters#applying-filters-as-users-edit).
 
 When the table or its surrounding layout refreshes, Filament keeps the current page, page size, sort, applied filters and unfinished filter edits. If the current page disappears, Filament loads the last remaining page, or the first page when there's no total. If the server rejects the table settings, Filament restores the initial settings.
 
 `sortable()` makes the column sortable in the table. Use `sortable(false)` on the column to hide sorting in the table.
+
+### Sorting by related values
+
+Use `sortable()` to order records by a related value or an aggregate:
+
+```php
+use Filament\Tables\Columns\TextColumn;
+
+TextColumn::make('owner.name')
+    ->sortable();
+
+TextColumn::make('tasks_count')
+    ->counts('tasks')
+    ->sortable();
+```
+
+For a list such as `tasks.title`, Filament uses the lowest readable value in both directions. Related sorts apply to tables and their exports, not to `paginate()` or the HTTP API. Use counted or simple pagination.
+
+On `owner.name`, `sortable(['last_name', 'first_name'])` orders by the owner's last and first names. Allow both `owner.last_name` and `owner.first_name` if you declare resource attributes.
 
 ### Customizing how a column sorts
 
@@ -197,6 +235,112 @@ Table::make()
 
 Pass `PaginationMode::Default` to count records or `null` to clear the current setting and restore the [inherited mode](../resources/overview#choosing-a-pagination-mode).
 
+## Reordering records
+
+Use `reorderable()` to let signed-in users drag records into order. Pass the name of an integer column to store the position. To display that order outside reordering mode, use `defaultSort()`:
+
+```php
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Table;
+
+Table::make()
+    ->columns([
+        TextColumn::make('sort'),
+        TextColumn::make('name'),
+    ])
+    ->reorderable('sort')
+    ->defaultSort('sort');
+```
+
+Choose **Reorder records** to start. Drag a handle or click it to move a record up or down. With a handle focused, press Space to pick up the record, use the arrow keys to move it, then press Space to drop it or Escape to cancel.
+
+Each move saves immediately. **Finish reordering records** restores the previous sort and grouping.
+
+Filament numbers the full list from 1. Pass `direction: 'desc'` to put the highest position first, or `null` as the column to remove reordering.
+
+### Authorizing reordering
+
+Use the model policy's `reorder()` method to control who can reorder records. You may further restrict access on the resource with `authorizeReorderUsing()`, or on a table with the second argument to `reorderable()` or `authorizeReorder()`:
+
+```php
+use App\Models\User;
+use Filament\Tables\Table;
+
+Table::make()
+    ->reorderable('sort')
+    ->authorizeReorder(static fn (User $user): bool => $user->can('prioritize-projects'));
+```
+
+<DynamicSetting language="php" methods="reorderable() authorizeReorder()" expressions="none" />
+
+Filament reloads the records in the current scope before saving. It rejects the entire move if the order has changed or the user can't view and update every record in it.
+
+### Enabling pagination while reordering
+
+By default, reordering shows all matching records. Use `paginatedWhileReordering()` to restrict moves to the current page. Cursor pagination switches to simple pagination while reordering:
+
+```php
+use Filament\Tables\Table;
+
+Table::make()
+    ->reorderable('sort')
+    ->paginatedWhileReordering();
+```
+
+<DynamicSetting language="php" methods="paginatedWhileReordering()" expressions="none" />
+
+Filters, searches and tabs stay active. When reordering a subset, Filament reuses its positions and leaves other records alone. For example, dragging a record from position 12 to the top of a filtered list with positions 4, 8 and 12 leaves position 6 unchanged. Give each record a distinct integer position.
+
+### Customizing the reorder trigger action
+
+Use `reorderRecordsTriggerAction()` to customize the button that starts and finishes reordering:
+
+```php
+use Filament\Actions\Action;
+use Filament\Tables\Table;
+
+Table::make()
+    ->reorderable('sort')
+    ->reorderRecordsTriggerAction(static fn (Action $action, bool $isReordering): Action => $action
+        ->button()
+        ->label($isReordering ? 'Done' : 'Prioritize'));
+```
+
+### Customizing how the order is saved
+
+To replace the default update, register a [shared action without a record](../actions/overview#registering-an-action-without-a-record) on your resource. Give its handler an `__invoke(User $user, array $data)` method, then pass the action to `reorderRecordsUsing()` in `configureTable()`:
+
+```php
+use Filament\Resources\Resource;
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Table;
+
+class ProjectResource extends Resource
+{
+    public function configureTable(Table $table): Table
+    {
+        return $table
+            ->columns([TextColumn::make('name')])
+            ->reorderable('sort')
+            ->reorderRecordsUsing($this->getAction('prioritize'));
+    }
+}
+```
+
+The handler receives the displayed keys in `$data['order']` and their new integer positions at the same indexes in `$data['positions']`. You can call the same action outside the table with `$projects->getAction('prioritize')->run(data: ['order' => ['8', '3'], 'positions' => [1, 2]])`. Authorize and validate the input in the handler for callers outside the table.
+
+Use `beforeReordering()` and `afterReordering()` to run code around either save. Both callbacks receive the new list of keys as `array $order`. For model queries, an exception in either hook rolls back the transaction.
+
+Pass `null` to `beforeReordering()`, `afterReordering()`, `reorderRecordsUsing()` or `reorderRecordsTriggerAction()` to remove that customization.
+
+With [custom records](#supplying-your-own-records), supply a save action and restrict the records to those the user can change. When `bool $isReordering` is `true`, return records in the requested order, including their positions for partial lists.
+
+When `bool $isPaginated` is `true`, return a paginator using `$page` and `$recordsPerPage` from your `records()` callback. Otherwise, return all matches.
+
+## Arranging columns
+
+Use a [responsive layout](layout) to stack values on mobile, arrange columns side by side or collapse extra details.
+
 ## Searching records
 
 Use `searchable()` on a column to include it in the table search. Pass `isIndividual: true` to add a search field below its heading. Use `isGlobal: false` to search that column only from its own field:
@@ -222,9 +366,26 @@ Each search must match, along with any filters. Changing a search returns to the
 
 Configure [API searches](../resources/api#searching-and-sorting-by-attribute) separately. To prevent searches from revealing a hidden value, [deny access to its attribute](../resources/attributes#restricting-access-to-an-attribute) without a record too.
 
-### Searching other database columns
+### Searching related values
 
-Built-in searches match readable columns on the model. They don't search relationships or aggregates.
+Use `searchable()` on a [related column](#displaying-data-from-relationships) to match any readable value in a list or the result of an aggregate:
+
+```php
+use Filament\Tables\Columns\TextColumn;
+
+TextColumn::make('tasks.title')
+    ->searchable();
+
+TextColumn::make('tasks_count')
+    ->counts('tasks')
+    ->searchable(isIndividual: true, isGlobal: false);
+```
+
+On `owner.name`, `searchable(['email'])` searches `owner.email`. Scope the relationship to records the caller may search.
+
+An `authorizeView()` callback on a related attribute disables built-in search and sorting for that value. For access that depends only on the caller, use `relationships()` or `readable()` instead.
+
+### Searching other database columns
 
 Pass a column name or an array to search different values from the one displayed. Use `searchable()` on the table to include additional columns without displaying them:
 
@@ -353,6 +514,64 @@ function shipments(Closure $loadShipments): Table
 Once the changes are available, call `FilamentRealtime::broadcastChange('shipments.7')` [with the same key](../schemas/realtime#refreshing-data-from-an-api). A separate count or summary can listen to the same key. For sources without change notifications, use [polling](../schemas/polling) instead.
 
 Filament combines nearby changes and refreshes on reconnect. If the connection drops or a refresh fails temporarily, users see an [out-of-date notice](../schemas/realtime#recovering-missed-updates) and can choose **Try again** without losing the previous results. Filament removes the list if access is refused.
+
+## Adding a heading and description
+
+Use `heading()` to name the table and `description()` to add supporting text. The heading defaults to an `h2`. If the table sits inside a section with an `h2`, use `headingLevel()` to make it an `h3`:
+
+```php
+use Filament\Schemas\HeadingLevel;
+use Filament\Tables\Table;
+
+Table::make()
+    ->heading('Open tasks')
+    ->description('Tasks awaiting review.')
+    ->headingLevel(HeadingLevel::H3);
+```
+
+<DynamicSetting language="php" methods="heading() description() headingLevel()" expressions="browser" />
+
+You may also add [actions to the header or toolbar](actions#adding-actions-to-the-header).
+
+## Replacing the header and footer
+
+Use `header()` to replace everything above the records, or `footer()` to replace the pagination area below them. Each accepts a schema of ordinary components and table controls. Use `Toolbar` to arrange controls in a row:
+
+```php
+use Filament\Actions\Action;
+use Filament\Schemas\Components\Text;
+use Filament\Tables\Components\HeaderActions;
+use Filament\Tables\Components\Heading;
+use Filament\Tables\Components\Pagination;
+use Filament\Tables\Components\Search;
+use Filament\Tables\Components\Toolbar;
+use Filament\Tables\Table;
+
+Table::make()
+    ->heading('Open tasks')
+    ->searchable(['name'])
+    ->headerActions([
+        Action::make('create')
+            ->url('/tasks/create'),
+    ])
+    ->header([
+        Toolbar::make([
+            Heading::make(),
+            HeaderActions::make(),
+        ])->alignBetween(),
+        Toolbar::make([Search::make()]),
+    ])
+    ->footer([
+        Text::make('Only open tasks are listed.'),
+        Pagination::make(),
+    ]);
+```
+
+<DynamicSetting language="php" methods="header() footer()" expressions="none" />
+
+If the table is inside a form, use an action with a modal form to collect input. The header and footer can't contain a nested form or fields bound to the surrounding form.
+
+`Heading` includes the description. You may also place `ToolbarActions`, `SelectionIndicator`, `ReorderRecordsTrigger`, `ReorderingIndicator`, `Grouping`, `Sorting`, `FilterIndicators` and `ColumnManager` from `Filament\Tables\Components`. Each control appears only when the table can use it. Pass `[]` to hide an area or `null` to restore its default layout.
 
 ## Customizing headings
 

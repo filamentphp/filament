@@ -8,6 +8,22 @@
         { "id": 8, "project_id": 1 },
         { "id": 9, "project_id": 2 }
     ],
+    "related": {
+        "tasks": [
+            { "id": 1, "project_id": 1, "title": "Design 50%", "open": 1 },
+            { "id": 2, "project_id": 1, "title": "Review Z", "open": 0 },
+            { "id": 3, "project_id": 2, "title": "Design 500", "open": 1 },
+            { "id": 4, "project_id": 2, "title": "Review A", "open": 1 }
+        ],
+        "search": "Design",
+        "orders": [
+            { "column": "organization.name", "direction": "desc", "first": 2 },
+            { "column": "tasks.title", "direction": "asc", "first": 1 },
+            { "column": "tasks.title", "direction": "desc", "first": 2 },
+            { "column": "open_tasks", "direction": "asc", "first": 1 },
+            { "column": "open_tasks", "direction": "desc", "first": 2 }
+        ]
+    },
     "pages": [
         {
             "size": 2,

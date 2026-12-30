@@ -11,7 +11,7 @@ class Item extends Component
 {
     public function __construct(
         string $key,
-        protected Field $field,
+        public protected(set) Field $field,
         public int $index,
     ) {
         $this->key = $key;
@@ -31,6 +31,11 @@ class Item extends Component
     public function getItemIdentity(): ?string
     {
         return $this->field->getItemIdentity();
+    }
+
+    public function getItemDataPath(): string
+    {
+        return $this->field->getItemDataPath();
     }
 
     public function getSlots(): array

@@ -137,6 +137,34 @@ Discussion::for_page()
 
 Filament displays the user's `name` or `Participant` if the name is missing or blank. Use `without_mentionable_users()` to disable a previously configured mention search.
 
+## Asking an agent in a discussion
+
+After [registering an agent](../02-panels/10-agents.md), use `allow_agent_participation(true)` on a page or record discussion:
+
+```rust
+use filament::collaboration::Discussion;
+
+use crate::models::User;
+
+Discussion::for_page()
+    .authorize_using(|_, participant: User| async move { Ok(participant.editor) })
+    .allow_agent_participation(true)
+```
+
+<DynamicSetting language="rust" methods="allow_agent_participation()" expressions="none" />
+
+To restrict who can ask the agent without restricting who can read the discussion, pass a callback that checks the participant.
+
+**Colleagues** posts a message without asking the agent. **Assistant** sends the question and, for a reply, the message you're replying to. Switching back doesn't cancel a pending answer.
+
+Everyone who can read the discussion can see the question and answer. The agent receives no private history, page data or tools. Keep its instructions safe for the whole discussion.
+
+Use an agent without SDK middleware or provider-specific options. On resources, use `pages()` rather than `pages_from_extension()` so Filament can recheck access.
+
+Filament checks access, including tenant membership, before sending the question and again before posting the answer. If access changes, the agent can't answer or its answer exceeds 5,000 characters, only the question stays in the discussion.
+
+The option requires access to the page's agent and a discussion that allows replies outside a modal or repeater item. Use `allow_agent_participation(false)` to turn it off.
+
 ## Notifying followers and mentioned users
 
 [Set up database notifications](../10-notifications/02-database-notifications.md) on the panel. Each new message or reply notifies followers and mentioned users once, excluding the author.

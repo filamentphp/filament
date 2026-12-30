@@ -14,7 +14,7 @@
     &.fi-grid-direction-col {
         grid-auto-flow: column;
         grid-template-rows: repeat(
-            round(up, var(--option-count, 1) / var(--grid-columns), 1),
+            round(up, var(--option-count, 1) / var(--filament-grid-columns), 1),
             auto
         );
     }

@@ -88,10 +88,16 @@ class FilamentServiceProvider extends ServiceProvider
             FilamentRealtime::observe(Project::class);
         }
 
-        $products = ProductResource::make();
+        $products = ProductResource::make()
+            ->globallySearchable()
+            ->recordTitleAttribute('name')
+            ->globallySearchableAttributes(['name'])
+            ->globalSearchResultDetails(['In stock' => 'stock'])
+            ->globalSearchResultUrl(static fn (Record $record): string => '/admin/products?product=' . $record->key);
 
         Panel::make('admin')
             ->brandName('Admin')
+            ->globalSearchKeyBindings(['command+k', 'ctrl+k'])
             ->sidebarCollapsibleOnDesktop()
             ->databaseNotifications()
             ->login(Login::class)

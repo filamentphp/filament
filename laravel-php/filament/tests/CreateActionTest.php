@@ -116,8 +116,12 @@ it('uses the registered action on a custom list and create page', function (): v
         ->pages(['index' => $list->content(['Projects']), 'create' => CreateRecord::route('/new')]);
     Panel::make('studio')->resources([$this->projects])->register();
 
-    $url = $this->get('/studio/projects', ['X-Inertia' => 'true'])->assertOk()->json('props.page.headerActions.0.props.url');
+    $url = $this->get('/studio/projects', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.breadcrumbs', [['label' => 'Projects', 'url' => '/studio/projects'], ['label' => 'List']])
+        ->json('props.page.headerActions.0.props.url');
     expect($url)->toBe(url('/studio/projects/new'));
+    $this->get($url, ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.breadcrumbs.1.label', 'Create');
     $page = page($this, $url);
     $page->response->assertDontSee('Create & create another', false);
     $page->fillForm(['name' => 'Atlas'])->submitForm()->assertHasNoFormErrors()->response

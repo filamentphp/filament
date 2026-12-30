@@ -339,7 +339,7 @@ abstract class Surface
 
         return [
             'schema' => $tree->render($context, $context->state, formFill: array_map(array_keys(...), $this->fill)),
-            ...$schema->getLayoutProps(),
+            ...$schema->getLayoutProps($context, $owner),
             ...($fill === [] ? [] : ['fill' => (object) $fill]),
         ];
     }

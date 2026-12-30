@@ -24,6 +24,12 @@ use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Contracts\View\View;
 use LogicException;
 
+/**
+ * @phpstan-import-type Declarations from Columns
+ * @phpstan-import-type Responsive from Columns
+ *
+ * @phpstan-type Layout array{columns?: Responsive, gap?: string, alignment?: string, rootHeadingLevel?: int}
+ */
 class Schema
 {
     use CanBeLazyLoaded;
@@ -32,15 +38,22 @@ class Schema
     /** @internal */
     public bool $protectsEditorsByDefault = false;
 
+    /** @internal The owner fills and submits these fields. An editor only validates and returns their draft. */
+    public bool $editsDraft = false;
+
     /** @var list<Component> */
     protected array $components = [];
 
-    /** @var array<string, int> */
+    /** @var Declarations */
     protected array $columns = [];
 
-    protected bool $hasGap = true;
+    /** @var list<bool | Closure> */
+    protected array $hasGap = [];
 
-    protected bool $isDense = false;
+    /** @var list<bool | Closure> */
+    protected array $isDense = [];
+
+    protected ?int $rootHeadingLevel = null;
 
     protected ?Alignment $alignment = null;
 
@@ -151,18 +164,35 @@ class Schema
         return $this->components;
     }
 
-    /** @param array<string, int> | int $columns */
-    public function columns(array | int $columns = 2): static
+    /** @param array<string, int | Closure | null> | int | Expression<mixed> | Closure | null $columns */
+    public function columns(array | int | Expression | Closure | null $columns = 2): static
     {
-        $this->columns = Columns::merge($this->columns, $columns);
+        $this->columns = Columns::add($this->columns, $columns);
 
         return $this;
     }
 
-    /** @return array<string, int> */
-    public function getColumns(): array
+    public function hasCustomColumns(): bool
     {
-        return $this->columns;
+        return $this->columns !== [];
+    }
+
+    /** @return Responsive */
+    public function getColumns(?Context $context = null, ?Component $component = null): array
+    {
+        return Columns::resolve($this->columns, 'columns', $context, $component, ['schema' => $this]);
+    }
+
+    public function rootHeadingLevel(int $level): static
+    {
+        $this->rootHeadingLevel = max(1, $level);
+
+        return $this;
+    }
+
+    public function getRootHeadingLevel(): int
+    {
+        return $this->rootHeadingLevel ?? 2;
     }
 
     public function fromState(?bool $condition = true): static
@@ -175,7 +205,14 @@ class Schema
     /** @internal */
     public function supportsLocalItems(): bool
     {
-        return static::class === self::class && $this->subjectBinding === null && ! $this->hasLazyLoadingConfiguration();
+        return static::class === self::class && $this->subjectBinding === null && ! $this->hasLazyLoadingConfiguration()
+            && ! $this->hasDynamicLayout();
+    }
+
+    /** @internal */
+    public function hasDynamicLayout(): bool
+    {
+        return array_any([...$this->columns, ...$this->hasGap, ...$this->isDense], static fn ($value): bool => $value instanceof Closure);
     }
 
     public function inlineLabel(?bool $condition = true): static
@@ -211,51 +248,89 @@ class Schema
         ]);
     }
 
-    public function gap(bool $condition = true): static
+    public function gap(bool | Closure | null $condition = true): static
     {
-        $this->hasGap = $condition;
+        $this->hasGap = $condition === null ? [] : [$condition];
 
         return $this;
     }
 
-    public function hasGap(): bool
+    public function hasGap(?Context $context = null, ?Component $component = null): bool
     {
-        return $this->hasGap;
+        return $this->spacing($this->hasGap, $context, $component) ?? true;
     }
 
-    public function dense(bool $condition = true): static
+    public function dense(bool | Closure | null $condition = true): static
     {
-        $this->isDense = $condition;
+        $this->isDense = $condition === null ? [] : [$condition];
 
         return $this;
     }
 
-    public function isDense(): bool
+    public function isDense(?Context $context = null, ?Component $component = null): bool
     {
-        return $this->isDense;
+        return $this->spacing($this->isDense, $context, $component) ?? false;
+    }
+
+    /** @param list<bool | Closure> $conditions */
+    private function spacing(array $conditions, ?Context $context, ?Component $component): ?bool
+    {
+        foreach ($conditions as $condition) {
+            if (is_bool($condition)) {
+                return $condition;
+            }
+
+            if ($context === null) {
+                throw new LogicException('A spacing callback requires a context.');
+            }
+
+            $value = $context->inside('')->evaluate($condition, $component, ['schema' => $this, ...$context->layoutParameters]);
+
+            if ($value !== null) {
+                return (bool) $value;
+            }
+        }
+
+        return null;
+    }
+
+    /** @internal */
+    public function hasLayout(): bool
+    {
+        return $this->alignment !== null || $this->rootHeadingLevel !== null || $this->hasCustomColumns()
+            || ($this->hasGap[0] ?? true) !== true || ($this->isDense[0] ?? false) !== false;
     }
 
     /**
      * @internal
      *
-     * @return array{schemaLayout?: array{columns?: array<string, int>, gap?: string, alignment?: string}}
+     * @return array{schemaLayout?: Layout}
      */
-    public function getLayoutProps(): array
+    public function getLayoutProps(?Context $context = null, ?Component $component = null): array
     {
         $layout = [];
+
+        if ($this->editsDraft && $context !== null) {
+            $context = clone $context;
+            $context->layoutParameters['state'] = $context->state->all();
+        }
 
         if ($this->alignment !== null) {
             $layout['alignment'] = $this->alignment->value;
         }
 
-        if (($columns = $this->getColumns()) !== []) {
+        if (($columns = $this->getColumns($context, $component)) !== []) {
             $layout['columns'] = $columns;
         }
 
-        if (! $this->hasGap()) {
+        if (! $this->hasGap($context, $component)) {
             $layout['gap'] = 'none';
-        } elseif ($this->isDense()) {
+        } elseif ($this->isDense($context, $component)) {
             $layout['gap'] = 'compact';
+        }
+
+        if ($this->rootHeadingLevel !== null) {
+            $layout['rootHeadingLevel'] = $this->getRootHeadingLevel();
         }
 
         return $layout === [] ? [] : ['schemaLayout' => $layout];
@@ -265,14 +340,21 @@ class Schema
      * @internal
      *
      * @param  list<Component | string | Htmlable> | self  $schema
-     * @param  array<string, int> | null  $columns  Normalized column overrides.
+     * @param  Declarations | null  $columns
      */
-    public static function from(array | self $schema, ?array $columns = null, ?bool $hasGap = null, ?bool $isDense = null): self
+    public static function from(array | self $schema, ?array $columns = null, bool | Closure | null $hasGap = null, bool | Closure | null $isDense = null): self
     {
         $schema = $schema instanceof self ? clone $schema : static::make()->components($schema);
         $schema->columns = $columns ?? $schema->columns;
-        $schema->hasGap = $hasGap ?? $schema->hasGap;
-        $schema->isDense = $isDense ?? $schema->isDense;
+
+        // A nullable component callback can defer to the schema's setting at render time.
+        if ($hasGap !== null) {
+            $schema->hasGap = $hasGap instanceof Closure ? [$hasGap, ...$schema->hasGap] : [$hasGap];
+        }
+
+        if ($isDense !== null) {
+            $schema->isDense = $isDense instanceof Closure ? [$isDense, ...$schema->isDense] : [$isDense];
+        }
 
         return $schema;
     }
@@ -310,11 +392,15 @@ class Schema
         $schema = static::from($components);
         $targets ??= new FormTargets(protectsEditorsByDefault: $schema->protectsEditorsByDefault);
         static::validateComponents($schema->getRootComponents(), '', $keys, $targets, allowsUpdates: $isPage);
-        $targets->validate();
+        $targets->validate($keys);
     }
 
-    /** @return list<Component> */
-    private function getRootComponents(): array
+    /**
+     * @internal
+     *
+     * @return list<Component>
+     */
+    public function getRootComponents(): array
     {
         if ($this->hasLazyLoadingConfiguration()) {
             throw new LogicException('A lazy child schema requires a keyed owner in an ordinary page or form.');
@@ -388,7 +474,7 @@ class Schema
 
             if ($component instanceof Action) {
                 $targets->collect($component, $form);
-            } elseif ($form === null && $component->hasDynamicSchema()) {
+            } elseif ($component->hasDynamicSchema()) {
                 $targets->deferChildren($key);
             }
 

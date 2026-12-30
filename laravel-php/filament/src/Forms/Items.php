@@ -3,7 +3,9 @@
 namespace Filament\Forms;
 
 use Filament\Forms\Components\Field;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Str;
+use LogicException;
 use stdClass;
 use Traversable;
 
@@ -12,11 +14,13 @@ class Items
 {
     /**
      * @param  array<array-key, array<array-key, mixed>>  $items
-     * @return array<array-key, array<string, mixed>>
+     * @return array<array-key, array<array-key, mixed>>
      */
-    public static function skeleton(array $items, ?string $identity): array
+    public static function skeleton(array $items, ?string $identity, string $dataPath = ''): array
     {
-        return array_map(static fn (array $item): array => $identity === null ? [] : [$identity => $item[$identity] ?? null], $items);
+        $empty = $dataPath === '' ? [] : Arr::undot([$dataPath => []]);
+
+        return array_map(static fn (array $item): array => $identity === null ? $empty : [$identity => $item[$identity] ?? null] + $empty, $items);
     }
 
     public static function validKey(string $key): bool
@@ -69,7 +73,7 @@ class Items
     }
 
     /** @return array<array-key, array<array-key, mixed>> */
-    public static function keyed(mixed $value): array
+    public static function keyed(mixed $value, string $dataPath = ''): array
     {
         $value = $value instanceof stdClass ? (array) $value : $value;
 
@@ -87,7 +91,19 @@ class Items
                     $key++;
                 }
             }
-            $items[$key] = $item instanceof stdClass ? (array) $item : (is_array($item) ? $item : []);
+            $item = $item instanceof stdClass ? (array) $item : (is_array($item) ? $item : []);
+
+            if ($dataPath !== '' && Arr::has($item, $dataPath)) {
+                $data = Arr::get($item, $dataPath);
+
+                if ($data instanceof stdClass) {
+                    Arr::set($item, $dataPath, (array) $data);
+                } elseif (! is_array($data) || ($data !== [] && array_is_list($data))) {
+                    throw new LogicException("The item data at [{$key}.{$dataPath}] must be an object.");
+                }
+            }
+
+            $items[$key] = $item;
         }
 
         return $items;

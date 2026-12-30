@@ -2,6 +2,7 @@
 
 namespace Editing;
 
+use Filament\Actions\Action;
 use Filament\Actions\ActionFailed;
 use Filament\Actions\Approval;
 use Filament\Actions\EditAction;
@@ -248,6 +249,37 @@ it('prefers an explicit persistence generation over the resource generation', fu
 
     expect($mapping->getGeneration($context))->toBe('North')
         ->and($mapping->generationUsing(null)->getGeneration($context))->toBe(0);
+});
+
+it('retries a section save through the edit action with only the selected data', function (): void {
+    $received = [];
+    $this->projects->actions([EditAction::make()->successNotificationTitle(static fn (): never => throw new LogicException('The whole form was not submitted.'))->schema([
+        Section::make('Details')->key('details')->schema([TextInput::make('name')->required()])
+            ->footer(Action::make('save')->saveFormComponentOnly('details')),
+        TextInput::make('owner')->required(),
+    ])->mutateDataUsing(static function (array $data) use (&$received): array {
+        $received[] = $data;
+
+        return ['name' => strtoupper($data['name'])];
+    })]);
+    Panel::make('studio')->resources([$this->projects])->pages([
+        Page::make('projects')->content([$this->projects->getAction('edit')->subject($this->project)]),
+    ])->register();
+    $baseline = $this->postJson('/studio/projects', openProject())->assertOk()->json('result.schema.0.props.editBaseline');
+    Project::query()->update(['name' => 'Other']);
+    $request = [
+        'component' => 'edit', 'method' => 'surface',
+        'arguments' => ['surface' => 'modal', 'key' => 'modal', 'request' => [
+            'component' => 'form.details.footer.save', 'method' => 'action', 'editBaseline' => $baseline,
+            'state' => ['name' => 'Meridian', 'owner' => ''], 'arguments' => (object) [],
+        ]],
+    ];
+    $token = $this->postJson('/studio/projects', $request)->assertOk()->assertJsonPath('result.conflict.fields.0.saved', 'Other')
+        ->assertJsonMissingPath('result.savedPaths')->json('result.conflict.fields.0.token');
+    $request['arguments']['request']['resolutions'] = ['name' => ['choice' => 'draft', 'token' => $token]];
+    $this->postJson('/studio/projects', $request)->assertOk()->assertJsonPath('result.savedPaths', ['name'])
+        ->assertJsonPath('result.state.name', 'MERIDIAN')->assertJsonMissingPath('result.submitted');
+    expect($received)->toBe([['name' => 'Meridian']])->and(Project::sole()->name)->toBe('MERIDIAN')->and(Project::sole()->owner)->toBe('North');
 });
 
 it('validates a wizard step without saving or replacing the edit baseline', function (): void {

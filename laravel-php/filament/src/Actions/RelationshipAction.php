@@ -76,7 +76,7 @@ abstract class RelationshipAction extends ResourceAction
         return static::LINKING ? $action : $action->icon(Heroicon::XMark);
     }
 
-    public function relationship(string $name, string | bool | Expression | Closure | null $titleAttribute = null, ModelPersistence | Closure | null $persistence = null): static
+    public function relationship(string $name, string | bool | Expression | Closure | null $titleAttribute = null, ModelPersistence | Closure | null $persistence = null, string | Closure | null $relatedModel = null): static
     {
         if (is_bool($titleAttribute) || $titleAttribute instanceof Expression || $persistence !== null) {
             throw new LogicException('Relationship actions need a title attribute, not a layout condition or persistence.');

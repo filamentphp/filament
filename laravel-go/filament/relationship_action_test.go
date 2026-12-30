@@ -304,7 +304,7 @@ func TestRelationshipActionDefaultsOnlyTheLinkingSubmitButtonsToPrimary(t *testi
 				modal.SubmitAction(func(button *filament.Action) *filament.Action { return button.Color(filament.ColorSuccess) })
 			}).AuthorizeOptionUsing(canLinkMember),
 	)
-	var buttons []filament.ActionGroupItem
+	var buttons []filament.Component
 	for _, name := range []string{"attach", "associate", "detach", "custom"} {
 		button, err := actions.Lookup(teams, name)
 		if err != nil {
@@ -312,7 +312,7 @@ func TestRelationshipActionDefaultsOnlyTheLinkingSubmitButtonsToPrimary(t *testi
 		}
 		buttons = append(buttons, button)
 	}
-	teams.Pages(map[string]*filament.Page{"view": filament.NewResourcePage("/{record}").HeaderActions(buttons...)})
+	teams.Pages(map[string]*filament.Page{"view": filament.NewResourcePage("/{record}").HeaderActions(filament.NewSchema(buttons...))})
 	client := newClient(t, filament.NewPanel("admin").Resources(teams)).ActingAs(&projectUser{ID: 1})
 	relationshipActionExample(t).seed(t, client)
 	url := client.Get("/admin/teams/1").AssertOK().AssertProp("page.headerActions.0.props.color", "gray").

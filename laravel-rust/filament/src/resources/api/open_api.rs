@@ -5,24 +5,21 @@ use std::slice;
 use laravel::db::Direction;
 use laravel::http::StatusCode;
 use laravel::model::Model;
-use laravel::numeric::Decimal;
-use laravel::str::{Ulid, Uuid};
-use laravel::time::civil::{Date, DateTime, Time};
-use laravel::time::{Timestamp, ZonedDateTime};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
 use super::{
-    Endpoint, MEDIA_TYPE, action_path, action_results_path, is_json_api_attribute,
+    Api, Endpoint, MEDIA_TYPE, action_path, action_results_path, is_json_api_attribute,
     is_json_api_member,
 };
 use crate::actions::{Action, Description, Exposed, REQUEST_ID_PATTERN};
 use crate::forms::SelectOption;
 use crate::props::Prop;
+use crate::resources::attribute::Scalar;
 use crate::resources::filters::{BaseFilter, Filter, SelectFilter};
 use crate::resources::search::MAX_SEARCH_LENGTH;
 use crate::resources::{Registration, ResolvedList, Resource, SelectedField};
-use crate::tables::PaginationMode;
+use crate::tables::{Group, PaginationMode};
 use crate::{Attribute, Context};
 
 pub(crate) async fn document(
@@ -142,20 +139,6 @@ pub(super) async fn paths<M: Model + Serialize, A: Send + Sync + 'static>(
         let only = api.record_fields::<M>()?;
         resource.api_record_fields(access, only.as_deref()).await
     };
-    let properties = async |fields: &[SelectedField<M>]| {
-        let mut properties = Map::new();
-        for field in fields {
-            let name = field.column.field;
-            if is_json_api_attribute(name) {
-                let schema = match api.attribute_schemas.get(name) {
-                    Some((_, schema)) => schema.clone(),
-                    None => inferred_schema(field, context).await?,
-                };
-                properties.insert(name.to_owned(), schema);
-            }
-        }
-        Ok::<_, laravel::Error>(properties)
-    };
     for (path, endpoint) in routes {
         let (operation, list, fields) = match endpoint {
             Endpoint::Record => ("show".to_owned(), None, record_fields().await?),
@@ -174,17 +157,24 @@ pub(super) async fn paths<M: Model + Serialize, A: Send + Sync + 'static>(
                     .authorize_fields(&mut list, &mut fields, context, mode)
                     .await?;
                 query
+                    .resolve_grouping(&layers, &mut list, context, mode)
+                    .await?;
+                query
                     .resolve_search(&layers, &mut list, &fields, context, None)
                     .await?;
                 (operation, Some((list, mode)), fields)
             }
         };
-        let properties = properties(&fields).await?;
+        let properties = properties(api, &fields, context).await?;
         let mode = list.as_ref().map(|(_, mode)| *mode);
+        let grouped = list
+            .as_ref()
+            .is_some_and(|(list, _)| !list.grouping.groups.is_empty());
         let mut item = json!({"get": {"operationId": format!("{panel}.{slug}.{operation}")}});
         item["get"]["parameters"] =
             parameters(&path, slug, &properties, list, &fields, access, context).await?;
-        item["get"]["responses"] = responses(slug, &properties, mode);
+        item["get"]["responses"] =
+            responses(slug, &properties, mode, grouped, resource.version.is_some());
         paths.insert(path, item);
     }
 
@@ -198,7 +188,7 @@ pub(super) async fn paths<M: Model + Serialize, A: Send + Sync + 'static>(
         };
         let description = &exposed.description;
         let stored = || async {
-            let properties = properties(&record_fields().await?).await?;
+            let properties = properties(api, &record_fields().await?, context).await?;
             Ok::<_, laravel::Error>(json!({
                 "type": "object", "properties": properties, "additionalProperties": false,
             }))
@@ -233,6 +223,25 @@ pub(super) async fn paths<M: Model + Serialize, A: Send + Sync + 'static>(
         }
     }
     Ok(paths)
+}
+
+async fn properties<M: Model, A>(
+    api: &Api<A>,
+    fields: &[SelectedField<M>],
+    context: &Context,
+) -> laravel::Result<Map<String, Value>> {
+    let mut properties = Map::new();
+    for field in fields {
+        let name = field.column.field;
+        if is_json_api_attribute(name) {
+            let schema = match api.attribute_schemas.get(name) {
+                Some((_, schema)) => schema.clone(),
+                None => inferred_schema(field, context).await?,
+            };
+            properties.insert(name.to_owned(), schema);
+        }
+    }
+    Ok(properties)
 }
 
 /// Describes the `meta.result` of `result_using()`, or `None` without one.
@@ -344,25 +353,32 @@ async fn inferred_schema<M: Model>(
     let scalar = case
         .and_then(Attribute::value_type)
         .or(field.value_type)
-        .and_then(scalar_type);
+        .and_then(Scalar::classify);
     let nullable = case
         .and_then(Attribute::is_nullable)
         .or(scalar.map(|(_, nullable)| nullable))
         .unwrap_or(true);
     let mut schema = json!({});
-    let kind = scalar.map(|(kind, _)| kind).or_else(|| {
-        if values.is_empty() {
-            None
-        } else if values.iter().all(Value::is_string) {
-            Some("string")
-        } else if values.iter().all(|value| value.is_i64() || value.is_u64()) {
-            Some("integer")
-        } else if values.iter().all(Value::is_boolean) {
-            Some("boolean")
-        } else {
-            None
-        }
-    });
+    let kind = scalar
+        .map(|(kind, _)| match kind {
+            Scalar::String | Scalar::Decimal => "string",
+            Scalar::Boolean => "boolean",
+            Scalar::Integer => "integer",
+            Scalar::Float => "number",
+        })
+        .or_else(|| {
+            if values.is_empty() {
+                None
+            } else if values.iter().all(Value::is_string) {
+                Some("string")
+            } else if values.iter().all(|value| value.is_i64() || value.is_u64()) {
+                Some("integer")
+            } else if values.iter().all(Value::is_boolean) {
+                Some("boolean")
+            } else {
+                None
+            }
+        });
     if let Some(kind) = kind {
         // Serde JSON also emits null for non-finite floats.
         schema["type"] = if nullable || kind == "number" {
@@ -381,45 +397,6 @@ async fn inferred_schema<M: Model>(
         schema["description"] = description.resolve(context).await?.into();
     }
     Ok(schema)
-}
-
-fn scalar_type(value_type: TypeId) -> Option<(&'static str, bool)> {
-    for (kind, direct, optional) in [
-        scalar::<String>("string"),
-        scalar::<char>("string"),
-        scalar::<Decimal>("string"),
-        scalar::<Uuid>("string"),
-        scalar::<Ulid>("string"),
-        scalar::<Date>("string"),
-        scalar::<DateTime>("string"),
-        scalar::<Time>("string"),
-        scalar::<Timestamp>("string"),
-        scalar::<ZonedDateTime>("string"),
-        scalar::<bool>("boolean"),
-        scalar::<i8>("integer"),
-        scalar::<i16>("integer"),
-        scalar::<i32>("integer"),
-        scalar::<i64>("integer"),
-        scalar::<i128>("integer"),
-        scalar::<isize>("integer"),
-        scalar::<u8>("integer"),
-        scalar::<u16>("integer"),
-        scalar::<u32>("integer"),
-        scalar::<u64>("integer"),
-        scalar::<u128>("integer"),
-        scalar::<usize>("integer"),
-        scalar::<f32>("number"),
-        scalar::<f64>("number"),
-    ] {
-        if optional == value_type || direct == value_type {
-            return Some((kind, optional == value_type));
-        }
-    }
-    None
-}
-
-fn scalar<T: 'static>(kind: &str) -> (&str, TypeId, TypeId) {
-    (kind, TypeId::of::<T>(), TypeId::of::<Option<T>>())
 }
 
 fn filter_schema(value_type: TypeId) -> Value {
@@ -553,38 +530,67 @@ async fn parameters<M: Model, A>(
         parameters
             .push(json!({"name": format!("filter[{name}]"), "in": "query", "schema": schema}));
     }
-    let mut sorts = Vec::new();
     let attributes = fields
         .iter()
         .map(|field| field.column.field)
         .filter(|name| !list.custom_sorts.iter().any(|(key, _)| key == name));
-    for name in list
+    let sorts = list
         .custom_sorts
         .iter()
         .map(|(name, _)| *name)
         .chain(attributes)
-    {
-        if list.sortable.contains(name) {
-            sorts.push(name.to_owned());
-            sorts.push(format!("-{name}"));
-        }
-    }
-    if !sorts.is_empty() {
-        let mut schema = json!({"type": "string", "enum": sorts});
-        if let Some(field) = list.sort
-            && list.sortable.contains(field.name)
-        {
-            let prefix = if matches!(list.direction, Direction::Desc) {
-                "-"
-            } else {
-                ""
-            };
-            schema["default"] = json!(format!("{prefix}{}", field.name));
-        }
+        .filter(|name| list.sortable.contains(*name));
+    if let Some(schema) = order_schema(
+        sorts,
+        list.sort.map(|field| field.name),
+        list.direction,
+        false,
+    ) {
         parameters.push(json!({"name": "sort", "in": "query", "schema": schema}));
+    }
+    let groups = list
+        .grouping
+        .groups
+        .iter()
+        .map(Group::identifier)
+        .filter(|id| id.split('.').all(is_json_api_member));
+    if let Some(schema) = order_schema(groups, list.grouping.id, list.grouping.direction, true) {
+        parameters
+            .push(json!({"name":"groupBy", "in":"query", "allowEmptyValue":true, "schema":schema}));
     }
     page_parameters(&mut parameters, &list.sizes, list.size, mode);
     Ok(Value::Array(parameters))
+}
+
+fn order_schema<'a>(
+    names: impl Iterator<Item = &'a str>,
+    default: Option<&str>,
+    direction: Direction,
+    clearable: bool,
+) -> Option<Value> {
+    let mut choices = Vec::new();
+    for name in names {
+        choices.push(name.to_owned());
+        choices.push(format!("-{name}"));
+    }
+    if choices.is_empty() {
+        return None;
+    }
+    if clearable {
+        choices.insert(0, String::new());
+    }
+    let mut schema = json!({"type": "string", "enum": choices});
+    if let Some(name) = default
+        && choices.iter().any(|choice| choice == name)
+    {
+        let prefix = if matches!(direction, Direction::Desc) {
+            "-"
+        } else {
+            ""
+        };
+        schema["default"] = json!(format!("{prefix}{name}"));
+    }
+    Some(schema)
 }
 
 fn page_parameters(
@@ -628,14 +634,36 @@ fn path_parameters(path: &str) -> Vec<Value> {
         .collect()
 }
 
-fn responses(slug: &str, properties: &Map<String, Value>, mode: Option<PaginationMode>) -> Value {
-    let record = json!({
+fn responses(
+    slug: &str,
+    properties: &Map<String, Value>,
+    mode: Option<PaginationMode>,
+    grouped: bool,
+    versioned: bool,
+) -> Value {
+    let mut record = json!({
         "type": "object", "required": ["type", "id", "attributes"],
         "properties": {
             "type": {"type": "string", "const": slug}, "id": {"type": "string"},
             "attributes": {"type": "object", "properties": properties, "additionalProperties": false},
         },
     });
+    if grouped || versioned {
+        let mut meta = json!({"type":"object", "properties":{}});
+        if versioned {
+            meta["properties"]["readIdentifier"] = json!({"type":"string"});
+        }
+        if grouped {
+            meta["properties"]["group"] = json!({
+                "type":"object", "required":["id", "key", "title"],
+                "properties":{
+                    "id":{"type":"string"}, "key":{"type":["string", "null"]},
+                    "title":{"type":"string"}, "description":{"type":"string"}
+                }
+            });
+        }
+        record["properties"]["meta"] = meta;
+    }
     let schema = if let Some(mode) = mode {
         let mut meta = Map::new();
         if mode != PaginationMode::Cursor {

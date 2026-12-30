@@ -4,7 +4,7 @@ use filament::forms::{Repeater, TextInput};
 use filament::schemas::{Component, CustomComponent, Method, Section, Text};
 use filament::{Context, Page, Schema};
 use serde::de::IgnoredAny;
-use serde_json::json;
+use serde_json::{Value, json};
 
 fn tool() -> Component {
     CustomComponent::new("tool", ())
@@ -61,6 +61,42 @@ pub(super) fn labels() -> Page {
                 .into(),
         ],
     )])
+}
+
+pub(super) fn save() -> Page {
+    Page::new("section-save")
+        .register_navigation(false)
+        .content([super::recording(
+            "order",
+            vec![
+                Section::new("Delivery")
+                    .key("delivery")
+                    .schema((
+                        TextInput::new("city")
+                            .required(true)
+                            .same("destination")
+                            .submit_using(|_, value: Value| async move {
+                                Ok(json!(value.as_str().unwrap_or_default().to_uppercase()))
+                            }),
+                        TextInput::new("check").required(true).submitted(false),
+                        TextInput::new("locked").disabled(true),
+                    ))
+                    .footer(Action::new("save").save_form_component_only("delivery"))
+                    .into(),
+                TextInput::new("destination").into(),
+                TextInput::new("note").required(true).into(),
+                Action::new("saveNote")
+                    .before(
+                        |context| async move { context.validate_schema("order.destination").await },
+                    )
+                    .save_form_component_only("note")
+                    .into(),
+                Action::new("denied")
+                    .save_form_component_only("note")
+                    .authorize(false)
+                    .into(),
+            ],
+        )])
 }
 
 pub(super) fn page() -> Page {

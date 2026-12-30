@@ -61,13 +61,13 @@ class ComponentOrigin
     /**
      * @template T
      *
-     * @param  array{route: string, page: string, record: ?string, component: string}  $data
+     * @param  array{route: string, page: string, record: ?string, component: string, query?: array<array-key, mixed>}  $data
      * @param  Closure(Context, Component, Page, Closure(): ?string): T  $resolve
      * @return T|null
      */
-    public static function resolve(Context $current, array $data, Closure $resolve): mixed
+    public static function resolve(Context $current, array $data, Closure $resolve, bool $write = false): mixed
     {
-        return self::resolvePage($current, $data, static fn (Context $context, Page $page) => self::resolveComponent($context, $page, $data['component'], $resolve));
+        return self::resolvePage($current, $data, static fn (Context $context, Page $page) => self::resolveComponent($context, $page, $data['component'], $resolve, $write), $write);
     }
 
     /**
@@ -77,7 +77,7 @@ class ComponentOrigin
      * @param  Closure(Context, Page): T  $resolve
      * @return T|null
      */
-    public static function resolvePage(Context $current, array $data, Closure $resolve): mixed
+    public static function resolvePage(Context $current, array $data, Closure $resolve, bool $write = false): mixed
     {
         $request = $current->request;
         $panel = Panel::fromRequest($request);
@@ -134,6 +134,16 @@ class ComponentOrigin
             $origin->setUserResolver($request->getUserResolver());
 
             if ($tenant instanceof Model) {
+                if ($write) {
+                    $currentTenant = $panel->identifyTenant($origin);
+
+                    if (! $currentTenant?->is($tenant)) {
+                        return null;
+                    }
+
+                    $tenant = $currentTenant;
+                }
+
                 $route->setParameter('tenant', $tenant);
                 $origin->attributes->set('filament.tenant', $tenant);
                 $origin->attributes->set('filament.pageUrl', PageContinuation::url($origin, $tenant));
@@ -167,7 +177,7 @@ class ComponentOrigin
      * @param  Closure(Context, Component, Page, Closure(): ?string): T  $resolve
      * @return T|null
      */
-    private static function resolveComponent(Context $context, Page $page, string $component, Closure $resolve): mixed
+    private static function resolveComponent(Context $context, Page $page, string $component, Closure $resolve, bool $write): mixed
     {
         $pageContext = $context;
         $state = $context->state;
@@ -175,7 +185,7 @@ class ComponentOrigin
         $owner = $tree->formFor($component);
 
         if ($owner?->component instanceof Form) {
-            if ($owner->isHidden($context, $state)) {
+            if ($owner->isHidden($context, $state) || ($write && $owner->isDisabled($context, $state))) {
                 return null;
             }
 
@@ -184,7 +194,7 @@ class ComponentOrigin
 
         $entry = $tree->find($component);
 
-        if (! $entry || $entry->isHidden($context, $state)) {
+        if (! $entry || $entry->isHidden($context, $state) || ($write && $entry->isDisabled($context, $state))) {
             return null;
         }
 

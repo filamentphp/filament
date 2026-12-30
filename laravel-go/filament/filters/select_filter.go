@@ -69,6 +69,20 @@ func (f *SelectFilter) WithoutAttribute() *SelectFilter {
 	return f.Attribute(f.name)
 }
 
+// Default selects an option when a table first loads or is reset.
+func (f *SelectFilter) Default[V filterDefault](state V) *SelectFilter {
+	f.TextFilter.Default(state)
+
+	return f
+}
+
+// WithoutDefault removes the table's initial selection.
+func (f *SelectFilter) WithoutDefault() *SelectFilter {
+	f.TextFilter.WithoutDefault()
+
+	return f
+}
+
 // Options replaces the choices with value and label pairs, select options or
 // a callback that runs when comparing, displaying or describing this filter.
 func (f *SelectFilter) Options[V [][2]string | []forms.SelectOption | func(context.Context) ([]forms.SelectOption, error)](options V) *SelectFilter {

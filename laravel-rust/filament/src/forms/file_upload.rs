@@ -1282,6 +1282,7 @@ impl Storage {
         context: Context,
         mut value: Value,
         moves: &mut Vec<UploadMove>,
+        can_replace_temporary: bool,
     ) -> laravel::Result<Value> {
         if !self.store_files.resolve(&context).await? {
             return Ok(value);
@@ -1305,6 +1306,11 @@ impl Storage {
             // require permission to write.
             if !reference.starts_with("tmp:") {
                 continue;
+            }
+            if !can_replace_temporary {
+                return Err(laravel::Error::msg(
+                    "storing uploads in a component save requires fill_using() or persistence",
+                ));
             }
             let upload = context.current_upload()?;
             if let Some(save) = &self.save {

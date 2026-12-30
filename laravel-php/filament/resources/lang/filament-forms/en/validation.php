@@ -1,6 +1,10 @@
 <?php
 
 return [
+    'builder' => [
+        'invalid_block' => 'The block is invalid.',
+        'max_items' => 'The maximum number of :block blocks is :max.',
+    ],
     'cannot_delete' => 'The items cannot be deleted.',
     'cannot_reorder' => 'The items cannot be reordered.',
     'distinct' => [

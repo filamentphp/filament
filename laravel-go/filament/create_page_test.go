@@ -16,6 +16,7 @@ import (
 	"go.laravel.com/auth"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
+	"go.laravel.com/web"
 	"go.laravel.com/webtest"
 )
 
@@ -81,19 +82,24 @@ func TestCreatePageCreatesOncePerSubmissionForEachTenantAndRechecksAccess(t *tes
 	}
 	help := actions.NewAction("help").Action(filament.NewMethod(func(*filament.Context, struct{}) (string, error) { return "Help", nil }))
 	projects.Pages(map[string]*filament.Page{
-		"index":  filament.NewListRecords("/").Content(filament.NewSchema(schemas.NewText("Projects"))).HeaderActions(button),
+		"index":  filament.NewListRecords("/").Content(filament.NewSchema(schemas.NewText("Projects"))).HeaderActions(filament.End(filament.NewSchema(button))),
 		"create": filament.NewCreateRecord("/new").HeaderActions(help),
 	})
-	panel := filament.NewPanel("app").CanAccessPanel[tenantMember](true).Tenant[organization]().TenantSlugAttribute("slug").Resources(projects)
+	panel := filament.NewPanel("app").Middleware(web.MiddlewareFunc(requestLocale)).CanAccessPanel[tenantMember](true).Tenant[organization]().TenantSlugAttribute("slug").Resources(projects)
 	client := newClient(t, panel)
 	seedTenants(t, client)
 	member := client.ActingAs(&tenantMember{ID: 7, Memberships: []int64{1, 2}})
 	for _, visit := range cases.Visits {
+		member.WithHeader("X-Locale", "ar").Get(visit.List).AssertOK().AssertProp("page.breadcrumbs.1.label", "القائمة")
+		member.WithHeader("X-Locale", "ar").Get(visit.Create).AssertOK().AssertProp("page.breadcrumbs.1.label", "إضافة")
 		list := member.Get(visit.List).AssertOK().AssertProp("page.headerActions.0.props.label", cases.Link).
+			AssertProp("page.headerActionsLayout.alignment", "end").AssertProp("page.breadcrumbs.0.label", "Projects").
+			AssertProp("page.breadcrumbs.0.url", visit.List).AssertProp("page.breadcrumbs.1.label", "List").
 			AssertPropMissing("page.headerActions.0.surfaces").AssertPropMissing("page.headerActions.0.props.surface")
 		link := list.AssertProp("page.headerActions.0.props.url", list.Request.Root()+visit.Create).Prop[string]("page.headerActions.0.props.url")
 		index := list.Request.Root() + visit.List
 		methods := member.Get(link).AssertOK().AssertProp("page.title", cases.Title).
+			AssertProp("page.breadcrumbs.0.url", visit.List).AssertProp("page.breadcrumbs.1.label", "Create").
 			AssertProp("page.schema.0.props.requiresRequestId", true).AssertProp("page.schema.0.props.state.status", "draft").
 			AssertProp("page.schema.0.props.submitActionLabel", "Create").
 			AssertProp("page.schema.0.schema.2.schema.0.props.label", "Create & create another").

@@ -17,10 +17,10 @@ class EmailVerificationPrompt extends AuthPage
         return filled($this->title) ? $this->title : Localization::get('filament-panels::auth/pages/email-verification/email-verification-prompt.title');
     }
 
-    public function getHeading(): string
+    protected function getDefaultHeading(): string
     {
-        return filled($this->heading) || $this->hasCustomTitle(self::class)
-            ? parent::getHeading()
+        return $this->hasCustomTitle(self::class)
+            ? $this->getTitle()
             : Localization::get('filament-panels::auth/pages/email-verification/email-verification-prompt.heading');
     }
 

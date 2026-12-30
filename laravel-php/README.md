@@ -17,8 +17,9 @@ Follow the [installation guide](docs/01-introduction/02-installation.md) to add 
 - [Tenancy](docs/02-panels/06-tenancy.md) with membership checks and tenant-scoped model queries
 - [Plugins](docs/02-panels/07-plugins.md) that bundle a package's resources, pages and components for the panels that enable them
 - [Schemas](docs/03-schemas/01-overview.md) with [sections](docs/03-schemas/03-sections.md), [tabs](docs/03-schemas/04-tabs.md), [empty states](docs/03-schemas/07-empty-states.md), [callouts](docs/03-schemas/09-callouts.md), [text, icons, images and lists](docs/03-schemas/04-primes.md), [custom components](docs/03-schemas/05-custom-components.md) and [expressions](docs/03-schemas/06-expressions.md)
-- [Forms](docs/04-forms/01-overview.md) with [text inputs](docs/04-forms/02-text-input.md), [textareas](docs/04-forms/15-textarea.md), [checkboxes](docs/04-forms/01-overview.md#adding-a-checkbox), [toggles](docs/04-forms/03-toggle.md), [radio groups](docs/04-forms/03-radio.md), [selects](docs/04-forms/03-select.md), [repeaters](docs/04-forms/04-repeater.md), [key-value fields](docs/04-forms/04-key-value.md), [file uploads](docs/04-forms/10-file-upload.md), [custom fields](docs/04-forms/06-custom-fields.md) and [live updates](docs/04-forms/05-live-updates.md)
-- [Subjects](docs/04-forms/07-subjects.md) and [Eloquent persistence](docs/04-forms/08-persistence.md) for records, owned relationships and links to existing records
+- [Forms](docs/04-forms/01-overview.md) with [text inputs](docs/04-forms/02-text-input.md), [textareas](docs/04-forms/15-textarea.md), [checkboxes](docs/04-forms/01-overview.md#adding-a-checkbox), [toggles](docs/04-forms/03-toggle.md), [radio groups](docs/04-forms/03-radio.md), [selects](docs/04-forms/03-select.md), [repeaters](docs/04-forms/04-repeater.md), [builders](docs/04-forms/13-builder.md), [key-value fields](docs/04-forms/04-key-value.md), [file uploads](docs/04-forms/10-file-upload.md), [custom fields](docs/04-forms/06-custom-fields.md) and [live updates](docs/04-forms/05-live-updates.md)
+- [Date and time pickers](docs/04-forms/08-date-time-picker.md) and [date range pickers](docs/04-forms/09-date-range-picker.md) with presets
+- [Subjects](docs/04-forms/07-subjects.md) and [Eloquent persistence](docs/04-forms/08-persistence.md) for records, owned relationships and linked records
 - [Real-time updates](docs/03-schemas/07-realtime.md) for read-only components and protected edit forms bound to models or explicitly keyed subjects
 - [Polling](docs/03-schemas/08-polling.md) for timed read-only component refreshes
 - [Inbox](docs/03-schemas/09-inbox.md) for outstanding work by person or group
@@ -40,8 +41,9 @@ Follow the [installation guide](docs/01-introduction/02-installation.md) to add 
 - [Panel inspection](docs/02-panels/08-inspection.md) of which interfaces expose each read and action, and the restrictions each applies
 - [Localization](docs/02-panels/09-localization.md) with English and Arabic translations and right-to-left layouts
 - Opt-in [data sources](docs/08-resources/04-data-sources.md) that answer records, lists and options for views built in the browser
-- [Tables](docs/09-tables/01-overview.md) with resource lists, Eloquent queries or application records, text and custom columns, [global and individual search](docs/09-tables/01-overview.md#searching-records), [filters](docs/09-tables/02-filters.md), a [query builder](docs/09-tables/03-query-builder.md), record links and [bulk actions on resource tables](docs/09-tables/04-actions.md)
+- [Tables](docs/09-tables/01-overview.md) with resource lists, Eloquent queries or application records, text and custom columns, [responsive layouts](docs/09-tables/07-layout.md), [global and individual search](docs/09-tables/01-overview.md#searching-records), [filters](docs/09-tables/02-filters.md), a [query builder](docs/09-tables/03-query-builder.md), [grouping](docs/09-tables/06-grouping.md), record links and [bulk actions on resource tables](docs/09-tables/04-actions.md)
 - [Database notifications](docs/10-notifications/02-database-notifications.md) with an unread count and optional pop-ups
+- [Broadcast notifications](docs/10-notifications/03-broadcast-notifications.md) for live pop-ups and updates to the unread count and open list
 - Testing [pages and forms](docs/11-testing/01-overview.md), [tables](docs/11-testing/03-testing-tables.md) and [actions](docs/11-testing/05-testing-actions.md) with Laravel HTTP tests
 
 See [notifications](docs/10-notifications/01-overview.md) for popup messages and action feedback.

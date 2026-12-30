@@ -10,6 +10,11 @@ use LogicException;
 
 class CreateRecord extends Page
 {
+    public function getBreadcrumb(): string
+    {
+        return $this->breadcrumb ?? Localization::get('filament-panels::resources/pages/create-record.breadcrumb');
+    }
+
     public function getTitle(): string
     {
         return filled($this->title) ? $this->title : Localization::get('filament-panels::resources/pages/create-record.title', ['label' => $this->getResource()->getTitleCaseModelLabel()]);

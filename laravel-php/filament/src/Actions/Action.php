@@ -66,6 +66,8 @@ class Action extends ActionTrigger
 
     protected string | true | null $submitsForm = null;
 
+    protected ?string $formComponentToSave = null;
+
     /** @var array{form: string | true, only?: array<array-key, mixed>} | null */
     protected ?array $refreshForm = null;
 
@@ -419,6 +421,30 @@ class Action extends ActionTrigger
         return $this;
     }
 
+    public function saveFormComponentOnly(string $key): static
+    {
+        if (blank($key)) {
+            throw new LogicException('A form component key is required.');
+        }
+
+        $this->action(Method::write(static function (Context $context) use ($key): void {
+            if ($context->formComponentSaver === null) {
+                throw new LogicException('Saving a form component requires an action inside a form.');
+            }
+
+            ($context->formComponentSaver)($key);
+        }, settleUpdates: true));
+        $this->formComponentToSave = $key;
+
+        return $this;
+    }
+
+    /** @internal */
+    public function getFormComponentToSave(): ?string
+    {
+        return $this->formComponentToSave;
+    }
+
     /** @param list<string> | null $only */
     public function refreshForm(?string $form = null, ?array $only = null): static
     {
@@ -525,6 +551,7 @@ class Action extends ActionTrigger
         $this->repeaterOperation = null;
         $this->url = null;
         $this->submitsForm = null;
+        $this->formComponentToSave = null;
         $this->closesSurface = false;
     }
 
@@ -1348,6 +1375,7 @@ class Action extends ActionTrigger
             'action' => $this->actionSchema === null && $this->action !== null ? [
                 'method' => 'action',
                 'writing' => $this->action->isWriting(),
+                ...($this->formComponentToSave !== null ? ['savesFormComponent' => true] : []),
                 ...($this->repeaterOperation === null ? [] : ['repeaterOperation' => $this->repeaterOperation]),
             ] : null,
             ...($hasModal ? ['surface' => 'modal'] : []),

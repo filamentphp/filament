@@ -57,17 +57,36 @@ interface SubmissionBlock {
     requestId?: string
 }
 
+// One action may have triggers in both the table header and footer.
+class Dialogs {
+    private triggers = new Map<string, Dialog[]>()
+
+    get(key: string) {
+        return this.triggers.get(key)?.at(-1)
+    }
+
+    register(key: string, dialog: Dialog) {
+        const entries = this.triggers.get(key) ?? []
+        entries.push(dialog)
+        this.triggers.set(key, entries)
+        return () => {
+            entries.splice(entries.indexOf(dialog), 1)
+            if (!entries.length) this.triggers.delete(key)
+        }
+    }
+}
+
 interface Targets {
     actions: {
-        dialogs: Map<string, Dialog>
+        dialogs: Dialogs
         openedFromUrl: Set<string>
         version: number
         replace: (transition: Transition) => void
     }
     forms: Map<string, HTMLFormElement>
     refreshers: Map<string, (only?: string[]) => Promise<boolean>>
-    reviewing: Set<string>
-    setReviewing: (key: string, active: boolean) => void
+    busyForms: Set<string>
+    setFormBusy: (key: string, active: boolean) => void
     submitActions: Map<string, HTMLElement>
     schema?: SchemaComponent[]
     directPending: boolean
@@ -163,7 +182,7 @@ export function FormTargets({
     const parent = surrounding?.actions
     const [transition, replace] = useState<Transition | null>(null)
     const [actions] = useState(() => ({
-        dialogs: new Map<string, Dialog>(),
+        dialogs: new Dialogs(),
         openedFromUrl: new Set<string>(),
         version: 0,
         replace,
@@ -199,10 +218,9 @@ export function FormTargets({
 
     const [forms] = useState(() => new Map<string, HTMLFormElement>())
     const [refreshers] = useState<Targets['refreshers']>(() => new Map())
-    // A review belongs to the current draft and ends when the form unmounts.
-    const [reviewing, updateReviews] = useState(() => new Set<string>())
-    const [setReviewing] = useState(() => (key: string, active: boolean) => {
-        updateReviews((current) => {
+    const [busyForms, updateBusyForms] = useState(() => new Set<string>())
+    const [setFormBusy] = useState(() => (key: string, active: boolean) => {
+        updateBusyForms((current) => {
             if (current.has(key) === active) return current
             const next = new Set(current)
             if (active) next.add(key)
@@ -222,8 +240,8 @@ export function FormTargets({
             actions,
             forms,
             refreshers,
-            reviewing,
-            setReviewing,
+            busyForms,
+            setFormBusy,
             submitActions,
             schema,
             directPending,
@@ -239,8 +257,8 @@ export function FormTargets({
         actions,
         forms,
         refreshers,
-        reviewing,
-        setReviewing,
+        busyForms,
+        setFormBusy,
         submitActions,
         directPending,
         blocks,

@@ -7,20 +7,66 @@
 
     &.fi-in-icon-has-line-breaks {
         @apply flex-col;
+
+        &.fi-align-center,
+        &.fi-align-end,
+        &.fi-align-left,
+        &.fi-align-right {
+            @apply justify-start;
+        }
+
+        & > .fi-icon,
+        & > a > .fi-icon {
+            @apply block;
+        }
+
+        &.fi-align-center {
+            & > .fi-icon,
+            & > a > .fi-icon {
+                @apply mx-auto;
+            }
+        }
+
+        &.fi-align-end {
+            & > .fi-icon,
+            & > a > .fi-icon {
+                @apply ms-auto;
+            }
+        }
+
+        &.fi-align-left {
+            & > .fi-icon,
+            & > a > .fi-icon {
+                @apply mr-auto;
+            }
+        }
+
+        &.fi-align-right {
+            & > .fi-icon,
+            & > a > .fi-icon {
+                @apply ml-auto;
+            }
+        }
     }
 
-    &.fi-align-start,
-    &.fi-align-left {
+    &.fi-align-start {
         @apply justify-start;
+    }
+
+    &.fi-align-left {
+        justify-content: left;
     }
 
     &.fi-align-center {
         @apply justify-center;
     }
 
-    &.fi-align-end,
-    &.fi-align-right {
+    &.fi-align-end {
         @apply justify-end;
+    }
+
+    &.fi-align-right {
+        justify-content: right;
     }
 
     &.fi-align-justify,

@@ -35,9 +35,11 @@ type Context struct {
 
 	mount             map[string]any
 	parentData        *FormState
+	tableFilters      map[string]any
 	itemState         func(path string, validate bool) (map[string]any, error)
 	recordAction      *recordActionTarget
 	validateSchema    func(key string) error
+	saveFormComponent func(ctx *Context, key string) error
 	actionReplacement *actionReplacement
 	actionFeedback    *actionOutcome
 	actionFields      []Component
@@ -128,6 +130,14 @@ func (c *Context) ParentData() map[string]any {
 	return c.parentData.All()
 }
 
+// TableFilters returns a copy of the table's validated, applied filters, or
+// nil when the action didn't request access through AccessTableFilters.
+func (c *Context) TableFilters() map[string]any {
+	filters, _ := cloneValue(c.tableFilters).(map[string]any)
+
+	return filters
+}
+
 // AncestorDrafts returns copies of the unvalidated state of earlier surface
 // owners, outermost first, excluding the current state.
 func (c *Context) AncestorDrafts() []map[string]any {
@@ -210,7 +220,19 @@ func (c *Context) parentRepeaterItemState(validate bool) (map[string]any, error)
 		return nil, errors.New("filament: a repeater item's state is only available while an action inside the item runs")
 	}
 
-	return c.itemState(join(c.repeater.path, c.repeater.itemKey), validate)
+	return c.itemState(c.repeater.itemDataPath(), validate)
+}
+
+func (r parentRepeater) itemDataPath() string {
+	if r.field == nil {
+		return ""
+	}
+	path := join(r.path, r.itemKey)
+	if data := r.field.ItemDataPath(); data != "" {
+		return join(path, data)
+	}
+
+	return path
 }
 
 // ParentRepeaterItemIndex returns the zero-based position of that item, or
@@ -240,6 +262,7 @@ type where struct {
 	// entryState is local to an entry's render, including its prop callbacks.
 	entryState  any
 	columnState any
+	tableLayout *tableLayoutContext
 	// loadedState is a lazy-loaded state group's value for the entry rendered.
 	loadedState *loadedEntryState
 	// Only the hidden field's own `ValidateState()` can inspect its uploads.
@@ -258,6 +281,8 @@ type where struct {
 	// tree is the form's components, resolved for the request, whose
 	// withheld values an [Expression] reads as nil, or nil outside a form.
 	tree *tree
+	// Unkeyed controls in a table layout cannot look up their enclosing table by key.
+	table *Table
 	// Defaults must fit the remaining form budget before allocating rows.
 	checkDefaultItems func(int) error
 	// inMenu is whether an action group's dropdown menu draws the action, and
@@ -293,6 +318,14 @@ func (c *Context) PanelID() string {
 	}
 
 	return ""
+}
+
+// Inside returns a context whose relative paths start inside the named child.
+func (c *Context) Inside(path string) *Context {
+	inside := *c
+	inside.where.container = with(c.where.container, path)
+
+	return &inside
 }
 
 // Get returns the value at the state path path relative to the component's

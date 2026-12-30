@@ -13,9 +13,9 @@ use laravel::model::Model;
 use laravel_database::db::BuilderInternals;
 use serde_json::Value;
 
-use super::{Rule, invalid_selection};
 #[cfg(feature = "database")]
-use super::{SelectedField, matches_keys};
+use super::{DisplayPlan, SelectedField, matches_keys};
+use super::{Rule, invalid_selection};
 #[cfg(feature = "database")]
 use crate::tables::PaginationMode;
 
@@ -65,6 +65,7 @@ impl<A> fmt::Debug for SearchQuery<A> {
 /// Alternative matches for each word in one input.
 pub(crate) struct Targets<A> {
     pub columns: Vec<&'static str>,
+    pub mapped: Vec<String>,
     #[cfg(feature = "database")]
     pub queries: Vec<(Option<&'static str>, Arc<SearchQuery<A>>)>,
     pub split: Option<Arc<Rule<A, bool>>>,
@@ -74,6 +75,7 @@ impl<A> Targets<A> {
     pub fn new(split: Option<Arc<Rule<A, bool>>>) -> Self {
         Self {
             columns: Vec::new(),
+            mapped: Vec::new(),
             #[cfg(feature = "database")]
             queries: Vec::new(),
             split,
@@ -85,24 +87,36 @@ impl<A> Targets<A> {
         if !self.queries.is_empty() {
             return false;
         }
-        self.columns.is_empty()
+        self.columns.is_empty() && self.mapped.is_empty()
     }
 
     #[cfg(feature = "database")]
-    fn apply<M: Model>(
+    pub(super) fn names(&self) -> impl Iterator<Item = &str> {
+        self.columns
+            .iter()
+            .copied()
+            .chain(self.mapped.iter().map(String::as_str))
+    }
+
+    #[cfg(feature = "database")]
+    fn apply<M: Model + serde::Serialize>(
         &self,
         mut query: Builder<M>,
-        scope: &Builder<M>,
-        access: &A,
-        mode: PaginationMode,
+        matches: impl Fn(&SearchQuery<A>, &str) -> laravel::Result<Option<Condition>>,
         words: &[String],
         required: &mut Vec<&'static str>,
+        display: Option<&DisplayPlan<'_, M>>,
     ) -> laravel::Result<Builder<M>> {
         if words.is_empty() {
             return Ok(query);
         }
         let mut columns = Vec::new();
-        for &name in &self.columns {
+        let mut related = Vec::new();
+        for name in self.names() {
+            if let Some(target) = display.and_then(|plan| plan.related_query(name)) {
+                related.push(target);
+                continue;
+            }
             let field = SelectedField::<M>::new(name.into())?.column;
             required.push(field.field);
             columns.push(db::col(format!("{}.{}", M::META.table, field.name)));
@@ -112,8 +126,9 @@ impl<A> Targets<A> {
                 .iter()
                 .map(|column| column.clone().contains(word))
                 .collect();
+            alternatives.extend(related.iter().map(|target| (target.matches)(word)));
             for (_, callback) in &self.queries {
-                alternatives.extend((callback.0)(access, scope, word, mode)?);
+                alternatives.extend(matches(callback, word)?);
             }
             query = query.filter(db::any_present(alternatives));
         }
@@ -188,27 +203,30 @@ impl<A> ListSearch<A> {
     }
 
     #[cfg(feature = "database")]
-    pub fn apply<M: Model>(
+    pub fn apply<M: Model + serde::Serialize>(
         &self,
         mut query: Builder<M>,
         access: &A,
         mode: PaginationMode,
         required: &mut Vec<&'static str>,
+        display: Option<&DisplayPlan<'_, M>>,
     ) -> laravel::Result<Builder<M>> {
         if self.search.is_none() && self.column_search_words.is_empty() {
             return Ok(query);
         }
         // Each alternative starts from the same authorized, filtered list.
         let scope = query.clone().unordered();
+        let matches =
+            |callback: &SearchQuery<A>, word: &str| (callback.0)(access, &scope, word, mode);
         for (name, words) in &self.column_search_words {
-            query = self.individual[name.as_str()]
-                .apply(query, &scope, access, mode, words, required)?;
+            query =
+                self.individual[name.as_str()].apply(query, matches, words, required, display)?;
         }
         if let (Some(callback), Some(search)) = (&self.using, &self.search) {
-            return Ok(query.filter((callback.0)(access, &scope, search, mode)?));
+            return Ok(query.filter(matches(callback, search)?));
         }
         self.global
-            .apply(query, &scope, access, mode, &self.search_words, required)
+            .apply(query, matches, &self.search_words, required, display)
     }
 }
 

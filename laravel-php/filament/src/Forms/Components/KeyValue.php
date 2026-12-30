@@ -24,6 +24,7 @@ class KeyValue extends Field
     /** The field's own buttons. */
     protected const array ACTIONS = ['add'];
 
+    /** @var list<string> */
     protected const array ITEM_METHODS = ['add', 'delete', 'reorder'];
 
     protected const bool KEEPS_ITEM = true;

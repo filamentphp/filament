@@ -74,6 +74,12 @@ interface ButtonScope {
     edit?: () => ItemEdit
     /** A drag handle invokes its action on drop instead of on click. */
     drop?: Ref<(items: string[]) => void>
+    /** A picker supplies arguments before opening or executing the action. */
+    picker?: (
+        trigger: ReactElement<ButtonProps>,
+        choose: (values: Record<string, unknown>) => void,
+        tooltip?: string | null,
+    ) => ReactNode
     modalLabels?: ModalProps
     modalActions?: ModalActions
     footerForm?: string
@@ -267,14 +273,14 @@ export function Action({
         (targetKey &&
             targetKey === enclosingForm?.componentKey &&
             (enclosingForm.submitting || form?.uploading)) ||
-        (validateParentForm && form?.uploading)
+        ((validateParentForm || action?.savesFormComponent) && form?.uploading)
     const unavailable =
         blocked ||
         operation.busy ||
         pending ||
         Boolean(
             targetKey &&
-            (targets?.reviewing.has(targetKey) || targets?.getBlock(targetKey)),
+            (targets?.busyForms.has(targetKey) || targets?.getBlock(targetKey)),
         )
     const modalText =
         modalLabel && scope.modalLabels?.[`${modalLabel}ActionLabel`]
@@ -372,6 +378,7 @@ export function Action({
         action?.method,
         action?.component,
         action?.repeaterOperation,
+        action?.savesFormComponent,
         action?.writing,
         action?.repeaterOperation ? undefined : action?.arguments,
         validateParentForm,
@@ -455,6 +462,27 @@ export function Action({
             if (refresh && !refresh.current())
                 throw new Error(t('filament-actions::feedback.refresh_changed'))
             const invoke = async (): Promise<MethodResponse> => {
+                // Re-enter the same action, including any confirmation. Menu items have no persistent trigger.
+                const confirmedBy = document.activeElement
+                const reopen = (trigger: HTMLElement) => {
+                    if (!signal || signal.aborted)
+                        return opener.current(trigger, opening)
+
+                    // `closeAfterSubmit(false)` kept this confirmation open under the review.
+                    if (confirmedBy instanceof HTMLElement) confirmedBy.focus()
+                    return true
+                }
+                const retry =
+                    group || hiddenTrigger
+                        ? undefined
+                        : {
+                              label: accessibleText,
+                              target: () =>
+                                  canExecute(identity, false)
+                                      ? element.current
+                                      : null,
+                              reopen: surface ? reopen : undefined,
+                          }
                 if (submit) {
                     if (formKey == null) {
                         if (!modal)
@@ -473,35 +501,12 @@ export function Action({
                                 form: formKey,
                             }),
                         )
-                    const confirmedBy = document.activeElement
-                    const reopen = (trigger: HTMLElement) => {
-                        if (!signal || signal.aborted)
-                            return opener.current(trigger, opening)
-
-                        // `closeAfterSubmit(false)` kept this confirmation open under the review.
-                        if (confirmedBy instanceof HTMLElement)
-                            confirmedBy.focus()
-                        return true
-                    }
-
                     submitters.set(target, {
                         arguments: supplied,
                         resetFormAfterSubmit,
                         trigger,
                         setSubmitting,
-                        // Re-enter the same action, including any confirmation. A menu
-                        // item has no persistent trigger, so let the user reopen it.
-                        retry:
-                            group || hiddenTrigger
-                                ? undefined
-                                : {
-                                      label: accessibleText,
-                                      target: () =>
-                                          canExecute(identity, false)
-                                              ? element.current
-                                              : null,
-                                      reopen: surface ? reopen : undefined,
-                                  },
+                        retry,
                     })
                     try {
                         // Named controls can shadow the form's own methods.
@@ -539,9 +544,11 @@ export function Action({
                             action.method,
                             methodArguments,
                             {
+                                retry,
                                 retryable,
                                 signal: executionSignal,
                                 menuTrigger: group?.trigger(),
+                                savesFormComponent: action.savesFormComponent,
                                 validationRoot: scope.validationRoot,
                                 edit: scope.edit?.(),
                                 appendTo,
@@ -583,7 +590,7 @@ export function Action({
                       )
                     : await invoke()
             if (!detached) executionSignal.throwIfAborted()
-            if (response.conflict) return 'halt'
+            if (response.conflict || response.savedWithoutReload) return 'halt'
             if (hasValidationErrors(response)) {
                 if (!signal || detached) return
                 invalid = true
@@ -789,7 +796,7 @@ export function Action({
     })
     useLayoutEffect(() => {
         if (!dialogs || !surface || !componentKey) return
-        dialogs.set(address, {
+        return dialogs.register(address, {
             canExecute,
             canApply: () => !latest.current.blocked,
             open: (trigger, mount, transition) => {
@@ -798,9 +805,6 @@ export function Action({
                 return opener.current(trigger, mount, !!transition)
             },
         })
-        return () => {
-            dialogs.delete(address)
-        }
     }, [dialogs, surface, componentKey, address, operation.lifetime])
     useEffect(() => {
         if (!surface || unavailable || !componentKey || !targets) return
@@ -827,13 +831,18 @@ export function Action({
         }
     })
 
-    useImperativeHandle(scope.drop, () => (items: string[]) => {
-        if (surface) open(element.current ?? undefined, { items })
+    const invokeWith = (values: Record<string, unknown>) => {
+        if (surface) open(element.current ?? undefined, values)
         else
-            void execute(undefined, undefined, { ...defaults, items }).catch(
-                () => {},
-            )
-    })
+            void execute(undefined, undefined, {
+                ...defaults,
+                ...values,
+            }).catch(() => {})
+    }
+    useImperativeHandle(
+        scope.drop,
+        () => (items: string[]) => invokeWith({ items }),
+    )
 
     useImperativeHandle(
         scope.componentKey === componentKey ? scope.alternateTrigger : null,
@@ -960,6 +969,7 @@ export function Action({
             {...attributes}
             type="button"
             onClick={(event) => {
+                if (scope.picker) return
                 if (scope.drop) {
                     event.stopPropagation()
                     return
@@ -977,13 +987,18 @@ export function Action({
 
     return (
         <>
-            {wrap(
-                scope.toolbar ? (
-                    <ToolbarButton disabled={unavailable} render={trigger} />
-                ) : (
-                    trigger
-                ),
-            )}
+            {scope.picker
+                ? scope.picker(trigger, invokeWith, tooltip)
+                : wrap(
+                      scope.toolbar ? (
+                          <ToolbarButton
+                              disabled={unavailable}
+                              render={trigger}
+                          />
+                      ) : (
+                          trigger
+                      ),
+                  )}
             {status}
         </>
     )

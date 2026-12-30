@@ -181,6 +181,8 @@ type TableSelection = Pick<
     | 'cursor'
     | 'perPage'
     | 'direction'
+    | 'grouping'
+    | 'groupingDirection'
     | 'search'
     | 'columnSearches'
 > & { sort?: string | null }
@@ -207,6 +209,10 @@ async function readTable(
 
     const sort = 'sort' in selection ? (selection.sort ?? null) : table.sort
     const direction = selection.direction ?? table.direction
+    const grouping = selection.grouping ?? table.grouping
+    const groupingDirection = grouping
+        ? (selection.groupingDirection ?? table.groupingDirection ?? 'asc')
+        : undefined
     const page = await readData(
         binding.url,
         {
@@ -216,6 +222,8 @@ async function readTable(
             search: selection.search,
             columnSearches: selection.columnSearches,
             ...(sort !== null && { sort, direction }),
+            grouping,
+            groupingDirection,
             page: selection.page,
             cursor: selection.cursor,
             perPage: selection.perPage ?? table.perPage,
@@ -255,9 +263,12 @@ async function readTable(
         columnSearches: selection.columnSearches,
         sort,
         direction: sort === null ? 'asc' : direction,
+        grouping: page.grouping ?? grouping,
+        groupingDirection: page.groupingDirection ?? groupingDirection,
         cursor: selection.cursor,
         records: page.records.map((record) => ({
             key: record.key,
+            group: record.group,
             cells: table.columns.map((column) => ({
                 type: 'text-column',
                 props: { state: cellState(record.attributes[column.name]) },

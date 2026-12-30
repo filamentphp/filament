@@ -25,8 +25,8 @@ class EmptyState extends Component
     /** @var string | Htmlable | Expression<string | null> | Closure(mixed ...): (string | Htmlable | null) | null */
     protected string | Htmlable | Expression | Closure | null $description = null;
 
-    /** @var HeadingLevel | Expression<HeadingLevel | string> | Closure(mixed ...): HeadingLevel */
-    protected HeadingLevel | Expression | Closure $headingLevel = HeadingLevel::H2;
+    /** @var HeadingLevel | Expression<HeadingLevel | string> | Closure(mixed ...): HeadingLevel | null */
+    protected HeadingLevel | Expression | Closure | null $headingLevel = null;
 
     /** @var string | BackedEnum | Expression<string | BackedEnum | null> | Closure(mixed ...): (string | BackedEnum | null) | null */
     protected string | BackedEnum | Expression | Closure | null $iconColor = null;
@@ -141,7 +141,7 @@ class EmptyState extends Component
             ...$this->getIconProps($context, $this),
         ];
 
-        if ($this->headingLevel !== HeadingLevel::H2) {
+        if ($this->headingLevel !== null) {
             $level = $context->prop('headingLevel', $this->headingLevel, $this);
             $level = $level instanceof HeadingLevel ? $level->value : $level;
 

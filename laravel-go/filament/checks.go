@@ -109,6 +109,11 @@ func (p *Panel) check(filesystems config.Filesystems, screens []authScreen) (map
 		if err != nil {
 			return nil, err
 		}
+		for _, index := range resolved.roots[len(page.content.children()):] {
+			if resolved.entries[index].lazySchema != nil {
+				list(pageAt.problem("lazy loading requires a keyed component inside the page area"))
+			}
+		}
 		pageProblems, err := resolved.check(pageAt, true)
 		if err != nil {
 			return nil, err

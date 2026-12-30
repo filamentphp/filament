@@ -186,6 +186,22 @@ async fn edit_project(member: &impl MakesHttpRequests) {
 }
 ```
 
+## Testing header and toolbar actions
+
+Call `on_table()` to target a [header or toolbar action](../tables/actions#adding-actions-to-the-header) without a record, including actions in a [custom header or footer](../tables/overview#replacing-the-header-and-footer):
+
+```rust
+use filament::testing::{TestAction, page};
+use laravel::testing::MakesHttpRequests;
+use serde_json::json;
+
+async fn create_project(member: &impl MakesHttpRequests) {
+    page(member, "/workspace/north/projects").await
+        .call_action_with_data(TestAction::new("create").on_table(), json!({"name": "Launch"})).await
+        .assert_action_outcome("success");
+}
+```
+
 ## Testing bulk actions
 
 Use `select_table_records()` to select records on the current page, then [call the action](testing-actions) with `bulk()`:

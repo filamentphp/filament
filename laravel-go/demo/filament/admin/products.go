@@ -2,6 +2,7 @@ package admin
 
 import (
 	"context"
+	"fmt"
 	"strconv"
 
 	"github.com/filamentphp/filament-laravel-go"
@@ -92,6 +93,13 @@ func products() *filament.Resource[models.Product] {
 		Handler(correctProduct)
 
 	return filament.NewResource[models.Product]().
+		GloballySearchable(true).
+		RecordTitleAttribute("name").
+		GloballySearchableAttributes("name").
+		GlobalSearchResultDetails([][2]string{{"In stock", "stock"}}).
+		GlobalSearchResultURL(func(_ context.Context, record *filament.Record) (string, error) {
+			return fmt.Sprint("/admin/products?product=", record.Key), nil
+		}).
 		Attributes([]filament.ResourceAttribute{filament.NewAttribute("name"), ProductPrice.Attribute(), ProductStock.Attribute()}).
 		Table(tables.NewTable().Columns(
 			tables.NewTextColumn("name").Sortable(true),

@@ -247,7 +247,7 @@ type viewRelationship struct {
 // A callback may inspect the related model only when at least one of
 // its columns is readable through the root resource.
 func (r *Resource[T]) viewRelationship(ctx *Context, record *T, name string) (*viewRelationship, error) {
-	reads, err := r.relationshipReads(ctx, true)
+	reads, err := r.relatedReads(ctx)
 	if err != nil || reads[name] == nil {
 		return nil, err
 	}

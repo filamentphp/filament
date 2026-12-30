@@ -179,9 +179,13 @@ func (r *Resource[T]) readData(ctx context.Context, source DataSource, request d
 	if err != nil {
 		return nil, err
 	}
-	selection.fields = pickFields(selection.fields, names)
+	output := pickFields(selection.fields, names)
+	selection.fields = selection.groupInputs(output)
 	rows, total, err := r.dataPage(ctx, query, selection)
 	if err != nil {
+		return nil, err
+	}
+	if err := selection.describeGroups(ctx, rows, output); err != nil {
 		return nil, err
 	}
 

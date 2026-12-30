@@ -15,9 +15,9 @@ class SetUpRequiredMultiFactorAuthentication extends AuthPage
         return filled($this->title) ? $this->title : Localization::get('filament-panels::auth/multi-factor/pages/set-up-required-multi-factor-authentication.title');
     }
 
-    public function getHeading(): string
+    protected function getDefaultHeading(): string
     {
-        return filled($this->heading) || $this->hasCustomTitle(self::class) ? parent::getHeading() : Localization::get('filament-panels::auth/multi-factor/pages/set-up-required-multi-factor-authentication.heading');
+        return $this->hasCustomTitle(self::class) ? $this->getTitle() : Localization::get('filament-panels::auth/multi-factor/pages/set-up-required-multi-factor-authentication.heading');
     }
 
     protected function getDefaultSubheadingSchema(): Schema

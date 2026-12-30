@@ -473,19 +473,44 @@ func (p *TestPage) tableActions(table *renderedTable, key any) iter.Seq[*node] {
 	if table.owner != nil {
 		state = table.owner.shown()
 	}
+	tableComponents := func(schema []*node) iter.Seq[*node] {
+		return walkComponents(schema, state, false, true)
+	}
 	if key != nil {
 		row := p.tableRecord(table, key.(string))
 
-		return components(p.tableSchema(row["recordActions"]), state, false)
+		return tableComponents(p.tableSchema(row["recordActions"]))
 	}
-	var toolbar []*node
+	var custom, header, toolbar bool
 	for _, slot := range table.Schema {
-		if slot.Type == "slot" && slot.Props["slot"] == "toolbarActions" {
-			toolbar = append(toolbar, slot)
+		if slot.Props["slot"] != "header" && slot.Props["slot"] != "footer" {
+			continue
+		}
+		custom = custom || slot.Props["slot"] == "header"
+		for component := range tableComponents([]*node{slot}) {
+			if !component.Hidden {
+				header = header || component.Type == "table-header-actions"
+				toolbar = toolbar || component.Type == "table-toolbar-actions"
+			}
+		}
+	}
+	var slots []*node
+	for _, slot := range table.Schema {
+		switch slot.Props["slot"] {
+		case "headerActions":
+			if !custom || header {
+				slots = append(slots, slot)
+			}
+		case "toolbarActions":
+			if !custom || toolbar {
+				slots = append(slots, slot)
+			}
+		case "header", "footer":
+			slots = append(slots, slot)
 		}
 	}
 
-	return components(toolbar, state, false)
+	return tableComponents(slots)
 }
 
 func (p *TestPage) tableRecordKey(record any) string {
@@ -745,13 +770,16 @@ func (p *TestPage) finishTableAction(selection map[string]any, response *result)
 			delete(arguments, "selection")
 		}
 		p.loadTableRecords(p.mounted, table, arguments).AssertOK()
-	} else if response.refreshRow && (response.Outcome == "" || response.Outcome == "success" || response.Outcome == "partialSuccess") {
+	} else if response.refreshTable && (response.Outcome == "" || response.Outcome == "success" || response.Outcome == "partialSuccess") {
 		p.loadTableRecords(p.mounted, table, tableSelection(table.Props)).AssertOK()
 	}
 	if key := selection["key"]; key != nil {
 		return slices.ContainsFunc(table.Props["records"].([]any), func(item any) bool {
 			return item.(map[string]any)["key"] == key
 		})
+	}
+	if selection["selection"] == nil {
+		return true
 	}
 	selected, _ := table.Props["recordSelection"].(map[string]any)
 
@@ -841,6 +869,7 @@ func (p *TestPage) loadTableRecords(mounted *mountedAction, table *renderedTable
 		table.owner.tableSelections[table.Key] = tableSelection(result)
 	}
 	table.Props = result
+	table.Schema = append(p.tableSchema(result["emptyState"]), p.tableSchema(result["layoutSlots"])...)
 	replaceNodes(schema, map[string]*node{table.Key: table.node})
 
 	return p

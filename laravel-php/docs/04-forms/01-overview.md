@@ -47,8 +47,11 @@ Filament provides these fields:
 - [Toggle](toggle)
 - [Radio](radio)
 - [Select](select)
+- [Date-time picker](date-time-picker)
+- [Date range picker](date-range-picker)
 - [File upload](file-upload)
 - [Repeater](repeater)
+- [Builder](builder)
 - [Key-value](key-value)
 - [Hidden](hidden)
 
@@ -535,6 +538,39 @@ Form::make('settings')
 ```
 
 For a [repeater](repeater), use positions in the list your handler receives, starting at `0`. For example, `teams.0.members.1.email` is the second member of the first team.
+
+### Saving a part of the form independently
+
+Use `saveFormComponentOnly()` on an [action](../actions/overview) to save a section, field or custom component. Pass its [key](../schemas/overview#setting-component-keys) relative to the form:
+
+```php
+use Filament\Actions\Action;
+use Filament\Forms\Components\TextInput;
+use Filament\Schemas\Components\Section;
+
+Section::make('Delivery')
+    ->key('delivery')
+    ->schema([
+        TextInput::make('city')
+            ->required(),
+        TextInput::make('postcode')
+            ->required(),
+    ])
+    ->footer(
+        Action::make('save')
+            ->label('Save delivery')
+            ->saveFormComponentOnly('delivery')
+            ->successNotificationTitle('Delivery saved'),
+    );
+```
+
+With [persistence](persistence), show the action only when editing an existing record using `->visible(static fn ($subject): bool => $subject !== null)`. With `submitUsing()`, you don't need a record, but you must use `fillUsing()` to reload any new uploads you store.
+
+Filament submits only the selected fields and their owned relationships. To save items in a [repeater](repeater) or [builder](builder), target the whole field.
+
+In `submitUsing()`, `saveUsing()` and edit action callbacks, update only the keys present in `$data`.
+
+Only the selected fields' rules run, but rules like `same()` can compare them with unsaved values elsewhere in the form. Enforce rules that must hold after every save in the save handler, using stored values for fields outside the section.
 
 ### Adding a header and footer
 

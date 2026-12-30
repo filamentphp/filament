@@ -393,6 +393,35 @@ func TestExportActionReportsMissingColumnsOnFormatWithoutThePicker(t *testing.T)
 	fixture.jobs.AssertNothingPushed()
 }
 
+func TestExportActionReappliesRelatedSearchAndExportsListsAndConditionalAggregates(t *testing.T) {
+	second := func(_ *filament.Context, query *model.Builder[exportItem]) *model.Builder[exportItem] {
+		return query.WhereEq("id", 2)
+	}
+	orders := filament.NewResource[exportOrder]().Table(tables.NewTable().Columns(
+		tables.NewTextColumn("items.id").Searchable(true),
+		tables.NewTextColumn("matching").CountsWhere("items", second).Sortable(true),
+	))
+	columns := exportColumns{
+		exports.NewExportColumn("items.id").Label("Items"),
+		exports.NewExportColumn("matching").CountsWhere("items", second),
+		exports.NewExportColumn("found").ExistsWhere("items", second),
+		exports.NewExportColumn("total").SumWhere("items", "id", second),
+		exports.NewExportColumn("mean").AvgWhere("items", "id", second),
+		exports.NewExportColumn("low").MinWhere("items", "id", second),
+		exports.NewExportColumn("high").MaxWhere("items", "id", second),
+	}
+	fixture := newOrderExportFixture(t, orders, actions.NewExportAction().Exporter(columns).ColumnMapping(false))
+	fixture.Table = map[string]any{"component": "orders", "search": "1", "sort": "matching", "direction": "desc"}
+	fixture.State = map[string]any{"format": "csv"}
+	fixture.start(t, "export")
+	fixture.process(t)
+	rows, err := csv.NewReader(strings.NewReader(strings.TrimPrefix(fixture.download(t, "csv"), "\ufeff"))).ReadAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertJSONEqual(t, rows, [][]string{{"Items", "Matching", "Found", "Total", "Mean", "Low", "High"}, {"1, 2", "1", "1", "2", "2", "2", "2"}})
+}
+
 func TestExportActionRequiresAnExplicitAggregateInsteadOfReadingTheStoredColumn(t *testing.T) {
 	for _, test := range []struct {
 		name   string
@@ -401,10 +430,12 @@ func TestExportActionRequiresAnExplicitAggregateInsteadOfReadingTheStoredColumn(
 	}{
 		{"stored", exports.NewExportColumn("notes"), [][]string{{"Status"}, {"sent"}, {"draft"}, {"sent"}}},
 		{"aggregate", exports.NewExportColumn("notes").Counts("items"), [][]string{{"Notes", "Status"}, {"0", "sent"}, {"0", "draft"}, {"2", "sent"}}},
+		{"restricted source", exports.NewExportColumn("notes").Sum("items", "id"), [][]string{{"Status"}, {"sent"}, {"draft"}, {"sent"}}},
+		{"undeclared source", exports.NewExportColumn("notes").Sum("items", "order_id"), [][]string{{"Notes", "Status"}, {"", "sent"}, {"", "draft"}, {"8", "sent"}}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			orders := filament.NewResource[exportOrder]().
-				Attributes([]filament.ResourceAttribute{filament.NewAttribute("notes"), filament.NewAttribute("status")}).
+				Attributes([]filament.ResourceAttribute{filament.NewAttribute("notes"), filament.NewAttribute("status"), filament.NewAttribute("items.id").Readable(false)}).
 				Table(tables.NewTable().Columns(tables.NewTextColumn("notes").Counts("items"), tables.NewTextColumn("status")))
 			columns := exportColumns{test.column, exports.NewExportColumn("status")}
 			fixture := newOrderExportFixture(t, orders, actions.NewExportAction().Exporter(columns).ColumnMapping(false))

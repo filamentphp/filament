@@ -96,6 +96,7 @@ type actionComponent interface {
 	authorizer() func(*Context) error
 	validatesParent() bool
 	formToRefresh() any
+	formComponentToSave() string
 	requiresEnabledOwner() bool
 	configuredSurfaces() (surfaceSet, error)
 }
@@ -114,6 +115,7 @@ type ActionBase[Self any] struct {
 	authorize, before, after                        func(*Context) error
 	limits                                          []rate.Limit
 	transaction, validateParent                     bool
+	accessTableFilters                              Prop[bool]
 	enabledOwnerRequired                            bool
 	label                                           anyProp
 	modalLabel                                      string
@@ -167,13 +169,13 @@ func (a *ActionBase[Self]) Validate() error {
 
 func (c *componentSettings) validateActionSettings() error {
 	switch {
-	case c.childLayout != (schemaLayoutOverrides{}):
+	case c.childLayout.configured():
 		return errors.New("actions and action groups cannot set Columns, Gap or Dense")
 	case c.statePathSet:
 		return errors.New("actions and action groups cannot set StatePath")
 	case c.afterUpdatedSet:
 		return errors.New("actions and action groups cannot register or clear AfterStateUpdated hooks")
-	case c.relationship != nil || c.relationshipBinding.hasCondition || c.relationshipBinding.hasPersistence:
+	case c.relationship != nil || c.relationshipBinding.hasCondition || c.relationshipBinding.hasPersistence || c.relationshipBinding.relatedModel != nil:
 		return errors.New("actions and action groups cannot configure a Relationship")
 	}
 
@@ -440,6 +442,25 @@ func (a *ActionBase[Self]) SubmitForm(form string) Self {
 	return a.self
 }
 
+// SaveFormComponentOnly validates and saves the field or layout with this
+// key relative to the enclosing form. Target an entire repeater, not an item.
+func (a *ActionBase[Self]) SaveFormComponentOnly(key string) Self {
+	if strings.TrimSpace(key) == "" {
+		panic("filament: a form component key is required")
+	}
+
+	method := NewWriteMethod(func(ctx *Context, _ struct{}) (any, error) {
+		if ctx.saveFormComponent == nil {
+			return nil, errors.New("filament: saving a form component requires an action inside a form")
+		}
+
+		return nil, ctx.saveFormComponent(ctx, key)
+	}).SettleUpdates(true)
+	method.formComponentToSave = key
+
+	return a.Action(method)
+}
+
 // Refresh refreshes the enclosing form or the modal's primary form, on its own
 // or after a successful action. Pass state paths to limit the refresh.
 func (a *ActionBase[Self]) Refresh(only ...string) Self {
@@ -579,16 +600,9 @@ func (a *ActionBase[Self]) Methods() map[string]Method {
 
 // Render prepares presentation separately from the operation descriptor.
 func (a *ActionBase[Self]) Render(ctx *Context) (Node, error) {
-	icon, err := a.icon.Resolve(ctx)
+	presentation, err := a.triggerPresentation(ctx)
 	if err != nil {
 		return Node{}, err
-	}
-	trigger, err := a.resolveTrigger(ctx, false)
-	if err != nil {
-		return Node{}, err
-	}
-	if _, iconButton := trigger.(*IconButton); iconButton && icon == "" {
-		return Node{}, errors.New("filament: an icon button needs an icon")
 	}
 	props := a.options.props(ctx, a.label, a.disabled)
 	if a.resourceAction != nil && a.resourceAction.defaults != nil {
@@ -610,22 +624,15 @@ func (a *ActionBase[Self]) Render(ctx *Context) (Node, error) {
 	if a.retryable && a.receipts != nil {
 		props["retryable"] = true
 	}
-	maps.Copy(props, triggerProps(trigger))
-	if a.icon.dynamic() || icon != "" {
-		props["icon"] = MapProp(Prop[string]{value: icon, expr: a.icon.expr, resolved: true}, wire.TextOrNull)
-	}
+	maps.Copy(props, presentation)
 	if a.url.dynamic() || a.url.value != "" {
 		props["url"] = MapProp(a.url, wire.TextOrNull)
 	}
-	if a.color != nil {
-		color, err := ColorProp(ctx, *a.color, "action")
-		if err != nil {
-			return Node{}, err
-		}
-		props["color"] = color
-	}
 	if a.actionSchema == nil && a.handler.call != nil {
 		operation := map[string]any{"method": "action", "writing": a.handler.writes}
+		if a.handler.formComponentToSave != "" {
+			operation["savesFormComponent"] = true
+		}
 		if a.handler.repeaterOperation != "" {
 			operation["repeaterOperation"] = a.handler.repeaterOperation
 		}
@@ -676,6 +683,33 @@ func (a *ActionBase[Self]) Render(ctx *Context) (Node, error) {
 	return Node{Type: "button", Props: props}, nil
 }
 
+func (a *ActionBase[Self]) triggerPresentation(ctx *Context) (map[string]any, error) {
+	icon, err := a.icon.Resolve(ctx)
+	if err != nil {
+		return nil, err
+	}
+	trigger, err := a.resolveTrigger(ctx, false)
+	if err != nil {
+		return nil, err
+	}
+	if _, iconButton := trigger.(*IconButton); iconButton && icon == "" {
+		return nil, errors.New("filament: an icon button needs an icon")
+	}
+	props := triggerProps(trigger)
+	if a.icon.dynamic() || icon != "" {
+		props["icon"] = MapProp(Prop[string]{value: icon, expr: a.icon.expr, resolved: true}, wire.TextOrNull)
+	}
+	if a.color != nil {
+		color, err := ColorProp(ctx, *a.color, "action")
+		if err != nil {
+			return nil, err
+		}
+		props["color"] = color
+	}
+
+	return props, nil
+}
+
 func (a *ActionBase[Self]) footerForm(primary string) string {
 	if a.submit != nil || a.close {
 		return ""
@@ -703,6 +737,8 @@ func (a *ActionBase[Self]) hasOperation() bool {
 }
 
 func (a *ActionBase[Self]) formToRefresh() any { return a.refreshForm }
+
+func (a *ActionBase[Self]) formComponentToSave() string { return a.handler.formComponentToSave }
 
 func (a *ActionBase[Self]) opensModal() bool {
 	if a.create != nil && (a.url.dynamic() || a.url.value != "") {

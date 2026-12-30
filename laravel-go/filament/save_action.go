@@ -393,20 +393,28 @@ func (f *formSettings) submitSave(ctx *Context, source *FormState, declared []Co
 	if response.Outcome != "" {
 		return nil
 	}
+	feedback := func(bound *Context) error {
+		// A scoped save uses the triggering action's feedback, not the editor's.
+		if request.Method == "action" {
+			return nil
+		}
+
+		return action.successEffects(bound, saved, source, another, response)
+	}
 	if edit := editing(ctx); edit != nil {
 		// Only the outer comparison transaction can confirm an edit.
 		edit.afterSave = func(bound *Context) error {
 			bound.subject.instance = saved.subjectInstance()
 			bound.subject.revision++
 
-			return action.successEffects(bound, saved, source, false, response)
+			return feedback(bound)
 		}
 
 		return nil
 	}
 	request.saved = true
 
-	return action.successEffects(ctx, saved, source, another, response)
+	return feedback(ctx)
 }
 
 func (a *Action) successEffects(ctx, saved *Context, source *FormState, another bool, response *methodResponse) error {

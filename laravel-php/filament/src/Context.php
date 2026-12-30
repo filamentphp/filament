@@ -26,12 +26,16 @@ use Filament\Schemas\Slot;
 use Filament\Schemas\Tree;
 use Filament\Subject\SubjectScope;
 use Filament\Tables\Columns\Column;
+use Filament\Tables\Columns\Layout\Component as ColumnLayout;
 use Filament\Tables\Table;
+use Illuminate\Auth\SessionGuard;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Contracts\Container\BindingResolutionException;
 use Illuminate\Contracts\Container\ContextualAttribute;
+use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Events\NullDispatcher;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Reflector;
@@ -87,6 +91,13 @@ class Context
     protected bool $isItemTemplate = false;
 
     protected ?ResolvedComponent $resolvedComponent = null;
+
+    /**
+     * @internal Resolved entry or collection state available to layout callbacks during this render.
+     *
+     * @var array{state?: mixed}
+     */
+    public array $layoutParameters = [];
 
     /** @var EntryScope | null */
     protected ?array $entryScope = null;
@@ -153,6 +164,13 @@ class Context
      */
     public ?Closure $schemaValidator = null;
 
+    /**
+     * @internal
+     *
+     * @var Closure(string): void | null
+     */
+    public ?Closure $formComponentSaver = null;
+
     /** @var list<array<array-key, mixed>> */
     protected array $ancestorDrafts = [];
 
@@ -171,6 +189,48 @@ class Context
             : Auth::userResolver()(null);
 
         return $user;
+    }
+
+    /**
+     * @internal
+     *
+     * @template T
+     *
+     * @param  Closure(): T  $callback
+     * @return T
+     */
+    public static function asUser(Authenticatable $user, Closure $callback): mixed
+    {
+        // Policies and callbacks read the caller from both the guard and the request.
+        $guard = Auth::guard();
+        $previous = $guard->hasUser() ? $guard->user() : null;
+        $request = request();
+        $resolver = $request->getUserResolver();
+        // Signing the caller in mustn't run `Authenticated` listeners, which could write.
+        $events = ($guard instanceof SessionGuard) ? $guard->getDispatcher() : null;
+
+        if ($guard instanceof SessionGuard && $events instanceof Dispatcher) {
+            $guard->setDispatcher(new NullDispatcher($events));
+        }
+
+        try {
+            $guard->setUser($user);
+            $request->setUserResolver(static fn (): Authenticatable => $user);
+
+            return $callback();
+        } finally {
+            $request->setUserResolver($resolver);
+
+            if ($previous === null) {
+                Auth::forgetUser();
+            } else {
+                $guard->setUser($previous);
+            }
+
+            if ($guard instanceof SessionGuard && $events instanceof Dispatcher) {
+                $guard->setDispatcher($events);
+            }
+        }
     }
 
     /**
@@ -345,7 +405,7 @@ class Context
 
         foreach (array_reverse($this->resolvedComponent->ancestors ?? []) as $ancestor) {
             if ($ancestor->component instanceof Table) {
-                abort_unless($child instanceof Slot && $child->getKey() === 'toolbarActions' && $table instanceof stdClass && $ancestor->key === ($table->component ?? null), 404);
+                abort_unless($child instanceof Slot && in_array($child->getKey(), ['headerActions', 'toolbarActions', 'header', 'footer'], true) && $table instanceof stdClass && $ancestor->key === ($table->component ?? null), 404);
 
                 return $ancestor->component;
             }
@@ -353,7 +413,7 @@ class Context
             $child = $ancestor->component;
         }
 
-        throw new LogicException('A bulk action needs a table.');
+        throw new LogicException('This action needs a table.');
     }
 
     public function validateSchema(string $key): void
@@ -613,7 +673,9 @@ class Context
             throw new LogicException('A repeater item\'s state is only available while an action inside the item runs.');
         }
 
-        return ($this->itemStateResolver)($path . '.' . $item, $validate);
+        $dataPath = $this->getParentRepeater()?->getItemDataPath() ?? '';
+
+        return ($this->itemStateResolver)(rtrim($path . '.' . $item . '.' . $dataPath, '.'), $validate);
     }
 
     /** The zero-based position of the parent repeater's item that holds the current component. */
@@ -869,7 +931,7 @@ class Context
         $objects = [$this, $this->request, $this->state];
 
         foreach ($parameters as $object) {
-            if (($object instanceof Record) || ($object instanceof Column) || ($object instanceof ExportColumn) || ($object instanceof Exporter) || ($object instanceof EmptyState) || ($object instanceof ListTab) || ($object instanceof Schema) || ($object instanceof ActionTrigger)) {
+            if (($object instanceof Record) || ($object instanceof Column) || ($object instanceof ColumnLayout) || ($object instanceof ExportColumn) || ($object instanceof Exporter) || ($object instanceof EmptyState) || ($object instanceof ListTab) || ($object instanceof Schema) || ($object instanceof ActionTrigger)) {
                 $objects[] = $object;
             }
         }
@@ -1039,6 +1101,7 @@ class Context
         $copy = new FormState($data);
         $identity = $field->getItemIdentity();
         $nested = [];
+        $typed = [];
 
         // Another collection at the same path can own the record selector.
         foreach ($this->entryFields?->fields() ?? [] as $entry) {
@@ -1049,17 +1112,22 @@ class Context
             if ($entry->path === $path) {
                 $identity ??= $entry->component->getItemIdentity();
             } elseif (str_starts_with($entry->path, $prefix)) {
-                $nested[substr($entry->path, strlen($prefix))] ??= $entry->component->getItemIdentity();
+                $name = substr($entry->path, strlen($prefix));
+                $nested[$name] ??= $entry->component->getItemIdentity();
+
+                if ($nested[$name] === 'type') {
+                    $typed[] = $name . '.';
+                }
             }
         }
 
-        if ($identity !== null) {
+        if ($identity !== null && $identity !== 'type') {
             $copy->set($identity, null);
         }
 
         // Visit descendants before replacing their parents' keys.
         foreach (array_reverse($nested, true) as $name => $selector) {
-            if ($identity === null && $selector === null) {
+            if ($identity === null && $selector === null && ! array_any($typed, static fn (string $prefix): bool => str_starts_with((string) $name, $prefix))) {
                 continue;
             }
 
@@ -1068,7 +1136,7 @@ class Context
             $used = $items;
 
             foreach ($items as $item) {
-                if ($selector !== null) {
+                if ($selector !== null && $selector !== 'type') {
                     $item[$selector] = null;
                 }
 
@@ -1150,6 +1218,7 @@ class Context
         $context->container = $container;
         $context->previous = $old;
         $context->expressions = [];
+        $context->layoutParameters = [];
 
         return $context;
     }

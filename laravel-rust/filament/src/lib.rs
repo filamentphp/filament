@@ -78,7 +78,7 @@ pub use inspection::{Inspect, Inspection, InspectionChange};
 pub use localization::register_translations;
 #[cfg(feature = "database")]
 pub use models::associate_with_tenant;
-pub use page::Page;
+pub use page::{Breadcrumb, Page, PageHeading};
 #[cfg(feature = "database")]
 pub use panel::tenancy::{HasTenants, TenantMenuItems};
 /// Built-in panel pages.

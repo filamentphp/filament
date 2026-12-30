@@ -226,12 +226,21 @@
 
     gap: calc(var(--fi-schema-gap) * 2 / 3);
 
-    & > .fi-sr-only {
+    & > .fi-sr-only,
+    & > div > .fi-sr-only {
         @apply sr-only;
+    }
+
+    & > div {
+        @apply max-w-full min-w-0;
     }
 
     & > .fi-header-actions-ctn {
         @apply max-w-full;
+
+        &:not([data-alignment], [data-columns]) {
+            @apply flex flex-wrap items-center;
+        }
 
         &:empty {
             @apply hidden;
@@ -243,9 +252,45 @@
             @apply flex-row flex-wrap items-center justify-between;
         }
 
-        & > .fi-header-actions-ctn.fi-ac {
+        &.fi-header-has-breadcrumbs:not(.fi-header-has-subheading)
+            > .fi-header-actions-ctn {
+            @apply self-end;
+        }
+
+        & > .fi-header-actions-ctn.fi-ac:not([data-alignment]) {
             @apply flex-row-reverse;
         }
+    }
+
+    @media (width < 40rem) {
+        & .fi-breadcrumbs {
+            @apply hidden;
+        }
+    }
+}
+
+.fi-breadcrumbs-list {
+    @apply text-fi-tight text-fi-muted m-0 mb-2 flex list-none flex-wrap gap-x-2 gap-y-1 p-0;
+}
+
+.fi-breadcrumbs-item {
+    @apply flex min-w-0 items-center gap-2;
+}
+
+.fi-breadcrumbs-item-label {
+    @apply min-w-0 wrap-anywhere;
+}
+
+a.fi-breadcrumbs-item-label {
+    @apply rounded-sm font-medium text-inherit no-underline underline-offset-2;
+
+    &:hover {
+        @apply text-fi-text underline;
+    }
+
+    &:focus-visible {
+        outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
+        outline-offset: var(--fi-focus-offset);
     }
 }
 
@@ -255,6 +300,12 @@
     font-weight: var(--font-weight-semibold, 600);
     letter-spacing: var(--fi-letter-spacing-heading);
     text-wrap: balance;
+
+    & > :where(.fi-sc-item) > .fi-sc-text {
+        font-size: inherit;
+        font-weight: inherit;
+        line-height: inherit;
+    }
 }
 
 .fi-header-subheading {

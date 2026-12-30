@@ -9,9 +9,8 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
-use super::{Arguments, Caller, ColumnManager, SelectedRecords, Table};
+use super::{Arguments, Caller, ColumnManager, SelectedRecords, Table, TableRequest};
 use crate::Context;
-use crate::actions::ActionGroupItem;
 use crate::panel::tenancy::Verified;
 use crate::props::Prop;
 use crate::resources::{
@@ -19,29 +18,9 @@ use crate::resources::{
     RecordPage, RecordSelection, ResolvedList, Resource, Selectable, SelectionValues, Targets,
     invalid_selection, selection_limit,
 };
-use crate::schemas::Component;
-use crate::subject::Instance;
 use crate::support::state::sha256_hex;
 
-#[derive(Debug)]
-pub(crate) struct TableRequest {
-    pub(crate) table: Instance,
-    pub(crate) context: Context,
-    pub(crate) action: Option<Arc<str>>,
-    pub(crate) input: Map<String, Value>,
-}
-
 impl TableRequest {
-    fn owner<A: 'static>(&self) -> laravel::Result<&Table<A>> {
-        if self.input.contains_key("key")
-            || self.input.get("component").and_then(Value::as_str)
-                != self.context.component_key.as_deref()
-        {
-            return Err(laravel::abort(404));
-        }
-        self.table.downcast_ref().or_abort(404)
-    }
-
     /// Resolve the table before pagination. Only validated list inputs travel to a worker.
     pub(crate) async fn export_query<'a, M: Model + Serialize, A: Authenticatable>(
         &'a self,
@@ -70,6 +49,8 @@ impl TableRequest {
                 "tab"
                     | "sort"
                     | "direction"
+                    | "grouping"
+                    | "groupingDirection"
                     | "filters"
                     | "search"
                     | "columnSearches"
@@ -102,14 +83,15 @@ impl TableRequest {
         let plan = DisplayPlan::new(context, Some(&display), access, table, &layers).await?;
         let source = ListSource::Query {
             table,
+            resource: Some(resource),
             query: Box::new(source),
             named,
             tab,
         };
         let read = Paginate::new(source, access)
-            .with_context(context, arguments.filters.is_none())
+            .with_context(context)
             .with_mode(mode);
-        let query = arguments
+        let mut query = arguments
             .apply(read)?
             .prepare(Some(&plan))
             .await?
@@ -136,6 +118,8 @@ impl TableRequest {
         if let Some((key, _)) = tab {
             state.insert("tab".to_owned(), key.into());
         }
+        // Export defaults use visibility without a record, even for explicit layouts.
+        query.list.row_only_columns.clear();
         let manager = ColumnManager::resolve(context, table, &query.list, &arguments).await?;
         let visible = manager
             .visible
@@ -171,7 +155,7 @@ impl TableRequest {
         values: &SelectionValues,
     ) -> laravel::Result<ListQuery<M, A>> {
         resource.authorize_view_any(access).await?;
-        let table = self.table.downcast_ref::<Table<A>>().or_abort(404)?;
+        let table = self.owner::<A>()?;
         let (_, list) = table.component.resource_reads.first().or_abort(404)?;
         // The request names its tab, so every write replays that tab's list and condition.
         let arguments = Arguments {
@@ -197,12 +181,13 @@ impl TableRequest {
         .await?;
         let source = ListSource::Query {
             table,
+            resource: Some(resource),
             query: Box::new(source),
             named,
             tab,
         };
         let mut read = Paginate::new(source, access)
-            .with_context(&self.context, false)
+            .with_context(&self.context)
             .with_mode(mode);
         for (name, value) in filters {
             read = read.filter(name.clone(), value.clone());
@@ -218,7 +203,6 @@ impl TableRequest {
 }
 
 pub(super) struct SelectionSettings {
-    pub(super) actions: Vec<Component>,
     pub(super) check: Option<Selectable>,
     maximum: Prop<Option<usize>>,
     page_only: Prop<bool>,
@@ -228,7 +212,6 @@ pub(super) struct SelectionSettings {
 impl Default for SelectionSettings {
     fn default() -> Self {
         Self {
-            actions: Vec::new(),
             check: None,
             maximum: Prop::fixed(None),
             page_only: false.into(),
@@ -238,19 +221,6 @@ impl Default for SelectionSettings {
 }
 
 impl<A> Table<A> {
-    /// Replaces the resource table's toolbar actions and named groups.
-    #[must_use]
-    pub fn toolbar_actions(
-        mut self,
-        actions: impl IntoIterator<Item = impl Into<ActionGroupItem>>,
-    ) -> Self {
-        self.selection.actions = actions
-            .into_iter()
-            .map(|action| action.into().into_component())
-            .collect();
-        self
-    }
-
     /// Checks a projected record both when selecting and before running the handler.
     #[must_use]
     pub fn check_if_record_is_selectable_using<Fut>(

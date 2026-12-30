@@ -5,12 +5,42 @@ return [
         'column_manager' => [
             'label' => 'الأعمدة',
         ],
+        'disable_reordering' => [
+            'label' => 'إنهاء إعادة ترتيب السجلات',
+        ],
+        'enable_reordering' => [
+            'label' => 'إعادة ترتيب السجلات',
+        ],
         'filter' => [
             'label' => 'عوامل التصفية',
+        ],
+        'group' => [
+            'label' => 'مجموعة',
+        ],
+        'move_record_down' => [
+            'label' => 'تحريك :label لأسفل',
+        ],
+        'move_record_up' => [
+            'label' => 'تحريك :label لأعلى',
         ],
         'open' => [
             'label' => 'فتح السجل',
         ],
+        'reorder_record' => [
+            'label' => 'إعادة ترتيب العنصر :key',
+        ],
+        'toggle_record_content' => [
+            'label' => 'توسيع/طي العنصر :key',
+        ],
+    ],
+    'reorder_indicator' => 'قم بسحب وإسقاط السجلات بالترتيب.',
+    'reordering' => [
+        'conflict' => 'تغيّر الترتيب. حدّث الصفحة وحاول مرة أخرى.',
+        'failure' => 'تعذّر حفظ الترتيب.',
+        'instructions' => 'اضغط على مفتاح المسافة للالتقاط، واستخدم مفاتيح الأسهم للتحريك، ثم اضغط على المسافة للإفلات أو Escape للإلغاء.',
+        'position' => ':label، الموضع :position من :count.',
+        'saving' => 'جارٍ حفظ الترتيب...',
+        'unavailable' => 'لا يمكن إعادة ترتيب هذه السجلات.',
     ],
     'bulk_actions' => [
         'counts' => [
@@ -111,6 +141,23 @@ return [
             'only_trashed' => 'السجلات المحذوفة فقط',
             'with_trashed' => 'مع السجلات المحذوفة',
             'without_trashed' => 'بدون السجلات المحذوفة',
+        ],
+    ],
+    'grouping' => [
+        'fields' => [
+            'direction' => [
+                'label' => 'اتجاه التجميع',
+                'options' => [
+                    'asc' => 'تصاعدي',
+                    'desc' => 'تنازلي',
+                ],
+            ],
+            'group' => [
+                'label' => 'تجميع حسب',
+                'options' => [
+                    'none' => 'بدون تجميع',
+                ],
+            ],
         ],
     ],
     'load_failed' => 'تعذّر تحميل السجلات. حاول مرة أخرى.',

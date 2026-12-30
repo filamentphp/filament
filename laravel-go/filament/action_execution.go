@@ -53,6 +53,13 @@ func (a *ActionBase[Self]) ValidateParentForm(validate bool) Self {
 	return a.self
 }
 
+// AccessTableFilters makes validated filters available to a header or toolbar action.
+func (a *ActionBase[Self]) AccessTableFilters[V bool | func(*Context) (bool, error)](condition V) Self {
+	a.accessTableFilters = NewProp[bool](condition)
+
+	return a.self
+}
+
 // Before runs after validation and before the action handler.
 func (a *ActionBase[Self]) Before(before func(ctx *Context) error) Self {
 	a.before = before
@@ -114,6 +121,16 @@ func (a *ActionBase[Self]) checkExecution(ctx *Context) error {
 	}
 	if _, approving := ctx.mount["approvalId"]; approving && a.approvals == nil {
 		return errApprovalNotRequired(ctx)
+	}
+	access, err := a.accessTableFilters.Resolve(ctx)
+	if err != nil {
+		return err
+	}
+	if access {
+		ctx.tableFilters, err = resolveTableFilters(ctx)
+		if err != nil {
+			return err
+		}
 	}
 	if len(a.limits) > 0 {
 		request := ctx.Request()
@@ -313,7 +330,13 @@ func (a *ActionBase[Self]) executePrepared(ctx *Context, arguments map[string]an
 	}
 	if a.transaction || check || a.requiresRecordLock || approved != nil {
 		result, err = runActionTransaction(ctx, run)
-		if _, committed := errors.AsType[*db.AfterCommitError](err); (err == nil || committed) && attempt != nil && a.create != nil {
+		_, committed := errors.AsType[*db.AfterCommitError](err)
+		if err != nil && !committed && ctx.saveFormComponent != nil {
+			// An After hook can roll back a component save and its upload moves.
+			request, _ := memoOf(ctx).method.innermost()
+			request.saved = false
+		}
+		if (err == nil || committed) && attempt != nil && a.create != nil {
 			// A failed commit callback or receipt settlement cannot undo the insert or its moved uploads.
 			request, _ := memoOf(ctx).method.innermost()
 			request.saved = true

@@ -2,6 +2,7 @@
 
 namespace Filament\Forms;
 
+use Filament\Forms\Components\Field;
 use Filament\Schemas\ResolvedComponent;
 
 /** @internal */
@@ -138,6 +139,14 @@ class HookState extends FormState
 
             if ($selector !== $path && $state->get($selector) !== ($this->browser[$selector] ?? null)) {
                 return [false, null];
+            }
+
+            if (array_any($this->fields[$parent] ?? [], static fn (ResolvedComponent $entry): bool => $entry->component instanceof Field && $entry->component->getItemIdentity() === 'type')) {
+                $selector = "{$parent}.{$key}.type";
+
+                if ($selector !== $path && $state->get($selector) !== ($this->browser[$selector] ?? null)) {
+                    return [false, null];
+                }
             }
         }
 

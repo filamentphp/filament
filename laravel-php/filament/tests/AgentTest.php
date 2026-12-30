@@ -6,6 +6,7 @@ use Filament\Actions\Action;
 use Filament\Agents\Agent;
 use Filament\Agents\AgentContext;
 use Filament\Agents\ReadContext;
+use Filament\Collaboration\Discussion;
 use Filament\Context;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\Textarea;
@@ -18,6 +19,8 @@ use Filament\Resources\Filters\Filter;
 use Filament\Resources\Filters\TextFilter;
 use Filament\Resources\Pages\Page as ResourcePage;
 use Filament\Resources\Resource;
+use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Timeline;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Illuminate\Auth\Access\Response;
@@ -54,7 +57,7 @@ class Member extends User implements HasTenants
 
     public function canAccessTenant(Model $tenant): bool
     {
-        return $tenant instanceof Organization;
+        return $tenant instanceof Organization && ! $tenant->suspended;
     }
 }
 
@@ -198,6 +201,123 @@ beforeEach(function (): void {
     $this->ask = fn (string $path, string $method, array $arguments) => $this->postJson('/admin/' . $path, [
         'component' => 'filament:agent', 'method' => $method, 'arguments' => $arguments,
     ]);
+});
+
+describe('discussion participation', function (): void {
+    beforeEach(function (): void {
+        (require __DIR__ . '/../database/stubs/create_filament_discussions.php.stub')->up();
+        (require __DIR__ . '/../database/stubs/add_filament_discussion_origins.php.stub')->up();
+        $this->case = json_decode(file_get_contents(__DIR__ . '/../../../conformance/discussions.json'), true, flags: JSON_THROW_ON_ERROR)['agent'];
+        $this->discussion = Discussion::forPage()->name('dispatch')
+            ->authorizeUsing(static fn (Member $participant): bool => $participant->name !== 'Revoked')
+            ->allowAgentParticipation(static fn (Member $participant): bool => $participant->name === 'Alice');
+        $this->orders = Page::make('orders')->content([
+            Timeline::make()->sources([$this->discussion]),
+            Section::make()->key('details')->subject(static fn (): Project => Project::findOrFail(1))->schema([
+                Timeline::make()->sources([Discussion::forRecord()->allowAgentParticipation()
+                    ->authorizeUsing(static fn (Project $subject): bool => (bool) $subject->visible)]),
+            ]),
+        ]);
+        Panel::make('store')->canAccessPanel(true)->agent(Agent::make(ProjectAssistant::class))->pages([$this->orders])->register();
+        $this->open = fn () => $this->get('/store/orders', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema');
+        $this->send = fn (array $source, string $method, array $arguments = []) => $this->postJson('/store/orders', [
+            'component' => $source['key'] === 'dispatch' ? 'timeline' : 'details.timeline',
+            'method' => $source['key'] . ':' . $method,
+            'arguments' => $arguments + ['scope' => $source['props']['scope'], 'agent' => $source['props']['agent'] ?? null, 'body' => $this->case['question']],
+        ]);
+    });
+
+    it('shares only the selected message and question and posts a distinct unread reply', function (): void {
+        $case = $this->case;
+        ProjectAssistant::fake([$case['answer']])->preventStrayPrompts();
+        $schema = ($this->open)();
+        $source = $schema[0]['props']['sources'][0];
+        $parent = ($this->send)($source, 'post', ['body' => $case['message']])->assertOk()->json('result');
+        ProjectAssistant::assertNeverPrompted();
+        ($this->send)($schema[1]['schema'][0]['props']['sources'][0], 'askAgent', ['replyTo' => $parent])->assertNotFound();
+        ($this->send)($source, 'askAgent', ['replyTo' => $parent, 'choices' => ['private'], 'confirmed' => true])->assertOk()->assertJsonPath('result', true);
+        ProjectAssistant::assertPrompted(static fn (AgentPrompt $prompt): bool => $prompt->tools === [] && json_decode($prompt->prompt, true) === ['replyTo' => $case['message'], 'question' => $case['question']]);
+        expect(DB::table('agent_conversations')->count())->toBe(0)
+            ->and(($this->open)()[0]['props']['sources'][0]['entries'][0]['data']['read'])->toBeFalse();
+        $this->actingAs($this->bob);
+        $other = ($this->open)()[0]['props']['sources'][0];
+        expect($other['props'])->not->toHaveKey('agent')
+            ->and($other['entries'][0]['data'])->toMatchArray(['agent' => true, 'author' => null, 'body' => $case['answer'], 'replyTo' => $other['entries'][1]['id']]);
+        ($this->send)($other, 'askAgent', ['agent' => $source['props']['agent']])->assertForbidden();
+    });
+
+    it('rechecks the record before publishing and keeps the question when access changes', function (): void {
+        $case = $this->case;
+        ProjectAssistant::fake([static function () use ($case): string {
+            DB::table('projects')->where('id', 1)->update(['visible' => false]);
+
+            return $case['withheld'];
+        }])->preventStrayPrompts();
+        $source = ($this->open)()[1]['schema'][0]['props']['sources'][0];
+        ($this->send)($source, 'askAgent')->assertOk()->assertJsonPath('result', false);
+        ProjectAssistant::assertPrompted($case['question']);
+        $this->assertDatabaseHas('projects', ['id' => 1, 'visible' => false]);
+        expect(DB::table('filament_discussion_messages')->pluck('body')->all())->toBe([$case['question']]);
+    });
+
+    it('rechecks page access with the current user before publishing', function (): void {
+        $this->orders->authorizeAccess(static fn (): Response => auth()->user()->name === 'Alice' ? Response::allow() : Response::deny());
+        ProjectAssistant::fake([static function (): string {
+            Member::where('name', 'Alice')->update(['name' => 'Former admin']);
+
+            return 'Withheld';
+        }])->preventStrayPrompts();
+        $source = ($this->open)()[1]['schema'][0]['props']['sources'][0];
+        ($this->send)($source, 'askAgent')->assertOk()->assertJsonPath('result', false);
+        ProjectAssistant::assertPrompted($this->case['question']);
+        expect(DB::table('filament_discussion_messages')->count())->toBe(1);
+    });
+
+    it('withholds an answer when the enclosing form becomes disabled', function (): void {
+        $form = Form::make('details')->schema([Timeline::make()->sources([Discussion::forPage()->authorizeUsing(static fn (): bool => true)->allowAgentParticipation()])]);
+        $this->orders->content([$form]);
+        ProjectAssistant::fake([static function () use ($form): string {
+            $form->disabled();
+
+            return 'Withheld';
+        }])->preventStrayPrompts();
+        $source = ($this->open)()[0]['schema'][0]['props']['sources'][0];
+        ($this->send)($source, 'askAgent')->assertOk()->assertJsonPath('result', false);
+        ProjectAssistant::assertPrompted($this->case['question']);
+        expect(DB::table('filament_discussion_messages')->count())->toBe(1);
+    });
+
+    it('rechecks tenant membership against the current organization before publishing', function (): void {
+        DB::statement('create table organizations (id integer primary key, slug text, suspended boolean)');
+        DB::statement("insert into organizations values (1, 'north', 0)");
+        Panel::make('teams')->login()->canAccessPanel(true)->tenant(Organization::class, 'slug')
+            ->agent(Agent::make(ProjectAssistant::class))
+            ->pages([Page::make('home')->content([Timeline::make()->sources([$this->discussion])])])->register();
+        ProjectAssistant::fake([static function (): string {
+            DB::table('organizations')->where('id', 1)->update(['suspended' => true]);
+
+            return 'Withheld';
+        }])->preventStrayPrompts();
+        $page = $this->get('/teams/north/home', ['X-Inertia' => 'true'])->assertOk()->json('props.page');
+        $props = $page['schema'][0]['props']['sources'][0]['props'];
+        $this->postJson($page['methodsUrl'], [
+            'component' => 'timeline', 'method' => 'dispatch:askAgent',
+            'arguments' => ['scope' => $props['scope'], 'agent' => $props['agent'], 'body' => $this->case['question']],
+        ])->assertOk()->assertJsonPath('result', false);
+        ProjectAssistant::assertPrompted($this->case['question']);
+        $this->assertDatabaseHas('organizations', ['id' => 1, 'suspended' => true]);
+        expect(DB::table('filament_discussion_messages')->count())->toBe(1);
+    });
+
+    it('refuses stale registrations and middleware that can restore tools', function (): void {
+        $source = ($this->open)()[0]['props']['sources'][0];
+        $this->orders->agent(Agent::make(GeneralAssistant::class));
+        ($this->send)($source, 'askAgent')->assertForbidden();
+        $this->orders->agent(Agent::make(MiddlewareAssistant::class));
+        expect(($this->open)()[0]['props']['sources'][0]['props'])->not->toHaveKey('agent');
+        ($this->send)($source, 'askAgent')->assertForbidden();
+        expect(DB::table('filament_discussion_messages')->count())->toBe(0);
+    });
 });
 
 it('keeps history in its verified tenant even for members of both tenants', function (): void {

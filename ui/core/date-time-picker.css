@@ -1,0 +1,239 @@
+.fi-fo-date-time-picker {
+    & input::-webkit-datetime-edit {
+        @apply block p-0;
+    }
+
+    & input:is(:disabled, [readonly])::-webkit-calendar-picker-indicator {
+        @apply hidden;
+    }
+
+    & .fi-input-wrp-content-ctn {
+        @apply relative;
+    }
+
+    & .fi-fo-date-time-picker-trigger {
+        @apply flex w-full items-center justify-between gap-2 text-start;
+
+        & > span:first-child {
+            @apply truncate;
+        }
+        &:has(+ .fi-fo-date-time-picker-clear) > span:first-child {
+            margin-inline-end: var(--fi-inset-button-size);
+        }
+        & [data-placeholder],
+        & .fi-icon {
+            color: var(--fi-muted-color);
+        }
+        &:not(:disabled, [aria-disabled='true']) {
+            @apply cursor-pointer;
+        }
+    }
+
+    & .fi-fo-date-time-picker-clear {
+        @apply absolute flex cursor-pointer items-center justify-center self-center border-0 bg-transparent p-0;
+
+        inset-inline-end: calc(var(--fi-control-padding-inline) + 1.25rem);
+        width: var(--fi-inset-button-size);
+        height: var(--fi-inset-button-size);
+        border-radius: var(--fi-inset-button-radius);
+        color: var(--fi-muted-color);
+
+        &:hover {
+            background: var(--fi-hover-fill);
+        }
+        &:focus-visible {
+            outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
+        }
+    }
+}
+
+.fi-fo-date-time-picker-panel {
+    @apply rounded-fi-overlay bg-fi-surface text-fi-text m-0 overflow-auto border-0 p-3 tabular-nums;
+
+    max-width: var(--available-width);
+    max-height: var(--available-height);
+    outline: var(--fi-border-width) solid var(--fi-surface-ring-color);
+    box-shadow: var(--fi-overlay-shadow);
+
+    &:popover-open {
+        @apply flex gap-3;
+    }
+
+    & :is(input, button, select) {
+        @apply rounded-fi border-0 bg-transparent;
+
+        color: inherit;
+        font: inherit;
+    }
+
+    & :is(button, select, [role='gridcell']):not([data-disabled], :disabled) {
+        @apply cursor-pointer;
+
+        &:hover {
+            background-color: var(--fi-hover-fill);
+        }
+    }
+
+    & :is(input, button, select, [role='gridcell']):focus-visible {
+        outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
+        outline-offset: calc(-1 * var(--fi-focus-width));
+    }
+
+    & :is(button, [role='gridcell']):is([data-disabled], :disabled) {
+        @apply cursor-default;
+
+        opacity: var(--fi-opacity-disabled);
+    }
+
+    & .fi-fo-date-time-picker-panel-header {
+        @apply relative mb-2 flex h-8 items-center justify-center gap-1 px-8 font-medium;
+
+        & button {
+            @apply absolute flex size-8 items-center justify-center p-0;
+
+            &[data-slot='calendar-previous'] {
+                @apply start-0;
+            }
+            &[data-slot='calendar-next'] {
+                @apply end-0;
+            }
+
+            &:dir(rtl) {
+                transform: scaleX(-1);
+            }
+        }
+
+        & .fi-fo-date-time-picker-month-select,
+        & .fi-fo-date-time-picker-year-input {
+            @apply h-8 px-1 font-medium;
+        }
+        & option {
+            background-color: var(--fi-surface-bg);
+        }
+        & .fi-fo-date-time-picker-year-input {
+            @apply w-12;
+        }
+        & .fi-fo-date-time-picker-month-select {
+            @apply min-w-0;
+
+            field-sizing: content;
+        }
+    }
+
+    & input[type='number'] {
+        appearance: textfield;
+
+        &::-webkit-inner-spin-button {
+            appearance: none;
+        }
+    }
+
+    & .fi-fo-date-time-picker-calendar-description {
+        @apply sr-only;
+    }
+    & .fi-fo-date-time-picker-months {
+        @apply flex gap-4;
+    }
+
+    & .fi-fo-date-time-picker-calendar {
+        @apply table-fixed border-separate border-spacing-x-0 border-spacing-y-0.5 text-center;
+
+        width: min(15.75rem, 100vw - 3rem);
+
+        & .fi-fo-date-time-picker-calendar-header-day {
+            @apply text-fi-muted h-7 p-0 text-xs font-medium;
+        }
+        & .fi-fo-date-time-picker-calendar-day {
+            @apply rounded-fi h-8 p-0;
+        }
+        & [data-today] {
+            @apply font-semibold underline underline-offset-4;
+        }
+        & [data-unavailable] {
+            @apply line-through;
+        }
+
+        & [data-preview],
+        & [data-range-middle] {
+            @apply rounded-none;
+
+            background-color: color-mix(
+                in oklab,
+                var(--fi-selected-indicator-color) 18%,
+                transparent
+            );
+        }
+
+        & [data-selected]:not([data-range-middle]),
+        & [data-range-start],
+        & [data-range-end] {
+            @apply rounded-fi font-medium;
+
+            background-color: var(--fi-button-bg);
+            color: var(--fi-button-color);
+
+            &:hover {
+                background-color: var(--fi-button-bg);
+            }
+            &:focus-visible {
+                outline-color: currentColor;
+                outline-offset: -3px;
+            }
+        }
+    }
+
+    & .fi-fo-date-time-picker-time-inputs {
+        @apply flex items-center justify-center gap-2;
+
+        &:not(:first-child) {
+            @apply mt-2 pt-3;
+
+            border-top: var(--fi-border-width) solid var(--fi-divider-color);
+        }
+
+        & input {
+            @apply w-11 px-2 text-center;
+
+            min-height: var(--fi-control-min-height);
+            background: var(--fi-control-bg);
+            box-shadow: var(--fi-control-shadow);
+            outline: var(--fi-border-width) solid var(--fi-control-ring-color);
+        }
+    }
+
+    & .fi-fo-date-range-picker-presets {
+        @apply flex flex-col gap-0.5 pe-3;
+
+        border-inline-end: var(--fi-border-width) solid var(--fi-divider-color);
+
+        & button {
+            @apply px-2 text-start whitespace-nowrap;
+
+            min-height: var(--fi-control-min-height);
+
+            &[aria-pressed='true'] {
+                @apply font-medium;
+
+                background-color: var(--fi-selected-fill);
+                color: var(--fi-selected-indicator-color);
+            }
+        }
+    }
+
+    @media (width < 48rem) {
+        &:popover-open {
+            @apply flex-col;
+        }
+
+        & .fi-fo-date-range-picker-presets {
+            @apply grid grid-cols-2 pe-0 pb-2;
+
+            border-inline-end: 0;
+            border-bottom: var(--fi-border-width) solid var(--fi-divider-color);
+
+            & button {
+                @apply whitespace-normal;
+            }
+        }
+    }
+}

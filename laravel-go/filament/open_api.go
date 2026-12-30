@@ -167,7 +167,7 @@ func (r *Resource[T]) openAPIOperation(ctx context.Context, api API, endpoint ap
 
 	return map[string]any{
 		"parameters": parameters,
-		"responses":  openAPIResponses(r.slug, properties, selection),
+		"responses":  openAPIResponses(r.slug, properties, selection, r.version != nil),
 	}, nil
 }
 
@@ -472,6 +472,23 @@ func openAPIParameters(ctx context.Context, path, slug string, names, sorts []st
 		}
 		query("sort", schema)
 	}
+	groups := []string{""}
+	for _, group := range selection.groups {
+		if isAPIGrouping(group.id) {
+			groups = append(groups, group.id, "-"+group.id)
+		}
+	}
+	if len(groups) > 1 {
+		schema := map[string]any{"type": "string", "enum": groups}
+		if group := selection.grouping; group != nil && slices.Contains(groups, group.id) {
+			name := group.id
+			if selection.options.GroupingDirection == "desc" {
+				name = "-" + name
+			}
+			schema["default"] = name
+		}
+		parameters = append(parameters, map[string]any{"name": "groupBy", "in": "query", "allowEmptyValue": true, "schema": schema})
+	}
 	// A list can use larger native sizes than the HTTP parser accepts.
 	smallest := selection.options.PerPage
 	var sizes []int
@@ -498,7 +515,7 @@ func openAPIParameters(ctx context.Context, path, slug string, names, sorts []st
 	return parameters, nil
 }
 
-func openAPIResponses(slug string, properties map[string]any, selection *resolvedList) map[string]any {
+func openAPIResponses(slug string, properties map[string]any, selection *resolvedList, hasReadIdentifier bool) map[string]any {
 	record := map[string]any{
 		"type": "object", "required": []string{"type", "id", "attributes"},
 		"properties": map[string]any{
@@ -506,6 +523,24 @@ func openAPIResponses(slug string, properties map[string]any, selection *resolve
 			"id":         map[string]any{"type": "string"},
 			"attributes": map[string]any{"type": "object", "properties": properties, "additionalProperties": false},
 		},
+	}
+	meta := map[string]any{}
+	if hasReadIdentifier {
+		meta["readIdentifier"] = map[string]any{"type": "string"}
+	}
+	if selection != nil && len(selection.groups) > 0 {
+		meta["group"] = map[string]any{
+			"type": "object", "required": []string{"id", "key", "title"},
+			"properties": map[string]any{
+				"id":          map[string]any{"type": "string"},
+				"key":         map[string]any{"type": []string{"string", "null"}},
+				"title":       map[string]any{"type": "string"},
+				"description": map[string]any{"type": "string"},
+			},
+		}
+	}
+	if len(meta) > 0 {
+		record["properties"].(map[string]any)["meta"] = map[string]any{"type": "object", "properties": meta}
 	}
 	body := map[string]any{"data": record}
 	required := []string{"data"}

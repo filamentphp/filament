@@ -101,6 +101,7 @@
                     @apply lg:sticky lg:w-(--sidebar-collapsed-width) lg:translate-x-0 lg:rtl:-translate-x-0;
 
                     & .fi-sidebar-database-notifications-btn,
+                    & .fi-sidebar-global-search-btn,
                     & .fi-sidebar-group-dropdown-trigger-btn,
                     & .fi-sidebar-item-btn,
                     & .fi-user-menu-trigger {
@@ -158,6 +159,14 @@
 
 .fi-sidebar-header-controls {
     @apply flex shrink-0 flex-col after:mx-4 after:mt-3 after:border-t after:border-gray-950/5 after:content-[''] dark:after:border-white/10;
+}
+
+.fi-sidebar-global-search-btn {
+    @apply mx-4 mt-3 flex items-center justify-center rounded-lg p-2 outline-hidden transition duration-75 hover:bg-gray-100 focus-visible:bg-gray-100 dark:hover:bg-white/5 dark:focus-visible:bg-white/5;
+
+    & > .fi-icon {
+        @apply text-gray-400 dark:text-gray-500;
+    }
 }
 
 .fi-sidebar-nav {

@@ -11,6 +11,7 @@ use Filament\Resources\Filters\QueryFilter;
 use Filament\Resources\Filters\SelectFilter;
 use Filament\Resources\Filters\TextFilter;
 use Filament\Tables\Enums\PaginationMode;
+use Filament\Tables\Grouping\Group;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -22,6 +23,7 @@ use ReflectionMethod;
 class RecordList
 {
     use Concerns\EvaluatesResourceCallbacks;
+    use Concerns\GroupsRecords;
 
     private ?RecordList $defaults = null;
 
@@ -74,6 +76,14 @@ class RecordList
 
     public function __clone(): void
     {
+        if (is_array($this->groups)) {
+            $this->groups = array_map(static fn ($group) => is_string($group) ? $group : clone $group, $this->groups);
+        }
+
+        if (($this->defaultGroup[0] ?? null) instanceof Group) {
+            $this->defaultGroup[0] = clone $this->defaultGroup[0];
+        }
+
         if (is_array($this->filters)) {
             $this->filters = array_map(static fn (BaseFilter $filter): BaseFilter => clone $filter, $this->filters);
         }
@@ -281,6 +291,12 @@ class RecordList
         $this->paginationPageOptions = is_array($options) ? $this->validatePageOptions($options) : $options;
 
         return $this;
+    }
+
+    /** @internal */
+    public function hasPaginationPageOptions(): bool
+    {
+        return $this->paginationPageOptions !== null || $this->overrides('getPaginationPageOptions') || $this->defaults?->hasPaginationPageOptions();
     }
 
     /** @return non-empty-list<positive-int> */
@@ -567,10 +583,11 @@ class RecordList
      * Resolve independent filters before the model scopes determine which attributes are visible.
      *
      * @param  array<string, mixed>  $filters
+     * @param  list<string> | bool  $useDefaults
      *
      * @internal
      */
-    public function prepareFilters(array $filters, ?Context $tableContext = null, bool $useDefaults = false): ListFilters
+    public function prepareFilters(array $filters, ?Context $tableContext = null, array | bool $useDefaults = false): ListFilters
     {
         [$definitions, $comparisons] = $this->selectionFilters();
         $prepared = new ListFilters($definitions, $comparisons, $filters, $tableContext, $useDefaults);
@@ -590,6 +607,8 @@ class RecordList
      * @param  list<string> | null  $only
      * @param  array<string, true>  $declared
      * @param  array<string, string>  $columnSearches
+     * @param  (Closure(array<string, Attribute>): array<string, Attribute>) | null  $groupAttributes
+     * @param  array<string, Closure(bool=): Builder<Model>>  $related
      *
      * @internal
      */
@@ -604,12 +623,16 @@ class RecordList
         ?Table $table = null,
         bool $describe = false,
         ?Context $tableContext = null,
-        bool $useDefaults = false,
         ?Model $model = null,
         bool $fromApi = false,
         array $declared = [],
         ?string $search = null,
         array $columnSearches = [],
+        ?string $grouping = null,
+        ?string $groupingDirection = null,
+        ?Closure $groupAttributes = null,
+        bool $forOptions = false,
+        array $related = [],
     ): ListSelection {
         $options = $this->validatePageOptions($this->getPaginationPageOptions());
         $perPage = $this->resolvePageSize($options, $perPage);
@@ -624,10 +647,18 @@ class RecordList
 
         $queries = $this->getSortQueries();
         $columns = $table?->getColumns() ?? [];
+        $relatedSorts = [];
+        $hiddenColumns = $table && $tableContext ? $table->getHiddenColumns($tableContext) : [];
 
         foreach ($columns as $name => $column) {
             if (($query = $column->getSortQuery()) !== null) {
                 $queries[$name] = $query;
+
+                if ($column->readsRelationship() && is_array($query)) {
+                    $relatedSorts[$name] = $query;
+                }
+            } elseif ($column->hasSortSetting() && ! isset($queries[$name]) && ($column->readsRelationship() || $column->hasAggregate())) {
+                $queries[$name] = $relatedSorts[$name] = [$name];
             }
         }
 
@@ -653,19 +684,22 @@ class RecordList
         $sorts = [];
         $mode = $this->getPaginationMode();
         $allowed = $this->getSorts();
-        $attributeSorts = $queries ? array_diff_key($attributes, $queries) : $attributes;
+        $attributeSorts = array_diff_key($attributes, $queries, $hiddenColumns);
 
         foreach ($queries as $name => $query) {
             $column = $columns[$name] ?? null;
             $bound = isset($declared[$name]) || ($column?->getAttribute() !== null);
+            $readable = $column && ($column->readsRelationship() || $column->hasAggregate())
+                ? isset($related[$name]) && ! array_diff($relatedSorts[$name] ?? [], array_keys($related))
+                : ! $bound || isset($attributes[$name]);
 
-            if (($bound && ! isset($attributes[$name])) || ($table && $column && ! $column->allowsCustomSort($table))) {
+            if (! $readable || ($table && $column && ! $column->allowsCustomSort($table))) {
                 unset($queries[$name]);
 
                 continue;
             }
 
-            if (($mode === PaginationMode::Cursor) && (($model === null) || ! is_array($query) || (count($query) !== 1))) {
+            if (($mode === PaginationMode::Cursor) && (($model === null) || isset($relatedSorts[$name]) || ! is_array($query) || (count($query) !== 1))) {
                 if (($sort === null) && ($defaultSort === $name)) {
                     throw new InvalidArgumentException('Cursor pagination requires a single sort column.');
                 }
@@ -679,7 +713,7 @@ class RecordList
                 throw new LogicException("Model sort [{$name}] needs a query.");
             }
 
-            if (($allowed === null) || in_array($name, $allowed, true)) {
+            if (! isset($hiddenColumns[$name]) && (($allowed === null) || in_array($name, $allowed, true))) {
                 $sorts[] = $name;
             }
         }
@@ -706,7 +740,7 @@ class RecordList
         }
 
         $available = [];
-        $prepared = $filters instanceof ListFilters ? $filters : $this->prepareFilters($filters, $tableContext, $useDefaults);
+        $prepared = $filters instanceof ListFilters ? $filters : $this->prepareFilters($filters, $tableContext);
         $filters = $prepared->input;
         $comparisons = $prepared->comparisons;
 
@@ -727,6 +761,10 @@ class RecordList
 
             if ($isAvailable) {
                 $name = $filter->getName();
+
+                if ($prepared->usesDefault($name) && ($tableContext !== null) && ($filter instanceof TextFilter) && (($default = $filter->getDefaultState($table)) !== null)) {
+                    $filters[$name] = $default;
+                }
 
                 if ($filter instanceof SelectFilter) {
                     $filter = $filter->forSelection($model, resolveOptions: ($tableContext !== null) && isset($filters[$name]));
@@ -782,6 +820,10 @@ class RecordList
             }
 
             if ($value === null) {
+                if ($prepared->usesDefault($name) && ($filter instanceof SelectFilter)) {
+                    continue;
+                }
+
                 throw new InvalidSelection('filters.' . $name);
             }
 
@@ -789,8 +831,20 @@ class RecordList
         }
 
         $selection = new ListSelection($attributes, $available, $values, $sorts, $sort, $direction, $options, $perPage, $comparisons, array_intersect_key($filters, $values), $prepared->schemas, $prepared->drafts, $mode);
+        $selection->hiddenColumns = $hiddenColumns;
 
-        if (($query = $queries[$sort] ?? null) !== null) {
+        if (! $forOptions) {
+            $this->selectGrouping($selection, $grouping, $groupingDirection, $groupAttributes, $only);
+        }
+
+        if (isset($relatedSorts[$sort])) {
+            $targets = $relatedSorts[$sort];
+            $selection->sortQuery = static function (Builder $builder) use ($related, $targets, $direction): void {
+                foreach ($targets as $target) {
+                    $builder->orderBy($related[$target](true), $direction);
+                }
+            };
+        } elseif (($query = $queries[$sort] ?? null) !== null) {
             $column = $columns[$sort] ?? null;
             $selection->sortQuery = is_array($query) ? $query : fn (Builder $builder) => $this->evaluate($query, ['query' => $builder, 'direction' => $direction, 'column' => $column, 'table' => $table]);
         }

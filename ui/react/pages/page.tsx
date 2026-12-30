@@ -14,12 +14,14 @@ import {
     ErrorNotificationsContext,
     notifyRequestFailure,
 } from '../error-notifications'
+import { FormTargets } from '../form-targets'
 import { sendNotification } from '../notification-queue'
 import { createLazyGroups, LazyGroupsContext } from '../lazy-content'
 import { Notifications } from '../notifications'
+import { PageHeader } from '../page-header'
 import { usePageNavigation } from '../page-navigation'
 import { PanelIdContext } from '../panel-id'
-import { PageHeader, PanelLayout } from '../panel-layout'
+import { PanelLayout } from '../panel-layout'
 import { PresenceScope } from '../presence'
 import { Schema } from '../schema'
 import { SimpleLayout } from '../simple-layout'
@@ -50,7 +52,9 @@ export default function Page({ panel, page, localization }: PageProps) {
 
     usePageNavigation(page)
 
-    const scope = panel.databaseNotifications?.scope
+    const scope =
+        panel.databaseNotifications?.scope ??
+        panel.broadcastNotifications?.scope
     // Inertia skips the flash event when restoring a page from history.
     useLayoutEffect(
         () =>
@@ -87,19 +91,16 @@ export default function Page({ panel, page, localization }: PageProps) {
         }
     }, [errorNotifications])
     const Layout = page.simple ? SimpleLayout : PanelLayout
-    // The page's header and content load explicit lazy groups together.
     const lazyGroups = useMemo(createLazyGroups, [page.methodsUrl])
-    const content = (
-        <Schema
-            className={page.simple ? 'fi-simple-page-content' : undefined}
-            schema={page.schema}
-            layout={page.schemaLayout}
-        />
-    )
 
     const layout = (
         <TranslationProvider {...localization}>
-            <Notifications {...panel.notifications} scope={scope}>
+            <Notifications
+                {...panel.notifications}
+                scope={scope}
+                methodsUrl={page.methodsUrl}
+                broadcastNotifications={panel.broadcastNotifications}
+            >
                 <ErrorNotificationsContext.Provider value={errorNotifications}>
                     <Layout panel={panel} page={page}>
                         <MethodsUrlContext.Provider
@@ -111,16 +112,7 @@ export default function Page({ panel, page, localization }: PageProps) {
                                 pageUrl={page.methodsUrl}
                             >
                                 <LazyGroupsContext.Provider value={lazyGroups}>
-                                    {page.simple ? (
-                                        content
-                                    ) : (
-                                        <PresenceScope>
-                                            <PageHeader page={page} />
-                                            <div className="fi-page-content">
-                                                {content}
-                                            </div>
-                                        </PresenceScope>
-                                    )}
+                                    <PageContent page={page} />
                                 </LazyGroupsContext.Provider>
                             </DisclosureScope>
                         </MethodsUrlContext.Provider>
@@ -136,5 +128,49 @@ export default function Page({ panel, page, localization }: PageProps) {
                 {layout}
             </AgentScope>
         </PanelIdContext.Provider>
+    )
+}
+
+export function PageContent({ page }: { page: PageData }) {
+    const components = useMemo(
+        () => [
+            ...(page.header ?? []),
+            ...(page.headingSchema ?? []),
+            ...(page.subheadingSchema ?? []),
+            ...(page.headerActions ?? []),
+            ...page.schema,
+            ...(page.footer ?? []),
+        ],
+        [page],
+    )
+    const content = (
+        <Schema
+            className={page.simple ? 'fi-simple-page-content' : undefined}
+            schema={page.schema}
+            layout={page.schemaLayout}
+        />
+    )
+
+    return (
+        <FormTargets schema={components}>
+            <PresenceScope>
+                {page.simple ? (
+                    content
+                ) : (
+                    <>
+                        <PageHeader page={page} />
+                        <div className="fi-page-content">{content}</div>
+                    </>
+                )}
+                {!!page.footer?.length && (
+                    <footer className="fi-page-footer">
+                        <Schema
+                            schema={page.footer}
+                            layout={page.footerLayout}
+                        />
+                    </footer>
+                )}
+            </PresenceScope>
+        </FormTargets>
     )
 }

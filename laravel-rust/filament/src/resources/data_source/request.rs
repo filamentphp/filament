@@ -4,11 +4,11 @@ use laravel::http::Request;
 use serde_json::{Map, Value};
 
 use super::super::search::column_searches;
-use super::super::{InvalidSelection, invalid_selection, valid_segment};
+use super::super::{GroupingRequest, InvalidSelection, invalid_selection, valid_segment};
 use crate::panel::is_json;
 use crate::tables::Direction;
 
-const INPUTS: [&str; 13] = [
+const INPUTS: [&str; 15] = [
     "key",
     "list",
     "attributes",
@@ -17,6 +17,8 @@ const INPUTS: [&str; 13] = [
     "columnSearches",
     "sort",
     "direction",
+    "grouping",
+    "groupingDirection",
     "page",
     "perPage",
     "cursor",
@@ -37,6 +39,7 @@ pub(crate) struct DataRequest {
     pub filters: Map<String, Value>,
     pub sort: Option<String>,
     pub direction: Direction,
+    pub grouping: GroupingRequest,
     pub page: u64,
     pub per_page: Option<u64>,
     pub cursor: Option<String>,
@@ -85,13 +88,24 @@ impl DataRequest {
             None
         };
         let forbidden: &[&str] = if is_lookup {
-            &["list", "filters", "sort", "direction", "page", "perPage"]
+            &[
+                "list",
+                "filters",
+                "sort",
+                "direction",
+                "grouping",
+                "groupingDirection",
+                "page",
+                "perPage",
+            ]
         } else if has_options || has_labels {
             &[
                 "attributes",
                 "filters",
                 "sort",
                 "direction",
+                "grouping",
+                "groupingDirection",
                 "page",
                 "perPage",
             ]
@@ -139,6 +153,7 @@ impl DataRequest {
             Some(Some("desc")) => Direction::Desc,
             Some(_) => return Err(invalid_selection("direction")),
         };
+        let grouping = GroupingRequest::parse(body.get("grouping"), body.get("groupingDirection"))?;
         let mut page =
             number(present(&body, "page"), 1).ok_or_else(|| invalid_selection("page"))?;
         let per_page = match present(&body, "perPage") {
@@ -205,6 +220,7 @@ impl DataRequest {
             filters,
             sort,
             direction,
+            grouping,
             page,
             per_page,
             cursor,

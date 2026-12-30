@@ -27,7 +27,6 @@ impl TriggerSettings {
     /// draw, including any result an expression could send the browser.
     async fn render(&self, mut props: Props, context: &Context) -> laravel::Result<Props> {
         const ICON_SIZES: &[&str] = &["sm", "md", "lg"];
-        const BREAKPOINTS: &[&str] = &["sm", "md", "lg", "xl", "2xl"];
 
         macro_rules! render {
             ($($field:ident => $name:literal),+) => {
@@ -48,21 +47,22 @@ impl TriggerSettings {
             hidden_label => "hiddenLabel"
         );
 
-        let one_of = |choices: &'static [&'static str]| {
-            move |value: &Value| value.as_str().is_some_and(|value| choices.contains(&value))
-        };
         check(
             &props,
             "iconSize",
             self.icon_size.as_ref(),
-            &one_of(ICON_SIZES),
+            &|value| {
+                value
+                    .as_str()
+                    .is_some_and(|size| ICON_SIZES.contains(&size))
+            },
             false,
         )?;
         check(
             &props,
             "labeledFrom",
             self.labeled_from.as_ref(),
-            &one_of(BREAKPOINTS),
+            &|value| value != "default" && Breakpoint::is_viewport(value),
             false,
         )?;
         Ok(props)

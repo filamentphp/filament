@@ -45,6 +45,7 @@ import {
 } from './direct-submit'
 import { DisabledFieldsetContext } from './disclosure'
 import { FormFooter } from './footer-action'
+import { GridItemContext } from './grid'
 import { FormActionsContext, useFormActions } from './form-actions'
 import { FormReview } from './form-review'
 import {
@@ -147,7 +148,9 @@ export type FormTransport = (
 
 export interface FormWriteOptions extends WriteOptions {
     menuTrigger?: HTMLElement | null
+    savesFormComponent?: boolean
     validationRoot?: RefObject<HTMLElement | null>
+    retry?: Submitter['retry']
 }
 
 interface FocusRequest {
@@ -246,7 +249,7 @@ export function revealInvalidFields(
 interface FormContextValue {
     /** Changes when a successful submission reloads the form's input. */
     resetVersion: number
-    beginSlotRead: () => (slot?: SchemaComponent) => void
+    beginSlotRead: () => (slots?: SchemaComponent[]) => void
     /** Returns whether the form still had `expected` to replace. */
     installSchemaNode: (
         node: SchemaComponent,
@@ -274,7 +277,11 @@ interface FormContextValue {
     /** Sends pending changes when an expression changes a server-rendered control. */
     flushChanges: () => void
     /** Sets a field and returns the live update for this batch of changes. */
-    setValue: (name: string, value: FormValue) => (() => void) | undefined
+    setValue: (
+        name: string,
+        value: FormValue,
+        debounce?: number,
+    ) => (() => void) | undefined
     errors: Partial<Record<string, string | string[]>>
     /**
      * Runs the method `method` of the component at the absolute key `key`, with
@@ -493,6 +500,16 @@ function FormContent({
             onSubmit={(event) => {
                 event.preventDefault()
                 event.stopPropagation()
+                // A partial native date or time reads as empty, so the server can't distinguish it from a clear.
+                for (const input of formElements<HTMLInputElement>(
+                    event.currentTarget,
+                    'input:is([type="date"], [type="time"], [type="datetime-local"]):invalid',
+                )) {
+                    if (input.validity.badInput) {
+                        input.reportValidity()
+                        return
+                    }
+                }
                 if (!beforeLast) onSubmit?.(event)
             }}
         >
@@ -589,7 +606,7 @@ export function Form({
         block,
         directPending,
         setDirectPending,
-        setReviewing,
+        setFormBusy,
         refreshers,
     } = useContext(FormTargetsContext)!
     const [draft, recoverDraft] = useState<DetachedDraft>()
@@ -641,7 +658,7 @@ export function Form({
     const [errors, setErrors] = useState<
         Partial<Record<string, string | string[]>>
     >({})
-    const [formErrors, setFormErrors] = useState<string[]>([])
+    const [formErrors, setFormErrors] = useState<Record<string, string[]>>({})
     const invalidAction = useRef<string | null>(null)
     const [status, setStatus] = useState<
         'idle' | 'saving' | 'saved' | 'invalid'
@@ -669,6 +686,10 @@ export function Form({
     const unavailable = review?.reason === 'unavailable'
     const reviewing = needsReview(review)
     const [updatedSchema, setSchema] = useState(initialSchema)
+    const [updatedLayout, setLayout] = useState(layout)
+    const cell = useContext(GridItemContext)
+    const [placement, setPlacement] =
+        useState<MethodResponse['gridPlacement']>()
     const schema = submitDirectly ? initialSchema : updatedSchema
     const { modalFooter, ...content } = useMemo(() => {
         let header: SchemaComponent | undefined
@@ -767,6 +788,11 @@ export function Form({
     }
     const names = useMemo(() => fieldNames(schema), [schema])
     const shown = useMemo(() => shownValues(values, names), [values, names])
+    useLayoutEffect(() => {
+        if (!cell || detached) return
+        const current = placement === undefined ? cell.initial : placement
+        cell.update({ placement: current ?? {}, values: shown })
+    }, [cell, detached, placement, shown])
     const blocked =
         status === 'saving' ||
         !!submissionBlock ||
@@ -825,11 +851,12 @@ export function Form({
         }
     }, [activity, componentKey, unavailable])
 
-    useEffect(() => {
-        if (!reviewing) return
-        setReviewing(componentKey, true)
-        return () => setReviewing(componentKey, false)
-    }, [componentKey, setReviewing, reviewing])
+    const busy = reviewing || status === 'saving'
+    useLayoutEffect(() => {
+        if (!busy) return
+        setFormBusy(componentKey, true)
+        return () => setFormBusy(componentKey, false)
+    }, [componentKey, setFormBusy, busy])
 
     useEffect(() => {
         if (unavailable || submitDirectly || submissionBlock) return
@@ -852,6 +879,9 @@ export function Form({
                         }
                     }),
                 baseline: () => baseline.current,
+                onSaved: (next) => {
+                    baseline.current = next
+                },
                 hasChildDraft: () =>
                     uploads.current > 0 ||
                     [...childDrafts].some((dirty) => dirty()),
@@ -897,6 +927,12 @@ export function Form({
                         if (response) {
                             latestSurfaces.current = response.surfaces
                             setSurfaces(response.surfaces)
+                            if (response.schemaLayout !== undefined) {
+                                setLayout(response.schemaLayout ?? undefined)
+                            }
+                            if (response.gridPlacement !== undefined) {
+                                setPlacement(response.gridPlacement)
+                            }
                         }
                         if (response?.submitted) {
                             loadedSchemas.current.clear()
@@ -905,6 +941,7 @@ export function Form({
                             setStale(undefined)
                         } else if (
                             response?.editBaseline !== undefined &&
+                            !response.savedPaths &&
                             response.state
                         )
                             // Only newly revealed paths get an original value.
@@ -1160,7 +1197,7 @@ export function Form({
         values,
         shownValues: shown,
         errors,
-        setValue: setFieldValue,
+        setValue: (name, value) => setFieldValue(name, value),
     }
 
     const workspace = useContext(AgentWorkspaceContext)
@@ -1352,13 +1389,13 @@ export function Form({
                     // A partial render may target a child that only appears in the incoming slot.
                     const patches: Record<string, SchemaComponent>[] = []
                     slotReads.current.add(patches)
-                    return (slot) => {
+                    return (slots) => {
                         slotReads.current.delete(patches)
-                        if (!slot?.key) return
-                        let content = [slot]
+                        if (!slots?.length) return
+                        let content = slots
                         for (const nodes of patches)
                             content = replaceNodes(content, nodes)
-                        installSchemaNode(content[0])
+                        for (const slot of content) installSchemaNode(slot)
                     }
                 },
                 currentValues,
@@ -1401,16 +1438,44 @@ export function Form({
                     return pending
                         .write(key, method, methodArguments, options)
                         .then((response) => {
-                            // A hook may reject a step before any of its fields have been validated.
+                            if (response.savedWithoutReload) {
+                                block(componentKey, {
+                                    message: t(
+                                        'filament-forms::form.errors.saved_without_reload',
+                                    ),
+                                })
+                                return response
+                            }
+                            if (
+                                response.conflict &&
+                                !response.conflict.reason
+                            ) {
+                                setRetry(options?.retry)
+                                setReviewOpen(ownsFocus(focus))
+                                return response
+                            }
+                            // A hook can reject an action before it validates any fields.
                             const paths =
                                 response.validatedPaths ??
-                                (options?.validationRoot && response.errors
+                                ((options?.savesFormComponent ||
+                                    options?.validationRoot) &&
+                                hasValidationErrors(response)
                                     ? []
                                     : undefined)
                             if (paths) {
                                 const fresh = response.errors ?? {}
-                                if (response.formErrors)
-                                    setFormErrors(response.formErrors)
+                                setFormErrors((previous) => {
+                                    if (response.formErrors?.length)
+                                        return {
+                                            ...previous,
+                                            [key]: response.formErrors,
+                                        }
+                                    if (!Object.hasOwn(previous, key))
+                                        return previous
+                                    const retained = { ...previous }
+                                    delete retained[key]
+                                    return retained
+                                })
                                 focus.validationRoot = options?.validationRoot
                                 focus.freshErrorKeys = new Set(
                                     Object.keys(fresh),
@@ -1440,7 +1505,9 @@ export function Form({
                                         ? key
                                         : null
                                 setErrors(response.errors ?? {})
-                                setFormErrors(response.formErrors ?? [])
+                                setFormErrors({
+                                    [componentKey]: response.formErrors ?? [],
+                                })
                                 setStatus((previous) =>
                                     previous === 'invalid' ? 'idle' : previous,
                                 )
@@ -1492,7 +1559,7 @@ export function Form({
                     extraAttributes={extraAttributes}
                     element={element}
                     schema={schema}
-                    layout={layout}
+                    layout={updatedLayout}
                     saving={status === 'saving' && !submissionBlock}
                     status={
                         submissionBlock?.completed
@@ -1504,7 +1571,7 @@ export function Form({
                             ? null
                             : (submissionBlock?.message ?? failure)
                     }
-                    formErrors={formErrors}
+                    formErrors={Object.values(formErrors).flat()}
                     summarized={status === 'invalid' && !!failureNotification}
                     onInputCapture={() => {
                         pendingFocus.current = null
@@ -1555,6 +1622,8 @@ export function Form({
                                     useFreshDefaults: requiresRequestId,
                                     state,
                                     schema: initialSchema,
+                                    schemaLayout: layout ?? null,
+                                    gridPlacement: cell?.initial ?? null,
                                     surfaces: initialSurfaces,
                                 },
                             )
@@ -1565,7 +1634,10 @@ export function Form({
                                         !!response.savedWithoutReload || stop
                                     invalidAction.current = null
                                     setErrors(response.errors ?? {})
-                                    setFormErrors(response.formErrors ?? [])
+                                    setFormErrors({
+                                        [componentKey]:
+                                            response.formErrors ?? [],
+                                    })
 
                                     if (response.conflict) {
                                         setFailure(null)

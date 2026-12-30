@@ -4,9 +4,13 @@ use filament::actions::{Action, ActionGroup, ActionGroupItem};
 use filament::forms::{Form, Radio, Select, TextInput};
 use filament::infolists::TextEntry;
 use filament::resources::filters::SelectFilter;
-use filament::resources::{AttributeName, Record};
-use filament::schemas::Method;
-use filament::tables::{CheckboxColumn, Column, RecordActionsPosition, Table, TextColumn};
+use filament::resources::{AttributeName, Record, RecordList};
+use filament::schemas::{Breakpoint, HeadingLevel, Method, Modal, Span, Text};
+use filament::tables::{
+    CheckboxColumn, Column, Direction, Filters, FiltersLayout, Grid, Group, HeaderActions,
+    HeaderActionsPosition, Heading, Pagination, Panel, RecordActionsPosition, Split, Stack, Table,
+    TextColumn, Toolbar, ToolbarActions,
+};
 use filament::{Attribute, Attributes, Color, Context, HasLabel, Page};
 use laravel::pagination::Paginator;
 use laravel::validation::Rule;
@@ -90,6 +94,8 @@ pub(super) fn enum_presentation() -> Page {
     Page::new("enum-presentation").content((
         Table::new()
             .key("orders")
+            .list(RecordList::new().groups([Group::new("status").collapsible(true)]))
+            .collapsed_groups_by_default(true)
             .columns([
                 TextColumn::from_attribute(OrderAttribute::Status)
                     .badge(true)
@@ -122,6 +128,14 @@ pub(super) fn enum_presentation() -> Page {
                 ];
                 if let Some(status) = options.filters.get("status") {
                     orders.retain(|order| order.attributes["status"] == *status);
+                }
+                if options.grouping.as_deref() == Some("status") {
+                    orders.sort_by_key(|order| {
+                        order.attributes["status"].as_str().unwrap().to_owned()
+                    });
+                    if matches!(options.grouping_direction, Direction::Desc) {
+                        orders.reverse();
+                    }
                 }
                 Ok(orders)
             }),
@@ -194,6 +208,48 @@ pub(super) fn approvals() -> Page {
         })])
 }
 
+pub(super) fn header() -> Page {
+    let create = Action::new("create")
+        .schema([TextInput::new("name").required(true)])
+        .action(Method::write(|context, data: Value| async move {
+            assert!(context.table_filters().is_none());
+            Ok(data["name"].clone())
+        }));
+    let refresh = Action::new("refresh")
+        .access_table_filters(true)
+        .action(Method::write(|context, _: IgnoredAny| async move {
+            Ok(context
+                .table_filters()
+                .unwrap()
+                .get("status")
+                .cloned()
+                .unwrap_or_else(|| json!("all")))
+        }));
+    Page::new("table-header").content([Table::new()
+        .key("tasks")
+        .heading("Open tasks")
+        .heading_level(HeadingLevel::H3)
+        .description(|_: Context| async { Ok("Tasks awaiting review.".to_owned()) })
+        .columns([TextColumn::new("name"), TextColumn::new("status")])
+        .records(|_, _| async {
+            Ok(vec![Record::new(
+                "t7".to_owned(),
+                [("name", "Oak".into()), ("status", "open".into())],
+            )])
+        })
+        .filters([SelectFilter::new("status").options([("open", "Open"), ("closed", "Closed")])])
+        .header_actions([create])
+        .header_actions_position(HeaderActionsPosition::Bottom)
+        .toolbar_actions([ActionGroup::new("tools").actions([refresh])])
+        .header(|_: Context| async {
+            Ok((
+                Toolbar::new((Heading::new(), HeaderActions::new())).align_between(),
+                Text::new("Review queue"),
+            ))
+        })
+        .footer([Toolbar::new((ToolbarActions::new(), Pagination::new()))])])
+}
+
 pub(super) fn record_actions() -> Page {
     let edit = Action::new("edit")
         .disabled(|context: Context| async move {
@@ -251,6 +307,133 @@ pub(super) fn live_tasks() -> Page {
                 Vec::new()
             };
             Ok(Paginator::new(rows, 1, 1, options.page))
+        })])
+}
+
+pub(super) fn layout() -> Page {
+    Page::new("table-layout").content((
+        Table::new()
+            .key("projects")
+            .column_manager(true)
+            .columns((
+                Split::new((
+                    Stack::new([
+                        TextColumn::new("name").sortable(true),
+                        TextColumn::new("owner")
+                            .visible_from(Breakpoint::Sm)
+                            .toggleable(true)
+                            .toggled_hidden_by_default(true),
+                    ])
+                    .space(1)
+                    .align_end(),
+                    TextColumn::new("status").grow(false),
+                ))
+                .from(Breakpoint::Md),
+                Panel::new([Grid::new([(Breakpoint::Md, 3)])
+                    .schema([
+                        TextColumn::new("notes").column_span([(Breakpoint::Md, Span::Count(2))]),
+                        TextColumn::new("tasks"),
+                    ])
+                    .hidden_from(Breakpoint::Xl)])
+                .collapsed(|_, record: Record<String>| async move { Ok(record.key == "p7") })
+                .hidden(|_, record: Option<Record<String>>| async move {
+                    Ok(record.is_some_and(|record| record.key == "p9"))
+                }),
+                Stack::new([TextColumn::new("secret")
+                    .sortable(true)
+                    .searchable(true)
+                    .searchable_is_individual(true)])
+                .hidden(true),
+            ))
+            .records(|_, _| async {
+                Ok([
+                    ("p7", "Oak", "Ada", "Open", "Call", 3),
+                    ("p8", "Pine", "Grace", "Open", "Email", 2),
+                    ("p9", "Yew", "Lin", "Closed", "Private", 1),
+                ]
+                .into_iter()
+                .map(|(key, name, owner, status, notes, tasks)| {
+                    Record::new(
+                        key.to_owned(),
+                        [
+                            ("name", json!(name)),
+                            ("owner", json!(owner)),
+                            ("status", json!(status)),
+                            ("notes", json!(notes)),
+                            ("tasks", json!(tasks)),
+                        ],
+                    )
+                })
+                .collect::<Vec<_>>())
+            })
+            .record_url(|_, record: Record<String>| async move {
+                Ok(format!("/projects/{}", record.key))
+            }),
+        Table::new()
+            .key("mobile")
+            .stacked_on_mobile(true)
+            .columns([
+                TextColumn::new("name").hidden_from(Breakpoint::Lg),
+                TextColumn::new("owner").visible_from(
+                    |_, record: Option<Record<String>>| async move {
+                        Ok(record.is_none().then_some(Breakpoint::Md))
+                    },
+                ),
+            ])
+            .records(|_, _| async {
+                Ok(vec![Record::new(
+                    "p7".to_owned(),
+                    [("name", json!("Oak")), ("owner", json!("Ada"))],
+                )])
+            }),
+    ))
+}
+
+pub(super) fn filters() -> Page {
+    Page::new("table-filters").content([Table::new()
+        .key("orders")
+        .columns([TextColumn::new("status"), TextColumn::new("channel")])
+        .filters([
+            SelectFilter::new("status")
+                .options([("open", "Open"), ("closed", "Closed")])
+                .default("open"),
+            SelectFilter::new("channel").options([("online", "Online"), ("store", "Store")]),
+        ])
+        .filters_layout(FiltersLayout::AboveContent)
+        .filters_form_columns([(Breakpoint::Md, 2), (Breakpoint::Xl, 3)])
+        .filters_trigger_action(|action| {
+            action
+                .button()
+                .label("Refine")
+                .modal(Modal::new().slide_over(true))
+        })
+        .header((
+            Filters::new().names(["status"]),
+            Toolbar::new([Filters::new()
+                .modal()
+                .columns(2)
+                .trigger_action(|action| action.label("Channels"))]),
+        ))
+        .defer_filters(false)
+        .hidden_filter_indicators(true)
+        .records(|_, options| async move {
+            let mut orders = vec![
+                Record::new(
+                    "a".to_owned(),
+                    [("status", "closed".into()), ("channel", "store".into())],
+                ),
+                Record::new(
+                    "b".to_owned(),
+                    [("status", "open".into()), ("channel", "online".into())],
+                ),
+            ];
+            orders.retain(|order| {
+                options
+                    .filters
+                    .iter()
+                    .all(|(name, value)| order.attributes.get(name) == Some(value))
+            });
+            Ok(orders)
         })])
 }
 

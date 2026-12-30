@@ -22,10 +22,12 @@ use filament::realtime;
 use filament::resources::filters::{Filter, QueryBuilder, SelectFilter};
 use filament::resources::pages::{CreateRecord, ListRecords, ListTab};
 use filament::resources::{Attribute, Record, RecordList, Resource};
-use filament::schemas::{Method, Modal, Section, Text, Timeline};
+use filament::schemas::{Component, Method, Modal, Section, Text, Timeline};
 use filament::tables::{CheckboxColumn, PaginationMode, Table, TextColumn};
 use filament::testing::{acting_as, page};
-use filament::{Context, HasTenants, History, Page, Panel, Realtime, Schema, Subject, Upload};
+use filament::{
+    Breadcrumb, Context, HasTenants, History, Page, Panel, Realtime, Schema, Subject, Upload,
+};
 use laravel::auth::Access;
 use laravel::cache::{self, MemoryStore};
 use laravel::config::broadcasting::Reverb;
@@ -56,6 +58,8 @@ struct Organization {
     projects: HasMany<Project>,
     #[has_one]
     featured_project: HasOne<Option<Project>>,
+    #[has_one(latest_of_many)]
+    latest_project: HasOne<Option<Project>>,
 }
 
 #[model]
@@ -72,6 +76,14 @@ struct Project {
     sponsor: BelongsTo<Option<Organization>>,
     #[belongs_to(foreign_key = "organization_id", filter = Organization::id.gt(1))]
     partner: BelongsTo<Option<Organization>>,
+}
+
+#[model]
+struct ProjectTask {
+    id: u64,
+    project_id: Option<u64>,
+    #[belongs_to]
+    project: BelongsTo<Option<Project>>,
 }
 
 #[model(table = "projects", hooks)]
@@ -988,6 +1000,10 @@ async fn domain_panels_redirect_to_the_saved_tenant_and_keep_resource_indexes()
         .assert_ok()
         .assert_inertia()
         .equals(
+            "page.breadcrumbs.0.url",
+            "http://north.example.com/app/projects/list",
+        )
+        .equals(
             "panel.tenantMenu.tenants.0.url",
             "http://south.example.com/app/projects/list",
         );
@@ -1002,6 +1018,57 @@ async fn domain_panels_redirect_to_the_saved_tenant_and_keep_resource_indexes()
             "X-Inertia-Location",
             "http://changed.example.com/app/profile?tab=details",
         );
+    Ok(())
+}
+
+#[laravel::test]
+async fn global_search_scopes_records_and_links_to_the_current_tenant() -> laravel::Result<()> {
+    let resources = ["projects", "catalogue"].map(|slug| {
+        Resource::<_, User>::new(Project::query)
+            .slug(slug)
+            .scope_to_tenant(slug == "projects")
+            .attributes([Attribute::new(Project::id).searchable(true)])
+            .globally_searchable(true)
+            .pages([("view", Page::route("/{record}"))])
+    });
+    let app = app([panel().resources(resources)]);
+    app.scope(seed_projects).await?;
+    for (tenant, keys) in [("north", vec![11, 13]), ("south", vec![12])] {
+        let user = member();
+        let url = methods_url(&app, &format!("/app/{tenant}/dashboard")).await;
+        let body = app
+            .post(url)
+            .acting_as(&user)
+            .json(common::call(
+                "filament:globalSearch",
+                "getResults",
+                json!({"search":"1"}),
+                json!({}),
+            ))
+            .await
+            .assert_ok()
+            .json();
+        let groups = &body["result"];
+        let urls: Value = groups[0]["results"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|result| result["url"].clone())
+            .collect();
+        assert_eq!(
+            urls,
+            keys.iter()
+                .map(|key| json!(format!("/app/{tenant}/projects/{key}")))
+                .collect::<Value>()
+        );
+        let titles: Value = groups[1]["results"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|result| result["title"].clone())
+            .collect();
+        assert_eq!(titles, json!(["11", "12", "13"]));
+    }
     Ok(())
 }
 
@@ -1161,6 +1228,137 @@ async fn resource_pages_authorize_navigation_visits_and_methods_and_scope_the_de
     Ok(())
 }
 
+#[laravel::test]
+async fn resource_breadcrumbs_link_only_accessible_indexes_in_the_current_tenant()
+-> laravel::Result<()> {
+    let projects = Resource::<_, User>::new(Project::query)
+        .plural_model_label("work items")
+        .navigation_label("Work")
+        .pages([
+            (
+                "index",
+                ListRecords::route("/browse")
+                    .register_navigation(false)
+                    .content(["Projects"]),
+            ),
+            (
+                "create",
+                CreateRecord::route("/new").content(["New project"]),
+            ),
+            ("history", Page::route("/{record}/history").title("Changes")),
+            ("quiet", Page::route("/quiet").without_breadcrumbs()),
+        ]);
+    let restricted = Resource::<_, User>::new(Project::query)
+        .slug("restricted")
+        .breadcrumb("Private")
+        .pages([
+            (
+                "index",
+                Page::route("/").authorize_access(Access::deny_as_not_found()),
+            ),
+            ("history", Page::route("/history").breadcrumb("Audit log")),
+        ]);
+    let archive = Resource::<_, User>::new(Project::query)
+        .slug("archive")
+        .pages([("history", Page::route("/history"))]);
+    let app = app([panel()
+        .middleware(common::request_locale)
+        .resources([projects, restricted, archive])
+        .pages([])]);
+    app.scope(seed).await?;
+    for (tenant, locale, list, create) in [
+        ("north", "en", "List", "Create"),
+        ("south", "ar", "القائمة", "إضافة"),
+    ] {
+        for (path, label) in [
+            ("browse", list),
+            ("new", create),
+            ("unknown/history", "Changes"),
+        ] {
+            app.get(format!("/app/{tenant}/projects/{path}"))
+                .acting_as(&member())
+                .header("X-Locale", locale)
+                .await
+                .assert_ok()
+                .assert_inertia()
+                .equals(
+                    "page.breadcrumbs",
+                    json!([
+                        {"label":"Work Items", "url":format!("/app/{tenant}/projects/browse")},
+                        {"label":label}
+                    ]),
+                );
+        }
+    }
+    for (slug, parent, label) in [
+        ("restricted", "Private", "Audit log"),
+        ("archive", "Projects", "History"),
+    ] {
+        app.get(format!("/app/north/{slug}/history"))
+            .acting_as(&member())
+            .await
+            .assert_ok()
+            .assert_inertia()
+            .equals(
+                "page.breadcrumbs",
+                json!([{"label":parent}, {"label":label}]),
+            );
+    }
+    app.get("/app/north/projects/quiet")
+        .acting_as(&member())
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .missing("page.breadcrumbs");
+    Ok(())
+}
+
+#[laravel::test]
+async fn resource_breadcrumbs_can_resolve_a_parent_through_the_authorized_resource()
+-> laravel::Result<()> {
+    let history = Page::route("/{record}/history").breadcrumbs(|context: Context| async move {
+        let user = context.request().user::<User>().await?.or_abort(401)?;
+        let key = context
+            .request()
+            .route("record")
+            .or_abort(404)?
+            .parse::<u64>()
+            .ok()
+            .or_abort(404)?;
+        let projects = context.resource::<Project, User>("projects")?;
+        let project = projects
+            .find(&user, key)
+            .only([Project::name])
+            .await?
+            .or_abort(404)?;
+        let name = project
+            .attributes
+            .get("name")
+            .and_then(Value::as_str)
+            .or_abort(404)?;
+        Ok(vec![Breadcrumb::new(name), Breadcrumb::new("History")])
+    });
+    let projects = Resource::<_, User>::new(Project::query)
+        .attributes([Attribute::new(Project::name)])
+        .pages([("history", history)]);
+    let app = app([panel().resources([projects]).pages([])]);
+    app.scope(seed_projects).await?;
+    app.get("/app/north/projects/11/history")
+        .acting_as(&member())
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .equals(
+            "page.breadcrumbs",
+            json!([{"label":"Launch"}, {"label":"History"}]),
+        );
+    app.get("/app/south/projects/11/history")
+        .acting_as(&member())
+        .await
+        .assert_not_found();
+    Ok(())
+}
+
 fn create_page_app(projects: Resource<Project, User>) -> Application {
     common::without_test_transaction([])
         .with_env("DATABASE_URL", "sqlite::memory:")
@@ -1213,7 +1411,7 @@ async fn create_pages_save_once_per_submission_and_recheck_tenant_access() -> la
         .actions([&create]);
     let index = ListRecords::route("/")
         .content([Text::new("Projects")])
-        .header_actions([projects.action("create")?]);
+        .header_actions(Schema::end((projects.action("create")?, "Projects")));
     let page = CreateRecord::route("/new").header_actions([
         Action::new("help").action(Method::new(|_, _: Value| async { Ok("Help") }))
     ]);
@@ -1242,6 +1440,9 @@ async fn open_create_page(
         .await
         .assert_ok()
         .assert_inertia();
+    index
+        .equals("page.headerActionsLayout.alignment", "end")
+        .equals("page.headerActions.1.props.content", "Projects");
     let link = index.prop("page.headerActions.0").unwrap();
     assert_eq!(link["props"]["label"], cases["link"]);
     assert!(link.get("surfaces").is_none());
@@ -3029,6 +3230,103 @@ async fn eager_loading_keeps_each_parents_projects_scoped_to_the_current_sponsor
 }
 
 #[laravel::test]
+async fn latest_of_many_cannot_pick_a_project_outside_the_sponsor_scope() -> laravel::Result<()> {
+    let register = |panel: Panel<User, Organization>| {
+        let organizations = Resource::<_, User>::new(Organization::query)
+            .scope_to_tenant(false)
+            .relationships([Organization::latest_project])
+            .queryable_relationships([Organization::latest_project])
+            .table(|table| table.columns([TextColumn::new("latest_project.id")]));
+        let projects = Page::new("projects").content([organizations.get_table()]);
+        panel.resources([organizations]).pages([projects])
+    };
+    let app = app([
+        register(panel().scope_model_to_tenant_ownership_relationship::<Project>("sponsor")),
+        register(
+            Panel::new("shared")
+                .can_access_panel::<User>(true)
+                .tenant::<Organization>(),
+        ),
+    ]);
+    app.scope(seed_projects).await?;
+    let user = member();
+    let client = acting_as(&app, &user);
+    page(&client, "/shared/1/projects")
+        .await
+        .assert_table_column_state_set("latest_project.id", 13, 1);
+    // South can see project 11, but Laravel picks 13 before applying the sponsor condition.
+    app.get("/app/south/projects")
+        .acting_as(&user)
+        .header("X-Inertia", "true")
+        .await
+        .assert_status(500);
+    Ok(())
+}
+
+#[laravel::test]
+async fn related_lists_counts_and_searches_use_the_verified_sponsor() -> laravel::Result<()> {
+    let register = |panel: Panel<User, Organization>| {
+        let organizations = Resource::<_, User>::new(Organization::query)
+            .scope_to_tenant(false)
+            .relationships([Organization::projects])
+            .queryable_relationships([Organization::projects])
+            .table(|table| {
+                table.columns([
+                    TextColumn::new("projects.id").searchable(true),
+                    TextColumn::new("total")
+                        .counts_where(Organization::projects, |_, _| {
+                            Project::query().filter(Project::id.gt(0))
+                        })
+                        .sortable(true),
+                ])
+            });
+        let projects = Page::new("projects").content([organizations.get_table()]);
+        panel.resources([organizations]).pages([projects])
+    };
+    let app = app([
+        register(panel().scope_model_to_tenant_ownership_relationship::<Project>("sponsor")),
+        register(
+            Panel::new("shared")
+                .can_access_panel::<User>(true)
+                .tenant::<Organization>(),
+        ),
+    ]);
+    let cases = app.scope(seed_projects).await?;
+    let user = member();
+    let client = acting_as(&app, &user);
+    for visit in cases["eagerLoads"].as_array().unwrap() {
+        let mut table = page(&client, visit["path"].as_str().unwrap()).await;
+        for (index, projects) in visit["projectsByOrganization"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .enumerate()
+        {
+            let count = projects.as_array().unwrap().len();
+            let ids = if count == 0 {
+                Value::Null
+            } else {
+                projects.clone()
+            };
+            table = table
+                .assert_table_column_state_set("projects.id", ids, index + 1)
+                .assert_table_column_state_set("total", count, index + 1);
+        }
+        let visible = !visit["projectsByOrganization"][0]
+            .as_array()
+            .unwrap()
+            .is_empty();
+        table
+            .sort_table_by_direction("total", Direction::Desc)
+            .await
+            .search_table("11")
+            .await
+            .assert_count_table_records(u64::from(visible));
+    }
+    Ok(())
+}
+
+#[laravel::test]
 async fn creating_hooks_override_owner_input_only_for_scoped_models_on_verified_requests() {
     let scoped = panel()
         .scope_model_to_tenant_ownership_relationship::<Report>("publisher")
@@ -3143,6 +3441,53 @@ fn projects_form(persistence: ModelPersistence<Project>) -> Form {
         .relationship(Organization::projects)
         .relationship_persistence(persistence)
         .schema([TextInput::new(Project::name)])])
+}
+
+#[laravel::test]
+async fn a_linked_layout_cannot_read_update_or_replace_another_tenants_project()
+-> laravel::Result<()> {
+    let projects = ModelPersistence::<Project>::new().authorize_using(|_, _| async { Ok(()) });
+    let form = Form::new("settings")
+        .subject(
+            Subject::of::<ProjectTask>()
+                .resolve_using(|_| async { ProjectTask::query().sole().await }),
+        )
+        .persistence(
+            ModelPersistence::<ProjectTask>::new().authorize_using(|_, _| async { Ok(()) }),
+        )
+        .schema([Section::new("Project")
+            .relationship(ProjectTask::project)
+            .relationship_persistence(projects)
+            .schema([TextInput::new(Project::name)])]);
+    let app = app([panel()
+        .scope_model_to_tenant::<Project>()
+        .pages([Page::new("tasks").content([form])])]);
+    app.scope(async || {
+        seed_projects().await?;
+        ProjectTask::create().project_id(12_u64).await
+    })
+    .await?;
+
+    for (tenant, expected, saved) in [("north", "", "Launch"), ("south", "Launch", "Edited")] {
+        let path = format!("/app/{tenant}/tasks");
+        let response = app.get(&path).acting_as(&member()).await;
+        let page = response.assert_ok().assert_inertia();
+        assert_eq!(
+            page.prop("page.schema.0.props.state").unwrap()["project.name"],
+            expected
+        );
+        app.post(page.prop("page.methodsUrl").unwrap().as_str().unwrap())
+            .acting_as(&member())
+            .json(common::submit(json!({"project.name":"Edited"})))
+            .await
+            .assert_submitted();
+        app.assert_database_has("project_tasks", json!({"project_id":12}))
+            .await;
+        app.assert_database_count("projects", 3).await;
+        app.assert_database_has("projects", json!({"id":12, "name":saved}))
+            .await;
+    }
+    Ok(())
 }
 
 #[laravel::test]
@@ -3602,6 +3947,120 @@ async fn record_actions_recover_a_shared_handlers_receipt_only_for_its_original_
     invoke(7, "north", "projects", "11", "actionResult")
         .await
         .assert_forbidden();
+    Ok(())
+}
+
+#[laravel::test]
+async fn reordering_never_writes_the_tenant_ownership_column() -> laravel::Result<()> {
+    let projects = Resource::<_, User>::new(Project::query).table(|table| {
+        table
+            .columns([TextColumn::new(Project::name)])
+            .reorderable(Project::organization_id)
+            .before_reordering(|_, _| async { panic!("tenant assignment reached a hook") })
+    });
+    let standalone = Table::new()
+        .query(Project::query())
+        .columns([TextColumn::new(Project::name)])
+        .reorderable("projects.organization_id")
+        .before_reordering(|_, _| async { panic!("tenant assignment reached a hook") });
+    let page =
+        Page::new("projects").content([Component::from(projects.get_table()), standalone.into()]);
+    let app = app([panel().pages([page]).resources([projects])]);
+    app.scope(seed_projects).await?;
+    let url = methods_url(&app, "/app/north/projects").await;
+    for table in ["projects", "table"] {
+        let call = |method, arguments| {
+            app.post(&url).acting_as(&member()).json(common::call(
+                table,
+                method,
+                arguments,
+                json!({}),
+            ))
+        };
+        let response = call("getRecords", json!({"reordering": true}))
+            .await
+            .assert_ok()
+            .json();
+        call("reorderTable", json!({
+            "reordering": true, "movedKey": "13", "toIndex": 0, "reorderToken": response["result"]["reorderToken"]
+        })).await.assert_forbidden();
+    }
+    app.scope(async || {
+        assert_eq!(Project::find_or_fail(11).await?.organization_id, Some(1));
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+}
+
+#[laravel::test]
+async fn reordering_rechecks_the_tenant_even_on_shared_resource_reads() -> laravel::Result<()> {
+    fn table(table: Table<User>) -> Table<User> {
+        table
+            .columns([TextColumn::new(Project::name)])
+            .reorderable(Project::sponsor_id)
+    }
+    let catalogue = || {
+        Resource::<_, User>::new(Project::query)
+            .slug("catalogue")
+            .scope_to_tenant(false)
+            .table(table)
+    };
+    let projects = Resource::<_, User>::new(Project::query).table(table);
+    let shared = catalogue();
+    let control = catalogue();
+    let app = app([
+        panel()
+            .pages([Page::new("projects").content([projects.get_table(), shared.get_table()])])
+            .resources([projects, shared]),
+        Panel::new("shared")
+            .can_access_panel::<User>(true)
+            .tenant::<Organization>()
+            .pages([Page::new("projects").content([control.get_table()])])
+            .resources([control]),
+    ]);
+    app.scope(seed_projects).await?;
+    let north = methods_url(&app, "/app/north/projects").await;
+    let south = methods_url(&app, "/app/south/projects").await;
+    let control = methods_url(&app, "/shared/1/projects").await;
+    let call = |url: &str, table, method, arguments| {
+        app.post(url)
+            .acting_as(&member())
+            .json(common::call(table, method, arguments, json!({})))
+    };
+    let read = json!({"reordering": true});
+    let response = call(&north, "catalogue", "getRecords", read.clone())
+        .await
+        .assert_ok()
+        .json();
+    let mut shared_move = json!({"reordering": true, "movedKey": "13", "toIndex": 0, "reorderToken": response["result"]["reorderToken"]});
+    call(&north, "catalogue", "reorderTable", shared_move.clone())
+        .await
+        .assert_forbidden();
+    let response = call(&north, "projects", "getRecords", read.clone())
+        .await
+        .assert_ok()
+        .json();
+    let save = json!({"reordering": true, "movedKey": "13", "toIndex": 0, "reorderToken": response["result"]["reorderToken"]});
+    call(&south, "projects", "reorderTable", save.clone())
+        .await
+        .assert_status(409);
+    call(&north, "projects", "reorderTable", save)
+        .await
+        .assert_ok();
+    app.scope(async || {
+        assert_eq!(Project::find_or_fail(13).await?.sponsor_id, Some(1));
+        assert_eq!(Project::find_or_fail(12).await?.sponsor_id, Some(1));
+        Ok::<_, laravel::Error>(())
+    })
+    .await?;
+    let response = call(&control, "catalogue", "getRecords", read)
+        .await
+        .assert_ok()
+        .json();
+    shared_move["reorderToken"] = response["result"]["reorderToken"].clone();
+    call(&control, "catalogue", "reorderTable", shared_move)
+        .await
+        .assert_ok();
     Ok(())
 }
 

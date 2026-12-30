@@ -4,6 +4,7 @@ namespace Filament\Auth\Pages;
 
 use Filament\Actions\Action;
 use Filament\Auth\Notifications\VerifyEmail;
+use Filament\Html;
 use Filament\Localization;
 use Filament\Panel;
 use Filament\Schema;
@@ -14,15 +15,12 @@ use Filament\Schemas\Components\SimpleHeader;
 use Filament\SimplePage;
 use Filament\Width;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
-use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Support\Facades\Notification;
 use ReflectionMethod;
 
 abstract class AuthPage extends SimplePage
 {
     protected Panel $panel;
-
-    protected ?Schema $subheadingSchema = null;
 
     public function __construct(?Panel $panel = null)
     {
@@ -60,7 +58,12 @@ abstract class AuthPage extends SimplePage
 
     public function getHeaderComponent(): SimpleHeader
     {
-        return SimpleHeader::make($this->getHeading(...))
+        return SimpleHeader::make(function (): string {
+            $heading = Html::content($this->getHeading() ?? '');
+            $text = is_array($heading) ? $heading['plain'] : $heading;
+
+            return filled($text) ? $text : $this->getTitle();
+        })
             ->logo($this->panel->getBrandName())
             ->schema($this->getSubheadingSchema());
     }
@@ -69,22 +72,6 @@ abstract class AuthPage extends SimplePage
     {
         // Both `title()` and an overridden `getTitle()` supply the default heading and submit label.
         return filled($this->title) || new ReflectionMethod($this, 'getTitle')->getDeclaringClass()->name !== $page;
-    }
-
-    public function subheading(?string $subheading): static
-    {
-        $this->subheadingSchema = null;
-
-        return parent::subheading($subheading);
-    }
-
-    /** @param list<Component | string | Htmlable> | Schema | null $components */
-    public function subheadingSchema(array | Schema | null $components): static
-    {
-        $this->subheading = null;
-        $this->subheadingSchema = $components === null ? null : Schema::from($components);
-
-        return $this;
     }
 
     public function getSubheadingSchema(): Schema

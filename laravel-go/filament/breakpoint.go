@@ -17,3 +17,12 @@ const (
 	// BreakpointTwoXl applies from 96rem.
 	BreakpointTwoXl Breakpoint = "2xl"
 )
+
+func (b Breakpoint) valid() bool {
+	switch b {
+	case BreakpointDefault, BreakpointSm, BreakpointMd, BreakpointLg, BreakpointXl, BreakpointTwoXl:
+		return true
+	}
+
+	return false
+}

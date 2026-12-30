@@ -117,7 +117,7 @@ forms.NewRadio("feedback").
 
 ## Arranging options in columns
 
-Use [`Columns()`](../schemas/layouts#grid-system) to arrange options in a responsive grid. By default, the options run down each column. Use `GridDirection(filament.GridDirectionRow)` to list them across each row instead:
+Use [`Columns()`](../schemas/layouts#grid-system) with a fixed count or breakpoint map to arrange options in a responsive grid. By default, the options run down each column. Use `GridDirection(filament.GridDirectionRow)` to list them across each row instead:
 
 ```go
 import (

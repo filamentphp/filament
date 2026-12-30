@@ -23,6 +23,7 @@ use Filament\Panel\Concerns\CanBeInspected;
 use Filament\Panel\Concerns\HasAuth;
 use Filament\Panel\Concerns\HasDataSources;
 use Filament\Panel\Concerns\HasErrorNotifications;
+use Filament\Panel\Concerns\HasGlobalSearch;
 use Filament\Panel\Concerns\HasMultiFactorAuthentication;
 use Filament\Panel\Concerns\HasNotifications;
 use Filament\Panel\Concerns\HasPlugins;
@@ -35,6 +36,7 @@ use Filament\Panel\Concerns\HasTopNavigation;
 use Filament\Resources\Pages\CreateRecord;
 use Filament\Resources\Pages\Page as ResourcePage;
 use Filament\Resources\Resource;
+use Illuminate\Auth\Access\Response as AccessResponse;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\RedirectResponse;
@@ -54,6 +56,7 @@ class Panel
     use HasAuth;
     use HasDataSources;
     use HasErrorNotifications;
+    use HasGlobalSearch;
     use HasMultiFactorAuthentication;
     use HasNotifications;
     use HasPlugins;
@@ -519,6 +522,18 @@ class Panel
         return $path . ($query === '' ? '' : '?' . $query);
     }
 
+    /** @internal */
+    public function getResourcePage(Resource $resource, string $name): ResourcePage
+    {
+        $page = array_find($this->pages, static fn (Page $page): bool => $page instanceof ResourcePage && $page->getResource() === $resource && $page->getName() === $name);
+
+        if (! $page instanceof ResourcePage) {
+            throw new LogicException("Resource [{$resource->getSlug()}] has no page [{$name}] on panel [{$this->id}].");
+        }
+
+        return $page;
+    }
+
     /**
      * @internal
      *
@@ -526,11 +541,7 @@ class Panel
      */
     public function resourcePageUrl(Resource $resource, string $name, array $parameters, bool $isAbsolute, ?Model $tenant): string
     {
-        $page = array_find($this->pages, static fn (Page $page): bool => $page instanceof ResourcePage && $page->getResource() === $resource && $page->getName() === $name);
-
-        if (! $page) {
-            throw new LogicException("Resource [{$resource->getSlug()}] has no page [{$name}] on panel [{$this->id}].");
-        }
+        $page = $this->getResourcePage($resource, $name);
 
         if (str_contains($page->getSlug(), '{record}')) {
             $record = $parameters['record'] ?? null;
@@ -599,6 +610,14 @@ class Panel
             $panel['databaseNotifications'] = ['scope' => $database->token(), 'unreadCount' => $database->unreadCount()];
         }
 
+        if (! $page->isSimple() && ($subscription = $this->getBroadcastNotifications($context))) {
+            $panel['broadcastNotifications'] = $subscription;
+        }
+
+        if (! $page->isSimple() && $request->route('filamentPage') && $this->isGlobalSearchEnabled()) {
+            $panel['globalSearch'] = ['keyBindings' => $this->getGlobalSearchKeyBindings(), 'debounce' => $this->getGlobalSearchDebounce($context)];
+        }
+
         if ($conversations = $this->getAgentConversations($context, $page)) {
             $panel['agent'] = $conversations->props();
         }
@@ -641,22 +660,39 @@ class Panel
     {
         foreach ($this->pages as $page) {
             if ($page->getSlug() === $slug) {
-                if ($page instanceof ResourcePage) {
-                    $page->getResource()->authorizeViewAny();
-                }
-
-                if ($page instanceof CreateRecord) {
-                    abort_if(Context::currentUser() === null, 401);
-                    $page->getResource()->authorizeCreate();
-                }
-
-                $page->getAccessAuthorizationResponse()->authorize();
+                $this->getPageAuthorizationResponse($page)->authorize();
 
                 return $page;
             }
         }
 
         abort(404);
+    }
+
+    /** @internal */
+    final public function getPageAuthorizationResponse(Page $page): AccessResponse
+    {
+        if ($page instanceof ResourcePage) {
+            $access = $page->getResource()->getViewAnyAuthorizationResponse();
+
+            if ($access->denied()) {
+                return $access;
+            }
+        }
+
+        if ($page instanceof CreateRecord) {
+            if (Context::currentUser() === null) {
+                return AccessResponse::denyWithStatus(401);
+            }
+
+            $access = $page->getResource()->getCreateAuthorizationResponse();
+
+            if ($access->denied()) {
+                return $access;
+            }
+        }
+
+        return $page->getAccessAuthorizationResponse();
     }
 
     public function getBrandName(): string

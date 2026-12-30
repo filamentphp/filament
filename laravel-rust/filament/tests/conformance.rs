@@ -46,21 +46,23 @@ use filament::actions::{Action, ActionGroup};
 use filament::auth::AppAuthentication;
 use filament::collaboration::Discussion;
 use filament::expression::{all, any, case, state, switch, value, when};
+use filament::forms::builder::Block;
 use filament::forms::{
-    BoxFuture, Checkbox, Field, FieldBase, FileUpload, FileUploadPanelLayout, Form, Hidden,
-    InputType, KeyValue, Radio, Repeater, ResolvedField, Select, SelectOption, SelectOptionPage,
-    SelectOptions, TextInput, Textarea, Toggle,
+    BoxFuture, Builder, Checkbox, DatePicker, DateRangePicker, DateRangePreset, DateTimePicker,
+    Field, FieldBase, FileUpload, FileUploadPanelLayout, Form, Hidden, InputType, KeyValue, Radio,
+    Repeater, ResolvedField, Select, SelectOption, SelectOptionPage, SelectOptions, TextInput,
+    Textarea, TimePicker, Toggle,
 };
 use filament::infolists::{RepeatableEntry, TextEntry};
 use filament::navigation::{NavigationGroup, NavigationItem};
 use filament::props::{Prop, Props};
 use filament::schemas::{
     Breakpoint, Button, Callout, Center, CollaborationCenter, Component, CustomComponent,
-    EmptyState, Flex, HeadingLevel, Icon, Image, Inbox, InboxItem, Method, Modal, Section, Span,
-    TableColumn, Text, Timeline, UnorderedList,
+    EmptyState, Flex, Grid, Group, HeadingLevel, Icon, Image, Inbox, InboxItem, Method, Modal,
+    Responsive, Section, Span, TableColumn, Text, Timeline, UnorderedList,
 };
 use filament::{
-    Alignment, Color, Context, FontFamily, FontWeight, HasLabel, Heroicon, HtmlString,
+    Alignment, Breadcrumb, Color, Context, FontFamily, FontWeight, HasLabel, Heroicon, HtmlString,
     IconPosition, IconSize, Page, Panel, Plugin, Realtime, Schema, Size, Subject, TextSize, Upload,
     Width,
 };
@@ -230,11 +232,13 @@ fn fixture() -> Panel {
         ),
         combinations(),
         schema_layout(),
+        grid(),
         schema_images(),
         flex_layout(),
         dynamic_items(),
         section_slots::page(),
         section_slots::labels(),
+        section_slots::save(),
         charts::page(),
         fieldsets::page(),
         tabs::page(),
@@ -269,8 +273,11 @@ fn fixture() -> Panel {
         entries::key_value(),
         entries::lazy(),
         key_value(),
+        builder(),
+        date_time_picker(),
         form_settings(),
         subjects::page(),
+        checkout(),
         Page::new("hidden-fields").content([recording(
             "form",
             vec![
@@ -462,8 +469,11 @@ fn fixture() -> Panel {
         tables::live_tasks(),
         tables::enum_presentation(),
         tables::page(),
+        tables::header(),
+        tables::layout(),
         tables::record_actions(),
         tables::approvals(),
+        tables::filters(),
         timeline::page(),
         Page::new("discussions").content((
             Timeline::new().sources([
@@ -1063,6 +1073,72 @@ fn schema_layout() -> Page {
         ))
         .columns([(Breakpoint::Md, 2), (Breakpoint::Xl, 3)])
         .dense(true),
+    )
+}
+
+fn grid() -> Page {
+    let wide = state("mode").is("wide");
+    let fields = Grid::new()
+        .key("fields")
+        .grid_container(|context: Context| async move { Ok(context.get("mode") == "wide") })
+        .columns([(Breakpoint::ContainerMd, 2), (Breakpoint::FallbackMd, 2)])
+        .columns(
+            |context: Context| async move { Ok(if context.get("mode") == "wide" { 4 } else { 1 }) },
+        )
+        .gap(|context: Context| async move { Ok(context.get("mode") == "wide") })
+        .dense(true)
+        .schema((
+            TextInput::new("city")
+                .default("York")
+                .column_span([(Breakpoint::Sm, Span::Count(1))])
+                .column_span(when(
+                    wide.clone(),
+                    Responsive::<Span>::from(2),
+                    Responsive::from([(Breakpoint::Default, Span::Full)]),
+                ))
+                .column_start(|context: Context| async move {
+                    Ok(if context.get("mode") == "wide" { 2 } else { 1 })
+                })
+                .column_order([(Breakpoint::ContainerMd, -1), (Breakpoint::FallbackMd, 0)]),
+            CustomComponent::new("custom", ())
+                .key("summary")
+                .column_span(|context: Context| async move {
+                    Ok(if context.get("mode") == "wide" { 1 } else { 2 })
+                })
+                .column_order(|context: Context| async move {
+                    Ok(if context.get("mode") == "wide" { 0 } else { -1 })
+                })
+                .columns(when(
+                    wide,
+                    Responsive::from([(Breakpoint::ContainerLg, 2)]),
+                    Responsive::<usize>::from(1),
+                ))
+                .schema([Section::new("Address").heading_level(HeadingLevel::H2)]),
+        ));
+
+    Page::new("grid").content(
+        Schema::new([Form::new("profile")
+            .columns(|context: Context| async move {
+                Ok(if context.get("address.mode") == "wide" {
+                    3
+                } else {
+                    1
+                })
+            })
+            .schema((
+                Group::new((
+                    TextInput::new("mode")
+                        .default("wide")
+                        .live(true)
+                        .partially_render_components_after_state_updated(["fields"]),
+                    fields,
+                ))
+                .key("contact")
+                .state_path("address")
+                .extra_attributes([("data-group", "contact")]),
+                Grid::new().schema([Section::new("Notes")]),
+            ))])
+        .root_heading_level(3),
     )
 }
 
@@ -3649,6 +3725,114 @@ fn field_bases() -> Page {
     )])
 }
 
+fn builder() -> Page {
+    let heading = Block::new("heading")
+        .preview("heading")
+        .schema([TextInput::new("title").required(true)]);
+    Page::new("builder").content([
+        recording(
+            "article",
+            vec![
+                Builder::new("body")
+                    .blocks([
+                        Block::group(
+                            "Content",
+                            [
+                                heading.clone().icon("heroicon-o-h1").max_items(1),
+                                Block::new("paragraph")
+                                    .schema([TextInput::new("text").required(true)]),
+                            ],
+                        ),
+                        Block::new("draft").hidden(true),
+                        Block::new("private").authorize(false),
+                    ])
+                    .collapsible(true)
+                    .cloneable(true)
+                    .move_down_action(|action: Action| action.label("Later"))
+                    .searchable(true)
+                    .block_icons(true)
+                    .block_picker_columns([(Breakpoint::Md, 2)])
+                    .min_items(1)
+                    .max_items(3)
+                    .max_items_for_processing(4)
+                    .into(),
+            ],
+        )
+        .fill_using(|_| async {
+            Ok(json!({"body":[{"type":"heading","data":{"title":"Welcome"}}]}))
+        }),
+        Form::new("preview").schema([Builder::new("body")
+            .block_previews(true)
+            .block_previews_are_interactive(true)
+            .blocks([heading])]),
+    ])
+}
+
+fn date_time_picker() -> Page {
+    let pickers = recording(
+        "pickers",
+        vec![
+            DatePicker::new("day")
+                .min_date("2026-03-01T00:30:00+09:00")
+                .max_date("2026-03-31")
+                .default("2026-03-01")
+                .into(),
+            TimePicker::new("alarm")
+                .seconds(false)
+                .min_date("09:05")
+                .minutes_step(15)
+                .default("09:20")
+                .into(),
+            DateTimePicker::new("start")
+                .native(false)
+                .seconds(false)
+                .minutes_step(15)
+                .display_format("%F %R")
+                .timezone("America/New_York")
+                .min_date("2026-03-05T09:00")
+                .max_date("2026-11-01T05:30:00Z")
+                .date(|context: Context| async move {
+                    Ok(context.get_string("day").as_deref() != Some("2026-03-30"))
+                })
+                .default("2026-03-05 18:30")
+                .into(),
+            DateRangePicker::new("period")
+                .format("%d/%m/%Y")
+                .display_format("%d.%m.%Y")
+                .min_date("2026-03-01")
+                .max_date("2026-03-31")
+                .disabled_dates(["2026-03-12"])
+                .min_days(2)
+                .max_days(5)
+                .presets([
+                    DateRangePreset::Today,
+                    DateRangePreset::custom("Sale", ("2026-03-02", "2026-03-05")),
+                    DateRangePreset::MonthToDate,
+                ])
+                .default(json!({"start": "01/03/2026", "end": "02/03/2026"}))
+                .into(),
+        ],
+    );
+    Page::new("date-time-picker").content([
+        pickers,
+        recording(
+            "bounds",
+            vec![
+                DateTimePicker::new("window")
+                    .timezone("America/New_York")
+                    .min_date("2026-11-01T05:15:00Z")
+                    .max_date("2026-11-01T06:05:00Z")
+                    .minutes_step(10)
+                    .into(),
+                DateTimePicker::new("gap")
+                    .timezone("America/New_York")
+                    .max_date("2026-03-08T02:30")
+                    .into(),
+            ],
+        ),
+    ])
+}
+
 fn key_value() -> Page {
     Page::new("key-value").content([
         recording("defaults", vec![KeyValue::new("meta").into()]),
@@ -5622,6 +5806,53 @@ fn form_settings() -> Page {
     ])
 }
 
+fn checkout() -> Page {
+    let received = Arc::default();
+    let filled = Arc::clone(&received);
+    let address = recording_into(
+        "address",
+        vec![
+            TextInput::new("name")
+                .required(true)
+                .after_state_updated(|context: Context| async move {
+                    context.set("copy", context.get("name"));
+                    Ok(())
+                })
+                .into(),
+            TextInput::new("copy").into(),
+        ],
+        received,
+    )
+    .fill_using(move |_| {
+        let values = filled.lock().expect("lock").clone();
+        async move { Ok(values.unwrap_or_else(|| json!({"name":"", "copy":""}))) }
+    });
+
+    Page::new("checkout")
+        .register_navigation(false)
+        .title("Checkout")
+        .breadcrumbs([
+            Breadcrumb::new("Orders").url("/admin/orders"),
+            Breadcrumb::new("Checkout"),
+        ])
+        .heading(Schema::start(("Order", Text::new("Draft").badge(true))))
+        .subheading((
+            "Shipping details",
+            Text::new("Tomorrow").key("delivery").lazy_loaded(true),
+        ))
+        .header_actions(Schema::end([Action::new("save").submit_form("address")]))
+        .content([
+            Form::new("payment").schema([TextInput::new("name")]),
+            address,
+        ])
+        .footer(
+            Schema::center([
+                Action::new("help").action(Method::write(|_, _: IgnoredAny| async { Ok("Help") }))
+            ])
+            .root_heading_level(3),
+        )
+}
+
 /// The second fixture panel, whose pages sort, group and hide their navigation items.
 fn navigation() -> Panel {
     Panel::new("navigation")
@@ -5950,7 +6181,7 @@ async fn every_conformance_case_passes() {
             .brand_name("Support")
             .error_notifications(false)
             .top_navigation(true);
-        let builder = user::configure([panel, navigation(), sidebar(), top, shop(), plugins()])
+        let builder = user::configure(vec![panel, navigation(), sidebar(), top, shop(), plugins()])
             .with_routing(|routing, _| {
                 routing.web(|route| directory().register(route));
             })

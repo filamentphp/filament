@@ -63,18 +63,19 @@ func readColumns(key string, fields map[string]resourceField) []string {
 }
 
 type tableProjection struct {
-	public      map[string]resourceField
-	bound       map[string]bool
-	aggregates  map[string]*columnAggregate
-	related     []string
-	definitions attributeDefinitions
-	only        []string
+	relatedProjection
+	public    map[string]resourceField
+	bound     map[string]bool
+	columns   map[string]*columnSettings
+	related   map[string]*relatedValue
+	summaries []*relatedValue
+	only      []string
 }
 
 func (r *Resource[T]) tableFields(ctx *Context, read *listRead, only []string) (*tableProjection, error) {
 	table := read.table
 	requested := map[string]*Attribute{}
-	projection := &tableProjection{bound: map[string]bool{}, aggregates: map[string]*columnAggregate{}, only: only}
+	projection := &tableProjection{bound: map[string]bool{}, columns: map[string]*columnSettings{}, related: map[string]*relatedValue{}, only: only}
 	for attribute := range table.bindings {
 		projection.bound[attribute.name] = true
 		if table.defaults.only == nil || slices.Contains(table.defaults.only, attribute.name) {
@@ -82,12 +83,10 @@ func (r *Resource[T]) tableFields(ctx *Context, read *listRead, only []string) (
 		}
 	}
 	if r != nil && r.attributes != nil {
-		attributes, err := r.attributes(ctx)
-		if err != nil {
-			return nil, err
-		}
 		read.declared = map[string]bool{}
-		projection.definitions, err = resolveAttributeGroups(ctx, attributes, read.declared)
+		projection.declared = read.declared
+		var err error
+		projection.definitions, err = r.attributeDefinitions(ctx, read.declared)
 		if err != nil {
 			return nil, err
 		}
@@ -96,15 +95,26 @@ func (r *Resource[T]) tableFields(ctx *Context, read *listRead, only []string) (
 	read.searchFields = map[string]bool{}
 	for _, column := range table.columns {
 		settings := column.columnBase()
-		if settings.aggregate != nil {
-			projection.aggregates[settings.name] = settings.aggregate
+		if settings.state == nil && !settings.bound() {
+			projection.columns[settings.name] = settings
+			if settings.sortable != nil || settings.sortQuery != nil || settings.search.enabled != nil || slices.ContainsFunc(table.defaults.sortQueries, func(sort listSort) bool { return sort.name == settings.name }) {
+				requested[settings.name] = settings.Attribute
+			}
+			if names, ok := settings.sortQuery.([]string); ok && settings.aggregate == nil {
+				for _, name := range names {
+					name = settings.mappedName(name)
+					if requested[name] == nil {
+						requested[name] = NewAttribute(name)
+					}
+				}
+			}
 		}
-		if settings.search.enabled != nil && settings.bound() {
+		if settings.search.enabled != nil && settings.state == nil {
 			read.searchFields[settings.name] = true
 		}
 		if settings.search.query == nil {
 			for _, name := range settings.search.columns {
-				read.searchFields[name] = true
+				read.searchFields[settings.mappedName(name)] = true
 			}
 		}
 	}
@@ -112,7 +122,7 @@ func (r *Resource[T]) tableFields(ctx *Context, read *listRead, only []string) (
 		read.searchFields[name] = true
 	}
 	for name := range read.searchFields {
-		if !projection.bound[name] && !strings.Contains(name, ".") && projection.aggregates[name] == nil {
+		if !projection.bound[name] && requested[name] == nil {
 			requested[name] = NewAttribute(name)
 		}
 	}
@@ -121,10 +131,17 @@ func (r *Resource[T]) tableFields(ctx *Context, read *listRead, only []string) (
 		return nil, err
 	}
 	read.denied = denied
+	read.related = map[string]*relatedValue{}
+	for name, value := range projection.related {
+		// A decision made on each record cannot be reproduced in a SQL predicate or order.
+		if value != nil && !value.field.attribute.checksView() {
+			read.related[name] = value
+		}
+	}
 	maps.DeleteFunc(read.searchFields, func(name string, _ bool) bool {
 		_, readable := fields[name]
 
-		return !readable
+		return !readable && read.related[name] == nil
 	})
 	// Search-only inputs must not become sortable, filterable or visible to cells.
 	maps.DeleteFunc(fields, func(name string, _ resourceField) bool { return !projection.bound[name] })
@@ -135,7 +152,7 @@ func (r *Resource[T]) tableFields(ctx *Context, read *listRead, only []string) (
 
 func (p *tableProjection) resolveFields[T any](ctx *Context, resource *Resource[T], requested map[string]*Attribute, searchFields map[string]bool) (map[string]resourceField, map[string]bool, error) {
 	if len(requested) == 0 {
-		return map[string]resourceField{}, nil, nil
+		return map[string]resourceField{}, map[string]bool{}, nil
 	}
 	names := intersectAllowed(slices.Sorted(maps.Keys(requested)), p.only)
 	if resource != nil && resource.attributes != nil {
@@ -146,6 +163,10 @@ func (p *tableProjection) resolveFields[T any](ctx *Context, resource *Resource[
 		names = nil
 		for _, attribute := range allowed {
 			names = append(names, attribute.name)
+			if p.columns[attribute.name] != nil || strings.Contains(attribute.name, ".") {
+				requested[attribute.name] = attribute
+				continue
+			}
 			if attribute.options != nil && requested[attribute.name].options == nil {
 				column := *requested[attribute.name]
 				column.options = attribute.options
@@ -162,30 +183,101 @@ func (p *tableProjection) resolveFields[T any](ctx *Context, resource *Resource[
 	}
 	var attributes []*Attribute
 	for _, name := range names {
-		if p.aggregates[name] != nil || strings.Contains(name, ".") {
-			p.related = append(p.related, name)
-		} else {
-			attributes = append(attributes, requested[name])
+		attribute := requested[name]
+		if column := p.columns[name]; column != nil && column.attributeCase != nil {
+			declared := NewAttributeFromAttribute(column.attributeCase)
+			readable, err := isReadable(ctx, declared.readable, declared.readableUsing)
+			if err != nil {
+				return nil, nil, err
+			}
+			if !readable {
+				continue
+			}
+			if attribute != column.Attribute && attribute.checksView() {
+				declared.AuthorizeView(func(ctx *Context) error {
+					return attribute.ViewAuthorization(ctx, ctx.subjectInstance())
+				})
+			}
+			attributes = append(attributes, declared)
+
+			continue
 		}
+		attributes = append(attributes, attribute)
 	}
 	attributes, denied, err := viewableWithoutRecord(ctx, attributes)
 	if err != nil {
 		return nil, nil, err
 	}
+	var related []*Attribute
+	attributes = slices.DeleteFunc(attributes, func(attribute *Attribute) bool {
+		if p.columns[attribute.name] == nil && !strings.Contains(attribute.name, ".") {
+			return false
+		}
+		related = append(related, attribute)
+
+		return true
+	})
 	fields, err := resource.modelFields(ctx, attributes)
+	if err != nil || len(related) == 0 || resource == nil {
+		return fields, denied, err
+	}
+	for _, attribute := range related {
+		name := attribute.name
+		value, resolved := p.related[name]
+		if !resolved {
+			var aggregate *columnAggregate
+			if column := p.columns[name]; column != nil {
+				aggregate = column.aggregate
+			}
+			value, err = p.target(ctx, resource, name, aggregate, attribute)
+			if err != nil {
+				return nil, nil, err
+			}
+			p.related[name] = value
+		}
+		if value == nil || searchFields != nil {
+			continue
+		}
+		if value.operation == "" {
+			fields[name] = value.field
+		} else {
+			p.summaries = append(p.summaries, value)
+		}
+	}
 
 	return fields, denied, err
 }
 
 func tablePage[T any](ctx *Context, query *model.Builder[T], resource *Resource[T], list *RecordList, only []string, read listRead, request ListOptions) (*RecordPage, *resolvedList, error) {
 	table := read.table
+	key, _ := modelKey[T]()
 	projection, err := resource.tableFields(ctx, &read, only)
 	if err != nil {
 		return nil, nil, err
 	}
+	if option := read.reorderOption; option != nil {
+		option.column = strings.TrimPrefix(option.column, modelTable[T]()+".")
+		if err := read.checkReorderPosition(ctx, projection.definitions, projection.public); err != nil {
+			return nil, nil, err
+		}
+	}
+	var position db.Field
+	if reorder := read.reordering; reorder != nil {
+		field, err := persistenceColumn[T](reorder.column)
+		if err != nil || field.Column == key.Column {
+			return nil, nil, errors.New("filament: reorder records by a position column on the model")
+		}
+		position = field
+		if resource == nil && !reflect.DeepEqual(query, query.On(nil)) {
+			return nil, nil, errors.New("filament: reordering requires a query on the request connection")
+		}
+	}
 	public := projection.public
 	read.checkModel = checkFilterModels[T]
 	read.modelColumn = persistenceColumn[T]
+	read.groupFields = func(names []string) (map[string]resourceField, error) {
+		return resource.groupingFields(ctx, names, only, projection.definitions, table)
+	}
 	selection, err := read.resolveTable(ctx, &table.defaults, request, public)
 	if err != nil || read.controlsOnly {
 		return nil, selection, err
@@ -195,14 +287,20 @@ func tablePage[T any](ctx *Context, query *model.Builder[T], resource *Resource[
 		selection.inputs = map[string][]string{}
 		private := map[string]*Attribute{}
 		fields = map[string]resourceField{}
+		// A user preference must not change the inputs of a visibility or
+		// state callback. Requires still adds inputs only to its own column.
+		if table.hasColumnsLayout || slices.ContainsFunc(manager.visible, func(column Column) bool {
+			layout := column.layoutBase()
+
+			return column.columnBase().stateCallback || layout.hidden.hasCallback() ||
+				layout.visible != nil && layout.visible.hasCallback() || layout.hasDynamicBreakpoints()
+		}) {
+			maps.Copy(fields, public)
+		}
 		for _, column := range manager.visible {
 			settings := column.columnBase()
 			if field, ok := public[settings.name]; ok {
 				fields[settings.name] = field
-			}
-			// Requires adds private inputs to the authorized bindings State already sees.
-			if settings.stateCallback && len(fields) < len(public) {
-				maps.Copy(fields, public)
 			}
 			names, err := settings.requires.Resolve(ctx)
 			if err != nil {
@@ -229,11 +327,9 @@ func tablePage[T any](ctx *Context, query *model.Builder[T], resource *Resource[
 			maps.Copy(fields, additional)
 		}
 	}
-	related, aggregates := projection.related, projection.aggregates
 	selection.source = selection.tableCursorSource(ctx, read)
 	selection.standaloneQuery = resource == nil
-	key, _ := modelKey[T]()
-	if selection.columns != nil && selection.columns.hasEditable {
+	if selection.columns != nil && selection.columns.hasEditable || read.reordering != nil && read.reordering.operation == saveOrder {
 		read.withSubjects = true
 		selection.editor = newTableEditor(resource, key.Column)
 	}
@@ -251,7 +347,7 @@ func tablePage[T any](ctx *Context, query *model.Builder[T], resource *Resource[
 	// Select leaves the model builder, losing With and On. Only project an
 	// untouched standalone builder: Laravel doesn't expose those settings.
 	// tenantquery:allow model.Query: Compare with a fresh builder without executing it.
-	if resource == nil && !reflect.DeepEqual(query, model.Query[T]()) {
+	if resource == nil && read.reordering == nil && !reflect.DeepEqual(query, model.Query[T]()) {
 		// Deduplicate joined models without comparing JSON. Match the cursor's
 		// index order so SQLite can stop grouping as soon as the page is full.
 		group := []string{key.Column}
@@ -259,17 +355,19 @@ func tablePage[T any](ctx *Context, query *model.Builder[T], resource *Resource[
 			group = []string{sort, key.Column}
 		}
 		query = query.Reorder().GroupBy(group...)
-		projection := *selection
-		projection.fields = fields
-		page, _, err := paginateModels(ctx, query, key, &projection, nil)
 
-		return page, selection, err
+		return paginateModels(ctx, query, key, selection, fields, nil)
 	}
 	query, err = selection.pageQuery(ctx, query, key.Column)
 	if err != nil {
 		return nil, nil, err
 	}
-	if resource != nil && table.hasToolbar && read.controls {
+	if reorder := read.reordering; reorder != nil && reorder.operation == saveOrder {
+		if err := reorder.prepareWrite(ctx, query.Reorder(), resource, key.Column); err != nil {
+			return nil, nil, err
+		}
+	}
+	if resource != nil && (read.bulkActions || read.unpaginated) {
 		// Capture the mounted table's actual predicates, before the cursor or page bounds.
 		if read.unpaginated {
 			selection.tableRecords = newTableSource(ctx, table, resource, selection, query)
@@ -278,46 +376,11 @@ func tablePage[T any](ctx *Context, query *model.Builder[T], resource *Resource[
 		}
 		selection.tableRecords = newTableSource(ctx, table, resource, selection, query.Reorder())
 	}
-	var reads map[string]*relatedRead
-	if len(related) > 0 {
-		reads, err = resource.relatedReads(ctx)
-		if err != nil {
-			return nil, nil, err
-		}
-	}
-	var summaries []tableSummary
-	for _, name := range related {
-		if aggregate := aggregates[name]; aggregate != nil {
-			if field, err := persistenceColumn[T](name); err == nil && visibleColumnType(reflect.TypeFor[T](), field) == nil {
-				continue
-			}
-			relation, err := aggregate.relationship.Resolve(ctx)
-			if err != nil {
-				return nil, nil, err
-			}
-			column, err := aggregate.column.Resolve(ctx)
-			if err != nil {
-				return nil, nil, err
-			}
-			if read := reads[relation]; read != nil {
-				if _, visible := read.visible(column); visible || aggregate.operation == "count" || aggregate.operation == "exists" {
-					summaries = append(summaries, tableSummary{read, name, aggregate.operation, column})
-				}
-			}
-
-			continue
-		}
-		relation, column, _ := strings.Cut(name, ".")
-		read := reads[relation]
-		if read == nil || read.many {
-			continue
-		}
-		if field, visible := read.visible(column); visible {
-			fields[name] = resourceField{Field: field, related: read}
-		}
-	}
+	output := fields
+	fields = selection.groupInputs(fields)
+	summaries := projection.summaries
 	columns := readColumns(key.Column, fields)
-	if read.withSubjects || checksRecords(fields) {
+	if read.withSubjects || read.reordering != nil || checksRecords(fields) || slices.ContainsFunc(summaries, func(value *relatedValue) bool { return value.field.attribute.checksView() }) {
 		// Actions and an attribute's view decision get the whole record.
 		for _, field := range db.Fields(reflect.TypeFor[T]()) {
 			if !slices.Contains(columns, field.Column) {
@@ -331,9 +394,29 @@ func tablePage[T any](ctx *Context, query *model.Builder[T], resource *Resource[
 	}
 	var positions []cursorPosition
 	load := func(_ context.Context, bounded *db.Query) ([]Record, error) {
+		if read.reordering != nil && read.reordering.operation == saveOrder {
+			bounded = bounded.LockForUpdate()
+		}
 		models, values, err := tableModels[T](ctx, bounded, columns, summaries)
 		if err != nil {
 			return nil, err
+		}
+		if reorder := read.reordering; reorder != nil {
+			// Simple pagination reads one extra record to detect the next page.
+			count := len(models)
+			if reorder.paginated {
+				count = min(count, page.Size)
+			}
+			reorder.slots, reorder.versions = make([]any, count), make([]string, count)
+			for index := range count {
+				reorder.slots[index] = displayValue(position.Value(reflect.ValueOf(models[index])))
+				if resource != nil {
+					reorder.versions[index], err = resource.readIdentifier(ctx, &models[index])
+					if err != nil {
+						return nil, err
+					}
+				}
+			}
 		}
 		if selection.mode == PaginationModeCursor {
 			boundaries, err := selection.positions(models, key)
@@ -352,9 +435,18 @@ func tablePage[T any](ctx *Context, query *model.Builder[T], resource *Resource[
 			}
 		}
 
-		return rows, loadRelated(ctx, models, rows, fields)
+		if err := loadRelated(ctx, models, rows, fields); err != nil {
+			return nil, err
+		}
+
+		return rows, selection.describeGroups(ctx, rows, output)
 	}
 	selected := query.Select(columns...)
+	if read.reordering != nil && !read.reordering.paginated {
+		rows, err := load(ctx, selected)
+
+		return &RecordPage{total: len(rows), items: rows, selection: selection}, selection, err
+	}
 	if selection.mode != PaginationModeDefault {
 		rows, err := selection.loadUncounted(ctx, query, key.Column, func(bounded *model.Builder[T]) ([]Record, error) {
 			return load(ctx, bounded.Select(columns...))
@@ -387,7 +479,11 @@ func (s *resolvedList) projectRow[T any](ctx context.Context, record T, key db.F
 	}
 	s.actionSubjects[identity] = func(ctx *Context) (*Context, error) {
 		if resource != nil {
-			if allowed, err := resource.CanView(ctx, &record); err != nil || !allowed {
+			if err := resource.AuthorizeView(ctx, &record); err != nil {
+				if s.reordering == nil || s.reordering.operation != saveOrder {
+					_, err = resourceAllowed(err)
+				}
+
 				return nil, err
 			}
 			if source, ok := s.tableRecords.(*tableSource[T]); ok {
@@ -404,11 +500,6 @@ func (s *resolvedList) projectRow[T any](ctx context.Context, record T, key db.F
 	return row, nil
 }
 
-type tableSummary struct {
-	*relatedRead
-	name, operation, column string
-}
-
 func modelTable[T any]() string {
 	if named, ok := any(new(T)).(interface{ TableName() string }); ok {
 		return named.TableName()
@@ -419,14 +510,13 @@ func modelTable[T any]() string {
 
 // Scan summaries alongside the page, without requiring synthetic attributes
 // or aggregate fields on the application's model.
-func tableModels[T any](ctx *Context, query *db.Query, columns []string, summaries []tableSummary) ([]T, []map[string]any, error) {
+func tableModels[T any](ctx *Context, query *db.Query, columns []string, summaries []*relatedValue) ([]T, []map[string]any, error) {
 	if len(summaries) == 0 {
 		models, err := query.Get[T](ctx)
 
 		return models, nil, err
 	}
 	parent := reflect.TypeFor[T]()
-	table := modelTable[T]()
 	var fields []db.Field
 	var scan []reflect.StructField
 	for _, field := range db.Fields(parent) {
@@ -436,29 +526,21 @@ func tableModels[T any](ctx *Context, query *db.Query, columns []string, summari
 		}
 	}
 	for index, summary := range summaries {
-		selected := []string{summary.remote.Column}
-		if summary.column != "" && summary.column != summary.remote.Column {
-			selected = append(selected, summary.column)
-		}
-		sub, err := summary.query(ctx, summary.scope, selected)
+		sub, err := summary.scalar()
 		if err != nil {
 			return nil, nil, err
 		}
-		// tenantquery:allow db.TableSub: Alias the tenant-scoped related query so self-relations don't shadow the outer table.
-		sub = db.TableSub(sub, "filament_related").WhereColumn("filament_related."+summary.remote.Column, "=", table+"."+summary.local.Column)
 		alias := fmt.Sprintf("filament_aggregate_%d", index)
+		query = query.SelectSub(sub, alias)
 		valueType := reflect.TypeFor[int64]()
 		switch summary.operation {
 		case "exists":
 			valueType = reflect.TypeFor[bool]()
-			query = query.SelectExists(sub.SelectRaw("1"), alias)
 		case "count":
-			query = query.SelectSub(sub.SelectRaw("count(*)"), alias)
 		default:
 			valueType = reflect.TypeFor[*float64]()
 			if summary.operation != "avg" {
-				field, _ := summary.visible(summary.column)
-				columnType := visibleColumnType(summary.model, field)
+				columnType := summary.field.columnType
 				if columnType.Kind() == reflect.Pointer {
 					columnType = columnType.Elem()
 				}
@@ -469,8 +551,6 @@ func tableModels[T any](ctx *Context, query *db.Query, columns []string, summari
 					valueType = reflect.TypeFor[*uint64]()
 				}
 			}
-			expression := summary.operation + "(" + db.From(ctx).Dialect().Quote(summary.column) + ")"
-			query = query.SelectSub(sub.SelectRaw(expression), alias)
 		}
 		scan = append(scan, reflect.StructField{Name: fmt.Sprintf("Summary%d", index), Type: valueType, Tag: reflect.StructTag(fmt.Sprintf("db:%q", alias))})
 	}
@@ -487,6 +567,15 @@ func tableModels[T any](ctx *Context, query *db.Query, columns []string, summari
 		}
 		values[index] = map[string]any{}
 		for position, summary := range summaries {
+			if attribute := summary.field.attribute; attribute.checksView() {
+				allowed, err := resourceAllowed(attribute.ViewAuthorization(ctx, &models[index]))
+				if err != nil {
+					return nil, nil, err
+				}
+				if !allowed {
+					continue
+				}
+			}
 			values[index][summary.name] = displayValue(row.Field(len(fields) + position))
 		}
 	}

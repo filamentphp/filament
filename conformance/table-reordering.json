@@ -1,0 +1,59 @@
+{
+    "records": [
+        { "id": 11, "parent_id": 7, "name": "Oak", "position": 8 },
+        { "id": 12, "parent_id": 7, "name": "Pine", "position": 6 },
+        { "id": 13, "parent_id": 7, "name": "Oak hill", "position": 4 },
+        { "id": 14, "parent_id": 7, "name": "Oak park", "position": 12 },
+        { "id": 15, "parent_id": 8, "name": "Oak road", "position": 5 }
+    ],
+    "cases": [
+        {
+            "name": "full list overrides name sort",
+            "arguments": { "sort": "name", "direction": "desc" },
+            "keys": ["13", "12", "11", "14"],
+            "movedKey": "14",
+            "toIndex": 0,
+            "order": ["14", "13", "12", "11"],
+            "positionsById": [4, 3, 2, 1, 5]
+        },
+        {
+            "name": "search preserves hidden positions",
+            "arguments": { "search": "Oak" },
+            "keys": ["13", "11", "14"],
+            "movedKey": "13",
+            "toIndex": 2,
+            "order": ["11", "14", "13"],
+            "positionsById": [4, 6, 12, 8, 5]
+        },
+        {
+            "name": "descending search preserves hidden positions",
+            "direction": "desc",
+            "arguments": { "search": "Oak" },
+            "keys": ["14", "11", "13"],
+            "movedKey": "13",
+            "toIndex": 0,
+            "order": ["13", "14", "11"],
+            "positionsById": [4, 6, 12, 8, 5]
+        },
+        {
+            "name": "second page preserves the first",
+            "paginated": true,
+            "arguments": { "page": 2 },
+            "keys": ["11", "14"],
+            "movedKey": "14",
+            "toIndex": 0,
+            "order": ["14", "11"],
+            "positionsById": [12, 6, 4, 8, 5]
+        },
+        {
+            "name": "descending list",
+            "direction": "desc",
+            "arguments": {},
+            "keys": ["14", "11", "12", "13"],
+            "movedKey": "11",
+            "toIndex": 0,
+            "order": ["11", "14", "12", "13"],
+            "positionsById": [4, 2, 1, 3, 5]
+        }
+    ]
+}

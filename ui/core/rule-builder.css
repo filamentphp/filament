@@ -140,19 +140,9 @@
     }
 }
 
-.fi-fo-builder-block-picker {
-    @apply w-64;
+.fi-fo-builder-block-picker
+    > .fi-fo-builder-block-picker-group:not(:first-child) {
+    @apply mt-fi-option-list pt-fi-option-list;
 
-    & .fi-fo-builder-block-picker-group:not(:first-child) {
-        @apply mt-fi-option-list pt-fi-option-list;
-
-        border-block-start: var(--fi-border-width) solid var(--fi-divider-color);
-    }
-
-    & .fi-fo-builder-block-picker-group-label {
-        @apply text-fi-caption text-fi-muted p-fi-item;
-
-        overflow-wrap: anywhere;
-        font-weight: var(--font-weight-medium, 500);
-    }
+    border-block-start: var(--fi-border-width) solid var(--fi-divider-color);
 }

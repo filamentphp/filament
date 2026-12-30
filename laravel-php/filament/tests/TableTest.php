@@ -1,6 +1,7 @@
 <?php
 
 use Filament\Actions\Action;
+use Filament\Context;
 use Filament\Expression;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\TextInput;
@@ -11,13 +12,16 @@ use Filament\QueryBuilder\Constraints\Constraint;
 use Filament\QueryBuilder\Constraints\Operators\Operator;
 use Filament\Resources\Filters\Filter;
 use Filament\Resources\Filters\QueryBuilder;
+use Filament\Resources\Filters\SelectFilter;
 use Filament\Resources\Filters\TextFilter;
 use Filament\Resources\Record;
 use Filament\Schemas\Components\EmptyState;
+use Filament\Schemas\Components\Modal;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
 use Filament\Schemas\Method;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Enums\FiltersLayout;
 use Filament\Tables\Enums\PaginationMode;
 use Filament\Tables\Table;
 use Illuminate\Auth\GenericUser;
@@ -25,6 +29,8 @@ use Illuminate\Pagination\Cursor;
 use Illuminate\Pagination\CursorPaginator;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Carbon;
+
+use function Filament\Testing\page;
 
 it('renders record actions in their disabled parent and nested state scope', function (bool $disabledForm): void {
     $table = Table::make()->columns([TextColumn::make('name')])->records(static fn (): array => ['p7' => ['name' => 'Oak']])
@@ -233,10 +239,53 @@ it('rejects fields that would participate in a surrounding form even when the ta
     $this->get('/admin/overview', ['X-Inertia' => 'true']);
 })->with([false, true])->throws(LogicException::class, 'This slot cannot contain fields bound to the surrounding form.');
 
-it('passes validated filter defaults to `records()` until the user resets the table', function (): void {
-    $selections = [];
+it('resolves the filter layout and visibility for each table read', function (): void {
     $table = Table::make()->columns([TextColumn::make('name')])
+        ->filters([Filter::make('featured')->default()->indicateUsing(static fn (): array => ['Featured', 'Recommended'])], layout: 'modal')
+        ->records(static fn (): array => []);
+
+    expect($table->getFiltersLayout(app(Context::class)))->toBe(FiltersLayout::Modal);
+    $table->filtersLayout(static fn (Table $table): FiltersLayout => $table->getKey() === 'table' ? FiltersLayout::AboveContent : FiltersLayout::Dropdown)
+        ->filtersFormColumns(static fn ($table): array => ['md' => 2, 'xl' => $table->getKey() === 'table' ? 3 : 4])
+        ->deferFilters(static fn (): bool => false)
+        ->hiddenFilterIndicators(static fn (): bool => true);
+
+    Panel::make('admin')->pages([Page::make('overview')->content([$table])])->register();
+    $this->postJson('/admin/overview', ['component' => 'table', 'method' => 'getRecords'])->assertOk()
+        ->assertJsonPath('result.filtersLayout', 'above_content')
+        ->assertJsonPath('result.filtersFormColumns', ['md' => 2, 'xl' => 3])
+        ->assertJsonPath('result.deferredFilters', false)
+        ->assertJsonPath('result.hiddenFilterIndicators', true)
+        ->assertJsonMissingPath('result.filterIndicators')
+        ->assertJsonPath('result.filterIndicatorCounts.featured', 2)
+        ->assertJsonPath('result.appliedFilters.featured', true);
+});
+
+it('customizes the filters trigger and modal without replacing the filters', function (): void {
+    $table = Table::make()->columns([TextColumn::make('name')])
+        ->filters([TextFilter::make('name')], layout: FiltersLayout::Modal)
+        ->filtersTriggerAction(static fn (Action $action): Action => $action->button()->label('Refine')
+            ->disabled(Expression::state('title')->is('Locked'))
+            ->modal(Modal::make()->slideOver()->cancelAction(static fn (): never => throw new LogicException('The table owns the footer.'))))
+        ->records(static fn (): array => []);
+
+    Panel::make('admin')->pages([Page::make('overview')->content([Form::make('edit')->schema([TextInput::make('title'), $table])])])->register();
+    $this->postJson('/admin/overview', ['component' => 'edit.table', 'form' => 'edit', 'method' => 'getRecords', 'state' => ['title' => 'Locked']])->assertOk()
+        ->assertJsonPath('result.filtersTriggerAction.props.label', 'Refine')
+        ->assertJsonPath('result.filtersTriggerAction.props.trigger', 'button')
+        ->assertJsonPath('result.filtersTriggerAction.props.disabled', true)
+        ->assertJsonPath('result.filtersTriggerAction.expressions.disabled.eq.0.state', 'title')
+        ->assertJsonPath('result.filtersTriggerAction.modal.props.slideOver', true)
+        ->assertJsonPath('result.filters.0.props.name', 'name');
+});
+
+it('passes validated filter defaults to `records()` on initial load and reset only', function (): void {
+    $selections = [];
+    $table = Table::make()->columns([TextColumn::make('name'), TextColumn::make('status'), TextColumn::make('category')])
         ->filters([
+            TextFilter::make('name')->default('Oak')->default(null),
+            SelectFilter::make('status')->options([0 => 'Open', 1 => 'Closed'])->default(static fn (SelectFilter $filter, Table $table): int => $filter->getName() === 'status' && $table->getKey() === 'orders' ? 0 : 1),
+            SelectFilter::make('category')->options(['active' => 'Active'])->default('archived'),
             Filter::make('featured')->default(static fn (): bool => true),
             Filter::make('cost')->form(static fn (): array => [TextInput::make('from')->integer()->default(0)]),
         ])
@@ -246,14 +295,19 @@ it('passes validated filter defaults to `records()` until the user resets the ta
             return [];
         });
 
-    Panel::make('admin')->pages([Page::make('overview')->content([$table])])->register();
-    $this->get('/admin/overview', ['X-Inertia' => 'true'])->assertOk()->assertJsonPath('props.page.schema.0.props.appliedFilters.cost.from', 0);
-    $request = ['component' => 'table', 'method' => 'getRecords'];
+    Panel::make('admin')->pages([Page::make('overview')->content([$table->key('orders')])])->register();
+    $page = page($this, '/admin/overview')->assertOk()
+        ->assertSchemaComponentExists('orders', checkComponentUsing: static fn (array $props): bool => $props['appliedFilters']['cost']['from'] === 0);
+    $request = ['component' => 'orders', 'method' => 'getRecords'];
     $this->postJson('/admin/overview', $request + ['arguments' => ['filters' => ['cost' => ['from' => 'invalid']]]])
         ->assertUnprocessable()->assertJsonValidationErrors('arguments.filters.cost.from');
-    $this->postJson('/admin/overview', $request + ['arguments' => ['filters' => (object) []]])->assertOk();
+    $this->postJson('/admin/overview', $request + ['arguments' => ['filters' => ['category' => 'archived']]])
+        ->assertUnprocessable()->assertJsonValidationErrors('arguments.filters.category');
+    $page->removeTableFilters()->resetTableFilters()
+        ->assertSchemaComponentExists('orders', checkComponentUsing: static fn (array $props): bool => $props['appliedFilters']['status'] === '0');
 
-    expect($selections)->toBe([['featured' => true, 'cost' => ['from' => 0]], []]);
+    $defaults = ['status' => '0', 'featured' => true, 'cost' => ['from' => 0]];
+    expect($selections)->toEqual([$defaults, [], $defaults]);
 });
 
 it('passes only validated rule settings and resolved attributes to `records()`', function (): void {

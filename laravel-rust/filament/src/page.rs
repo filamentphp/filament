@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::marker::PhantomData;
 use std::sync::Arc;
 
 use laravel::OrAbort;
@@ -7,13 +8,13 @@ use laravel::config::filesystems::Filesystems;
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
-use crate::actions::ActionGroupItem;
 #[cfg(feature = "agents")]
 use crate::agents::{Agent, AgentContext, Registration, ResolveSource};
 use crate::context::ActionStop;
 use crate::error_notifications::{ErrorNotification, ErrorNotifications};
 use crate::forms::BoxFuture;
 use crate::navigation::{Badge, BadgeSetting, setting};
+use crate::notifications::Text;
 use crate::panel::MethodRequest;
 use crate::props::Prop;
 #[cfg(feature = "database")]
@@ -24,7 +25,7 @@ use crate::schemas::{
     Component, Dispatch, Flex, Inner, InvalidArguments, MethodMode, Node, SchemaLayout,
 };
 use crate::tree::{self, Mode, Tree};
-use crate::{Color, Context, Schema};
+use crate::{Color, Context, HtmlString, Schema};
 
 pub(crate) type AuthorizePage = for<'a> fn(&'a Context, &'a str, bool) -> BoxFuture<'a, Access>;
 
@@ -32,6 +33,8 @@ pub(crate) type AuthorizePage = for<'a> fn(&'a Context, &'a str, bool) -> BoxFut
 pub(crate) struct ResourcePage {
     pub(crate) slug: String,
     pub(crate) name: String,
+    pub(crate) breadcrumb: String,
+    pub(crate) index_url: Prop<String>,
     pub(crate) creating: bool,
     pub(crate) protects_editors: bool,
     pub(crate) authorize: AuthorizePage,
@@ -45,6 +48,70 @@ pub(crate) enum PageTitle {
     Translated(&'static str, Vec<(&'static str, String)>),
 }
 
+/// A plain heading or a fixed schema. `Kind` is inferred.
+#[derive(Debug)]
+pub struct PageHeading<Kind>(
+    Option<String>,
+    Option<Box<Schema>>,
+    PhantomData<fn() -> Kind>,
+);
+
+impl<T: Into<String>> From<T> for PageHeading<String> {
+    fn from(text: T) -> Self {
+        Self(filled(text.into()), None, PhantomData)
+    }
+}
+
+impl<T: Into<Schema>> From<T> for PageHeading<Schema> {
+    fn from(schema: T) -> Self {
+        Self(None, Some(Box::new(schema.into())), PhantomData)
+    }
+}
+
+impl From<HtmlString> for PageHeading<Schema> {
+    fn from(html: HtmlString) -> Self {
+        Self::from([html])
+    }
+}
+
+/// A label and optional destination in a page's breadcrumb trail.
+#[derive(Clone, Debug, Serialize)]
+pub struct Breadcrumb {
+    label: Text,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    url: Option<String>,
+}
+
+impl Breadcrumb {
+    /// Creates a breadcrumb from plain text or explicitly marked HTML.
+    #[must_use]
+    pub fn new(label: impl Into<Text>) -> Self {
+        Self {
+            label: label.into(),
+            url: None,
+        }
+    }
+
+    /// Links the breadcrumb to a page.
+    #[must_use]
+    pub fn url(mut self, url: impl Into<String>) -> Self {
+        self.url = filled(url.into());
+        self
+    }
+}
+
+impl From<Vec<Breadcrumb>> for Prop<Vec<Breadcrumb>> {
+    fn from(items: Vec<Breadcrumb>) -> Self {
+        Self::fixed(items)
+    }
+}
+
+impl<const N: usize> From<[Breadcrumb; N]> for Prop<Vec<Breadcrumb>> {
+    fn from(items: [Breadcrumb; N]) -> Self {
+        Self::fixed(items.into())
+    }
+}
+
 /// A page of a panel, served at the panel's path followed by its slug, such as `/admin/settings`.
 #[derive(Clone, Debug)]
 pub struct Page {
@@ -56,8 +123,13 @@ pub struct Page {
     #[cfg(feature = "database")]
     pub(crate) has_content: bool,
     header: Option<Box<Schema>>,
-    pub(crate) header_actions: Vec<ActionGroupItem>,
-    header_key: Option<&'static str>,
+    heading_schema: Option<Box<Schema>>,
+    subheading_schema: Option<Box<Schema>>,
+    pub(crate) header_actions: Option<Box<Schema>>,
+    footer: Option<Box<Schema>>,
+    area_keys: Vec<&'static str>,
+    pub(crate) breadcrumb: Option<String>,
+    breadcrumbs: Option<Prop<Vec<Breadcrumb>>>,
     pub(crate) is_simple: bool,
     pub(crate) is_login: bool,
     #[cfg(feature = "agents")]
@@ -93,8 +165,13 @@ impl Page {
             #[cfg(feature = "database")]
             has_content: false,
             header: None,
-            header_actions: Vec::new(),
-            header_key: None,
+            heading_schema: None,
+            subheading_schema: None,
+            header_actions: None,
+            footer: None,
+            area_keys: Vec::new(),
+            breadcrumb: None,
+            breadcrumbs: None,
             is_simple: false,
             is_login: false,
             #[cfg(feature = "agents")]
@@ -224,16 +301,40 @@ impl Page {
 
     /// Sets the heading shown at the top of the page instead of its title.
     #[must_use]
-    pub fn heading(mut self, heading: impl Into<String>) -> Self {
-        self.heading = filled(heading.into());
+    pub fn heading<Kind>(mut self, heading: impl Into<PageHeading<Kind>>) -> Self {
+        let PageHeading(text, schema, _) = heading.into();
+        self.heading = text;
+        self.heading_schema = schema;
         self
     }
 
-    /// Sets the text shown under the page's heading.
+    /// Sets the text or schema shown under the page's heading.
     #[must_use]
-    pub fn subheading(mut self, subheading: impl Into<String>) -> Self {
-        self.subheading = filled(subheading.into());
+    pub fn subheading<Kind>(mut self, subheading: impl Into<PageHeading<Kind>>) -> Self {
+        let PageHeading(text, schema, _) = subheading.into();
+        self.subheading = text;
+        self.subheading_schema = schema;
         self
+    }
+
+    /// Sets the current page's label in the default breadcrumb trail.
+    #[must_use]
+    pub fn breadcrumb(mut self, label: impl Into<String>) -> Self {
+        self.breadcrumb = filled(label.into());
+        self
+    }
+
+    /// Replaces the entire trail with a fixed list or a per-request callback.
+    #[must_use]
+    pub fn breadcrumbs(mut self, items: impl Into<Prop<Vec<Breadcrumb>>>) -> Self {
+        self.breadcrumbs = Some(items.into());
+        self
+    }
+
+    /// Hides the breadcrumb trail, including automatic resource breadcrumbs.
+    #[must_use]
+    pub fn without_breadcrumbs(self) -> Self {
+        self.breadcrumbs([])
     }
 
     /// Turns the panel's error notifications on or off for this page.
@@ -290,20 +391,24 @@ impl Page {
         self
     }
 
-    /// Replaces the visible heading, subheading and header actions with a schema.
+    /// Replaces the breadcrumbs, visible heading, subheading and header actions with a schema.
     #[must_use]
     pub fn header(mut self, schema: impl Into<Schema>) -> Self {
         self.header = Some(Box::new(schema.into()));
         self
     }
 
-    /// Sets the actions beside the page heading.
+    /// Sets the schema beside the page heading.
     #[must_use]
-    pub fn header_actions(
-        mut self,
-        actions: impl IntoIterator<Item = impl Into<ActionGroupItem>>,
-    ) -> Self {
-        self.header_actions = actions.into_iter().map(Into::into).collect();
+    pub fn header_actions(mut self, actions: impl Into<Schema>) -> Self {
+        self.header_actions = Some(Box::new(actions.into()));
+        self
+    }
+
+    /// Sets the schema below the page content.
+    #[must_use]
+    pub fn footer(mut self, schema: impl Into<Schema>) -> Self {
+        self.footer = Some(Box::new(schema.into()));
         self
     }
 
@@ -439,32 +544,27 @@ impl Page {
             self.route_kind.is_none() || self.resource.is_some(),
             "register resource pages on their resource"
         );
+        // Append the keyed areas so the original content keeps its positions and keys.
+        let mut append = |key, schema: Option<Box<Schema>>| {
+            if let Some(schema) = schema.filter(|schema| !schema.components.is_empty()) {
+                Arc::make_mut(&mut self.schema.components).push(Flex::new(*schema).key(key).into());
+                self.area_keys.push(key);
+            }
+        };
         if !self.is_simple {
-            let header = self
+            if self
                 .header
-                .take()
-                .filter(|schema| !schema.components.is_empty());
-            let slot = if let Some(header) = header {
-                Some(("header", *header))
-            } else if !self.header_actions.is_empty() {
-                Some((
-                    "headerActions",
-                    Schema::new(
-                        self.header_actions
-                            .drain(..)
-                            .map(ActionGroupItem::into_component)
-                            .collect::<Vec<_>>(),
-                    ),
-                ))
+                .as_ref()
+                .is_some_and(|schema| !schema.components.is_empty())
+            {
+                append("header", self.header.take());
             } else {
-                None
-            };
-            if let Some((key, schema)) = slot {
-                // Append the container so the original content keeps its positions and keys.
-                Arc::make_mut(&mut self.schema.components).push(Flex::new(schema).key(key).into());
-                self.header_key = Some(key);
+                append("heading", self.heading_schema.take());
+                append("subheading", self.subheading_schema.take());
+                append("headerActions", self.header_actions.take());
             }
         }
+        append("footer", self.footer.take());
         Arc::new(self)
     }
 
@@ -557,27 +657,77 @@ impl Page {
 
     pub(crate) async fn tree(&self, context: &Context) -> laravel::Result<Tree> {
         let tree = tree::root(&self.schema, context).await?;
-        tree.validate_refresh_targets(Some(context), None)?;
+        tree.validate_form_targets(Some(context), None)?;
         Ok(tree)
+    }
+
+    async fn resolve_breadcrumbs(
+        &self,
+        context: &Context,
+        title: &str,
+    ) -> laravel::Result<Vec<Breadcrumb>> {
+        if self.is_simple || self.area_keys.contains(&"header") {
+            return Ok(Vec::new());
+        }
+        if let Some(items) = &self.breadcrumbs {
+            return items.resolve(context).await;
+        }
+        let Some(resource) = &self.resource else {
+            return Ok(self
+                .breadcrumb
+                .iter()
+                .cloned()
+                .map(Breadcrumb::new)
+                .collect());
+        };
+        let mut parent = Breadcrumb::new(resource.breadcrumb.clone());
+        if let Some(index) = context.panel.pages.iter().find(|page| {
+            page.resource
+                .as_ref()
+                .is_some_and(|entry| entry.slug == resource.slug && entry.name == "index")
+        }) && index.can_access(context).await?
+        {
+            parent = parent.url(resource.index_url.resolve(context).await?);
+        }
+        let label = self.breadcrumb.clone().unwrap_or_else(|| {
+            #[cfg(feature = "database")]
+            match &self.route_kind {
+                Some(Kind::List(_)) => {
+                    return crate::localization::get(
+                        "filament-panels::resources/pages/list-records.breadcrumb",
+                    );
+                }
+                Some(Kind::Create) => {
+                    return crate::localization::get(
+                        "filament-panels::resources/pages/create-record.breadcrumb",
+                    );
+                }
+                _ => {}
+            }
+            title.to_owned()
+        });
+        Ok(vec![parent, Breadcrumb::new(label)])
     }
 
     pub(crate) async fn props(&self, url: String, context: &Context) -> laravel::Result<PageProps> {
         let tree = self.tree(context).await?;
         let title = self.title_text();
+        let breadcrumbs = self.resolve_breadcrumbs(context, &title).await?;
         let mut schema = tree
             .render_all(&tree.roots, context, context.state())
             .await?;
-        let mut header = Vec::new();
-        let mut header_actions = Vec::new();
-        let mut header_layout = SchemaLayout::default();
-        if let Some(key) = self.header_key
-            && let Some(node) = schema.pop()
-        {
-            if key == "header" {
-                header = node.schema;
-                header_layout = node.schema_layout;
-            } else {
-                header_actions = node.schema;
+        let mut areas = BTreeMap::new();
+        let mut layouts = BTreeMap::new();
+        for &key in self.area_keys.iter().rev() {
+            let node = schema.pop().expect("appended page area");
+            let prop = match key {
+                "heading" => "headingSchema",
+                "subheading" => "subheadingSchema",
+                _ => key,
+            };
+            areas.insert(prop, node.schema);
+            if !node.schema_layout.is_default() {
+                layouts.insert(format!("{key}Layout"), node.schema_layout);
             }
         }
         Ok(PageProps {
@@ -587,10 +737,10 @@ impl Page {
             subheading: self.subheading.clone(),
             methods_url: url,
             schema,
-            header,
-            header_actions,
-            header_layout,
-            schema_layout: self.schema.layout.clone(),
+            breadcrumbs,
+            areas,
+            layouts,
+            schema_layout: self.schema.layout.resolve(context).await?,
             error_notifications: None,
         })
     }
@@ -606,7 +756,14 @@ impl Page {
             .as_ref()
             .is_some_and(|page| page.protects_editors);
         let tree = tree::resolve(&self.schema, &[], &[], Mode::Static(protects_editors)).await?;
-        tree.validate_refresh_targets(None, None)?;
+        for &index in tree.roots.iter().rev().take(self.area_keys.len()) {
+            if tree.entries[index].has_lazy_loading_configuration() {
+                return Err(laravel::Error::msg(
+                    "lazy loading requires a keyed component inside the page area",
+                ));
+            }
+        }
+        tree.validate_form_targets(None, None)?;
         Self::tree_problems(&tree, Some(filesystems)).await
     }
 
@@ -1038,11 +1195,11 @@ pub(crate) struct PageProps {
     subheading: Option<String>,
     methods_url: String,
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    header: Vec<Node>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    header_actions: Vec<Node>,
-    #[serde(skip_serializing_if = "SchemaLayout::is_default")]
-    header_layout: SchemaLayout,
+    breadcrumbs: Vec<Breadcrumb>,
+    #[serde(flatten)]
+    areas: BTreeMap<&'static str, Vec<Node>>,
+    #[serde(flatten)]
+    layouts: BTreeMap<String, SchemaLayout>,
     schema: Vec<Node>,
     #[serde(skip_serializing_if = "SchemaLayout::is_default")]
     schema_layout: SchemaLayout,

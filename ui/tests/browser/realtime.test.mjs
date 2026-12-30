@@ -1046,7 +1046,7 @@ test('a colleague completing an off-page task refreshes both lists during a filt
     await page.waitForFunction(() => window.grant?.auth === 'signed')
     await page.evaluate(() => window.signal('pusher:subscription_succeeded'))
     await expect.poll(() => reads.length).toBe(2)
-    const filters = page.getByRole('button', { name: 'Filters', exact: true })
+    const filters = page.getByRole('button', { name: /^Filters\b/ })
     const name = page.getByRole('textbox', { name: 'Task name' })
     await filters.click()
     await name.fill('Review')

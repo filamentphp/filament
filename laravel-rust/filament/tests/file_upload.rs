@@ -299,6 +299,108 @@ async fn field_storage_type_size_and_naming_settings_replace_the_policys_in_eith
 }
 
 #[laravel::test]
+async fn a_section_save_requires_a_refill_before_storing_a_temporary_upload() {
+    let submitted = Submitted::default();
+    let form = submitted.form().schema((
+        FileUpload::new("cover")
+            .upload(documents())
+            .move_files(true),
+        Action::new("save").save_form_component_only("cover"),
+    ));
+    let app = common::form_app(form);
+    app.scope(async || {
+        let disk = storage::fake("local").expect("disk");
+        let cover = upload(&app, "settings.cover").await;
+        let cover = &cover.assert_status(201).json()["reference"];
+        let state = json!({"cover":cover});
+        app.post(METHODS)
+            .json(common::call(
+                "settings.save",
+                "action",
+                json!({}),
+                state.clone(),
+            ))
+            .await
+            .assert_status(500);
+        assert!(submitted.get().is_none());
+        assert_eq!(
+            disk.all_files("uploads")
+                .try_collect::<Vec<_>>()
+                .await
+                .expect("files"),
+            Vec::<String>::new()
+        );
+        app.post(METHODS)
+            .json(common::submit(state))
+            .await
+            .assert_submitted();
+    })
+    .await;
+}
+
+#[cfg(feature = "database")]
+#[laravel::test]
+async fn a_section_save_moves_uploads_only_after_the_action_commits() {
+    let form = Form::new("settings")
+        .fill_using(|_| async {
+            let path = "uploads/cover.png";
+            Ok(json!({"cover": storage::disk("local")?.exists(path).await?.then_some(path)}))
+        })
+        .schema((
+            FileUpload::new("cover")
+                .upload(documents())
+                .move_files(true)
+                .get_uploaded_file_name_for_storage_using(|_, _| async { Ok("cover".to_owned()) }),
+            Action::new("save")
+                .save_form_component_only("cover")
+                .database_transaction(true)
+                .after(|context| async move {
+                    if context.request().header("x-halt").is_some() {
+                        return Err(context.halt());
+                    }
+                    Ok(())
+                }),
+        ))
+        .submit_using(|_, values: Value| async move {
+            assert_eq!(values["cover"], "uploads/cover.png");
+            Ok(())
+        });
+    let app = common::form_app(form);
+    app.scope(async || {
+        let disk = storage::fake("local").expect("disk");
+        let cover = upload(&app, "settings.cover").await;
+        let cover = &cover.assert_status(201).json()["reference"];
+        let request = common::call("settings.save", "action", json!({}), json!({"cover":cover}));
+        app.post(METHODS)
+            .header("x-halt", "true")
+            .json(&request)
+            .await
+            .assert_ok()
+            .assert_json_path("outcome", "halt");
+        disk.assert_missing("uploads/cover.png").await;
+        let saved = app
+            .post(METHODS)
+            .json(&request)
+            .await
+            .assert_ok()
+            .assert_json_path("savedPaths", json!(["cover"]))
+            .json();
+        assert_eq!(saved["state"]["cover"], "uploads/cover.png");
+        disk.assert_contents("uploads/cover.png", &image(4, 4, ImageFormat::Png))
+            .await;
+        app.post(METHODS)
+            .json(common::submit(saved["state"].clone()))
+            .await
+            .assert_submitted();
+        app.post(METHODS)
+            .json(&request)
+            .await
+            .assert_errors(&["cover"]);
+    })
+    .await;
+}
+
+#[laravel::test]
 async fn moving_files_can_be_retried_when_the_submit_handler_rejects_another_field() {
     let form = Form::new("settings")
         .schema((

@@ -35,6 +35,25 @@ it('uses entry names for slots and polls without claiming the keys of ordinary p
         ->assertJsonPath('result.props.state', 0)->assertJsonPath('result.pollingInterval', 5000);
 });
 
+it('uses null for grid placement until the entry state is loaded', function (): void {
+    $reads = 0;
+    Panel::make('admin')->pages([Page::make('report')->content([
+        TextEntry::make('score')->lazyLoadedState()->state(static function () use (&$reads): string {
+            $reads++;
+
+            return 'Ready';
+        })->columnSpan(static fn (?string $state): int => $state === null ? 1 : 2),
+    ])])->register();
+
+    $this->get('/admin/report', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.columnSpan.lg', 1);
+    expect($reads)->toBe(0);
+
+    $this->postJson('/admin/report', ['component' => 'score', 'method' => 'filament:load'])->assertOk()
+        ->assertJsonPath('result.props.state', 'Ready')->assertJsonPath('result.columnSpan.lg', 2);
+    expect($reads)->toBe(1);
+});
+
 it('does not read a deferred value in a visibility callback or after its condition changes', function (): void {
     $report = (object) ['defer' => true, 'reads' => 0];
     Panel::make('admin')->pages([Page::make('report')->content([

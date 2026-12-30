@@ -17,8 +17,8 @@ use super::reads::{Reads, read_builders};
 use super::record_list::{DataListRequest, DataSelection};
 use super::search::ListSearch;
 use super::{
-    Attribute, AttributeName, Attributes, DisplayPlan, ListLayers, Paginate, Pagination, Record,
-    RecordList, Resource, SelectedField, project, request_user, valid_segment,
+    Attribute, AttributeName, Attributes, DisplayPlan, Grouping, ListLayers, Paginate, Pagination,
+    Record, RecordList, Resource, SelectedField, project, request_user, valid_segment,
 };
 use crate::forms::{BoxFuture, CallbackFuture};
 use crate::panel::{MAX_METHOD_BODY, Settings};
@@ -264,6 +264,21 @@ impl DataSource {
             .await?;
         let attributes = request.select_attributes(&selection.attributes)?;
         let per_page = selection.per_page;
+        let mut grouping = Grouping::default();
+        if !request.has_options {
+            let id = request.grouping.id.as_deref();
+            grouping = layers.grouping(context, mode, id)?;
+            grouping
+                .groups
+                .retain(|group| selection.attributes.contains(&group.field().name));
+            grouping.select(id, request.grouping.direction)?;
+            if let Some(group) = grouping.active() {
+                grouping.case = offered
+                    .iter()
+                    .find(|(name, ..)| *name == group.field().name)
+                    .map(|(_, _, case)| Arc::clone(case));
+            }
+        }
         let mut search = ListSearch::new(None);
         if request.search.is_some() || !request.column_searches.is_empty() {
             let fields = offered
@@ -284,6 +299,8 @@ impl DataSource {
             request.page,
             per_page,
         );
+        list.grouping = grouping.id.map(str::to_owned);
+        list.grouping_direction = grouping.direction;
         let scope = list
             .resolve_cursor(
                 context,
@@ -319,12 +336,19 @@ impl DataSource {
             .map(|mut record| {
                 record
                     .attributes
+                    .retain(|name, _| selection.attributes.contains(&name.as_str()));
+                record.group = grouping.describe(context, &record)?;
+                record
+                    .attributes
                     .retain(|name, _| attributes.contains(&name.as_str()));
-                data_record(&record)
+                Ok(data_record(&record))
             })
-            .collect();
+            .collect::<laravel::Result<_>>()?;
         let mut response = json!({});
         response["records"] = Value::Array(records);
+        if grouping.id.is_some() {
+            grouping.append_to(&mut response);
+        }
         pagination.append_to(&mut response, request.page, per_page);
         Ok(response)
     }
@@ -346,6 +370,7 @@ impl DataSource {
         let Records {
             mut rows,
             pagination,
+            ..
         } = load(context.clone(), options).await?;
         if mode != PaginationMode::Cursor && matches!(pagination, Some(Pagination::Cursor { .. })) {
             return Err(laravel::Error::msg(
@@ -687,6 +712,7 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
                 std::slice::from_ref(&model),
                 std::slice::from_mut(&mut record),
                 true,
+                None,
             )
             .await?;
             return Ok(json!({ "record": ordered(&record, &attributes) }));
@@ -709,7 +735,7 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
         let paginate = |keys, title| {
             let query = self
                 .paginate(access)
-                .with_context(context, false)
+                .with_context(context)
                 .narrowed_by(&source.reads)
                 .for_data(DataSelection {
                     declared: &declared,
@@ -810,6 +836,12 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
         if let Some(sort) = &request.sort {
             query = query.sort(sort.clone()).direction(request.direction);
         }
+        if let Some(id) = &request.grouping.id {
+            query = query.grouping(id);
+        }
+        if let Some(direction) = request.grouping.direction {
+            query = query.grouping_direction(direction);
+        }
         for (name, value) in &request.filters {
             query = query.filter(name.clone(), value.clone());
         }
@@ -866,6 +898,9 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
             .collect();
         let mut response = json!({});
         response["records"] = Value::Array(records);
+        if prepared.list.grouping.id.is_some() {
+            prepared.list.grouping.append_to(&mut response);
+        }
         page.pagination
             .append_to(&mut response, page.page, page.size);
         Ok(response)
@@ -935,7 +970,11 @@ fn record_key<M: Model>(key: &str) -> Option<M::Key> {
 }
 
 fn data_record(record: &Record<String>) -> Value {
-    json!({ "key": record.key, "attributes": record.attributes })
+    let mut result = json!({ "key": record.key, "attributes": record.attributes });
+    if let Some(group) = &record.group {
+        result["group"] = json!(group);
+    }
+    result
 }
 
 /// The record with its viewable attributes in the requested order.
@@ -947,7 +986,11 @@ fn ordered<K: fmt::Display>(record: &Record<K>, names: &[&str]) -> Value {
             Some((name.to_owned(), value))
         })
         .collect();
-    json!({ "key": record.key.to_string(), "attributes": attributes })
+    let mut result = json!({ "key": record.key.to_string(), "attributes": attributes });
+    if let Some(group) = &record.group {
+        result["group"] = json!(group);
+    }
+    result
 }
 
 fn label(record: &Record<String>, title: Option<&str>) -> String {
@@ -955,7 +998,11 @@ fn label(record: &Record<String>, title: Option<&str>) -> String {
 }
 
 /// The record title, or the key when the title is missing, blank or not text or a number.
-fn title_label(attributes: &Map<String, Value>, title: Option<&str>, key: &str) -> String {
+pub(super) fn title_label(
+    attributes: &Map<String, Value>,
+    title: Option<&str>,
+    key: &str,
+) -> String {
     match title.and_then(|title| attributes.get(title)) {
         Some(Value::String(text)) if !text.is_empty() => text.clone(),
         Some(Value::Number(number)) => number.to_string(),

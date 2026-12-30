@@ -25,6 +25,49 @@ use Illuminate\Support\Fluent;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
+it('applies shared saving rules to the fields inside a custom component', function (): void {
+    $layout = new class extends Component
+    {
+        public function getType(): string
+        {
+            return 'shipping-address';
+        }
+    };
+    $saved = [];
+    Panel::make('admin')->pages([Page::make('settings')->content([
+        Form::make('order')->schema([
+            $layout->key('delivery')->statePath('address')->schema([TextInput::make('city')->required()]),
+            TextInput::make('note')->submitUsing(static fn (): never => throw new RuntimeException('Outside transform ran')),
+            Action::make('save')->saveFormComponentOnly('delivery'),
+        ])->submitUsing(static function (array $data) use (&$saved): void {
+            if ($data['address']['city'] === 'Rome') {
+                throw ValidationException::withMessages(['address.city' => 'Outside the delivery area.']);
+            }
+
+            $saved[] = $data;
+        }),
+    ])])->register();
+    $request = ['component' => 'order.save', 'method' => 'action'];
+    $this->postJson('/admin/settings', $request + ['state' => ['address.city' => 'Rome', 'note' => 'Draft']])
+        ->assertOk()->assertJsonPath('validatedPaths', ['address.city'])->assertJsonMissingPath('savedPaths')
+        ->assertJsonFragment(['address.city' => 'Outside the delivery area.']);
+    $this->postJson('/admin/settings', $request + ['state' => ['address.city' => 'Paris', 'note' => 'Draft']])
+        ->assertOk()->assertJsonPath('savedPaths', ['address.city']);
+    expect($saved)->toBe([['address' => ['city' => 'Paris']]]);
+});
+
+it('cannot save a field through a slot of an excluded parent', function (): void {
+    Panel::make('admin')->pages([Page::make('settings')->content([
+        Form::make('order')->schema([
+            TextInput::make('helper')->submitted(false)->belowContent(TextInput::make('title')),
+            Action::make('save')->saveFormComponentOnly('helper.@belowContent.title'),
+        ])->submitUsing(static fn (): never => throw new RuntimeException('Excluded field reached the handler.')),
+    ])])->register();
+    $this->postJson('/admin/settings', [
+        'component' => 'order.save', 'method' => 'action', 'state' => ['title' => 'Excluded'],
+    ])->assertUnprocessable();
+});
+
 it('customizes a fresh `submitAction()` with the form state and restores the default with `null`', function (): void {
     $form = Form::make('profile')
         ->schema([TextInput::make('name')->default('Asha')->live()])

@@ -14,13 +14,15 @@ use filament::query_builder::{
     Constraint, EqualsOperator, Operator, OperatorContext, TextConstraint,
 };
 use filament::resources::Record;
-use filament::resources::filters::{Filter, Indicator, QueryBuilder, SelectFilter};
-use filament::schemas::{EmptyState, Method, Section, Text};
+use filament::resources::filters::{Filter, Indicator, QueryBuilder, SelectFilter, TextFilter};
+use filament::schemas::{Breakpoint, EmptyState, HeadingLevel, Method, Modal, Section, Span, Text};
 use filament::tables::{
-    CheckboxColumn, Column, Direction, RecordActionsPosition, Table, TextColumn,
+    CheckboxColumn, Column, ColumnManager, Direction, FilterIndicators, Filters, FiltersLayout,
+    Grid, Grouping, HeaderActionsPosition, IntoColumns, Layout, RecordActionsPosition, Search,
+    SelectionIndicator, Sorting, Split, Stack, Table, TextColumn, Toolbar,
 };
 use filament::{
-    Alignment, Attribute, Attributes, Color, Context, HtmlString, Page, Panel, Subject,
+    Alignment, Attribute, Attributes, Color, Context, HtmlString, Page, Panel, Schema, Subject,
 };
 use laravel::Enum;
 use laravel::auth::Access;
@@ -29,6 +31,198 @@ use laravel::testing::prelude::*;
 use laravel::validation::InvalidInput;
 use serde::{Deserialize, Serialize, de::IgnoredAny};
 use serde_json::Value;
+
+#[test]
+#[should_panic(expected = "a table needs unique columns")]
+fn table_layout_rejects_duplicate_names_across_nested_groups() {
+    let _ = Table::new().columns((
+        TextColumn::new("name"),
+        Split::new([Stack::new([TextColumn::new("name")]).hidden(true)]),
+    ));
+}
+
+#[laravel::test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "the nested cells and the controls they hide share one table"
+)]
+async fn table_layout_resolves_nested_custom_cells_without_exposing_row_only_controls() {
+    let table = Table::new()
+        .columns((
+            TextColumn::new("name").sortable(true),
+            Split::new([TextColumn::new("replaced")])
+                .components([Grid::default()
+                    .columns([(Breakpoint::Md, 2), (Breakpoint::Xl, 4)])
+                    .without_columns(Breakpoint::Lg)
+                    .schema((
+                        Stack::new([Column::custom("summary", "summary-column")
+                            .sortable(true)
+                            .searchable(true)
+                            .searchable_is_individual(true)
+                            .grow(false)
+                            .without_grow()
+                            .column_span_full()
+                            .column_span([(Breakpoint::Md, Span::Count(2))])
+                            .visible_from(Breakpoint::Sm)
+                            .without_visible_from()
+                            .hidden_from(Breakpoint::Xl)
+                            .without_hidden_from()
+                            .format_state_using(|_, state| async move {
+                                assert_eq!(state, "shown");
+                                Ok(state)
+                            })])
+                        .space(1)
+                        .without_space()
+                        .space(|_: Context| async { Ok("my-gap") })
+                        .align_between()
+                        .without_alignment()
+                        .alignment(|context: Context, record: Record<String>| async move {
+                            assert_eq!(record.key, "a");
+                            let position = context.row_loop().unwrap();
+                            assert!(position.is_last() && position.is_even());
+                            assert_eq!(position.depth(), 2);
+                            assert!(position.parent.as_ref().unwrap().is_first());
+                            Ok(Alignment::Center)
+                        })
+                        .collapsed(false)
+                        .collapsible(false),
+                        TextColumn::new("secret").visible(false),
+                    ))])
+                .from(Breakpoint::Xl)
+                .without_from()
+                .from(|_: Context| async { Ok(Breakpoint::Md) })
+                .extra_attributes([("title", "replaced")])
+                .extra_attributes([("class", "first")])
+                .merge_extra_attributes(|_, record: Record<String>| async move {
+                    Ok(BTreeMap::from([("class".to_owned(), json!(record.key))]))
+                })
+                .visible(|_, record: Option<Record<String>>| async move {
+                    Ok(record.is_some_and(|record| record.key == "a"))
+                })
+                .collapsible(true),
+        ))
+        .stacked_on_mobile(|_: Context| async { panic!("explicit layout") })
+        .column_manager(|_: Context| async { panic!("explicit layout") })
+        .records(|_, options| async move {
+            assert_eq!(options.search_columns, Vec::<&str>::new());
+            Ok(vec![
+                Record::new("a".to_owned(), [("summary", json!("shown"))]),
+                Record::new("b".to_owned(), [("summary", json!("hidden"))]),
+            ])
+        });
+    let app = common::app([Panel::new("admin").pages([Page::new("settings").content([table])])]);
+    let read = |arguments| {
+        app.post(common::PAGE)
+            .json(common::call("table", "getRecords", arguments, json!({})))
+    };
+    let response = read(json!({"columnManager":"ignored"}))
+        .await
+        .assert_ok()
+        .json();
+    assert_eq!(
+        response["result"]["columns"],
+        json!([
+            {"name":"name","label":"Name","sortable":true},
+            {"name":"summary","label":"Summary","sortable":false}
+        ])
+    );
+    let rows = &response["result"]["records"];
+    assert_eq!(
+        rows[0]["layout"][1],
+        json!({
+            "type":"split", "from":"md", "extraAttributes":{"class":"first a"}, "collapsed":true,
+            "children":[{"type":"grid", "columns":{"md":2,"xl":4}, "children":[
+                {"type":"stack", "space":"my-gap", "alignment":"center", "children":[
+                    {"name":"summary", "columnSpan":{"default":"full","md":2}}
+                ]}
+            ]}]
+        })
+    );
+    assert_eq!(rows[0]["cells"][1]["props"]["state"], "shown");
+    assert_eq!(rows[1]["layout"], json!([{"name":"name"}]));
+    assert_eq!(
+        rows[1]["cells"][1],
+        json!({"type":"summary-column","hidden":true,"props":{}})
+    );
+    read(json!({"sort":"summary"})).await.assert_status(422);
+    read(json!({"columnSearches":{"summary":"Oak"}}))
+        .await
+        .assert_status(422);
+}
+
+#[laravel::test]
+async fn replacing_a_table_layout_restores_plain_column_visibility_and_preferences() {
+    let table = Table::new()
+        .columns([Stack::new([TextColumn::new("old")])])
+        .columns([
+            TextColumn::new("name")
+                .visible_from(Breakpoint::Sm)
+                .toggleable(true),
+            TextColumn::new("owner")
+                .visible(|_, record: Option<Record<String>>| async move { Ok(record.is_some()) }),
+        ])
+        .stacked_on_mobile(true)
+        .stacked_on_mobile(false)
+        .records(|_, _| async { Ok(vec![Record::new("1".to_owned(), [("name", json!("Oak"))])]) });
+    let app = common::app([Panel::new("admin").pages([Page::new("settings").content([table])])]);
+    let page = app.get(common::PAGE).await.assert_ok().assert_inertia();
+    let table = page.prop("page.schema.0.props").unwrap();
+    assert!(table.get("stackedOnMobile").is_none());
+    assert!(table.get("hasColumnsLayout").is_none());
+    assert!(table["records"][0].get("layout").is_none());
+    assert!(table["records"][0].get("columnVisibility").is_none());
+    assert_eq!(
+        table["columns"],
+        json!([{"name":"name","label":"Name","sortable":false,"visibleFrom":"sm"}])
+    );
+    assert_eq!(table["columnManager"]["columns"][0]["toggleable"], true);
+}
+
+#[laravel::test]
+async fn table_layout_hides_controls_but_keeps_authorized_bindings_and_the_server_order() {
+    let columns: Vec<Layout<Column>> = [Split::new([
+        TextColumn::new("name").searchable("rank"),
+        TextColumn::new("rank")
+            .sortable(true)
+            .searchable(true)
+            .hidden(true),
+    ])
+    .from(|context: Context, record: Record<String>| async move {
+        assert_eq!(context.table_key(), Some("scores"));
+        assert!(context.has_columns_layout());
+        Ok((record.attributes["rank"] == 1).then_some(Breakpoint::Lg))
+    })]
+    .into_columns();
+    let table = Table::new()
+        .key("scores")
+        .columns(columns)
+        .default_sort("rank")
+        .records(|_, options| async move {
+            assert_eq!(options.sort.as_deref(), Some("rank"));
+            assert_eq!(options.search_columns, ["rank"]);
+            Ok([1, 2]
+                .map(|rank| {
+                    Record::new(
+                        rank.to_string(),
+                        [("name", json!("Ada")), ("rank", json!(rank))],
+                    )
+                })
+                .to_vec())
+        });
+    let app = common::app([Panel::new("admin").pages([Page::new("settings").content([table])])]);
+    let read = |arguments| {
+        app.post(common::PAGE)
+            .json(common::call("scores", "getRecords", arguments, json!({})))
+    };
+    let response = read(json!({"search":"one"})).await.assert_ok().json();
+    let rows = &response["result"]["records"];
+    assert_eq!(rows[0]["layout"][0]["from"], "lg");
+    assert_eq!(
+        rows[1]["layout"],
+        json!([{"type":"split","children":[{"name":"name"}]}])
+    );
+    read(json!({"sort":"rank"})).await.assert_status(422);
+}
 
 #[laravel::test]
 async fn checkbox_columns_require_custom_saves_and_honor_ancestor_and_column_access() {
@@ -242,6 +436,144 @@ async fn checkbox_column_refresh_failures_do_not_invite_a_second_save() {
 }
 
 #[laravel::test]
+async fn header_settings_follow_the_form_and_reset_independently_of_the_actions() {
+    let table = |key| {
+        Table::new()
+            .key(key)
+            .columns([TextColumn::new("name")])
+            .records(|_, _| async { Ok(Vec::new()) })
+            .heading(when(state("active").is_true(), "Active", "All"))
+            .description(|_: Context| async { Ok(HtmlString::new("<b>Projects</b>")) })
+            .heading_level(when(
+                state("active").is_true(),
+                HeadingLevel::H3,
+                HeadingLevel::H2,
+            ))
+            .header_actions_position(|_: Context| async { Ok(HeaderActionsPosition::Bottom) })
+            .header_actions([Action::new("create")])
+            .push_header_actions([Action::new("invite")])
+            .header("Discarded")
+            .header([
+                Toolbar::new((
+                    Search::new(),
+                    Sorting::new(),
+                    Grouping::new(),
+                    ColumnManager::new().grow(false),
+                ))
+                .align_end(),
+                Toolbar::new((FilterIndicators::new(), SelectionIndicator::new())),
+            ])
+            .footer(Schema::default())
+            .toolbar_actions([Action::new("discarded")])
+            .toolbar_actions([Action::new("refresh")])
+    };
+    let app = common::form_app(
+        Form::new("settings").schema((
+            Checkbox::new("active").default(true),
+            table("projects"),
+            table("removed")
+                .without_heading()
+                .without_description()
+                .heading_level(HeadingLevel::H2)
+                .without_header_actions_position()
+                .without_header_actions()
+                .without_header()
+                .without_footer()
+                .without_toolbar_actions(),
+        )),
+    );
+    let page = app.get(common::PAGE).await.assert_ok().assert_inertia();
+    let projects = page.prop("page.schema.0.schema.1").unwrap();
+    assert_eq!(projects["props"]["heading"], "Active");
+    assert_eq!(projects["props"]["description"]["plain"], "Projects");
+    assert_eq!(projects["props"]["headingLevel"], "h3");
+    assert!(projects["expressions"]["heading"].is_object());
+    assert!(projects["expressions"]["headingLevel"].is_object());
+    assert_eq!(projects["props"]["headerActionsPosition"], "bottom");
+    assert_eq!(projects["schema"][0]["props"]["slot"], "emptyState");
+    assert_eq!(
+        projects["schema"][1]["schema"][1]["key"],
+        "settings.projects.headerActions.invite"
+    );
+    assert_eq!(
+        projects["schema"][2]["schema"][0]["key"],
+        "settings.projects.toolbarActions.refresh"
+    );
+    let rows = &projects["schema"][3]["schema"];
+    assert_eq!(rows[0]["props"]["alignment"], "end");
+    assert_eq!(rows[0]["schema"][3]["type"], "table-column-manager");
+    assert_eq!(rows[1]["schema"][1]["type"], "table-selection-indicator");
+    assert_eq!(projects["schema"][4]["props"]["slot"], "footer");
+    let removed = page.prop("page.schema.0.schema.2").unwrap();
+    assert_eq!(removed["schema"].as_array().unwrap().len(), 1);
+    for name in [
+        "heading",
+        "description",
+        "headingLevel",
+        "headerActionsPosition",
+    ] {
+        assert!(removed["props"].get(name).is_none());
+    }
+    app.post(common::PAGE)
+        .json(common::call(
+            "settings.projects",
+            "getRecords",
+            json!({}),
+            json!({"active": false}),
+        ))
+        .await
+        .assert_ok()
+        .assert_json_path("result.heading", "All")
+        .assert_json_path("result.headingLevel", "h2");
+}
+
+#[laravel::test]
+async fn header_actions_only_validate_filters_on_opt_in_and_never_load_rows() {
+    let action = |name| {
+        Action::new(name).action(Method::write(|context, _: IgnoredAny| async move {
+            Ok(context.table_filters().cloned())
+        }))
+    };
+    let table = Table::new()
+        .columns([TextColumn::new("name")])
+        .filters([Filter::new("cost").form([TextInput::new("from").integer()])])
+        .records(|_, _| async {
+            Err::<Vec<Record<String>>, _>(laravel::Error::msg("unexpected records provider call"))
+        })
+        .header_actions([
+            action("refresh").access_table_filters(true),
+            action("clear"),
+        ]);
+    let app = common::app([Panel::new("admin").pages([Page::new("settings").content([table])])]);
+    let call = |name: &str, table: Value| {
+        app.post(common::PAGE).json(json!({
+            "component": format!("table.headerActions.{name}"), "method": "action", "table": table,
+            "arguments": {"tableFilters": {"cost": {"from": 10}}}
+        }))
+    };
+    call(
+        "refresh",
+        json!({"component":"table", "filters":{"cost":{"from":"20"}}}),
+    )
+    .await
+    .assert_ok()
+    .assert_json_path("result", json!({"cost":{"from":20}}));
+    call(
+        "clear",
+        json!({"component":"table", "filters":{"cost":{"from":"invalid"}}}),
+    )
+    .await
+    .assert_ok()
+    .assert_json_path("result", Value::Null);
+    call(
+        "refresh",
+        json!({"component":"table", "selection":"forged"}),
+    )
+    .await
+    .assert_not_found();
+}
+
+#[laravel::test]
 async fn record_actions_customize_only_new_ungrouped_actions_and_reset_settings_independently() {
     let table = |key| {
         Table::new()
@@ -267,17 +599,19 @@ async fn record_actions_customize_only_new_ungrouped_actions_and_reset_settings_
             .record_url("/projects")
             .record_action("view")
     };
-    let app = common::app([Panel::new("admin").pages([Page::new("settings").content([
-        table("projects").without_record_url(),
-        table("linked").record_action(|_: Context| async { panic!("URL wins") }),
-        table("reset")
-            .without_record_url()
-            .without_record_action()
-            .without_record_actions_position()
-            .without_record_actions_alignment()
-            .without_record_actions_column_label(),
-        table("removed").without_record_actions(),
-    ])])]);
+    let app = common::app([
+        Panel::new("admin").pages([Page::new("settings").content(vec![
+            table("projects").without_record_url(),
+            table("linked").record_action(|_: Context| async { panic!("URL wins") }),
+            table("reset")
+                .without_record_url()
+                .without_record_action()
+                .without_record_actions_position()
+                .without_record_actions_alignment()
+                .without_record_actions_column_label(),
+            table("removed").without_record_actions(),
+        ])]),
+    ]);
     let page = app.get(common::PAGE).await.assert_ok().assert_inertia();
     let projects = page.prop("page.schema.0.props").unwrap();
     assert_eq!(projects["recordActionsPosition"], "before_cells");
@@ -933,6 +1267,403 @@ async fn query_builder_attribute_labels_follow_each_applied_rule_not_the_picker(
 }
 
 #[laravel::test]
+async fn filter_placements_distinguish_named_controls_from_the_remainder() {
+    let placements = [
+        Filters::new().names(["status"]).names(["queryBuilder"]),
+        Filters::new()
+            .dropdown()
+            .modal()
+            .columns([(Breakpoint::Md, 2), (Breakpoint::Lg, 3)])
+            .columns(1),
+        Filters::new()
+            .modal()
+            .dropdown()
+            .names(["status", "country"]),
+        Filters::new()
+            .modal()
+            .without_layout()
+            .columns(2)
+            .without_columns(),
+    ];
+    let app = common::app([Panel::new("admin").pages([Page::new("settings").content(placements)])]);
+    app.get(common::PAGE)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .equals("page.schema.0.type", "table-filters")
+        .equals("page.schema.0.props", json!({"names":["queryBuilder"]}))
+        .equals(
+            "page.schema.1.props",
+            json!({"layout":"modal","columns":{"md":2,"lg":1}}),
+        )
+        .equals(
+            "page.schema.2.props",
+            json!({"layout":"dropdown","names":["status","country"]}),
+        )
+        .equals("page.schema.3.props", json!({}));
+}
+
+#[laravel::test]
+async fn filter_panels_customize_the_table_trigger_on_initial_and_refreshed_layouts() {
+    let table = Table::new()
+        .columns([
+            TextColumn::new("status"),
+            TextColumn::new("category"),
+            TextColumn::new("name"),
+        ])
+        .filters([
+            TextFilter::new("status"),
+            TextFilter::new("category"),
+            TextFilter::new("name"),
+        ])
+        .filters_trigger_action(|action| action.button().label("Refine"))
+        .header((
+            Filters::new()
+                .names(["status"])
+                .columns(1)
+                .trigger_action(|_| panic!("inline")),
+            Toolbar::new([
+                Filters::new()
+                    .names(["category"])
+                    .dropdown()
+                    .trigger_action(|_| panic!("replaced"))
+                    .trigger_action(|action| action.label("Categories")),
+                Filters::new().modal().trigger_action(|action| {
+                    action
+                        .label(|context: Context| async move {
+                            Ok(context.state().get_string("caption").unwrap())
+                        })
+                        .url(|_: Context| async { panic!("presentation only") })
+                        .modal(Modal::new().slide_over(true))
+                }),
+            ]),
+        ))
+        .records(|_, _| async { Ok(Vec::new()) });
+    let app = common::form_app(
+        Form::new("settings").schema((TextInput::new("caption").default("More"), table)),
+    );
+    let check = |header: &Value, caption: &str| {
+        assert_eq!(
+            header["schema"][0]["props"],
+            json!({"names":["status"],"columns":{"lg":1}})
+        );
+        let toolbar = &header["schema"][1]["schema"];
+        let dropdown = &toolbar[0]["props"]["triggerAction"];
+        assert_eq!(dropdown["props"]["trigger"], "button");
+        assert_eq!(dropdown["props"]["label"], "Categories");
+        assert!(dropdown.get("modal").is_none());
+        let modal = &toolbar[1]["props"]["triggerAction"];
+        assert_eq!(modal["props"]["trigger"], "button");
+        assert_eq!(modal["props"]["label"], caption);
+        assert_eq!(modal["modal"]["props"]["slideOver"], true);
+        assert!(modal["props"].get("url").is_none());
+    };
+    let page = app.get(common::PAGE).await.assert_ok().assert_inertia();
+    check(
+        page.prop("page.schema.0.schema.1.schema.1").unwrap(),
+        "More",
+    );
+    let response = app
+        .post(common::PAGE)
+        .json(common::call(
+            "settings.table",
+            "getRecords",
+            json!({}),
+            json!({"caption":"Other filters"}),
+        ))
+        .await;
+    response
+        .assert_ok()
+        .assert_json_path("result.filtersTriggerAction.props.label", "Refine");
+    check(
+        &response.json()["result"]["layoutSlots"][0],
+        "Other filters",
+    );
+}
+
+#[laravel::test]
+async fn filter_triggers_customize_the_button_and_modal_without_replacing_the_filters() {
+    let table = Table::new()
+        .columns([TextColumn::new("name")])
+        .filters([TextFilter::new("name")])
+        .filters_layout(FiltersLayout::Modal)
+        .filters_trigger_action(|_| panic!("replaced trigger"))
+        .filters_trigger_action(|action| {
+            action
+                .button()
+                .label("Refine")
+                .url(|_: Context| async { panic!("the table owns the operation") })
+                .extra_attributes([("class", "refine")])
+                .disabled(state("mode").is("locked"))
+                .modal(
+                    Modal::new()
+                        .slide_over(true)
+                        .sticky_header(state("mode").is("compact")),
+                )
+        })
+        .records(|_, _| async { Ok(Vec::new()) });
+    let app = common::form_app(Form::new("settings").schema((TextInput::new("mode"), table)));
+    let response = app
+        .post(common::PAGE)
+        .json(common::call(
+            "settings.table",
+            "getRecords",
+            json!({}),
+            json!({"mode":"compact"}),
+        ))
+        .await;
+    response
+        .assert_ok()
+        .assert_json_path("result.filters.0.props.name", "name");
+    let trigger = &response.json()["result"]["filtersTriggerAction"];
+    assert_eq!(
+        trigger["props"],
+        json!({
+            "label":"Refine", "trigger":"button", "icon":"tables::actions.filter", "color":"gray",
+            "disabled":false, "extraAttributes":{"class":"refine"}
+        })
+    );
+    assert!(trigger["expressions"]["disabled"].is_object());
+    assert_eq!(trigger["modal"]["props"]["heading"], "Refine");
+    assert_eq!(trigger["modal"]["props"]["slideOver"], true);
+    assert_eq!(trigger["modal"]["props"]["stickyHeader"], true);
+    assert!(trigger["modal"]["expressions"]["stickyHeader"].is_object());
+    assert!(trigger["modal"].get("content").is_none());
+}
+
+#[laravel::test]
+async fn filter_triggers_start_with_the_default_icon_button_and_skip_unused_callbacks() {
+    let table = || {
+        Table::new()
+            .columns([TextColumn::new("name")])
+            .filters_trigger_action(|_| panic!("unused trigger"))
+            .records(|_, _| async { Ok(Vec::new()) })
+    };
+    let filtered = || table().filters([TextFilter::new("name")]);
+    let app = common::app([Panel::new("admin")
+        .middleware(common::request_locale)
+        .pages([Page::new("settings").content([
+            filtered()
+                .key("custom")
+                .filters_trigger_action(|action| action),
+            filtered().key("default").without_filters_trigger_action(),
+            table().key("unfiltered"),
+        ])])]);
+    app.get(common::PAGE)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .equals(
+            "page.schema.0.props.filtersTriggerAction",
+            json!({"props":{
+                "label":"Filters", "trigger":"iconButton", "icon":"tables::actions.filter",
+                "color":"gray", "disabled":false
+            }}),
+        )
+        .missing("page.schema.1.props.filtersTriggerAction")
+        .missing("page.schema.2.props.filtersTriggerAction");
+    app.get(common::PAGE)
+        .header("X-Locale", "ar")
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .equals(
+            "page.schema.0.props.filtersTriggerAction.props.label",
+            "عوامل التصفية",
+        );
+}
+
+#[laravel::test]
+async fn filter_settings_resolve_for_each_read_and_count_hidden_indicators() {
+    let compact =
+        |context: &Context| context.state().get_string("mode").as_deref() == Some("compact");
+    let table = Table::new()
+        .columns([TextColumn::new("status"), TextColumn::new("name")])
+        .filters_layout(FiltersLayout::Modal)
+        .filters_layout(move |context: Context| async move {
+            Ok(compact(&context).then_some(FiltersLayout::AboveContent))
+        })
+        .filters_form_columns(3)
+        .filters_form_columns(move |context: Context| async move {
+            Ok(compact(&context).then(|| [(Breakpoint::Md, 2), (Breakpoint::Xl, 3)].into()))
+        })
+        .defer_filters(move |context: Context| async move { Ok(!compact(&context)) })
+        .hidden_filter_indicators(move |context: Context| async move { Ok(compact(&context)) })
+        .filters((
+            SelectFilter::new("status")
+                .options([(0, "Open"), (1, "Closed")])
+                .default(1)
+                .default(|_: &Context| 0),
+            TextFilter::new("name").default("Oak").without_default(),
+            Filter::new("featured")
+                .default(true)
+                .indicate_using(|_, _| ["Featured", "Recommended"]),
+        ))
+        .records(|_, options| async move {
+            assert_eq!(json!(options.filters), json!({"status":0,"featured":true}));
+            Ok(Vec::new())
+        });
+    let app = common::form_app(Form::new("settings").schema((TextInput::new("mode"), table)));
+    let read = |mode| {
+        common::call(
+            "settings.table",
+            "getRecords",
+            json!({}),
+            json!({"mode":mode}),
+        )
+    };
+    app.post(common::PAGE)
+        .json(read("compact"))
+        .await
+        .assert_ok()
+        .assert_json_path("result.filtersLayout", "above_content")
+        .assert_json_path("result.filtersFormColumns", json!({"md":2,"xl":3}))
+        .assert_json_path("result.deferredFilters", false)
+        .assert_json_path("result.hiddenFilterIndicators", true)
+        .assert_json_path("result.filterIndicatorCounts.featured", 2)
+        .assert_json_path(
+            "result.appliedFilters",
+            json!({"status":"0","featured":true}),
+        )
+        .assert_dont_see("filterIndicators");
+    app.post(common::PAGE)
+        .json(read("regular"))
+        .await
+        .assert_ok()
+        .assert_json_path("result.filterIndicators.0.label", "Featured")
+        .assert_dont_see("filtersLayout")
+        .assert_dont_see("filtersFormColumns")
+        .assert_dont_see("deferredFilters")
+        .assert_dont_see("hiddenFilterIndicators");
+}
+
+#[laravel::test]
+async fn clearing_filter_settings_restores_the_layout_defaults() {
+    let table = || {
+        Table::new()
+            .columns([TextColumn::new("status")])
+            .filters([SelectFilter::new("status")
+                .default("closed")
+                .without_default()])
+            .filters_layout(FiltersLayout::AboveContentCollapsible)
+            .filters_form_columns(3)
+            .defer_filters(false)
+            .defer_filters(true)
+            .hidden_filter_indicators(true)
+            .hidden_filter_indicators(false)
+            .records(|_, _| async { Ok(Vec::new()) })
+    };
+    let app = common::form_app(Form::new("settings").schema(vec![
+            table().key("above").without_filters_form_columns(),
+            table().key("dropdown").without_filters_layout(),
+            table()
+                .key("responsive")
+                .filters_form_columns([(Breakpoint::Md, 2)]),
+            table().key("single").filters_form_columns(1),
+        ]));
+    app.get(common::PAGE)
+        .await
+        .assert_inertia()
+        .equals(
+            "page.schema.0.schema.0.props.filtersLayout",
+            "above_content_collapsible",
+        )
+        .missing("page.schema.0.schema.0.props.filtersFormColumns")
+        .equals(
+            "page.schema.0.schema.1.props.filtersFormColumns",
+            json!({"lg":3}),
+        )
+        .missing("page.schema.0.schema.1.props.filtersLayout")
+        .missing("page.schema.0.schema.1.props.deferredFilters")
+        .missing("page.schema.0.schema.1.props.hiddenFilterIndicators")
+        .equals(
+            "page.schema.0.schema.2.props.filtersFormColumns",
+            json!({"md":2}),
+        )
+        .equals(
+            "page.schema.0.schema.3.props.filtersFormColumns",
+            json!({"lg":1}),
+        );
+}
+
+#[test]
+#[should_panic(expected = "filter timing does not support form expressions")]
+fn filter_timing_rejects_form_expressions() {
+    let _ = Table::new().defer_filters(state("mode").is("compact"));
+}
+
+#[test]
+#[should_panic(expected = "filter indicators do not support form expressions")]
+fn filter_indicators_reject_form_expressions() {
+    let _ = Table::new().hidden_filter_indicators(state("mode").is("compact"));
+}
+
+#[laravel::test]
+async fn filter_settings_reject_invalid_callback_results() {
+    let table = || {
+        Table::new()
+            .columns([TextColumn::new("name")])
+            .filters([TextFilter::new("name")])
+            .records(|_, _| async { Ok(Vec::new()) })
+    };
+    for table in [
+        table().filters_form_columns(|_: Context| async { Ok(Some(0.into())) }),
+        table().filters_layout(|_: Context| async { Err(laravel::Error::msg("no layout")) }),
+    ] {
+        let app = common::form_app(Form::new("settings").schema([table]));
+        app.get(common::PAGE).await.assert_status(500);
+    }
+}
+
+#[laravel::test]
+async fn unavailable_select_filter_defaults_are_ignored_but_submitted_keys_are_validated() {
+    let table = Table::new()
+        .columns([TextColumn::new("status")])
+        .filters([SelectFilter::new("status")
+            .options(|_: &Context| [("open", "Open")])
+            .default("closed")])
+        .records(|_, options| async move {
+            assert!(options.filters.is_empty());
+            Ok(Vec::new())
+        });
+    let app = common::form_app(Form::new("settings").schema([table]));
+    app.get(common::PAGE)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .equals("page.schema.0.schema.0.props.appliedFilters", json!({}));
+    let read = |arguments| common::call("settings.table", "getRecords", arguments, json!({}));
+    app.post(common::PAGE)
+        .json(read(json!({})))
+        .await
+        .assert_ok()
+        .assert_json_path("result.appliedFilters", json!({}));
+    app.post(common::PAGE)
+        .json(read(json!({"filters":{"status":"closed"}})))
+        .await
+        .assert_status(422)
+        .assert_invalid(&["arguments.filters.status"]);
+}
+
+#[laravel::test]
+async fn select_filter_defaults_do_not_hide_option_callback_errors() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&calls);
+    let table = Table::new()
+        .columns([TextColumn::new("status")])
+        .filters([SelectFilter::new("status")
+            .options(|_: &Context| [(true, "Open")])
+            .default("open")])
+        .records(move |_, _| {
+            counter.fetch_add(1, Ordering::Relaxed);
+            async { Ok(Vec::new()) }
+        });
+    let app = common::form_app(Form::new("settings").schema([table]));
+    app.get(common::PAGE).await.assert_status(500);
+    assert_eq!(calls.load(Ordering::Relaxed), 0);
+}
+
+#[laravel::test]
 async fn records_receive_validated_filter_data_but_the_browser_keeps_only_active_input() {
     let table = Table::new()
         .columns([TextColumn::new("name")])
@@ -1022,6 +1753,64 @@ async fn records_receive_validated_filter_data_but_the_browser_keeps_only_active
         .await
         .assert_status(422)
         .assert_invalid(&["arguments.filters.cost.from"]);
+}
+
+#[laravel::test]
+async fn resetting_named_filters_discards_their_input_and_keeps_other_applied_values() {
+    let table = Table::new()
+        .columns([TextColumn::new("name"), TextColumn::new("status")])
+        .filters((
+            TextFilter::new("name").default("Oak"),
+            SelectFilter::new("status")
+                .options([("open", "Open"), ("closed", "Closed")])
+                .default("open"),
+            Filter::new("featured").default(true),
+            Filter::new("cost").form([TextInput::new("from").integer().default("30")]),
+            Filter::new("archived"),
+        ))
+        .records(|_, options| async move {
+            assert_eq!(
+                json!(options.filters),
+                json!({"status":"closed", "featured":true, "cost":{"from":30}})
+            );
+            Ok(Vec::new())
+        });
+    let app = common::form_app(Form::new("settings").schema([table]));
+    let read = |reset| {
+        common::call(
+            "settings.table",
+            "getRecords",
+            json!({
+                "filters":{"status":"closed", "featured":false, "cost":{"from":"bad"}, "archived":true},
+                "resetFilters":reset,
+            }),
+            json!({}),
+        )
+    };
+    app.post(common::PAGE)
+        .json(read(json!(["featured", "cost", "archived"])))
+        .await
+        .assert_ok()
+        .assert_json_path(
+            "result.appliedFilters",
+            json!({"status":"closed", "featured":true, "cost":{"from":30}}),
+        );
+    app.post(common::PAGE)
+        .json(read(json!(["status"])))
+        .await
+        .assert_status(422)
+        .assert_invalid(&["arguments.filters.cost.from"]);
+    for reset in [
+        json!("status"),
+        json!({"status":true}),
+        json!(["status", 1]),
+    ] {
+        app.post(common::PAGE)
+            .json(read(reset))
+            .await
+            .assert_status(422)
+            .assert_invalid(&["arguments.resetFilters"]);
+    }
 }
 
 #[laravel::test]

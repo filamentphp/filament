@@ -3,6 +3,7 @@
 export { sendNotification, closeNotification } from './notification-queue'
 export { NotificationContent, Notifications } from './notifications'
 export { TranslationProvider, useTranslations } from './translations'
+export { RootHeadingLevel, useHeading } from './heading'
 export { Agent, AgentScope } from './agent'
 export { AgentWorkspaceContext } from './agent-context'
 export type {
@@ -17,6 +18,8 @@ export type {
     NotificationSettings,
     AffixProps,
     Alignment,
+    BuilderFieldProps,
+    BuilderItemProps,
     CalloutProps,
     CenterProps,
     ChartProps,
@@ -37,8 +40,14 @@ export type {
     PreparedProps,
     ColumnCount,
     ColumnSpan,
+    GridPlacement,
+    GridProps,
+    GridSetting,
     Expression,
     CustomSchemaComponent,
+    DateRangePickerFieldProps,
+    DateRangePreset,
+    DateTimePickerFieldProps,
     DisclosureProps,
     EmbeddedSchema,
     EmptyStateProps,
@@ -69,6 +78,7 @@ export type {
     Page,
     Panel,
     RadioFieldProps,
+    RecordGroup,
     RepeatableEntryProps,
     RepeaterFieldProps,
     RepeaterItemProps,
@@ -84,6 +94,8 @@ export type {
     SelectOption,
     SelectOptionGroup,
     TableColumn,
+    TableColumnVisibility,
+    TableLayout,
     TableProps,
     TabBadgeProps,
     TabProps,
@@ -176,6 +188,8 @@ export {
 export { Icon, type IconProps, hasIcon, isIconAlias } from './icon'
 export type { IconAlias, IconAliases } from '../core/icon-aliases'
 export { Modal } from './modal'
+export { GlobalSearch } from './global-search'
+export type { GlobalSearchProps, GlobalSearchGroup } from '../core/contract'
 export { DatabaseNotifications } from './database-notifications'
 export type {
     DatabaseNotificationsProps,
@@ -236,4 +250,8 @@ export { TextInput, type TextInputProps } from './text-input'
 export { CheckboxField } from './checkbox'
 export { ToggleField } from './toggle'
 export { RadioField } from './radio'
-export { FieldWrapper, type FieldWrapperProps } from './field-wrapper'
+export {
+    FieldWrapper,
+    type FieldWrapperProps,
+    useFieldAutofocus,
+} from './field-wrapper'

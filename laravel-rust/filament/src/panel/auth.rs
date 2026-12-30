@@ -466,8 +466,7 @@ impl<User: Authenticatable> Middleware for PanelAuth<User> {
             self.remember(&request, "intended")?;
             return Ok(Redirect::to(self.panel.route(&screen)).into_response());
         }
-        #[cfg(feature = "database")]
-        crate::database_notifications::identify(&mut request, &user, &self.panel)?;
+        crate::notifications::identify(&mut request, &user)?;
         #[cfg(feature = "database")]
         request
             .extensions_mut()

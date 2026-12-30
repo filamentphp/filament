@@ -17,6 +17,8 @@ class Discussion implements ResolvesDatabaseNotifications, TimelineSource
 
     protected ?Closure $mentionableUsersUsing = null;
 
+    protected bool | Closure $shouldAllowAgentParticipation = false;
+
     protected bool | Closure $isReadOnly = false;
 
     protected bool | Closure $isReplyable = true;
@@ -56,6 +58,13 @@ class Discussion implements ResolvesDatabaseNotifications, TimelineSource
     public function mentionableUsersUsing(?Closure $callback): static
     {
         $this->mentionableUsersUsing = $callback;
+
+        return $this;
+    }
+
+    public function allowAgentParticipation(bool | Closure $condition = true): static
+    {
+        $this->shouldAllowAgentParticipation = $condition;
 
         return $this;
     }
@@ -151,6 +160,7 @@ class Discussion implements ResolvesDatabaseNotifications, TimelineSource
             ! $readOnly && $context->evaluateBoolean($this->isReplyable, parameters: $parameters),
             ! $readOnly && $context->evaluateBoolean($this->isResolvable, parameters: $parameters),
             $this->mentionableUsersUsing === null ? null : fn (string $search): mixed => $context->evaluate($this->mentionableUsersUsing, parameters: [...$parameters, 'search' => $search]),
+            fn (): bool => $context->evaluateBoolean($this->shouldAllowAgentParticipation, parameters: $parameters),
         );
     }
 
@@ -164,6 +174,7 @@ class Discussion implements ResolvesDatabaseNotifications, TimelineSource
         return [
             'searchMentions' => Method::make(fn (Context $context, array $arguments): array => $this->forRequest($context, $arguments)->search($arguments)),
             'post' => Method::write(fn (Context $context, array $arguments): string => $this->forRequest($context, $arguments)->post($arguments)),
+            'askAgent' => Method::write(fn (Context $context, array $arguments): bool => $this->forRequest($context, $arguments)->askAgent($arguments)),
             'follow' => Method::write(fn (Context $context, array $arguments) => $this->forRequest($context, $arguments)->follow($arguments)),
             'resolve' => Method::write(fn (Context $context, array $arguments) => $this->forRequest($context, $arguments)->resolve($arguments)),
             'markRead' => Method::write(fn (Context $context, array $arguments) => $this->forRequest($context, $arguments)->markRead($arguments)),

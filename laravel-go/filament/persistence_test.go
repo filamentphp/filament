@@ -1774,35 +1774,35 @@ func TestAPersistenceValueCanBeAnExpressionTheServerEvaluatesWhenSaving(t *testi
 		AssertDatabaseHas("persisted_articles", db.Values{"title": "Public", "owner": "server"})
 }
 
+func detailsRelationship[Self filament.Component](base *filament.ComponentBase[Self], order string) filament.Component {
+	if order == "before" {
+		base.StatePath("extra")
+	}
+	details := base.Relationship[persistedArticle, persistedDetails]("Details")
+	if order == "after" {
+		base.StatePath("extra")
+	}
+
+	return details
+}
+
 func TestAHasOneRelationshipLayoutDefaultsItsStatePathToTheRelationshipsName(t *testing.T) {
-	for _, layout := range []string{"section", "fieldset"} {
+	for _, layout := range []string{"section", "fieldset", "group", "grid"} {
 		t.Run(layout, func(t *testing.T) {
 			var selected int64
 			allow := func(*filament.Context, filament.PersistenceOperation) error { return nil }
 			details := func(order string) filament.Component {
 				fields := []filament.Component{forms.NewTextInput("summary")}
-				if layout == "fieldset" {
-					fieldset := schemas.NewFieldset("Details").Schema(fields)
-					if order == "before" {
-						fieldset.StatePath("extra")
-					}
-					fieldset.Relationship[persistedArticle, persistedDetails]("Details")
-					if order == "after" {
-						fieldset.StatePath("extra")
-					}
-
-					return fieldset
+				switch layout {
+				case "fieldset":
+					return detailsRelationship(&schemas.NewFieldset("Details").Schema(fields).ComponentBase, order)
+				case "group":
+					return detailsRelationship(&schemas.NewGroup(fields).ComponentBase, order)
+				case "grid":
+					return detailsRelationship(&schemas.NewGrid().Schema(fields).ComponentBase, order)
+				default:
+					return detailsRelationship(&schemas.NewSection("Details").Schema(fields).ComponentBase, order)
 				}
-				section := schemas.NewSection("Details").Schema(fields)
-				if order == "before" {
-					section.StatePath("extra")
-				}
-				section.Relationship[persistedArticle, persistedDetails]("Details")
-				if order == "after" {
-					section.StatePath("extra")
-				}
-
-				return section
 			}
 			form := func(key string, details filament.Component) *forms.Form {
 				return forms.NewForm(key).

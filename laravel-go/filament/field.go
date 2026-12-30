@@ -63,8 +63,10 @@ type Field interface {
 	// fills none, which for a field with an ItemSchema is a list of its
 	// items. nil, or no items, by default.
 	DefaultState(ctx *Context) (any, error)
-	// BrowserState converts a value the form filled, decoded with
-	// `json.Number` for numbers, or a hook's old value, to the type the
+	// FilledState converts loaded values and defaults after FillUsing, decoded
+	// with `json.Number` for numbers. It calls BrowserState by default.
+	FilledState(ctx *Context, value any) (any, error)
+	// BrowserState converts edits and hooks' old values to the type the
 	// field's React component sends back. Unchanged by default.
 	BrowserState(ctx *Context, value any) (any, error)
 	// SubmittedState converts the cleaned value to the one additional
@@ -142,9 +144,12 @@ type Field interface {
 	// values the browser follows as Props' do. ctx is inside the item, so
 	// ctx.Get("status") reads its fields. None by default.
 	ItemProps(ctx *Context) (map[string]any, error)
-	// ItemIdentity names an untrusted selector carried with each item without
-	// rendering an input. ModelPersistence must resolve and authorize it.
+	// ItemIdentity names an untrusted selector. "type" selects a schema and
+	// may repeat. Record selectors must be resolved and authorized separately.
 	ItemIdentity() string
+	// ItemDataPath scopes the schema inside each item, leaving its selector,
+	// props and actions at the item root.
+	ItemDataPath() string
 	// DependsOnSiblingItems reports whether adding, cloning or removing a
 	// sibling item requires rendering this field again.
 	DependsOnSiblingItems() bool
@@ -178,6 +183,7 @@ type ResolvedField struct {
 	fixedInlineLabel bool
 	required         bool
 	disabled         bool
+	locked           bool
 	hidden           bool
 	attribute        string
 	messages         map[string]string
@@ -260,8 +266,8 @@ type fieldSettings struct {
 	kind                     string
 	name                     string
 	key                      string
-	columnSpan               wireColumnSpan
-	itemLayout               schemaLayoutOverrides
+	placement                gridPlacement
+	itemLayout               ItemLayout
 	label                    Prop[string]
 	hasLabel                 bool
 	helperText               Prop[string]
@@ -395,8 +401,8 @@ func (f *FieldBase[Self]) Key(key string) Self {
 
 // ColumnSpan updates the field's span in its parent schema, as
 // [ComponentBase.ColumnSpan] does for other components.
-func (f *FieldBase[Self]) ColumnSpan[V int | ColumnSpans](span V) Self {
-	f.columnSpan = columnSpan(f.columnSpan, span)
+func (f *FieldBase[Self]) ColumnSpan[V spanSetting](span V) Self {
+	f.placement.span = f.placement.span.add("columnSpan", span)
 
 	return f.self
 }
@@ -404,6 +410,27 @@ func (f *FieldBase[Self]) ColumnSpan[V int | ColumnSpans](span V) Self {
 // ColumnSpanFull spans every column by default, retaining larger breakpoints.
 func (f *FieldBase[Self]) ColumnSpanFull() Self {
 	return f.ColumnSpan(ColumnSpans{"default": {Full: true}})
+}
+
+// ColumnStart sets the first grid column, counting from one.
+func (f *FieldBase[Self]) ColumnStart[V columnSetting](start V) Self {
+	f.placement.start = f.placement.start.add("columnStart", start)
+
+	return f.self
+}
+
+// ColumnOrder changes visual order without changing keyboard or reading order.
+func (f *FieldBase[Self]) ColumnOrder[V columnSetting](order V) Self {
+	f.placement.order = f.placement.order.add("columnOrder", order)
+
+	return f.self
+}
+
+// GridContainer makes the field a container for responsive grid queries.
+func (f *FieldBase[Self]) GridContainer[V bool | func(*Context) (bool, error)](condition V) Self {
+	f.placement.container = NewProp[bool](condition)
+
+	return f.self
 }
 
 // Label sets the label shown above the field: a string, a callback
@@ -446,6 +473,8 @@ func (f *fieldSettings) fromAttribute(attributeCase HasAttribute, attribute *Att
 }
 
 func init() {
+	fields.DefaultLabel = defaultLabel
+	fields.IsLocked = func(field any) bool { return field.(ResolvedField).locked }
 	fields.DefaultLabelFrom = func(field any, name string) {
 		settings := field.(Field).base()
 		if !settings.hasLabel {
@@ -488,6 +517,9 @@ func init() {
 
 // HasLabelExpression reports whether the browser can change the field's label.
 func (f *FieldBase[Self]) HasLabelExpression() bool { return f.label.expr != nil }
+
+// GetLabel resolves the field's label for the current request.
+func (f *FieldBase[Self]) GetLabel(ctx *Context) (string, error) { return f.label.Resolve(ctx) }
 
 // HelperText sets the text shown under the field, as Label takes
 // it. An empty text shows none.
@@ -549,7 +581,7 @@ func (f *FieldBase[Self]) Visible[V bool | func(ctx *Context) (bool, error) | Ex
 	return f.self
 }
 
-// FillUsing transforms a loaded or default value before BrowserState converts
+// FillUsing transforms a loaded or default value before FilledState converts
 // it to the working field value. Its context has an isolated copy of the form's
 // state scoped to the field. It doesn't run on browser or hook-written values.
 // Calling it again replaces the callback.
@@ -907,7 +939,7 @@ func (f *FieldBase[Self]) Node() Node {
 
 // Default sets the value the field starts with when the form has none: a
 // fixed value, a func(ctx *Context) (any, error), or an [Expression] the
-// server evaluates. The form converts it with BrowserState, as it does a
+// server evaluates. The form converts it with FilledState, as it does a
 // filled value, instead of using DefaultState. A custom field with items
 // doesn't support it yet; a repeater has its own Default.
 func (f *FieldBase[Self]) Default(value any) Self {
@@ -926,6 +958,11 @@ func (f *FieldBase[Self]) Default(value any) Self {
 
 // DefaultState returns nil, the value a field starts with by default.
 func (f *FieldBase[Self]) DefaultState(*Context) (any, error) { return nil, nil }
+
+// FilledState uses the field's usual browser conversion unless storage and edits differ.
+func (f *FieldBase[Self]) FilledState(ctx *Context, value any) (any, error) {
+	return any(f.self).(Field).BrowserState(ctx, value)
+}
 
 // BrowserState returns value unchanged, as fields do by default.
 func (f *FieldBase[Self]) BrowserState(_ *Context, value any) (any, error) { return value, nil }
@@ -1008,6 +1045,9 @@ func (f *FieldBase[Self]) CheckDefaultItems(ctx *Context, count int) error {
 // LocalDefaultItemCount returns 0 and true: a new surrounding item starts
 // with no items by default.
 func (f *FieldBase[Self]) LocalDefaultItemCount() (int, bool) { return 0, true }
+
+// ItemDataPath places fields directly in the item by default.
+func (f *FieldBase[Self]) ItemDataPath() string { return "" }
 
 // ItemIdentity returns no selector by default, leaving item values data-only.
 func (f *FieldBase[Self]) ItemIdentity() string {
@@ -1280,6 +1320,12 @@ func (f *formField) toBrowser(ctx context.Context, state *FormState, value any) 
 
 func (f *formField) itemSkeleton(value any) Items {
 	items, _ := browserItems(value).(Items)
+	if path := f.ItemDataPath(); path != "" {
+		segments := strings.Split(path, ".")
+		for index := range items {
+			items[index].Values = setIn(items[index].Values, segments, map[string]any{}).(map[string]any)
+		}
+	}
 	identity := f.ItemIdentity()
 	if source, ok := value.(Items); ok && identity != "" {
 		selectors := source.selectors(identity)
@@ -1301,12 +1347,7 @@ func (f *formField) defaultValue(ctx context.Context, state *FormState) (any, er
 		value = []any{}
 	}
 
-	value, err = f.fillValue(ctx, state, value)
-	if err != nil || f.ItemSchema() != nil {
-		return value, err
-	}
-
-	return f.toBrowser(ctx, state, value)
+	return f.fillValue(ctx, state, value)
 }
 
 // defaultState returns Default's value, if set, or else field's DefaultState.
@@ -1333,13 +1374,23 @@ func (f *formField) fillValue(ctx context.Context, state *FormState, value any) 
 		return nil, err
 	}
 
-	if f.ItemSchema() != nil {
-		if _, isItems := value.(Items); !isItems {
-			value, err = f.FilledItems(value)
-			if err != nil {
-				return nil, err
+	if f.ItemSchema() == nil {
+		return f.FilledState(newContext(ctx, state), cloneValue(value))
+	}
+
+	if _, isItems := value.(Items); !isItems {
+		value, err = f.FilledItems(value)
+		if err != nil {
+			return nil, err
+		}
+		value = keyedItems(value, f.SimpleItem())
+	}
+	if path := f.ItemDataPath(); path != "" {
+		for _, item := range value.(Items) {
+			data, present := getPath(item.Values, path)
+			if _, object := data.(map[string]any); present && !object {
+				return nil, fmt.Errorf("filament: item data at %q must be an object", join(item.Key, path))
 			}
-			value = keyedItems(value, f.SimpleItem())
 		}
 	}
 

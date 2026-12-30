@@ -12,7 +12,7 @@ type Callout struct {
 
 	heading                any // Prop[string] or Prop[HTMLString]
 	description            any
-	headingLevel           Prop[HeadingLevel]
+	headingLevel           *Prop[HeadingLevel]
 	status                 Prop[string]
 	hasStatus              bool
 	color                  Prop[Color]
@@ -27,7 +27,7 @@ type Callout struct {
 
 // NewCallout returns a callout with the given [Callout.Heading]. Empty text omits it.
 func NewCallout[V TextContent](heading V) *Callout {
-	callout := &Callout{heading: calloutText(heading), headingLevel: NewProp[HeadingLevel](HeadingLevelH2)}
+	callout := &Callout{heading: calloutText(heading)}
 	callout.ComponentBase = NewLeafComponentBase(callout, "callout", "footer", "controls")
 
 	return callout
@@ -41,10 +41,9 @@ func (c *Callout) Heading[V TextContent](heading V) *Callout {
 	return c
 }
 
-// HeadingLevel sets the semantic heading level without changing its appearance.
-// Defaults to HeadingLevelH2.
+// HeadingLevel overrides the inherited heading level without changing its appearance.
 func (c *Callout) HeadingLevel[V HeadingLevel | func(ctx *Context) (HeadingLevel, error) | Expression[HeadingLevel]](level V) *Callout {
-	c.headingLevel = NewProp[HeadingLevel](level)
+	c.headingLevel = new(NewProp[HeadingLevel](level))
 
 	return c
 }
@@ -187,8 +186,8 @@ func (c *Callout) Node() Node { return Node{Type: "callout"} }
 // Render returns the callout for the request and the form's state in ctx.
 func (c *Callout) Render(ctx *Context) (Node, error) {
 	props := map[string]any{"heading": c.heading, "description": c.description}
-	if level, isFixed := c.headingLevel.Value(); !isFixed || level != HeadingLevelH2 {
-		prop, err := HeadingLevelProp(ctx, c.headingLevel, "callout")
+	if c.headingLevel != nil {
+		prop, err := HeadingLevelProp(ctx, *c.headingLevel, "callout")
 		if err != nil {
 			return Node{}, err
 		}

@@ -150,50 +150,7 @@ trait HasItemActions
                         ->defaultTrigger(Button::make()->outlined($operation !== 'reorder')->hiddenLabel());
                 }
 
-                // Collapsing happens in the browser, which never calls this handler.
-                if (in_array($operation, ['collapse', 'expand', 'collapseAll', 'expandAll'], true)) {
-                    $action->repeaterAction($operation, static fn (): bool => false);
-                } else {
-                    $action
-                        ->disabled(static fn (Context $context): bool => ($operation === 'moveUp' && $index === 0)
-                            || ($operation === 'moveDown' && $index === count(Items::keyed($context->getRaw('../'))) - 1))
-                        ->repeaterAction($operation, function (Context $context, array $arguments) use ($operation, $item): bool {
-                            $scope = $context->forComponent($this);
-                            $before = $scope->getRaw($this->getName());
-
-                            if ($item !== null && ($identity = $this->getItemIdentity()) !== null && array_key_exists('identity', $arguments) && $context->get($identity) !== $arguments['identity']) {
-                                throw InvalidItemArguments::withMessages(['arguments' => Localization::get('filament-forms::validation.items.stale_confirmation')]);
-                            }
-
-                            $method = $operation;
-                            $methodArguments = $item === null ? [] : ['item' => $item];
-
-                            if (array_key_exists('identity', $arguments)) {
-                                $methodArguments['identity'] = $arguments['identity'];
-                            }
-
-                            if ($operation === 'addBetween') {
-                                $method = 'add';
-                                $methodArguments = ['after' => $item];
-                            } elseif ($operation === 'reorder') {
-                                $methodArguments = ['items' => $arguments['items'] ?? null];
-                            } elseif (in_array($operation, ['moveUp', 'moveDown'], true)) {
-                                $method = 'reorder';
-                                $items = array_map(strval(...), array_keys(Items::keyed($scope->getRaw($this->getName()))));
-                                $position = array_search($item, $items, true);
-                                $destination = $position === false ? -1 : $position + ($operation === 'moveUp' ? -1 : 1);
-
-                                if ($position === false || $destination < 0 || $destination >= count($items)) {
-                                    return false;
-                                }
-                                [$items[$position], $items[$destination]] = [$items[$destination], $items[$position]];
-                                $methodArguments = ['items' => $items];
-                            }
-                            $this->getMethods()[$method]->call($scope, $methodArguments, $this);
-
-                            return $before !== $scope->getRaw($this->getName());
-                        });
-                }
+                $this->configureItemAction($action, $operation, $scope, $item, $index);
 
                 if (($callback = $this->actionCallbacks[$operation] ?? null) !== null) {
                     if ($item !== null && $index !== null) {
@@ -219,6 +176,55 @@ trait HasItemActions
             });
     }
 
+    protected function configureItemAction(Action $action, string $operation, Context $scope, ?string $item, ?int $index): void
+    {
+        // Collapsing happens in the browser, which never calls this handler.
+        if (in_array($operation, ['collapse', 'expand', 'collapseAll', 'expandAll'], true)) {
+            $action->repeaterAction($operation, static fn (): bool => false);
+        } else {
+            $action
+                ->disabled(static fn (Context $context): bool => ($operation === 'moveUp' && $index === 0)
+                    || ($operation === 'moveDown' && $index === count(Items::keyed($context->getRaw('../'))) - 1))
+                ->repeaterAction($operation, function (Context $context, array $arguments) use ($operation, $item): bool {
+                    $scope = $context->forComponent($this);
+                    $before = $scope->getRaw($this->getName());
+
+                    if ($item !== null && ($identity = $this->getItemIdentity()) !== null && array_key_exists('identity', $arguments) && $context->get($identity) !== $arguments['identity']) {
+                        throw InvalidItemArguments::withMessages(['arguments' => Localization::get('filament-forms::validation.items.stale_confirmation')]);
+                    }
+
+                    $method = $operation;
+                    $methodArguments = $item === null ? [] : ['item' => $item];
+
+                    if (array_key_exists('identity', $arguments)) {
+                        $methodArguments['identity'] = $arguments['identity'];
+                    }
+
+                    if ($operation === 'addBetween') {
+                        $method = 'add';
+                        $methodArguments = ['after' => $item];
+                    } elseif ($operation === 'reorder' || ($this->getItemIdentity() === 'type' && in_array($operation, ['moveUp', 'moveDown'], true) && isset($arguments['items']))) {
+                        $method = 'reorder';
+                        $methodArguments = ['items' => $arguments['items'] ?? null];
+                    } elseif (in_array($operation, ['moveUp', 'moveDown'], true)) {
+                        $method = 'reorder';
+                        $items = array_map(strval(...), array_keys(Items::keyed($scope->getRaw($this->getName()))));
+                        $position = array_search($item, $items, true);
+                        $destination = $position === false ? -1 : $position + ($operation === 'moveUp' ? -1 : 1);
+
+                        if ($position === false || $destination < 0 || $destination >= count($items)) {
+                            return false;
+                        }
+                        [$items[$position], $items[$destination]] = [$items[$destination], $items[$position]];
+                        $methodArguments = ['items' => $items];
+                    }
+                    $this->getMethods()[$method]->call($scope, $methodArguments, $this);
+
+                    return $before !== $scope->getRaw($this->getName());
+                });
+        }
+    }
+
     /**
      * `add` takes `{}`, or `{ after }` to add the item right after another. Each method checks the setting that allows
      * it again, for the state the request holds, and changes nothing when it doesn't.
@@ -227,7 +233,7 @@ trait HasItemActions
     {
         $methods = [];
 
-        foreach (self::ITEM_METHODS as $operation) {
+        foreach (static::ITEM_METHODS as $operation) {
             $methods[$operation] = Method::write(function (Context $context, array $arguments) use ($operation): void {
                 abort_if($operation === 'clone' && $this->isCloneable === false && $this->getItemIdentity() !== null, 403);
 

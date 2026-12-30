@@ -8,6 +8,7 @@ import (
 
 	"go.laravel.com/db"
 
+	"github.com/filamentphp/filament-laravel-go/internal/fields"
 	"github.com/filamentphp/filament-laravel-go/internal/slots"
 )
 
@@ -24,9 +25,9 @@ type componentSettings struct {
 	id                     Prop[string]
 	statePath              string
 	statePathSet           bool
-	columnSpan             wireColumnSpan
+	placement              gridPlacement
 	schema                 Prop[*Schema]
-	childLayout            schemaLayoutOverrides
+	childLayout            layoutSettings
 	fieldRestriction       error
 	slots                  []*slot
 	slotLabel              *Prop[string]
@@ -178,7 +179,7 @@ func (c *ComponentBase[Self]) WithoutPolling() Self {
 	return c.self
 }
 
-// Relationship loads and saves an owned singular relationship at StatePath,
+// Relationship loads and saves a singular relationship at StatePath,
 // which defaults to the relationship's column name, such as `metadata` for
 // "Metadata". Parent is explicit because the native model APIs require its
 // static type. [ComponentBase.RelationshipPersistence] customizes it.
@@ -193,16 +194,35 @@ func (c *ComponentBase[Self]) Relationship[Parent, Related any](name string) Sel
 
 // RelationshipPersistence adds checks or custom persistence to the
 // [ComponentBase.Relationship], within the form's authorization, before or
-// after it's set. Its model must be the relationship's related model.
-func (c *ComponentBase[Self]) RelationshipPersistence[Related any](persistence *ModelPersistence[Related]) Self {
+// after it's set. Linked records require explicit authorization. For a morph_to
+// relationship, pass one policy for each allowed concrete model.
+func (c *ComponentBase[Self]) RelationshipPersistence[Related any](persistence *ModelPersistence[Related], others ...relationshipPolicy) Self {
 	c.relationshipBinding.persistence, c.relationshipBinding.hasPersistence = persistence, true
+	c.relationshipBinding.others = slices.Clone(others)
+	c.relationship = c.relationshipBinding.setting()
+
+	return c.self
+}
+
+// RelationshipRelatedModel chooses the native morph name to create for a missing link.
+func (c *ComponentBase[Self]) RelationshipRelatedModel[V string | func(ctx *Context) (string, error)](name V) Self {
+	setting := NewProp[string](name)
+	c.relationshipBinding.relatedModel = &setting
+	c.relationship = c.relationshipBinding.setting()
+
+	return c.self
+}
+
+// WithoutRelationshipRelatedModel restores update-only morph_to persistence.
+func (c *ComponentBase[Self]) WithoutRelationshipRelatedModel() Self {
+	c.relationshipBinding.relatedModel = nil
 	c.relationship = c.relationshipBinding.setting()
 
 	return c.self
 }
 
 // RelationshipCondition controls writes of submitted singular relationship data.
-// False skips creation or deletes an existing owned record after authorization.
+// False skips creation, unlinks an independent record or deletes an owned record.
 // It does not affect loading, visibility, disabled state or validation.
 func (c *ComponentBase[Self]) RelationshipCondition[V bool | func(ctx *Context) (bool, error) | Expression[bool]](condition V) Self {
 	c.relationshipCondition = NewProp[bool](condition)
@@ -273,8 +293,8 @@ func (c *ComponentBase[Self]) StatePath(path string) Self {
 // ColumnSpan updates the component's span in its parent schema. An int
 // sets a default of one and the given span from 64rem. [ColumnSpans] sets
 // individual breakpoints. Invalid spans and empty maps panic.
-func (c *ComponentBase[Self]) ColumnSpan[V int | ColumnSpans](span V) Self {
-	c.columnSpan = columnSpan(c.columnSpan, span)
+func (c *ComponentBase[Self]) ColumnSpan[V spanSetting](span V) Self {
+	c.placement.span = c.placement.span.add("columnSpan", span)
 
 	return c.self
 }
@@ -284,24 +304,59 @@ func (c *ComponentBase[Self]) ColumnSpanFull() Self {
 	return c.ColumnSpan(ColumnSpans{"default": {Full: true}})
 }
 
+// ColumnStart sets the first grid column, counting from one.
+func (c *ComponentBase[Self]) ColumnStart[V columnSetting](start V) Self {
+	c.placement.start = c.placement.start.add("columnStart", start)
+
+	return c.self
+}
+
+// ColumnOrder changes visual order without changing keyboard or reading order.
+func (c *ComponentBase[Self]) ColumnOrder[V columnSetting](order V) Self {
+	c.placement.order = c.placement.order.add("columnOrder", order)
+
+	return c.self
+}
+
+// GridContainer makes the component a container for responsive grid queries.
+func (c *ComponentBase[Self]) GridContainer[V bool | func(*Context) (bool, error)](condition V) Self {
+	c.placement.container = NewProp[bool](condition)
+
+	return c.self
+}
+
 // Columns overrides [Schema.Columns] for the immediate children, even when
 // Schema is set later or returns a schema from a callback. Slots are independent.
-func (c *ComponentBase[Self]) Columns[V int | Columns](columns V) Self {
-	c.childLayout.columns = new(mergeColumns(c.childLayout.columns, columns))
+func (c *ComponentBase[Self]) Columns[V columnSetting](columns V) Self {
+	c.childLayout.columns = c.childLayout.columns.add("columns", columns)
 
 	return c.self
 }
 
 // Gap overrides [Schema.Gap] for the immediate children, independently of Columns.
-func (c *ComponentBase[Self]) Gap(gap bool) Self {
-	c.childLayout.gap = &gap
+func (c *ComponentBase[Self]) Gap[V spacingSetting](gap V) Self {
+	c.childLayout.gap = newSpacing(gap)
+
+	return c.self
+}
+
+// WithoutGap restores the child schema's gap setting.
+func (c *ComponentBase[Self]) WithoutGap() Self {
+	c.childLayout.gap = nil
 
 	return c.self
 }
 
 // Dense overrides [Schema.Dense] for the immediate children.
-func (c *ComponentBase[Self]) Dense(dense bool) Self {
-	c.childLayout.dense = &dense
+func (c *ComponentBase[Self]) Dense[V spacingSetting](dense V) Self {
+	c.childLayout.dense = newSpacing(dense)
+
+	return c.self
+}
+
+// WithoutDense restores the child schema's density setting.
+func (c *ComponentBase[Self]) WithoutDense() Self {
+	c.childLayout.dense = nil
 
 	return c.self
 }
@@ -435,36 +490,8 @@ func resolveAttributesWithID(ctx *Context, settings []Prop[map[string]string], i
 	return attributes, nil
 }
 
-// resolveAttributes merges attribute settings in order. A later class joins
-// an earlier one, other names replace earlier values, and an empty value is
-// sent as true, an attribute without a value.
 func resolveAttributes(ctx *Context, settings []Prop[map[string]string]) (map[string]any, error) {
-	merged := map[string]string{}
-	for _, setting := range settings {
-		attributes, err := setting.Resolve(ctx)
-		if err != nil {
-			return nil, err
-		}
-		for name, value := range attributes {
-			if class, ok := merged[name]; ok && name == "class" {
-				value = class + " " + value
-			}
-			merged[name] = value
-		}
-	}
-	if len(merged) == 0 {
-		return nil, nil
-	}
-
-	attributes := make(map[string]any, len(merged))
-	for name, value := range merged {
-		attributes[name] = value
-		if value == "" {
-			attributes[name] = true
-		}
-	}
-
-	return attributes, nil
+	return fields.ResolveAttributes(ctx, settings)
 }
 
 func slotLetter(character byte) bool {
@@ -566,9 +593,9 @@ func (c *ComponentBase[Self]) Disabled[V bool | func(ctx *Context) (bool, error)
 func (c *ComponentBase[Self]) componentBase() *componentSettings {
 	if c.leaf != "" {
 		children, fixed := c.schema.Value()
-		if !fixed || c.childLayout != (schemaLayoutOverrides{}) ||
+		if !fixed || c.childLayout.configured() ||
 			slices.ContainsFunc(c.slots, func(child *slot) bool { return !slices.Contains(c.leafSlots, child.name) }) ||
-			(children != nil && (len(children.components) > 0 || len(children.layout.Columns) > 0 || !children.layout.IsZero())) {
+			(children != nil && (len(children.components) > 0 || children.layout.configured())) {
 			panic("filament: " + c.leaf + " cannot contain a schema")
 		}
 	}

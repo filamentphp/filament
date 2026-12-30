@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"strings"
 
 	"github.com/filamentphp/filament-laravel-go/internal/fields"
 	"github.com/filamentphp/filament-laravel-go/internal/localization"
@@ -16,7 +17,7 @@ type collectionButtons map[string]func(ctx *Context, owner, count int) ([]Compon
 // The buttons of a collection and of each item, in the order they appear.
 var (
 	collectionOperations = []string{"add", "collapseAll", "expandAll"}
-	itemOperations       = []string{"reorder", "moveUp", "moveDown", "clone", "delete", "collapse", "expand", "addBetween", extraItemActions}
+	itemOperations       = []string{"reorder", "moveUp", "moveDown", "clone", "delete", "collapse", "expand", "addBetween", extraItemActions, "edit"}
 	// browserOperations happen in the browser, which never calls their handler.
 	browserOperations = []string{"collapse", "expand", "collapseAll", "expandAll"}
 )
@@ -25,7 +26,7 @@ const extraItemActions = "extraItemActions"
 
 // actionLabels are the default labels of the buttons besides add.
 var actionLabels = map[string]string{
-	"addBetween": "add_between", "clone": "clone", "delete": "delete", "reorder": "reorder", "moveUp": "move_up", "moveDown": "move_down",
+	"addBetween": "add_between", "edit": "edit", "clone": "clone", "delete": "delete", "reorder": "reorder", "moveUp": "move_up", "moveDown": "move_down",
 	"collapse": "collapse", "expand": "expand", "collapseAll": "collapse_all", "expandAll": "expand_all",
 }
 
@@ -75,12 +76,13 @@ func (r *ItemsBase[Self]) collectionActionUsing(operation string, label *Prop[st
 	if r.buttons == nil {
 		r.buttons = collectionButtons{}
 	}
+	prefix := "filament-forms::components." + strings.ReplaceAll(r.kind, "-", "_") + ".actions."
 	r.buttons[operation] = func(ctx *Context, owner, count int) ([]Component, error) {
 		action := newAction()
 		item := ctx.ItemKey()
 		var custom anyProp
 		if label != nil {
-			custom = buttonLabel{label: *label, owner: owner, operation: operation}
+			custom = buttonLabel{label: *label, owner: owner, operation: operation, prefix: prefix}
 		}
 		browser := slices.Contains(browserOperations, operation)
 		disabled := !browser && (operation == "moveUp" && ctx.ItemIndex() == 0 || operation == "moveDown" && ctx.ItemIndex() == count-1)
@@ -88,7 +90,7 @@ func (r *ItemsBase[Self]) collectionActionUsing(operation string, label *Prop[st
 		if item != "" && operation != "addBetween" {
 			itemOperation = operation
 		}
-		action.asCollectionButton(custom, localization.Get(ctx, "filament-forms::components.repeater.actions."+actionLabels[operation]+".label"), itemOperation, disabled, func(button collectionButton) Method {
+		action.asCollectionButton(custom, localization.Get(ctx, prefix+actionLabels[operation]+".label"), itemOperation, disabled, func(button collectionButton) Method {
 			if browser {
 				return Method{writes: true, repeaterOperation: operation, call: func(*Context, map[string]any) (any, error) { return false, nil }}
 			}
@@ -117,6 +119,30 @@ func (r *ItemsBase[Self]) collectionActionUsing(operation string, label *Prop[st
 }
 
 func init() {
+	fields.DraftAction = func(button any, operation string, schema func(context.Context) (any, error), save func(context.Context, map[string]any) (any, error)) {
+		action := button.(*Action)
+		if schema != nil {
+			action.Schema(func(ctx *Context) (*Schema, error) {
+				resolved, err := schema(ctx)
+				if err != nil {
+					return nil, err
+				}
+				draft := resolved.(*Schema).snapshot().LazyLoaded(false)
+				draft.editsDraft = true
+
+				return draft, nil
+			})
+		}
+		action.Action(Method{writes: true, repeaterOperation: operation, call: func(ctx *Context, data map[string]any) (any, error) {
+			if action.actionSchema == nil {
+				// Direct action arguments are not validated draft fields.
+				data = map[string]any{}
+			}
+
+			return save(ctx, data)
+		}})
+	}
+
 	fields.CollectionActionUsing = func(collection any, operation string, label any, newAction func() any, configure func(ctx context.Context, action any) (any, error)) {
 		var configured func(*Context, Component) (Component, error)
 		if configure != nil {
@@ -136,7 +162,7 @@ func init() {
 
 // ExtraItemActionsUsing adds actions to each item, which resolve and run in
 // the item and use link presentation, or removes them with nil.
-func (r *CollectionBase[Self]) ExtraItemActionsUsing(resolve func(ctx *Context) ([]Component, error)) Self {
+func (r *ItemsBase[Self]) ExtraItemActionsUsing(resolve func(ctx *Context) ([]Component, error)) Self {
 	if resolve == nil {
 		delete(r.buttons, extraItemActions)
 
@@ -184,24 +210,30 @@ type buttonLabel struct {
 	label     Prop[string]
 	owner     int
 	operation string
+	prefix    string
 }
 
 func (b buttonLabel) resolveProp(ctx *Context) (any, *expressionNode, error) {
 	scope := ctx.where.tree.contextFor(ctx, b.owner, ctx.State)
 	if fallback, fixed := actionLabels[b.operation]; fixed {
-		return OrIfBlank(b.label.localized(ctx), localization.Get(ctx, "filament-forms::components.repeater.actions."+fallback+".label")).resolveProp(scope)
+		return OrIfBlank(b.label.localized(ctx), localization.Get(ctx, b.prefix+fallback+".label")).resolveProp(scope)
 	}
 	text, err := ctx.where.tree.entries[b.owner].field.label.Resolve(scope)
 	if err != nil {
 		return nil, nil, err
 	}
 
-	return OrIfBlank(b.label.localized(ctx), localization.Get(ctx, "filament-forms::components.repeater.actions.add.label", "label", lcfirstPreservingAcronyms(text))).resolveProp(scope)
+	return OrIfBlank(b.label.localized(ctx), localization.Get(ctx, b.prefix+"add.label", "label", lcfirstPreservingAcronyms(text))).resolveProp(scope)
 }
 
 func (e *entry) runButton(ctx *Context, operation, item string, buttonArguments map[string]any) (bool, error) {
 	before := ctx.State.Get(e.path)
 	arguments := map[string]any{}
+	// A move can pass hidden blocks. Use the browser's resulting order when
+	// provided rather than swapping adjacent keys in the unfiltered list.
+	if _, supplied := buttonArguments["items"]; supplied && (operation == "moveUp" || operation == "moveDown") && e.field.ItemIdentity() == "type" {
+		operation = "reorder"
+	}
 	switch operation {
 	case "delete", "clone":
 		arguments["item"] = item

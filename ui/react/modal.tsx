@@ -26,7 +26,9 @@ import {
 import { createPortal } from 'react-dom'
 
 import type { ModalProps } from '../core/contract'
+import { RootHeadingLevel } from './heading'
 import { Icon, hasIcon } from './icon'
+import { withTooltip } from './tooltip'
 import { useLocalization } from './translations'
 
 export const modalFieldSelector =
@@ -105,8 +107,10 @@ export function Modal({
     children,
     finalFocus,
     onOpenChangeComplete,
+    keepMounted,
     alert = false,
     trigger,
+    triggerTooltip,
     disabled,
 }: Omit<
     ModalProps,
@@ -120,8 +124,10 @@ export function Modal({
     children: ReactNode
     finalFocus?: 'none' | (() => HTMLElement | null)
     onOpenChangeComplete?: (open: boolean) => void
+    keepMounted?: boolean
     alert?: boolean
     trigger?: ReactElement
+    triggerTooltip?: string | null
     disabled?: boolean
 }) {
     const { t, lang, dir } = useLocalization()
@@ -156,18 +162,21 @@ export function Modal({
                 if (onOpenChange?.(next) === false) details.cancel()
             }}
         >
-            {trigger && (
-                <Trigger
-                    disabled={disabled}
-                    focusableWhenDisabled
-                    render={trigger}
-                />
-            )}
+            {trigger &&
+                withTooltip(
+                    <Trigger
+                        disabled={disabled}
+                        focusableWhenDisabled
+                        render={trigger}
+                    />,
+                    triggerTooltip,
+                )}
             {typeof document !== 'undefined' &&
                 createPortal(
                     <>
                         <Backdrop className="fi-modal-backdrop" />
                         <Content
+                            keepMounted={keepMounted}
                             lang={lang}
                             dir={dir}
                             className={[
@@ -239,7 +248,11 @@ export function Modal({
                                     )}
                                 </div>
                             </div>
-                            {children}
+                            <RootHeadingLevel.Provider
+                                value={heading.trim() ? 3 : 2}
+                            >
+                                {children}
+                            </RootHeadingLevel.Provider>
                         </Content>
                     </>,
                     document.body,

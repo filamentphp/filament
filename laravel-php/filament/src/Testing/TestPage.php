@@ -62,7 +62,7 @@ class TestPage
             return;
         }
 
-        /** @var array{localization: array{locale: string, translations: array<string, string>, pluralLocales?: array<string, string>}, page: array{methodsUrl:string, schema:list<Node>, header?:list<Node>, headerActions?:list<Node>}} $props */
+        /** @var array{localization: array{locale: string, translations: array<string, string>, pluralLocales?: array<string, string>}, page: array{methodsUrl:string, schema:list<Node>, header?:list<Node>, headingSchema?:list<Node>, subheadingSchema?:list<Node>, headerActions?:list<Node>, footer?:list<Node>}} $props */
         $props = $this->response->headers->has('X-Inertia')
             ? $this->response->json('props')
             : AssertableInertia::fromTestResponse($this->response)->toArray()['props'];
@@ -71,7 +71,14 @@ class TestPage
         $this->translations = $localization['translations'] + Localization::getBrowserDefaults();
         $page = $props['page'];
         $this->methodsUrl = $page['methodsUrl'];
-        $this->loadSchema([...($page['header'] ?? $page['headerActions'] ?? []), ...$page['schema']]);
+        $this->loadSchema([
+            ...($page['header'] ?? []),
+            ...($page['headingSchema'] ?? []),
+            ...($page['subheadingSchema'] ?? []),
+            ...($page['headerActions'] ?? []),
+            ...$page['schema'],
+            ...($page['footer'] ?? []),
+        ]);
     }
 
     /** @param list<Node> $schema */
@@ -155,9 +162,13 @@ class TestPage
      * @param  array<string, mixed>  $state
      * @return iterable<Node>
      */
-    protected function components(array $schema, array $state, bool $hidden = false): iterable
+    protected function components(array $schema, array $state, bool $hidden = false, bool $stopAtTables = false): iterable
     {
         foreach ($schema as $component) {
+            if ($stopAtTables && $component['type'] === 'table') {
+                continue;
+            }
+
             $component['hidden'] = $hidden || ($component['hidden'] ?? false) || (isset($component['hiddenWhen']) && RenderedExpression::resolve($component['hiddenWhen'], $state) === true);
 
             foreach ($component['expressions'] ?? [] as $name => $expression) {
@@ -168,7 +179,7 @@ class TestPage
             if ($component['type'] !== 'form') {
                 /** @var list<Node> $children */
                 $children = $component['schema'] ?? [];
-                yield from $this->components($children, $state, $component['hidden']);
+                yield from $this->components($children, $state, $component['hidden'], $stopAtTables);
             }
         }
     }
@@ -723,14 +734,14 @@ class TestPage
         /** @var array<string, mixed> $result */
         if ($form !== null && $mode === 'write') {
             // Completion refreshes this table with the selection the action leaves behind.
-            if ($table !== null && ! isset($table['key']) && is_array(data_get($result, $method === 'applySurface' ? 'result.result.bulkResults' : 'result.bulkResults'))) {
+            if (isset($table['selection']) && is_array(data_get($result, $method === 'applySurface' ? 'result.result.bulkResults' : 'result.bulkResults'))) {
                 unset($this->tableSelections[$form][$table['component']]);
             }
 
             $this->applyResponse($form, $method, $result);
         }
 
-        if (isset($table['key']) && $mode === 'write' && in_array($method, ['action', 'applySurface'], true) && ! isset($result['schema'])) {
+        if ($table !== null && ! isset($table['selection']) && $mode === 'write' && in_array($method, ['action', 'applySurface'], true) && ! isset($result['schema'])) {
             $action = $method === 'applySurface' ? $result['result'] : $result;
 
             if (is_array($action) && array_key_exists('result', $action) && empty($action['errors']) && empty($action['formErrors']) && ! isset($action['conflict']) && in_array($action['outcome'] ?? 'success', ['success', 'partialSuccess'], true)) {

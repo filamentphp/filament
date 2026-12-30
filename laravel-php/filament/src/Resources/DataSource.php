@@ -186,8 +186,21 @@ class DataSource
             $list = (clone $list)->paginationMode(PaginationMode::Simple);
         }
 
-        $sort = $request->hasOptions ? null : $request->sort;
-        $selection = $list->select($offered, $request->hasOptions ? [] : $request->filters, $sort, $request->direction, $request->page, $request->hasOptions ? null : $request->perPage, $this->getOnly(), declared: $declared, search: $request->hasOptions ? null : $request->search, columnSearches: $request->columnSearches);
+        $selection = $list->select(
+            $offered,
+            $request->hasOptions ? [] : $request->filters,
+            $request->hasOptions ? null : $request->sort,
+            $request->direction,
+            $request->page,
+            $request->hasOptions ? null : $request->perPage,
+            $this->getOnly(),
+            declared: $declared,
+            search: $request->hasOptions ? null : $request->search,
+            columnSearches: $request->columnSearches,
+            grouping: $request->grouping,
+            groupingDirection: $request->groupingDirection,
+            forOptions: $request->hasOptions,
+        );
         $attributes = $request->selectAttributes($selection->attributes);
 
         [$rows, $pagination] = $this->fetch($offered, $request->page, $selection->perPage, $selection, $request);
@@ -199,10 +212,19 @@ class DataSource
             ];
         }
 
-        return [
-            'records' => array_map(static fn (int | string $key, array $values): array => ['key' => (string) $key, 'attributes' => (object) array_intersect_key($values, $attributes)], array_keys($rows), $rows),
-            ...$pagination,
-        ];
+        $records = [];
+
+        foreach ($rows as $key => $values) {
+            $group = $selection->describeGroup($key, $values);
+
+            $records[] = [
+                'key' => (string) $key,
+                'attributes' => (object) array_intersect_key($values, $attributes),
+                ...($group === null ? [] : ['group' => $group]),
+            ];
+        }
+
+        return ['records' => $records, ...$selection->dataGrouping(), ...$pagination];
     }
 
     /**
@@ -231,6 +253,8 @@ class DataSource
             'filters' => $selection->values ?? [],
             'sortColumn' => $selection?->sort,
             'sortDirection' => $selection->direction ?? 'asc',
+            'grouping' => $selection?->grouping?->getId(),
+            'groupingDirection' => $selection->groupingDirection ?? 'asc',
             'page' => $position?->encode() ?? $page,
             'paginationMode' => $selection->paginationMode ?? PaginationMode::Simple,
             'recordsPerPage' => $recordsPerPage,

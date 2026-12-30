@@ -8,6 +8,7 @@ import (
 // FlexComponent arranges its schema in a flexible row from a breakpoint.
 type FlexComponent struct {
 	ComponentBase[*FlexComponent]
+	tableToolbar      bool
 	from              Prop[Breakpoint]
 	alignment         Prop[Alignment]
 	verticalAlignment Prop[VerticalAlignment]
@@ -20,6 +21,14 @@ func NewFlex[V SchemaContent](schema V) *FlexComponent {
 	flex.WithoutFrom().AlignStart().VerticallyAlignStart()
 
 	return flex.Schema(schema)
+}
+
+// NewTableToolbar arranges table controls and ordinary components in a row.
+func NewTableToolbar(components ...Component) *FlexComponent {
+	toolbar := NewFlex(components)
+	toolbar.tableToolbar = true
+
+	return toolbar
 }
 
 // From sets the breakpoint at which children form a row.
@@ -84,7 +93,7 @@ func (f *FlexComponent) VerticallyAlignEnd() *FlexComponent {
 
 // LocalItemSupport allows settings the browser can resolve for new items.
 func (f *FlexComponent) LocalItemSupport() LocalItemSupport {
-	if HasCallbacks(f.from, f.alignment, f.verticalAlignment) {
+	if f.tableToolbar || HasCallbacks(f.from, f.alignment, f.verticalAlignment) {
 		return LocalItemSupport{}
 	}
 
@@ -92,7 +101,13 @@ func (f *FlexComponent) LocalItemSupport() LocalItemSupport {
 }
 
 // Node returns the layout's type.
-func (f *FlexComponent) Node() Node { return Node{Type: "flex"} }
+func (f *FlexComponent) Node() Node {
+	if f.tableToolbar {
+		return Node{Type: "table-toolbar"}
+	}
+
+	return Node{Type: "flex"}
+}
 
 // Render returns validated settings for the current request and form state.
 func (f *FlexComponent) Render(ctx *Context) (Node, error) {
@@ -109,7 +124,7 @@ func (f *FlexComponent) Render(ctx *Context) (Node, error) {
 		return Node{}, err
 	}
 
-	return Node{Type: "flex", Props: map[string]any{
+	return Node{Type: f.Node().Type, Props: map[string]any{
 		"from": from, "alignment": alignment, "verticalAlignment": verticalAlignment,
 	}}, nil
 }

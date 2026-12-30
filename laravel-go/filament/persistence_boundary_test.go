@@ -17,6 +17,20 @@ import (
 	"go.laravel.com/web"
 )
 
+func TestOmittedRootAndOwnedFieldsStillPersistTheirDefaults(t *testing.T) {
+	client := newPage(t, forms.NewForm("form").Persistence(filament.NewModelPersistence[persistedArticle]().
+		AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil })).Schema([]filament.Component{
+		forms.NewTextInput("owner"),
+		forms.NewTextInput("title").Default("Draft"),
+		schemas.NewSection("Details").Relationship[persistedArticle, persistedDetails]("Details").Schema([]filament.Component{
+			forms.NewTextInput("summary").Default("Summary"),
+		}),
+	}))
+	assertSubmitted(t, submit(client, map[string]any{"owner": "Editor"}))
+	client.AssertDatabaseHas("persisted_articles", db.Values{"owner": "Editor", "title": "Draft"}).
+		AssertDatabaseHas("persisted_details", db.Values{"summary": "Summary"})
+}
+
 func TestRootAuthorizationAllowsOrdinaryOwnedRelationshipsAndTheirDescendants(t *testing.T) {
 	var selected int64
 	keepDetails := true

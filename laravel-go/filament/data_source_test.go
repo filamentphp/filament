@@ -225,9 +225,6 @@ func dataSourceClient(t *testing.T, listener db.Listener) (*laraveltest.Client, 
 
 	client := newAppWithQueryListener(t, false, listener, panel, webRoutes(countries.Register))
 	ctx := client.Context()
-	if _, err := db.Exec(ctx, "create temporary table data_organizations (id integer primary key, name text)"); err != nil {
-		t.Fatal(err)
-	}
 	if err := db.Table("data_organizations").Insert(ctx, fixture.Organizations...); err != nil {
 		t.Fatal(err)
 	}

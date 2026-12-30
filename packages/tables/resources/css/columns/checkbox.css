@@ -9,9 +9,16 @@
             @apply mx-auto;
         }
 
-        &.fi-align-end,
-        &.fi-align-right {
+        &.fi-align-end {
             @apply ms-auto;
+        }
+
+        &.fi-align-left {
+            @apply mr-auto;
+        }
+
+        &.fi-align-right {
+            @apply ml-auto;
         }
 
         &::after {
@@ -47,8 +54,15 @@
         @apply text-center;
     }
 
-    &.fi-align-end,
-    &.fi-align-right {
+    &.fi-align-end {
         @apply text-end;
+    }
+
+    &.fi-align-left {
+        @apply text-left;
+    }
+
+    &.fi-align-right {
+        @apply text-right;
     }
 }

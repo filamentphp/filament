@@ -13,7 +13,12 @@ case "$1" in
         # Chromium can keep a speculative connection open while submitting the form.
         export PHP_CLI_SERVER_WORKERS=4
         app=(php artisan) ;;
-    Rust) cd laravel-rust/demo; cargo build --locked; app=(../target/debug/demo) ;;
+    Rust)
+        cd laravel-rust/demo
+        cargo build --locked
+        # Nested actions outgrow a debug build's 2 MiB worker stacks, though not a release build's.
+        export RUST_MIN_STACK=8388608
+        app=(../target/debug/demo) ;;
     Go) cd laravel-go/demo; go build -o app .; app=(./app) ;;
     *) exit 1 ;;
 esac

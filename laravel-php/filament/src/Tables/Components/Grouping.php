@@ -1,0 +1,11 @@
+<?php
+
+namespace Filament\Tables\Components;
+
+class Grouping extends TableComponent
+{
+    public function getType(): string
+    {
+        return 'table-grouping';
+    }
+}

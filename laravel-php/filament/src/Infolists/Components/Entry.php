@@ -349,6 +349,7 @@ abstract class Entry extends Component
         }
 
         $parameters = ['state' => $state];
+        $context->layoutParameters = $parameters;
 
         return [
             ...$this->getEntryProps($context, $parameters, ['state' => static::browserState($state)]),

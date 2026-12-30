@@ -144,6 +144,37 @@ impl Input<'_> {
     }
 
     fn value(&self, field: &dyn Field, path: &str) -> laravel::Result<Option<Value>> {
+        if let Self::Flat(input) = self
+            && field.item_identity() == Some("type")
+            && let Some(sent) = input.get(path)
+        {
+            let mut seen = HashSet::new();
+            let data = field.item_data_path();
+            if !sent.as_array().is_some_and(|keys| {
+                keys.iter().all(|key| {
+                    let Some(key) = key.as_str().filter(|key| valid_item_key(key)) else {
+                        return false;
+                    };
+                    let item = format!("{path}.{key}");
+                    seen.insert(key)
+                        && !input.contains_key(&item)
+                        && (data.is_empty() || !input.contains_key(&format!("{item}.{data}")))
+                        && input
+                            .get(&format!("{item}.type"))
+                            .and_then(Value::as_str)
+                            .is_some_and(|name| !name.trim().is_empty())
+                })
+            }) {
+                return Err(InvalidInput::new()
+                    .with(
+                        path,
+                        crate::localization::get(
+                            "filament-forms::validation.builder.invalid_block",
+                        ),
+                    )
+                    .into());
+            }
+        }
         Ok(match self {
             Self::State { state, .. } => {
                 // When the parent changed, the browser's list belongs to the old
@@ -363,11 +394,30 @@ impl Form {
                     // Keep transformed item values as the source for descendants, before
                     // the working state drops everything except their keys and identities.
                     value = keyed(field.filled_items(value)?, field.simple_item());
+                    let data = field.item_data_path();
+                    if !data.is_empty()
+                        && let Value::Object(items) = &value
+                    {
+                        for (key, item) in items {
+                            if let Some(value) =
+                                item.as_object().and_then(|item| get_path(item, data))
+                                && !value.is_object()
+                            {
+                                return Err(laravel::Error::msg(format!(
+                                    "the item data at [{path}.{key}.{data}] must be an object"
+                                )));
+                            }
+                        }
+                    }
                     Input::overlay_items(input, field, path, &mut value);
                     set_path(&mut filled, path, value.clone());
                     filled_items.push(path.to_owned());
                 }
-                let value = if normalize || field.item_schema().is_some() {
+                let value = if normalize && field.item_schema().is_none() {
+                    field
+                        .filled_state(&here.with_state(placed.snapshot()), value)
+                        .await?
+                } else if field.item_schema().is_some() {
                     field.to_browser(&here, &placed, value).await?
                 } else if let Some(original) = protected.and_then(|sources| sources.get(path)) {
                     field.to_browser(&here, &placed, original.clone()).await?
@@ -503,7 +553,7 @@ impl Form {
                 context,
                 key,
                 &mut values,
-                true,
+                !self.schema.edits_draft,
                 false,
                 None,
                 None,
@@ -1226,6 +1276,20 @@ fn initial_value<'a>(
                 return Ok(None);
             };
             let items = get_path(initial, &loaded.join(".")).and_then(Value::as_object);
+            // A type can occur more than once. Restore only the same key with the same type.
+            if identity == "type" {
+                let key = parts[index + 1];
+                if items
+                    .and_then(|items| items.get(key))
+                    .and_then(|item| item.get(identity))
+                    != Some(selector)
+                {
+                    return Ok(None);
+                }
+                loaded.push(key);
+                index += 2;
+                continue;
+            }
             // A dynamic relationship may not exist in the initial schema. Its scoped
             // resolver already checked this selector, so restore from that record instead.
             if items.is_none()

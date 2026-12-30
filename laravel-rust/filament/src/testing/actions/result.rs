@@ -275,7 +275,8 @@ impl<C: MakesHttpRequests> TestPage<'_, C> {
             if let Some(table) = &button.identity.table {
                 target = match &table.record {
                     Some(key) => target.table(key),
-                    None => target.bulk(),
+                    None if table.bulk => target.bulk(),
+                    None => target.on_table(),
                 };
             }
             if let Some(arguments) = replacement.get("arguments") {

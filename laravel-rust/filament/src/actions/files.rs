@@ -63,7 +63,7 @@ impl FileLimits {
 
 #[derive(Clone)]
 pub(crate) struct FileAction {
-    pub(super) bulk: bool,
+    pub(crate) bulk: bool,
     pub(super) resource: String,
     pub(super) name: String,
     pub(super) owner: fn(Context) -> CallbackFuture<(String, String)>,

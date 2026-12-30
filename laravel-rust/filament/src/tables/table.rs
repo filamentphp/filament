@@ -1,10 +1,13 @@
 mod column_manager;
+mod grouping;
+mod reordering;
 #[cfg(feature = "database")]
 mod selection;
 
 use std::any::Any;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
+use std::mem;
 use std::ops::Deref;
 use std::sync::Arc;
 
@@ -26,14 +29,17 @@ use url::form_urlencoded;
 
 use super::column::Cell;
 use super::editable_column::{EditableColumn, Row, after_save_error};
+use super::header::Header;
+use super::layout::{Hidden, Layout, LayoutRow, RowLoop};
 use super::record_actions::{RecordActionSchema, RecordActions};
 use super::search::TableSearch;
-use super::{Column, Direction, IntoColumns, PaginationMode};
+use super::{Column, Direction, FiltersLayout, IntoColumns, PaginationMode};
+use crate::actions::Action;
 use crate::forms::{BoxFuture, CallbackFuture, Form};
 #[cfg(feature = "database")]
 use crate::inspection;
-use crate::props::{Prop, default_label};
-use crate::resources::filters::{BaseFilter, Filters, SelectFilter};
+use crate::props::{Prop, Props, default_label};
+use crate::resources::filters::{BaseFilter, FilterDefaults, Filters, SelectFilter};
 #[cfg(feature = "database")]
 use crate::resources::pages::{ListTab, ListTabs};
 use crate::resources::search::{ListSearch, column_searches};
@@ -48,12 +54,13 @@ use crate::resources::{
 };
 use crate::schemas::{
     Component, CustomComponent, EmptyState, EmptyStateContent, EmptyStateSource as Content, Method,
-    MethodMode, Node,
+    MethodMode, Node, Responsive,
 };
 use crate::{Color, Context, Subject};
 use column_manager::ColumnManager;
-#[cfg(feature = "database")]
-pub(crate) use selection::TableRequest;
+use grouping::GroupingSettings;
+pub(crate) use reordering::Reordering;
+use reordering::{Movement, ReorderingSettings};
 #[cfg(feature = "database")]
 use selection::{Changes, Controls, SelectionSettings};
 
@@ -76,6 +83,14 @@ pub struct ListOptions {
     pub sort: Option<String>,
     /// The direction for the sort and primary-key tie-breaker.
     pub direction: Direction,
+    /// The validated grouping ID, or `None` when ungrouped.
+    pub grouping: Option<String>,
+    /// The direction of the grouping before the list sort.
+    pub grouping_direction: Direction,
+    /// Whether the user is changing the order of the records.
+    pub is_reordering: bool,
+    /// Whether the provider should return a paginator instead of all matches.
+    pub is_paginated: bool,
     /// The pagination mode resolved for this read.
     pub pagination_mode: PaginationMode,
     /// The requested page, starting at one.
@@ -100,6 +115,10 @@ impl ListOptions {
             filters,
             sort,
             direction,
+            grouping: None,
+            grouping_direction: Direction::Asc,
+            is_reordering: false,
+            is_paginated: true,
             pagination_mode,
             page,
             per_page,
@@ -141,6 +160,7 @@ impl ListOptions {
 pub struct Records {
     pub(crate) rows: Vec<Record<String>>,
     pub(crate) pagination: Option<Pagination>,
+    returned_page: Option<(u64, u64)>,
 }
 
 impl Records {
@@ -150,6 +170,7 @@ impl Records {
         Self {
             rows,
             pagination: Some(Pagination::Simple(has_more)),
+            returned_page: None,
         }
     }
 
@@ -163,6 +184,7 @@ impl Records {
         Self {
             rows,
             pagination: Some(Pagination::Cursor { previous, next }),
+            returned_page: None,
         }
     }
 }
@@ -172,6 +194,7 @@ impl From<Vec<Record<String>>> for Records {
         Self {
             rows,
             pagination: None,
+            returned_page: None,
         }
     }
 }
@@ -180,6 +203,7 @@ impl From<Paginator<Record<String>>> for Records {
     fn from(page: Paginator<Record<String>>) -> Self {
         Self {
             pagination: Some(Pagination::Counted(page.total())),
+            returned_page: Some((page.current_page(), page.per_page())),
             rows: page.into_items(),
         }
     }
@@ -187,8 +211,11 @@ impl From<Paginator<Record<String>>> for Records {
 
 impl From<SimplePaginator<Record<String>>> for Records {
     fn from(page: SimplePaginator<Record<String>>) -> Self {
-        let more = page.has_more_pages();
-        Self::simple(page.into_items(), more)
+        Self {
+            pagination: Some(Pagination::Simple(page.has_more_pages())),
+            returned_page: Some((page.current_page(), page.per_page())),
+            rows: page.into_items(),
+        }
     }
 }
 
@@ -298,8 +325,17 @@ pub struct Table<A = Context> {
     defer_column_manager: Prop<bool>,
     persist_columns_in_session: Prop<bool>,
     pub(crate) columns: Vec<Column<A>>,
+    layout: Vec<Layout<usize>>,
+    stacked_on_mobile: Prop<bool>,
     pub(super) search: TableSearch<A>,
+    grouping: GroupingSettings,
     pub(crate) defaults: RecordList<A>,
+    standalone_defaults: Option<Box<RecordList<A>>>,
+    filters_layout: Prop<Option<FiltersLayout>>,
+    filters_form_columns: Prop<Option<Responsive<usize>>>,
+    filters_trigger_action: Option<Box<dyn Fn(Action) -> Action + Send + Sync>>,
+    has_deferred_filters: Prop<bool>,
+    are_filter_indicators_hidden: Prop<bool>,
     #[cfg(feature = "database")]
     pub(crate) attributes: Attributes<A>,
     // A resource's lists and its table's list defaults, beneath this table's own settings.
@@ -312,9 +348,13 @@ pub struct Table<A = Context> {
     pub(crate) plural_model_label: Option<String>,
     #[cfg(feature = "database")]
     query: Option<LoadQuery<A>>,
+    #[cfg(feature = "database")]
+    model_connection: Option<&'static str>,
+    reordering: ReorderingSettings<A>,
     pub(crate) access: Option<ResolveAccess<A>>,
     pub(super) records: Option<Load>,
     url: Option<RecordUrl>,
+    pub(super) header: Header,
     pub(super) record_actions: RecordActions,
     empty_state: EmptyStateSettings,
     #[cfg(feature = "database")]
@@ -339,8 +379,17 @@ impl<A> Table<A> {
             defer_column_manager: true.into(),
             persist_columns_in_session: true.into(),
             columns: Vec::new(),
+            layout: Vec::new(),
+            stacked_on_mobile: false.into(),
             search: TableSearch::default(),
+            grouping: GroupingSettings::default(),
             defaults: RecordList::new(),
+            standalone_defaults: None,
+            filters_layout: Prop::fixed(None),
+            filters_form_columns: Prop::fixed(None),
+            filters_trigger_action: None,
+            has_deferred_filters: true.into(),
+            are_filter_indicators_hidden: false.into(),
             #[cfg(feature = "database")]
             attributes: Vec::<Attribute<A>>::new().into(),
             resource_defaults: None,
@@ -351,9 +400,13 @@ impl<A> Table<A> {
             plural_model_label: None,
             #[cfg(feature = "database")]
             query: None,
+            #[cfg(feature = "database")]
+            model_connection: None,
+            reordering: ReorderingSettings::default(),
             access: None,
             records: None,
             url: None,
+            header: Header::default(),
             record_actions: RecordActions::default(),
             empty_state: EmptyStateSettings::default(),
             #[cfg(feature = "database")]
@@ -390,13 +443,40 @@ impl<A> Table<A> {
         Ok(!self.columns.is_empty() && self.is_embeddable.resolve(context).await?)
     }
 
+    /// Replaces the list defaults for a standalone table, keeping the table's own settings.
+    ///
+    /// # Panics
+    /// Panics on a resource table. Configure the list on the resource instead.
+    #[must_use]
+    pub fn list(mut self, list: RecordList<A>) -> Self {
+        assert!(
+            self.resource_defaults.is_none(),
+            "a resource supplies its table's list"
+        );
+        self.standalone_defaults = Some(Box::new(list));
+        self
+    }
+
     /// Replaces the columns in display order.
     ///
     /// # Panics
     /// Panics for an empty list or repeated column names.
     #[must_use]
     pub fn columns<Kind>(mut self, columns: impl IntoColumns<A, Kind>) -> Self {
-        self.columns = columns.into_columns();
+        self.columns.clear();
+        self.layout = columns
+            .into_columns()
+            .into_iter()
+            .map(|node| node.register(&mut self.columns))
+            .collect();
+        if !self.has_columns_layout()
+            && self
+                .columns
+                .iter()
+                .all(|column| column.cell.placement.is_none())
+        {
+            self.layout.clear();
+        }
         let mut names = BTreeSet::new();
         assert!(
             !self.columns.is_empty()
@@ -409,7 +489,7 @@ impl<A> Table<A> {
         #[cfg(feature = "database")]
         {
             let bindings = self.columns.iter().filter(|column| column.cell.bound());
-            self.defaults = self.defaults.only(
+            self.defaults.inferred_columns = Some(
                 bindings
                     .clone()
                     .map(|column| column.cell.name)
@@ -428,7 +508,20 @@ impl<A> Table<A> {
         self
     }
 
-    /// Shows or hides the column manager regardless of the columns' settings.
+    /// Stacks ordinary columns with their labels on small screens.
+    #[must_use]
+    pub fn stacked_on_mobile(mut self, condition: impl Into<Prop<bool>>) -> Self {
+        self.stacked_on_mobile = condition.into();
+        self
+    }
+
+    /// Whether any column group defines an explicit row layout.
+    #[must_use]
+    pub fn has_columns_layout(&self) -> bool {
+        self.layout.iter().any(Layout::is_group)
+    }
+
+    /// Shows or hides the column manager for ordinary columns.
     #[must_use]
     pub fn column_manager(mut self, condition: impl Into<Prop<bool>>) -> Self {
         self.column_manager = Some(condition.into());
@@ -475,6 +568,117 @@ impl<A> Table<A> {
     pub fn filters(mut self, filters: impl Into<Filters<A>>) -> Self {
         self.defaults = self.defaults.filters(filters);
         self
+    }
+
+    /// Chooses where the filter controls appear. A callback returning `None` uses the dropdown.
+    #[must_use]
+    pub fn filters_layout(mut self, layout: impl Into<Prop<Option<FiltersLayout>>>) -> Self {
+        self.filters_layout = layout.into();
+        self
+    }
+
+    /// Restores the dropdown.
+    #[must_use]
+    pub fn without_filters_layout(mut self) -> Self {
+        self.filters_layout = Prop::fixed(None);
+        self
+    }
+
+    /// Sets the column count from `Lg` up, or a count at each specified breakpoint.
+    /// A callback returning `None` uses the selected layout's column counts.
+    ///
+    /// # Panics
+    /// Panics for a fixed layout with no breakpoints or a zero count.
+    #[must_use]
+    pub fn filters_form_columns(
+        mut self,
+        columns: impl Into<Prop<Option<Responsive<usize>>>>,
+    ) -> Self {
+        self.filters_form_columns = columns.into();
+        self
+    }
+
+    /// Restores the column counts for the selected layout.
+    #[must_use]
+    pub fn without_filters_form_columns(mut self) -> Self {
+        self.filters_form_columns = Prop::fixed(None);
+        self
+    }
+
+    /// Customizes the filter trigger and its modal's presentation on each table read.
+    #[must_use]
+    pub fn filters_trigger_action(
+        mut self,
+        customize: impl Fn(Action) -> Action + Send + Sync + 'static,
+    ) -> Self {
+        self.filters_trigger_action = Some(Box::new(customize));
+        self
+    }
+
+    /// Restores the default filter trigger.
+    #[must_use]
+    pub fn without_filters_trigger_action(mut self) -> Self {
+        self.filters_trigger_action = None;
+        self
+    }
+
+    /// Waits for the user to apply filter edits, or applies each edit when false.
+    ///
+    /// # Panics
+    /// Panics for a form expression. Use a fixed flag or a context callback.
+    #[must_use]
+    pub fn defer_filters(mut self, condition: impl Into<Prop<bool>>) -> Self {
+        let condition = condition.into();
+        assert!(
+            !condition.is_expression(),
+            "filter timing does not support form expressions"
+        );
+        self.has_deferred_filters = condition;
+        self
+    }
+
+    /// Hides active filter indicators without clearing the filters.
+    ///
+    /// # Panics
+    /// Panics for a form expression. Use a fixed flag or a context callback.
+    #[must_use]
+    pub fn hidden_filter_indicators(mut self, condition: impl Into<Prop<bool>>) -> Self {
+        let condition = condition.into();
+        assert!(
+            !condition.is_expression(),
+            "filter indicators do not support form expressions"
+        );
+        self.are_filter_indicators_hidden = condition;
+        self
+    }
+
+    async fn append_filter_layout(
+        &self,
+        context: &Context,
+        result: &mut Value,
+    ) -> laravel::Result<()> {
+        let layout = self
+            .filters_layout
+            .resolve(context)
+            .await?
+            .unwrap_or_default();
+        if layout != FiltersLayout::Dropdown {
+            result["filtersLayout"] = json!(layout);
+        }
+        if let Some(columns) = self.filters_form_columns.resolve(context).await? {
+            if !columns.is_valid() {
+                return Err(laravel::Error::msg(
+                    "filter columns need at least one breakpoint and positive counts",
+                ));
+            }
+            // A single column is an explicit override even on a multi-column layout.
+            result["filtersFormColumns"] = if columns.is_default() {
+                json!({"lg": 1})
+            } else {
+                json!(columns)
+            };
+        }
+        Ok(())
     }
 
     /// Adds a named order implemented by the records provider.
@@ -597,7 +801,8 @@ impl<A> Table<A> {
     #[cfg(feature = "database")]
     pub(crate) fn validate_definition(&self) {
         assert!(
-            self.named.is_none()
+            self.standalone_defaults.is_none()
+                && self.named.is_none()
                 && self.default_list.is_none()
                 && self.query.is_none()
                 && self.records.is_none(),
@@ -612,7 +817,10 @@ impl<A> Table<A> {
             page: Some(&self.defaults),
             named,
             default,
-            table: default.and(self.resource_defaults.as_deref()),
+            table: self
+                .standalone_defaults
+                .as_deref()
+                .or(default.and(self.resource_defaults.as_deref())),
         }
     }
 }
@@ -633,6 +841,7 @@ impl<A> Table<A> {
     {
         let query = Arc::new(query.into());
         self.component.resource_reads = Arc::default();
+        self.model_connection = M::META.connection;
         self.query = Some(Box::new(move |table, context, access, arguments| {
             let query = Arc::clone(&query);
             Box::pin(async move {
@@ -658,11 +867,17 @@ impl<A> Table<A> {
         A: Send + Sync + 'static,
     {
         self.component.resource_reads = Arc::new([(slug.clone(), list.clone())]);
+        self.model_connection = M::META.connection;
         self.query = Some(Box::new(move |table, context, access, arguments| {
             let (slug, list) = (slug.clone(), list.clone());
             Box::pin(async move {
                 let resource = context.panel.resource::<M, A>(&slug)?;
                 resource.authorize_view_any(access).await?;
+                if arguments.reorder.is_some() {
+                    arguments.check_reorder_access(
+                        resource.reorder_authorization_response(access).await?,
+                    )?;
+                }
                 let (query, source, mode) = table
                     .resource_source(resource, context, access, arguments, list.as_deref())
                     .await?;
@@ -867,8 +1082,33 @@ impl<A> Table<A> {
         }
     }
 
+    pub(crate) async fn restrict_columns(
+        &self,
+        context: &Context,
+        list: &mut ResolvedList<A>,
+    ) -> laravel::Result<()> {
+        if self.layout.is_empty() {
+            return Ok(());
+        }
+        // Export and action requests also resolve visibility without rendering the table.
+        let mut here = context.clone();
+        let display = Display::new(self, false);
+        here.columns_layout = Some(display.explicit);
+        for (index, reason) in Layout::hidden_columns(&self.layout, &display.cells, &here).await? {
+            let name = self.columns[index].cell.name.name;
+            // Visibility limits user controls, not authorized inputs or the server's default sort.
+            list.sortable.remove(name);
+            list.hidden_columns.insert(name);
+            if display.explicit && matches!(reason, Hidden::Conditional) {
+                list.row_only_columns.insert(name);
+            }
+        }
+        Ok(())
+    }
+
     async fn standalone_list(
         &self,
+        context: &Context,
         access: &A,
         arguments: &Arguments,
     ) -> laravel::Result<ResolvedList<A>> {
@@ -898,7 +1138,7 @@ impl<A> Table<A> {
                 }
             }
         }
-        if let Some(allowed) = layers.sorts() {
+        for allowed in layers.sorts() {
             list.sortable
                 .retain(|name| allowed.iter().any(|field| field.name == *name));
         }
@@ -916,11 +1156,12 @@ impl<A> Table<A> {
 
         // Searches, filters and sorts can target a column by name alone.
         for column in &self.columns {
-            if !column.cell.can_view_column().await? {
+            if !layers.selects(column.cell.name.name) || !column.cell.can_view_column().await? {
                 fields.remove(column.cell.name.name);
                 list.deny_column(column);
             }
         }
+        self.restrict_columns(context, &mut list).await?;
         list.filters.retain(|filter| {
             filter
                 .comparison()
@@ -935,6 +1176,7 @@ impl<A> Table<A> {
         }
         list.retain_viewable_filters(access, |target| Ok(fields.contains(target.name)))
             .await?;
+        list.fields = Some(fields);
         Ok(list)
     }
 
@@ -978,23 +1220,60 @@ impl<A> Table<A> {
         }))
     }
 
-    async fn read(&self, context: &Context, mut arguments: Arguments) -> laravel::Result<Value>
+    async fn read(&self, mut context: Context, mut arguments: Arguments) -> laravel::Result<Props>
     where
         A: Send + Sync + 'static,
     {
+        context.columns_layout = Some(self.has_columns_layout());
+        let context = &context;
         let caller = self.caller(context).await?;
-        arguments.rendering = !arguments.opening_url;
-        let mut selection = self.select(context, &caller, &mut arguments).await?;
-        let display = Display::new(self);
-        if let Some(index) = arguments.selected(&selection.records.rows)? {
-            return display
-                .open(context, selection.records.rows.swap_remove(index))
-                .await;
+        arguments.rendering = true;
+        arguments.key = None;
+        let selection = self.select(context, &caller, &mut arguments).await?;
+        arguments.selected(&selection.records.rows)?;
+        let trigger = if arguments.reorder.is_some() {
+            self.reordering
+                .trigger(context, arguments.reordering)
+                .await?
+        } else {
+            None
+        };
+        let token = arguments.reorder_token.take();
+        let Value::Object(mut props) = Display::new(self, arguments.active_reordering().is_some())
+            .render(context, &caller, arguments, selection)
+            .await?
+        else {
+            unreachable!("table props are an object")
+        };
+        if let Some(token) = token {
+            props.insert("reordering".to_owned(), true.into());
+            props.insert("reorderToken".to_owned(), token.into());
         }
-        if arguments.opening_url {
+        if let Some(trigger) = trigger {
+            props.insert("reorderRecordsTriggerAction".to_owned(), json!(trigger));
+        }
+        self.header.props(context, Props::from(props)).await
+    }
+
+    async fn open_record(
+        &self,
+        context: &Context,
+        mut arguments: Arguments,
+    ) -> laravel::Result<Value>
+    where
+        A: Send + Sync + 'static,
+    {
+        if arguments.key.as_deref().is_none_or(str::is_empty) {
             return Err(laravel::abort(404));
         }
-        display.render(context, &caller, arguments, selection).await
+        arguments.direction()?;
+        arguments.opening_url = true;
+        let caller = self.caller(context).await?;
+        let mut selection = self.select(context, &caller, &mut arguments).await?;
+        let index = arguments.selected(&selection.records.rows)?.or_abort(404)?;
+        Display::new(self, false)
+            .open(context, selection.records.rows.swap_remove(index))
+            .await
     }
 
     async fn resolve_record(
@@ -1017,9 +1296,45 @@ impl<A> Table<A> {
         self.columns.iter().any(|column| column.cell.is_editable())
     }
 
+    fn register_writes(self: &Arc<Self>, component: &mut CustomComponent)
+    where
+        A: Send + Sync + 'static,
+    {
+        if self.reordering.column.is_some() {
+            let source = Arc::clone(self);
+            let mut reorder = Method::new(move |context, arguments| {
+                let table = Arc::clone(&source);
+                async move {
+                    table
+                        .reorder_table(&context, arguments)
+                        .await
+                        .map_err(selection_error)
+                }
+            });
+            reorder.mode = MethodMode::Isolated;
+            component.methods.insert("reorderTable".to_owned(), reorder);
+        }
+        if self.has_editable_columns() {
+            let source = Arc::clone(self);
+            let mut edit = Method::new(move |context, arguments| {
+                let table = Arc::clone(&source);
+                async move {
+                    table
+                        .update_column(context, arguments)
+                        .await
+                        .map_err(selection_error)
+                }
+            });
+            edit.mode = MethodMode::Isolated;
+            component
+                .methods
+                .insert("updateTableColumnState".to_owned(), edit);
+        }
+    }
+
     async fn update_column(
         &self,
-        context: &Context,
+        mut context: Context,
         mut request: Map<String, Value>,
     ) -> laravel::Result<Value>
     where
@@ -1049,12 +1364,23 @@ impl<A> Table<A> {
         arguments.rendering = true;
         arguments.column_manager = None;
 
+        context.columns_layout = Some(self.has_columns_layout());
+        let context = &context;
         let caller = self.caller(context).await?;
         let selection = self.select(context, &caller, &mut arguments).await?;
         if !selection.manager.visible.contains(&column) {
             return Err(laravel::abort(404));
         }
         let index = arguments.selected(&selection.records.rows)?.or_abort(404)?;
+        if !self.layout.is_empty() {
+            let here = selection.layout_context(context, index, None);
+            let hidden =
+                Layout::hidden_columns(&self.layout, &Display::new(self, false).cells, &here)
+                    .await?;
+            if hidden.contains_key(&column) {
+                return Err(laravel::abort(404));
+            }
+        }
         let row = selection.row(index).or_abort(404)?;
         let here = row.subject.context(context, "cell").await?;
         let (here, _) = selection
@@ -1080,7 +1406,7 @@ impl<A> Table<A> {
         if let Some(index) = arguments.selected(&selection.records.rows)?
             && let Some(row) = selection.row(index)
         {
-            let display = Display::new(self);
+            let display = Display::new(self, arguments.active_reordering().is_some());
             let columns: Vec<_> = selection
                 .manager
                 .visible
@@ -1088,55 +1414,50 @@ impl<A> Table<A> {
                 .map(|&index| display.cells[index].name.name)
                 .collect();
             let record = display
-                .render_record(context, &selection, index, Some(row))
+                .render_record(context, &selection, index, Some(row), None)
                 .await?;
             return Ok(json!({"columns": columns, "record": record}));
         }
         Ok(json!({"record": null}))
     }
 
-    async fn select(
+    async fn standalone_options(
         &self,
         context: &Context,
         access: &A,
         arguments: &mut Arguments,
-    ) -> laravel::Result<Selection<A>> {
-        #[cfg(feature = "database")]
-        if let Some(query) = &self.query {
-            return query(self, context, access, arguments).await;
+    ) -> laravel::Result<(ResolvedList<A>, ListOptions, CursorScope)> {
+        arguments.check_position_view(self).await?;
+        let mut list = self.standalone_list(context, access, arguments).await?;
+        if let Some(reorder) = &mut arguments.reorder {
+            if self.reordering.save.is_none() {
+                return Err(missing_reorder_action());
+            }
+            reorder.paginated &= !list.sizes.is_empty();
         }
-        let load = self
-            .records
-            .as_ref()
-            .ok_or_else(|| laravel::Error::msg("a standalone table needs records"))?;
-        let mut list = self.standalone_list(access, arguments).await?;
         let mode = if list.sizes.is_empty() {
             PaginationMode::Default
         } else {
             self.layers(self.named.as_deref()).pagination_mode(access)
         };
+        let mode = arguments.reorder_mode(mode)?;
         if mode == PaginationMode::Cursor {
             list.restrict_cursor_sorts(arguments.sort.as_deref(), |_| false)?;
         }
-        let defaults = arguments.filters.is_none();
-        list.resolve_filters(access, arguments.take_filters(), context, true, defaults)
+        let defaults = arguments.filter_defaults()?;
+        list.resolve_filters(access, arguments.take_filters(), context, true, &defaults)
             .await?;
         list.search = self
-            .resolve_search(access, None, &list.hidden_columns)
+            .resolve_search(access, None, &list.denied_columns, &list.hidden_columns)
             .await?;
         list.search.resolve(
             access,
             arguments.search()?,
             &column_searches(arguments.column_searches.as_ref())?,
         )?;
-        let sort = arguments
-            .sort
-            .clone()
-            .or_else(|| list.sort.map(|sort| sort.name.to_owned()));
-        let direction = if arguments.sort.is_some() {
-            arguments.direction()?
-        } else {
-            list.direction
+        let (sort, direction) = match &arguments.sort {
+            Some(name) => (Some(name.clone()), arguments.direction()?),
+            None => (list.sort.map(|sort| sort.name.to_owned()), list.direction),
         };
         let mut options = ListOptions::new(
             &list.search,
@@ -1147,6 +1468,17 @@ impl<A> Table<A> {
             arguments.page,
             list.size,
         );
+        if let Some(reorder) = arguments.active_reordering() {
+            options.is_reordering = true;
+            options.sort = Some(reorder.column.name.to_owned());
+            options.direction = reorder.direction;
+            if !reorder.paginated {
+                list.sizes = Arc::default();
+            }
+        } else {
+            self.provider_grouping(access, &mut list, arguments, &mut options)?;
+        }
+        options.is_paginated = !list.sizes.is_empty();
         let source = json!([
             "table",
             context.request().uri().path(),
@@ -1156,12 +1488,39 @@ impl<A> Table<A> {
         let scope = options
             .resolve_cursor(context, source, arguments.cursor.as_deref())
             .await?;
+        Ok((list, options, scope))
+    }
+
+    async fn select(
+        &self,
+        context: &Context,
+        access: &A,
+        arguments: &mut Arguments,
+    ) -> laravel::Result<Selection<A>> {
+        self.reordering.resolve(context, access, arguments).await?;
+        #[cfg(feature = "database")]
+        if let Some(query) = &self.query {
+            return query(self, context, access, arguments).await;
+        }
+        let load = self
+            .records
+            .as_ref()
+            .ok_or_else(|| laravel::Error::msg("a standalone table needs records"))?;
+        let (list, mut options, scope) =
+            self.standalone_options(context, access, arguments).await?;
+        let mode = options.pagination_mode;
         let manager = ColumnManager::resolve(context, self, &list, arguments).await?;
-        let fetch = async |options| {
-            if arguments.controls_only {
+        let controls_only = arguments.controls_only;
+        let fetch = async |options: ListOptions| {
+            if controls_only {
                 return Ok(Vec::new().into());
             }
+            let expected = (options.page, options.per_page);
+            let reordering = options.is_reordering;
             let mut records = load(context.clone(), options).await?;
+            if reordering && records.returned_page.is_some_and(|page| page != expected) {
+                return Err(laravel::abort(409));
+            }
             if list.sizes.is_empty() != records.pagination.is_none() {
                 return Err(laravel::Error::msg(
                     "return a paginator for a paginated table or a vector of records otherwise",
@@ -1182,13 +1541,49 @@ impl<A> Table<A> {
             arguments.cursor = None;
             options.page = page;
             options.cursor = None;
-            records = fetch(options).await?;
+            records = fetch(options.clone()).await?;
         }
-        for name in &list.hidden_columns {
+        if let Some(reorder) = arguments.active_reordering() {
+            let column = reorder.column.name;
+            let slots = records
+                .rows
+                .iter()
+                .map(|record| record.attributes.get(column).cloned().unwrap_or_default())
+                .collect();
+            let rows = records
+                .rows
+                .iter()
+                .map(|record| (record.key.clone(), record.read_identifier.clone()))
+                .collect();
+            let window = self.capture(context, arguments, &list, rows, slots).await?;
+            if arguments.movement.is_some() {
+                arguments.authorize_positions(&records.rows).await?;
+            }
+            if let Some(window) = window {
+                if let Some(pagination) = &records.pagination {
+                    if arguments.page > 1 {
+                        options.page = arguments.page - 1;
+                        let previous = fetch(options.clone()).await?;
+                        window.check_neighbor(previous.rows.last(), column)?;
+                    }
+                    if pagination.has_more(arguments.page, list.size) {
+                        options.page = arguments.page.checked_add(1).or_abort(409)?;
+                        let next = fetch(options).await?;
+                        window.check_neighbor(next.rows.first(), column)?;
+                    }
+                }
+                self.reordering
+                    .save(context, &window, || async { Err(missing_reorder_action()) })
+                    .await?;
+            }
+        }
+        for name in &list.denied_columns {
             for record in &mut records.rows {
                 record.attributes.remove(*name);
             }
         }
+        self.describe_groups(access, &list, &mut records.rows)
+            .await?;
         Ok(Selection {
             records,
             list,
@@ -1220,20 +1615,22 @@ impl<A> Table<A> {
             self.named.as_deref()
         };
         let layers = self.layers(named);
+        let mode = arguments.reorder_mode(mode)?;
         let mut plan = DisplayPlan::new(context, resource.as_ref(), access, self, &layers).await?;
-        let defaults = arguments.filters.is_none();
         let paginate = |page, cursor: Option<&str>| -> laravel::Result<_> {
             let mut query = Paginate::new(
                 ListSource::Query {
                     table: self,
+                    resource: resource.as_ref().map(|source| source.resource),
                     query: Box::new(source.clone()),
                     named,
                     tab,
                 },
                 access,
             )
-            .with_context(context, defaults)
+            .with_context(context)
             .with_mode(mode)
+            .with_reordering(arguments.active_reordering())
             .page(page);
             if let Some(cursor) = cursor {
                 query = query.cursor(cursor);
@@ -1245,16 +1642,17 @@ impl<A> Table<A> {
         };
 
         let read = paginate(arguments.page, arguments.cursor.as_deref())?;
-        let prepared = read.prepare(Some(&plan)).await?;
+        let prepared = read.prepare_page(Some(&plan)).await?;
         let manager = ColumnManager::resolve(context, self, &prepared.list, arguments).await?;
         if arguments.rendering && !arguments.controls_only {
             plan.project_columns(
                 resource.as_ref(),
                 access,
                 &layers,
-                &Display::new(self).cells,
+                &Display::new(self, false).cells,
                 &manager.visible,
-                !self.selection.actions.is_empty() && self.selection.check.is_some(),
+                !self.layout.is_empty()
+                    || (context.table_has_bulk_actions && self.selection.check.is_some()),
             )
             .await?;
         }
@@ -1292,6 +1690,16 @@ impl<A> Table<A> {
     {
         let tab = resource.as_ref().and_then(|source| source.tab);
         let registered = resource.as_ref().map(|source| source.resource);
+        if let Some(reorder) = &mut arguments.reorder {
+            reorder.resolve_column(context, registered)?;
+            if let Some(resource) = registered {
+                let (readable, declared) =
+                    Attributes::reorder_attribute(resource, access, reorder.column.name)?;
+                arguments.check_reorder_access(readable.into())?;
+                arguments.position_attributes.extend(declared);
+            }
+            arguments.check_position_view(self).await?;
+        }
         let SelectedRecords {
             page,
             query,
@@ -1301,9 +1709,14 @@ impl<A> Table<A> {
         } = self
             .selected_records(context, source, arguments, access, resource, mode)
             .await?;
+        if arguments.active_reordering().is_some() {
+            self.reorder_models(context, access, arguments, registered, &query, &models)
+                .await?;
+        }
         let controls = if !arguments.controls_only
             && arguments.key.is_none()
-            && !self.selection.actions.is_empty()
+            && arguments.movement.is_none()
+            && context.table_has_bulk_actions
         {
             Some(
                 self.selection_controls(context, access, arguments, tab, &page, &query)
@@ -1314,7 +1727,9 @@ impl<A> Table<A> {
         };
         let editing = arguments.edit.is_some() || manager.has_visible_editable_columns;
         let subjects = if arguments.controls_only
-            || (self.record_actions.is_empty() && !editing)
+            || arguments.movement.is_some()
+            || ((self.record_actions.is_empty() || arguments.active_reordering().is_some())
+                && !editing)
             || arguments.opening_url
         {
             None
@@ -1328,8 +1743,8 @@ impl<A> Table<A> {
                     arguments.key.as_deref(),
                     editing,
                     (matches!(arguments.edit, Some(ColumnEdit::Refresh))
-                        && !self.selection.actions.is_empty())
-                    .then_some((&query, self.selection.check.as_ref())),
+                        && context.table_has_bulk_actions)
+                        .then_some((&query, self.selection.check.as_ref())),
                 )
                 .await?,
             )
@@ -1341,11 +1756,13 @@ impl<A> Table<A> {
                 key: record.key.to_string(),
                 read_identifier: record.read_identifier,
                 attributes: record.attributes,
+                group: record.group,
             })
             .collect();
         let records = Records {
             rows,
             pagination: Some(page.pagination),
+            returned_page: None,
         };
         Ok(Selection {
             records,
@@ -1374,6 +1791,80 @@ impl<A> fmt::Debug for Table<A> {
     }
 }
 
+pub(crate) trait ActionTable: Any + Send + Sync + fmt::Debug {
+    fn filter_trigger(&self) -> Action;
+
+    fn filters<'a>(&'a self, request: &'a TableRequest) -> BoxFuture<'a, Map<String, Value>>;
+}
+
+impl<A: Send + Sync + 'static> ActionTable for Table<A> {
+    fn filter_trigger(&self) -> Action {
+        let action = Action::new("openFilters")
+            .label(Prop::translated(
+                "filament-tables::table.actions.filter.label",
+            ))
+            .icon_button()
+            .icon("tables::actions.filter")
+            .color(Color::Gray);
+        match &self.filters_trigger_action {
+            Some(customize) => customize(action),
+            None => action,
+        }
+    }
+
+    fn filters<'a>(&'a self, request: &'a TableRequest) -> BoxFuture<'a, Map<String, Value>> {
+        Box::pin(async move {
+            request.validate_owner()?;
+            if request.input.contains_key("selection") {
+                return Err(laravel::abort(404));
+            }
+            let mut arguments: Arguments =
+                serde_json::from_value(Value::Object(request.input.clone()))
+                    .map_err(|_| invalid_selection_input("arguments"))?;
+            arguments.direction().map_err(selection_error)?;
+            arguments.controls_only = true;
+            let context = request.context.with_arguments(request.input.clone());
+            let caller = self.caller(&context).await?;
+            let selection = self
+                .select(&context, &caller, &mut arguments)
+                .await
+                .map_err(selection_error)?;
+            Ok(selection.list.values)
+        })
+    }
+}
+
+#[derive(Debug)]
+pub(crate) struct TableRequest {
+    pub(crate) table: Arc<dyn ActionTable>,
+    pub(crate) context: Context,
+    #[cfg(feature = "database")]
+    pub(crate) action: Option<Arc<str>>,
+    pub(crate) input: Map<String, Value>,
+}
+
+impl TableRequest {
+    fn validate_owner(&self) -> laravel::Result<()> {
+        if self.input.contains_key("key")
+            || self
+                .input
+                .get("component")
+                .and_then(Value::as_str)
+                .or_abort(404)?
+                != self.context.component_key.as_deref().or_abort(404)?
+        {
+            return Err(laravel::abort(404));
+        }
+        Ok(())
+    }
+
+    #[cfg(feature = "database")]
+    fn owner<A: 'static>(&self) -> laravel::Result<&Table<A>> {
+        self.validate_owner()?;
+        (&*self.table as &dyn Any).downcast_ref().or_abort(404)
+    }
+}
+
 impl<A: Send + Sync + 'static> From<Table<A>> for Component {
     fn from(table: Table<A>) -> Self {
         #[cfg(feature = "database")]
@@ -1385,29 +1876,24 @@ impl<A: Send + Sync + 'static> From<Table<A>> for Component {
             "a table needs columns and either a query or custom records"
         );
         let mut component = table.component.clone();
+        let areas = mem::take(&mut component.slots);
         component.key.get_or_insert_with(|| "table".to_owned());
-        component.field_restriction = Some("a table empty state");
-        component.method_schema = Some(|method, result| {
-            (method == "getRecords" && result["records"].as_array().is_some_and(Vec::is_empty))
-                .then_some("emptyState")
+        component.field_restriction = Some("a table header, footer or empty state");
+        component.method_schema = Some(|method, result, slot| {
+            if method != "getRecords" {
+                return None;
+            }
+            match slot {
+                "emptyState" => result["records"]
+                    .as_array()
+                    .is_some_and(Vec::is_empty)
+                    .then_some("emptyState"),
+                _ => Some("layoutSlots"),
+            }
         });
         let table = Arc::new(table);
-        if table.has_editable_columns() {
-            let source = Arc::clone(&table);
-            let mut edit = Method::new(move |context, arguments| {
-                let table = Arc::clone(&source);
-                async move {
-                    table
-                        .update_column(&context, arguments)
-                        .await
-                        .map_err(selection_error)
-                }
-            });
-            edit.mode = MethodMode::Isolated;
-            component
-                .methods
-                .insert("updateTableColumnState".to_owned(), edit);
-        }
+        component.table = Some(table.clone());
+        table.register_writes(&mut component);
         component.record_actions = table.record_action_schema();
         component = if let Some(content) = table.fixed_empty_state() {
             component.slot("emptyState", [content])
@@ -1418,15 +1904,15 @@ impl<A: Send + Sync + 'static> From<Table<A>> for Component {
                 async move { Ok([table.resolve_empty_state(&context).await?]) }
             })
         };
-        #[cfg(feature = "database")]
-        if !table.selection.actions.is_empty() {
-            assert!(
-                !component.resource_reads.is_empty(),
-                "bulk actions require a resource table"
-            );
-            component.table = Some(table.clone());
-            component = component.slot("toolbarActions", table.selection.actions.clone());
+        for (name, actions) in [
+            ("headerActions", &table.header.actions),
+            ("toolbarActions", &table.header.toolbar),
+        ] {
+            if !actions.is_empty() {
+                component = component.slot(name, actions.clone());
+            }
         }
+        component.slots.extend(areas);
         #[cfg(feature = "agents")]
         {
             // Revalidate reads and suggestions against authorized controls without loading rows.
@@ -1436,43 +1922,49 @@ impl<A: Send + Sync + 'static> From<Table<A>> for Component {
                 async move {
                     table
                         .read(
-                            &context,
+                            context,
                             Arguments {
                                 controls_only: true,
                                 ..Arguments::default()
                             },
                         )
                         .await
+                        .map(|props| Value::Object(props.values))
                 }
             })));
         }
         let initial = Arc::clone(&table);
         component = component.props(move |context: Context| {
             let table = Arc::clone(&initial);
-            async move { table.read(&context, Arguments::default()).await }
+            async move { table.read(context, Arguments::default()).await }
         });
-        for method in ["getRecords", "openRecord"] {
-            let table = Arc::clone(&table);
-            component =
-                component.method(method, move |context: Context, mut arguments: Arguments| {
-                    let table = Arc::clone(&table);
-                    async move {
-                        if method == "openRecord" {
-                            arguments.opening_url = true;
-                            if arguments.key.as_deref().is_none_or(str::is_empty) {
-                                return Err(laravel::abort(404));
-                            }
-                        } else {
-                            arguments.key = None;
-                        }
-                        arguments.direction().map_err(selection_error)?;
-                        table
-                            .read(&context, arguments)
-                            .await
-                            .map_err(selection_error)
-                    }
-                });
-        }
+        let records = Arc::clone(&table);
+        component = component.method(
+            "getRecords",
+            move |context: Context, arguments: Arguments| {
+                let table = Arc::clone(&records);
+                async move {
+                    arguments.direction().map_err(selection_error)?;
+                    table
+                        .read(context, arguments)
+                        .await
+                        .map(|props| props.values)
+                        .map_err(selection_error)
+                }
+            },
+        );
+        component = component.method(
+            "openRecord",
+            move |context: Context, arguments: Arguments| {
+                let table = Arc::clone(&table);
+                async move {
+                    table
+                        .open_record(&context, arguments)
+                        .await
+                        .map_err(selection_error)
+                }
+            },
+        );
         component.into()
     }
 }
@@ -1493,6 +1985,10 @@ fn applied_filters<'de, D: Deserializer<'de>>(
         filters.retain(|_, value| !value.is_null() && value != "");
     }
     Ok(filters)
+}
+
+fn missing_reorder_action() -> laravel::Error {
+    laravel::Error::msg("custom records require a reorder_records_using() action")
 }
 
 fn invalid_selection_input(field: &str) -> laravel::Error {
@@ -1518,6 +2014,10 @@ enum ColumnEdit {
 
 #[derive(Deserialize)]
 #[serde(default, rename_all = "camelCase")]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "the browser's reorder flag is independent of the server's read and rendering flags"
+)]
 struct Arguments {
     #[cfg(feature = "database")]
     #[serde(deserialize_with = "explicit_value")]
@@ -1529,14 +2029,28 @@ struct Arguments {
     controls_only: bool,
     #[serde(deserialize_with = "applied_filters")]
     filters: Option<Map<String, Value>>,
+    reset_filters: Option<Value>,
     search: Option<Value>,
     column_searches: Option<Value>,
     sort: Option<String>,
     direction: String,
+    #[serde(deserialize_with = "explicit_value")]
+    grouping: Option<Value>,
+    #[serde(deserialize_with = "explicit_value")]
+    grouping_direction: Option<Value>,
     page: u64,
     cursor: Option<String>,
     per_page: Option<u64>,
     key: Option<String>,
+    reordering: bool,
+    #[serde(skip)]
+    reorder: Option<Reordering>,
+    #[serde(skip)]
+    position_attributes: Vec<Arc<crate::Attribute>>,
+    #[serde(skip)]
+    movement: Option<Movement>,
+    #[serde(skip)]
+    reorder_token: Option<String>,
     #[cfg(feature = "database")]
     #[serde(flatten)]
     changes: Changes,
@@ -1556,6 +2070,10 @@ impl Arguments {
         mut query: Paginate<'a, M, A>,
     ) -> laravel::Result<Paginate<'a, M, A>> {
         query = query.direction(self.direction()?);
+        query.filter_defaults = self.filter_defaults()?;
+        if self.active_reordering().is_none() {
+            query = query.with_grouping(self.grouping_request()?);
+        }
         if let Some(sort) = &self.sort {
             query = query.sort(sort);
         }
@@ -1595,6 +2113,21 @@ impl Arguments {
             .or_abort(404)
     }
 
+    fn filter_defaults(&self) -> laravel::Result<FilterDefaults> {
+        let names = self
+            .reset_filters
+            .as_ref()
+            .map(BTreeSet::<String>::deserialize)
+            .transpose()
+            .map_err(|_| invalid_selection("resetFilters"))?
+            .unwrap_or_default();
+        Ok(if self.filters.is_none() {
+            FilterDefaults::All
+        } else {
+            FilterDefaults::Named(names)
+        })
+    }
+
     fn take_filters(&mut self) -> Map<String, Value> {
         // Keep the applied filters for the keyed read after saving.
         if matches!(self.edit, Some(ColumnEdit::Save)) {
@@ -1615,7 +2148,12 @@ impl Arguments {
     /// The last remaining page when a list read past its end, as after rows were removed.
     fn last_page(&self, empty: bool, total: Option<u64>, size: u64) -> Option<u64> {
         let last = total.unwrap_or_default().div_ceil(size).max(1);
-        (self.key.is_none() && empty && (self.page > last || self.cursor.is_some())).then_some(last)
+        (!self.controls_only
+            && self.movement.is_none()
+            && self.key.is_none()
+            && empty
+            && (self.page > last || self.cursor.is_some()))
+        .then_some(last)
     }
 
     fn direction(&self) -> laravel::Result<Direction> {
@@ -1653,14 +2191,22 @@ impl Default for Arguments {
             column_state: None,
             controls_only: false,
             filters: None,
+            reset_filters: None,
             search: None,
             column_searches: None,
             sort: None,
             direction: "asc".to_owned(),
+            grouping: None,
+            grouping_direction: None,
             page: 1,
             cursor: None,
             per_page: None,
             key: None,
+            reordering: false,
+            reorder: None,
+            position_attributes: Vec::new(),
+            movement: None,
+            reorder_token: None,
             #[cfg(feature = "database")]
             changes: Changes::default(),
             opening_url: false,
@@ -1696,6 +2242,27 @@ struct Selection<A> {
 }
 
 impl<A> Selection<A> {
+    fn layout_context(
+        &self,
+        context: &Context,
+        index: usize,
+        position: Option<RowLoop>,
+    ) -> Context {
+        let mut record = self.records.rows[index].clone();
+        // Extra inputs belong only to the cell that requested them.
+        if let Some(fields) = &self.list.fields {
+            record
+                .attributes
+                .retain(|name, _| fields.contains(name.as_str()));
+        }
+        let mut here = context.clone();
+        here.layout_row = Some(Arc::new(LayoutRow {
+            record: Arc::new(record),
+            position: position.map(Arc::new),
+        }));
+        here
+    }
+
     fn row(&self, index: usize) -> Option<Row> {
         match &self.models {
             Some(models) => models[index].clone(),
@@ -1736,22 +2303,26 @@ impl<A> Selection<A> {
 }
 
 struct Display<'a, A> {
-    #[cfg(feature = "database")]
-    tabs: Option<&'a ListTabs>,
+    table: &'a Table<A>,
     cells: Vec<&'a Cell>,
+    layout: &'a [Layout<usize>],
+    explicit: bool,
+    stacked_on_mobile: &'a Prop<bool>,
     actions: &'a RecordActions,
-    search: &'a TableSearch<A>,
+    reordering: bool,
     url: &'a RecordUrl,
 }
 
 impl<'a, A> Display<'a, A> {
-    fn new(table: &'a Table<A>) -> Self {
+    fn new(table: &'a Table<A>, reordering: bool) -> Self {
         Self {
-            #[cfg(feature = "database")]
-            tabs: table.tabs.as_ref(),
+            table,
             cells: table.columns.iter().map(|column| &column.cell).collect(),
+            layout: &table.layout,
+            explicit: table.has_columns_layout(),
+            stacked_on_mobile: &table.stacked_on_mobile,
             actions: &table.record_actions,
-            search: &table.search,
+            reordering,
             url: table.url.as_ref().unwrap_or(&RecordUrl::Disabled),
         }
     }
@@ -1776,7 +2347,8 @@ impl<'a, A> Display<'a, A> {
         if self.cells.is_empty() {
             return Err(laravel::Error::msg("a table needs columns"));
         }
-        let needs_row = !self.actions.is_empty() || selection.manager.has_visible_editable_columns;
+        let needs_row = (!self.reordering && !self.actions.is_empty())
+            || selection.manager.has_visible_editable_columns;
         let mut rows = Vec::with_capacity(selection.records.rows.len());
         for index in 0..selection.records.rows.len() {
             let row = if needs_row {
@@ -1784,7 +2356,15 @@ impl<'a, A> Display<'a, A> {
             } else {
                 None
             };
-            rows.push(self.render_record(context, selection, index, row).await?);
+            let position = RowLoop {
+                index,
+                count: selection.records.rows.len(),
+                parent: None,
+            };
+            rows.push(
+                self.render_record(context, selection, index, row, Some(position))
+                    .await?,
+            );
         }
         Ok(rows)
     }
@@ -1795,27 +2375,34 @@ impl<'a, A> Display<'a, A> {
         selection: &Selection<A>,
         index: usize,
         row: Option<Row>,
+        position: Option<RowLoop>,
     ) -> laravel::Result<Value> {
         let record = &selection.records.rows[index];
         let mut cells = Vec::with_capacity(selection.manager.visible.len());
+        let layout_context =
+            (!self.layout.is_empty()).then(|| selection.layout_context(context, index, position));
+        let layout_context = layout_context.as_ref().unwrap_or(context);
+        let hidden = Layout::hidden_columns(self.layout, &self.cells, layout_context).await?;
         let mut bound = None;
         for &column in &selection.manager.visible {
             let cell = self.cells[column];
-            let Some(edit) = &cell.editable else {
-                cells.push(selection.render_cell(context, index, cell).await?);
-                continue;
-            };
-            if let Some(row) = &row {
-                let here = match &bound {
-                    Some(here) => here,
-                    None => bound.insert(row.subject.context(context, "cell").await?),
-                };
-                if let Some((here, mut node)) =
-                    selection.editable_cell(here, index, cell, edit).await?
-                {
-                    edit.render(cell, &here, row, &mut node).await?;
-                    cells.push(node);
+            if !hidden.contains_key(&column) {
+                let Some(edit) = &cell.editable else {
+                    cells.push(selection.render_cell(context, index, cell).await?);
                     continue;
+                };
+                if let Some(row) = &row {
+                    let here = match &bound {
+                        Some(here) => here,
+                        None => bound.insert(row.subject.context(context, "cell").await?),
+                    };
+                    if let Some((here, mut node)) =
+                        selection.editable_cell(here, index, cell, edit).await?
+                    {
+                        edit.render(cell, &here, row, &mut node).await?;
+                        cells.push(node);
+                        continue;
+                    }
                 }
             }
             cells.push(Node {
@@ -1825,11 +2412,43 @@ impl<'a, A> Display<'a, A> {
             });
         }
         let mut result = json!({"key": record.key, "cells": cells});
+        if !self.reordering
+            && let Some(group) = &record.group
+        {
+            result["group"] = json!(group);
+        }
+        if !self.layout.is_empty() {
+            let shown =
+                selection
+                    .manager
+                    .visible
+                    .iter()
+                    .zip(&cells)
+                    .filter_map(|(&column, node)| {
+                        (!node.hidden).then_some((column, self.cells[column]))
+                    });
+            if self.explicit {
+                result["layout"] = Value::Array(
+                    Layout::render(self.layout, layout_context, &shown.collect()).await?,
+                );
+            } else {
+                for (_, cell) in shown {
+                    if let Some(placement) = &cell.placement
+                        && placement.has_dynamic_bounds()
+                    {
+                        let mut bounds = json!({});
+                        placement.render_bounds(layout_context, &mut bounds).await?;
+                        result["columnVisibility"][cell.name.name] = bounds;
+                    }
+                }
+            }
+        }
         #[cfg(feature = "database")]
         if let Some(selectable) = row.as_ref().and_then(|row| row.selectable) {
             result["selectable"] = selectable.into();
         }
-        if !self.actions.is_empty()
+        if !self.reordering
+            && !self.actions.is_empty()
             && let Some(row) = row
         {
             self.actions
@@ -1845,55 +2464,61 @@ impl<'a, A> Display<'a, A> {
         Ok(result)
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one response holds the records with their columns, tabs, sorting, pagination and filters"
+    )]
     async fn render(
         &self,
         context: &Context,
         access: &A,
         arguments: Arguments,
         selection: Selection<A>,
-    ) -> laravel::Result<Value> {
+    ) -> laravel::Result<Value>
+    where
+        A: Send + Sync + 'static,
+    {
         let rows = self.render_rows(context, &selection).await?;
         let Selection {
             records,
             mut list,
             manager,
-            #[cfg(feature = "database")]
-                controls: selection_controls,
             ..
         } = selection;
         let pagination = records
             .pagination
             .unwrap_or(Pagination::Counted(records.rows.len() as u64));
 
+        let hidden = self
+            .table
+            .are_filter_indicators_hidden
+            .resolve(context)
+            .await?;
         let mut fields = Vec::new();
         let mut indicators = Vec::new();
+        let mut indicator_counts = Map::new();
         for filter in &mut list.filters {
+            let value = list.values.get(filter.name());
+            let start = indicators.len();
             match filter {
                 BaseFilter::Text(filter) | BaseFilter::Select(SelectFilter(filter)) => {
                     fields.push(filter.field(access)?);
+                    continue;
                 }
                 BaseFilter::QueryBuilder(filter) => {
                     filter
-                        .render(
-                            context,
-                            access,
-                            list.values.get(filter.name()),
-                            &mut fields,
-                            &mut indicators,
-                        )
+                        .render(context, access, value, &mut fields, &mut indicators)
                         .await?;
                 }
                 BaseFilter::Filter(filter) => {
                     filter
-                        .render(
-                            context,
-                            access,
-                            list.values.get(filter.name()),
-                            &mut fields,
-                            &mut indicators,
-                        )
+                        .render(context, access, value, &mut fields, &mut indicators)
                         .await?;
                 }
+            }
+            let count = indicators.len() - start;
+            if value.is_some() && (hidden || count == 0) {
+                indicator_counts.insert(filter.name().into(), count.into());
             }
         }
         let filters = context.for_filters().with_state(list.applied.clone());
@@ -1907,16 +2532,23 @@ impl<'a, A> Display<'a, A> {
             "appliedFilters": list.applied,
             "sort": arguments.sort, "direction": arguments.direction,
             "paginationPageOptions": list.sizes.as_ref(),
-            "hasRecordUrl": !matches!(self.url, RecordUrl::Disabled),
+            "hasRecordUrl": !self.reordering && !matches!(self.url, RecordUrl::Disabled),
         });
         pagination.append_to(&mut result, arguments.page, list.size);
-        self.actions.props(context, &mut result).await?;
+        if self.explicit {
+            result["hasColumnsLayout"] = true.into();
+        } else if self.stacked_on_mobile.resolve(context).await? {
+            result["stackedOnMobile"] = true.into();
+        }
+        if !self.reordering {
+            self.actions.props(context, &mut result).await?;
+        }
         #[cfg(feature = "database")]
-        if let Some(controls) = selection_controls {
+        if let Some(controls) = selection.controls {
             controls.apply(&mut result);
         }
         #[cfg(feature = "database")]
-        if let (Some(tabs), Some(active)) = (self.tabs, arguments.tab) {
+        if let (Some(tabs), Some(active)) = (&self.table.tabs, arguments.tab) {
             let mut items = Vec::with_capacity(tabs.items.len());
             for (key, tab) in tabs.items.iter() {
                 items.push(tab.props(context, key).await?);
@@ -1928,16 +2560,40 @@ impl<'a, A> Display<'a, A> {
             result["cursor"] = Value::String(cursor);
         }
         self.append_sorts(&mut result, &list, &manager);
-        self.search
+        self.table
+            .grouping
+            .render(context, access, &list.grouping, &mut result)
+            .await?;
+        self.table
+            .search
             .render(context, access, &list.search, &mut result)
             .await?;
+        self.table
+            .append_filter_layout(context, &mut result)
+            .await?;
+        if !list.filters.is_empty() && self.table.filters_trigger_action.is_some() {
+            result["filtersTriggerAction"] = self
+                .table
+                .filter_trigger()
+                .trigger_presentation(context)
+                .await?;
+        }
+        if !self.table.has_deferred_filters.resolve(context).await? {
+            result["deferredFilters"] = Value::Bool(false);
+        }
+        if hidden {
+            result["hiddenFilterIndicators"] = Value::Bool(true);
+        }
         if !list.forms.is_empty() {
             result["filterForms"] = Value::Object(list.forms);
         }
         if !list.filter_drafts.is_empty() {
             result["filterDrafts"] = Value::Object(list.filter_drafts);
         }
-        if !indicators.is_empty() {
+        if !indicator_counts.is_empty() {
+            result["filterIndicatorCounts"] = Value::Object(indicator_counts);
+        }
+        if !hidden && !indicators.is_empty() {
             result["filterIndicators"] = Value::Array(indicators);
         }
         if arguments.column_manager.is_some() {

@@ -305,10 +305,11 @@ func (s *resolvedList) finishPage(ctx context.Context, rows []Record, positions 
 	return &RecordPage{items: rows, selection: s}, nil
 }
 
-func uncountedModels[T any](ctx context.Context, query *model.Builder[T], key db.Field, selection *resolvedList, resource *Resource[T]) (*RecordPage, *resolvedList, error) {
+func uncountedModels[T any](ctx context.Context, query *model.Builder[T], key db.Field, selection *resolvedList, output map[string]resourceField, resource *Resource[T]) (*RecordPage, *resolvedList, error) {
+	fields := selection.groupInputs(output)
 	models, err := selection.loadUncounted(ctx, query, key.Column, func(bounded *model.Builder[T]) ([]T, error) {
-		if resource != nil && resource.version == nil && !checksRecords(selection.fields) {
-			columns := readColumns(key.Column, selection.fields)
+		if resource != nil && resource.version == nil && !checksRecords(fields) {
+			columns := readColumns(key.Column, fields)
 			if sort := selection.cursorColumn; sort != "" && !slices.Contains(columns, sort) {
 				columns = append(columns, sort)
 			}
@@ -327,7 +328,7 @@ func uncountedModels[T any](ctx context.Context, query *model.Builder[T], key db
 	}
 	rows := make([]Record, len(models))
 	for index, record := range models {
-		rows[index], err = selection.projectRow(ctx, record, key, selection.fields, resource)
+		rows[index], err = selection.projectRow(ctx, record, key, fields, resource)
 		if err == nil && resource != nil {
 			rows[index].ReadIdentifier, err = resource.readIdentifier(ctx, &record)
 		}
@@ -335,7 +336,10 @@ func uncountedModels[T any](ctx context.Context, query *model.Builder[T], key db
 			return nil, nil, err
 		}
 	}
-	if err := loadRelated(ctx, models, rows, selection.fields); err != nil {
+	if err := loadRelated(ctx, models, rows, fields); err != nil {
+		return nil, nil, err
+	}
+	if err := selection.describeGroups(ctx, rows, output); err != nil {
 		return nil, nil, err
 	}
 	page, err := selection.finishPage(ctx, rows, positions)

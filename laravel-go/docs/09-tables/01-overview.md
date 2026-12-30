@@ -75,13 +75,13 @@ The returned table is an ordinary table, so a page may change any of its setting
 
 By default, `Find()` and `Paginate()` return the attributes bound to the resource's columns. An explicit `Attributes()` replaces those attributes, even when empty, and limits what the resource table may read.
 
-For `Paginate()`, the default list takes its `Only()` selection, filters, order and page sizes from the table. `List()` overrides individual settings, so the example still offers 10 and 25 records per page but starts at 25. Named lists inherit the resulting default unless you call `WithoutList()`.
+For `Paginate()`, the default list takes its `Only()` selection, filters, model column order and page sizes from the table. `List()` overrides individual settings, so the example still offers 10 and 25 records per page but starts at 25. Named lists inherit the resulting default unless you call `WithoutList()`.
 
 The [HTTP API](../resources/api) uses the resource's declared attributes and list settings independently of the table.
 
 ### Displaying data from relationships
 
-Use dot notation to display a `belongs_to` or `has_one` attribute. On the registered resource, list the relationships the caller may read using `Relationships()`:
+Use dot notation to display a single value from a `belongs_to` or `has_one` relationship, or a list of values from a `has_many` or `belongs_to_many` relationship. On the registered resource, list the direct relationships the caller may read using `Relationships()`:
 
 ```go
 import (
@@ -96,6 +96,7 @@ type Owner struct {
 
 type Task struct {
 	ID, ProjectID, Hours int64
+	Title string
 }
 
 type Project struct {
@@ -115,6 +116,7 @@ func Projects() *filament.Resource[Project] {
 			Columns(
 				tables.NewTextColumn("name"),
 				tables.NewTextColumn("owner.name"),
+				tables.NewTextColumn("tasks.title"),
 				tables.NewTextColumn("tasks_count").
 					Counts("tasks"),
 			))
@@ -123,7 +125,9 @@ func Projects() *filament.Resource[Project] {
 
 Scope each direct relationship to the records the caller may see, including [tenant ownership](../panels/tenancy) for tenant-specific models. Standalone queries and relationships the resource doesn't allow leave related columns blank.
 
-If you set `Attributes()` explicitly, include `owner.name` and `tasks_count` to display them in the table. `Find()` and `Paginate()` omit both.
+Use the relationship's `scope` tag to exclude soft-deleted rows with `WhereNull("deleted_at")` or restrict links on a join table. For example, if the `editors` scope uses `WhereEq("memberships.role", "editor")`, both `editors.name` and `Counts("editors")` include only editors of the current project.
+
+If you set `Attributes()` explicitly, include `owner.name`, `tasks.title` and `tasks_count` to display them in the table. `Find()` and `Paginate()` omit these display values.
 
 The HTTP API ignores dotted names and reads `tasks_count` from the model independently of the table. If it's only a table aggregate, exclude it from lists and lookups with the [API's `Only()`](../resources/api#choosing-attributes-and-lists).
 
@@ -131,7 +135,27 @@ The HTTP API ignores dotted names and reads `tasks_count` from the model indepen
 
 #### Counting relationships
 
-`Counts("tasks")` counts tasks without loading them. To count only open tasks, declare `OpenTasks []Task` with the tag `model:"has_many,scope=Open"`, define the `Open` scope on `Task` and allow `open_tasks` on the resource.
+`Counts("tasks")` counts tasks without loading them. To count only open tasks, add conditions to the related query using `CountsWhere()`:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/tables"
+	"go.laravel.com/model"
+)
+
+type Task struct {
+	ID, ProjectID int64
+	Open bool
+}
+
+var openTasks = tables.NewTextColumn("open_tasks_count").
+	CountsWhere("tasks", func(ctx *filament.Context, query *model.Builder[Task]) *model.Builder[Task] {
+		return query.WhereEq("open", true)
+	})
+```
+
+Pass the same callback as the last argument to `ExistsWhere()`, `SumWhere()`, `AvgWhere()`, `MinWhere()` or `MaxWhere()`. Use the model type registered with `NewRelationship()`. Its conditions apply in addition to the relationship's own constraints and tenant scope.
 
 #### Determining relationship existence
 
@@ -150,13 +174,15 @@ tables.NewTextColumn("tasks_sum_hours").
 
 <DynamicSetting language="go" methods="Counts() Exists() Avg() Max() Min() Sum()" expressions="none" />
 
-Each column displays one aggregate. The last aggregate replaces the previous one. Apply constraints on the relationship itself, and use `WithoutAggregate()` to restore the column's attribute binding.
+You may allow `tasks_sum_hours` in `Attributes()` without listing `tasks.hours`. If you declare `tasks.hours` too, Filament omits the summary when that attribute or its group is unreadable, or the attribute has an `AuthorizeView()` callback.
+
+Each column displays one aggregate. The last aggregate replaces the previous one, including its conditions. Use `WithoutAggregate()` to restore the column's attribute binding.
 
 ### Filtering and sorting records
 
 Use [filters](filters) to display a checkbox or custom form with `NewFilter()`, a select with `NewSelectFilter()` or a text input with `NewTextFilter()`. The resource's table settings also define its [filters, sorting](../resources/overview#filtering-and-sorting-a-list) and [page sizes](../resources/overview#setting-the-page-size) for `Paginate()`. Changing them on a page's table affects only that table.
 
-Users can open **Filters** and choose **Apply filters** to update the table. They can remove an applied filter from the toolbar or choose **Reset** to return to the default filters.
+By default, users open **Filters** and choose **Apply filters** to update the table. You may [change the layout](filters#positioning-filters) or [apply changes immediately](filters#applying-filters-as-users-edit).
 
 When the table or its surrounding layout refreshes, Filament keeps the current position, page size, searches, sort, applied filters and unfinished filter edits. If the current page disappears, counted pagination loads the last remaining page; simple and cursor pagination return to the first page without counting. If the server rejects the table settings, Filament restores the initial settings.
 
@@ -165,6 +191,25 @@ If you embed `filters.TextFilter` or `filters.SelectFilter`, override `ResolveVa
 Pass `ctx` through to `SelectFilter.ResolveValue()` to reuse the choices displayed by the select. Opening a record loads choices only for selected filters.
 
 `Sortable(true)` makes the column sortable in the table. Use `Sortable(false)` on the column to hide sorting in the table.
+
+### Sorting by related values
+
+Use `Sortable(true)` to order records by a related value or an aggregate:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/tables"
+
+tables.NewTextColumn("owner.name").
+	Sortable(true)
+
+tables.NewTextColumn("tasks_count").
+	Counts("tasks").
+	Sortable(true)
+```
+
+For a list such as `tasks.title`, Filament uses the lowest readable value in both directions. Related sorts apply to tables and their exports, not to `Paginate()` or the HTTP API. Use counted or simple pagination.
+
+Any `AuthorizeView()` callback on the related attribute or aggregate disables built-in sorting and searching for that value, even if it allows access without a record.
 
 ### Customizing how a column sorts
 
@@ -176,6 +221,8 @@ import "github.com/filamentphp/filament-laravel-go/tables"
 tables.NewTextColumn("status").
 	Sortable([]string{"status", "name"})
 ```
+
+On a related column such as `organization.name`, `Sortable([]string{"email"})` sorts by `organization.email`, not the parent record's `email`. Allow each related path in `Attributes()` and the list's `Only()` if you set them.
 
 You may also use `SortableQuery()` to change the ordering after Filament applies the filters and searches:
 
@@ -239,6 +286,139 @@ tables.NewTable().
 
 Pass `filament.PaginationModeDefault` to `PaginationMode()` to count records or use `WithoutPaginationMode()` to clear the current setting and restore the [inherited mode](../resources/overview#choosing-a-pagination-mode).
 
+## Reordering records
+
+Use `Reorderable()` to let signed-in users drag records into order. Pass the name of an integer column to store the position. To display that order outside reordering mode, include the column and use `DefaultSort()`:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/tables"
+
+tables.NewTable().
+	Columns(tables.NewTextColumn("sort"), tables.NewTextColumn("name")).
+	Reorderable("sort").
+	DefaultSort("sort")
+```
+
+Choose **Reorder records** to start. Drag a handle or click it to move a record up or down. With a handle focused, press Space to pick up the record, use the arrow keys to move it, then press Space to drop it or Escape to cancel.
+
+Each move saves immediately. **Finish reordering records** restores the previous sort and grouping.
+
+Filament numbers the full list from 1. Use `ReorderableDirection(db.Desc)` to put the highest position first, or `WithoutReordering()` to remove reordering.
+
+### Authorizing reordering
+
+Use the resource's `AuthorizeReorderUsing()` policy to control who can reorder records. You can also use `ReorderableCondition()` or restrict access with `AuthorizeReorder()`:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/tables"
+	"go.laravel.com/auth"
+
+	"app/models"
+)
+
+tables.NewTable().
+	Columns(tables.NewTextColumn("name")).
+	Reorderable("sort").
+	AuthorizeReorder(func(ctx *filament.Context) error {
+		user := auth.User[models.User](ctx)
+		return auth.Allow(user != nil && user.IsAdmin)
+	})
+```
+
+<DynamicSetting language="go" methods="Reorderable() ReorderableCondition() ReorderableDirection() AuthorizeReorder()" expressions="none" />
+
+Use `ReorderableCondition(true)` to remove the condition and `ReorderableDirection(db.Asc)` to restore ascending order.
+
+Filament reloads the records in the current scope before saving. It rejects the entire move if the order has changed or the user can't view and update every resource record in it. For a standalone `Query()`, use the request connection and restrict the query to records the user can change.
+
+### Enabling pagination while reordering
+
+By default, reordering shows all matching records. Use `PaginatedWhileReordering(true)` to restrict moves to the current page. Cursor pagination switches to simple pagination while reordering:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/tables"
+
+tables.NewTable().
+	Reorderable("sort").
+	PaginatedWhileReordering(true)
+```
+
+<DynamicSetting language="go" methods="PaginatedWhileReordering()" expressions="none" />
+
+Filters, searches and tabs stay active. When reordering a subset, Filament reuses its positions and leaves other records alone. For example, dragging a record from position 12 to the top of a filtered list with positions 4, 8 and 12 leaves position 6 unchanged. Give each record a distinct integer position.
+
+### Customizing the reorder trigger action
+
+Use `ReorderRecordsTriggerAction()` to customize the button that starts and finishes reordering:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/tables"
+)
+
+tables.NewTable().
+	Reorderable("sort").
+	ReorderRecordsTriggerAction(func(ctx *filament.Context, action *actions.Action, active bool) {
+		label := "Prioritize"
+		if active {
+			label = "Done"
+		}
+
+		action.Button().
+			Label(label)
+	})
+```
+
+The callback receives an isolated copy of the current context. You may return a `*actions.Action` to replace the button or use `WithoutReorderRecordsTriggerAction()` to restore the default icon button.
+
+### Customizing how the order is saved
+
+To replace the default update, use a [shared action without a record](../actions/overview#registering-an-action-without-a-record). This example assumes the resource already registers `prioritize` with an `InputHandler()` that accepts `Order`:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/tables"
+)
+
+type Order struct {
+	Order     []string `json:"order"`
+	Positions []int    `json:"positions"`
+}
+
+func Priorities[T any](projects *filament.Resource[T]) (*tables.Table, error) {
+	action, err := actions.Lookup(projects, "prioritize")
+	if err != nil {
+		return nil, err
+	}
+
+	return projects.GetTable().
+		Reorderable("sort").
+		ReorderRecordsUsing(action), nil
+}
+```
+
+The handler receives the displayed keys in `Order` and their new integer positions at the same indexes in `Positions`. Call the original handler outside the table with `prioritize.Run(ctx, projects, Order{Order: []string{"8", "3"}, Positions: []int{1, 2}})`. Authorize and validate the input in the handler for callers outside the table.
+
+Use `WithoutReorderRecordsUsing()` to restore the default model update.
+
+Use `BeforeReordering()` and `AfterReordering()` to run code around either save. Both callbacks take `func(ctx *filament.Context, order []string) error`. For model queries, an error in either hook rolls back the transaction.
+
+Use `WithoutBeforeReordering()` or `WithoutAfterReordering()` to remove one hook without affecting the other.
+
+With [custom records](#supplying-your-own-records), supply a save action and restrict the records to those the user can change. When `options.IsReordering` is true, return records in the requested order, including their positions for partial lists.
+
+If your `Records()` callback returns a paginator, use `options.Page` and `options.PerPage` when `options.IsPaginated` is true. Otherwise, return all matches on page 1.
+
+## Arranging columns
+
+Use a [responsive layout](layout) to stack values on mobile, arrange columns side by side or collapse extra details.
+
 ## Searching records
 
 Use `Searchable(true)` on a column to include it in the table search. Add `SearchableIsIndividual(true)` to display a search field below its heading. Use `SearchableIsGlobal(false)` to search that column only from its own field:
@@ -264,11 +444,27 @@ tables.NewTable().
 
 Each search must match, along with any filters. Changing a search returns to the first page in the current order. The table keeps searches when you change pages or refresh it. Users can remove each search separately in the toolbar.
 
-Configure [API searches](../resources/api#searching-and-sorting-by-attribute) separately. To prevent searches from revealing a hidden value, [deny access to its attribute](../resources/attributes#restricting-access-to-an-attribute) without a record too. Table searches check this decision even for a column built with a name, without changing how the column displays or sorts.
+Configure [API searches](../resources/api#searching-and-sorting-by-attribute) separately. To prevent searches from revealing a hidden value, [deny access to its attribute](../resources/attributes#restricting-access-to-an-attribute) without a record too. For ordinary model fields, table searches check this decision even for a column built with a name, without changing how the column displays or sorts.
+
+### Searching related values
+
+Use `Searchable(true)` on a [related column](#displaying-data-from-relationships) to match any readable value in a list or the result of an aggregate:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/tables"
+
+tables.NewTextColumn("tasks.title").
+	Searchable(true)
+
+tables.NewTextColumn("tasks_count").
+	Counts("tasks").
+	SearchableIsIndividual(true).
+	SearchableIsGlobal(false)
+```
+
+Scope the relationship to the records the user may search. The same [access restrictions](#sorting-by-related-values) apply to related searches and sorts.
 
 ### Searching other database columns
-
-Built-in searches match readable columns on the model. They don't search relationships or aggregates.
 
 Pass a column name or a slice to search different values from the one displayed. Use `Searchable()` on the table to include additional columns without displaying them:
 
@@ -282,6 +478,8 @@ tables.NewTable().
 	).
 	Searchable([]string{"email"})
 ```
+
+On `organization.name`, `Searchable("email")` searches `organization.email`. A dotted path such as `Searchable("tasks.title")` names its own relationship. On the table itself, `Searchable([]string{"email"})` searches the parent record's `email`.
 
 Use `Searchable(false)` on the table to disable the general search while keeping individual searches.
 
@@ -423,6 +621,69 @@ func Shipments(
 Once the changes are available, call `realtime.BroadcastChange(ctx, "shipments.7")` [with the same key](../schemas/realtime#refreshing-data-from-an-api). A separate count or summary can listen to the same key. For sources without change notifications, use [polling](../schemas/polling) instead.
 
 Filament combines nearby changes and refreshes on reconnect. If the connection drops or a refresh fails temporarily, users see an [out-of-date notice](../schemas/realtime#recovering-missed-updates) and can choose **Try again** without losing the previous results. Filament removes the list if access is refused.
+
+## Adding a heading and description
+
+Use `Heading()` to name the table and `Description()` to add supporting text. The heading defaults to an `h2`. If the table sits inside a section with an `h2`, use `HeadingLevel()` to make it an `h3`:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go/schemas"
+	"github.com/filamentphp/filament-laravel-go/tables"
+)
+
+tables.NewTable().
+	Heading("Open tasks").
+	Description("Tasks awaiting review.").
+	HeadingLevel(schemas.HeadingLevelH3)
+```
+
+<DynamicSetting language="go" methods="Heading() Description() HeadingLevel()" expressions="browser" />
+
+Use `WithoutHeading()` or `WithoutDescription()` to remove an inherited heading or description.
+
+You may also add [actions to the header or toolbar](actions#adding-actions-to-the-header).
+
+## Replacing the header and footer
+
+Use `Header()` to replace everything above the records, or `Footer()` to replace the pagination area below them. Each accepts a schema of ordinary components and table controls. Use `NewToolbar()` to arrange controls in a row:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+	"github.com/filamentphp/filament-laravel-go/tables"
+)
+
+tables.NewTable().
+	Heading("Open tasks").
+	Searchable([]string{"name"}).
+	HeaderActions(
+		actions.NewAction("create").
+			URL("/tasks/create"),
+	).
+	Header(filament.NewSchema(
+		tables.NewToolbar(
+			tables.NewHeading(),
+			tables.NewHeaderActions(),
+		).
+			AlignBetween(),
+		tables.NewToolbar(tables.NewSearch()),
+	)).
+	Footer(filament.NewSchema(
+		schemas.NewText("Only open tasks are listed."),
+		tables.NewPagination(),
+	))
+```
+
+<DynamicSetting language="go" methods="Header() Footer()" expressions="none" />
+
+If the table is inside a form, use an action with a modal form to collect input. The header and footer can't contain a nested form or fields bound to the surrounding form.
+
+`NewHeading()` includes the description. You may also place `NewToolbarActions()`, `NewSelectionIndicator()`, `NewReorderRecordsTrigger()`, `NewReorderingIndicator()`, `NewGrouping()`, `NewSorting()`, [`NewFilters()`](filters#displaying-filters-in-multiple-places), `NewFilterIndicators()` and `NewColumnManager()` from `tables`. Each control appears only when the table can use it.
+
+Pass `filament.NewSchema()` to hide an area. Use `WithoutHeader()` or `WithoutFooter()` to restore its default layout.
 
 ## Customizing headings
 

@@ -4,7 +4,6 @@ namespace Filament;
 
 use BackedEnum;
 use Closure;
-use Filament\Actions\ActionTrigger;
 use Filament\Agents\AgentContext;
 use Filament\Agents\Concerns\HasAgent;
 use Filament\Collaboration\PresenceSession;
@@ -39,13 +38,24 @@ class Page
 
     protected ?string $heading = null;
 
+    protected ?Schema $headingSchema = null;
+
     protected ?string $subheading = null;
+
+    protected ?Schema $subheadingSchema = null;
+
+    protected ?string $breadcrumb = null;
+
+    /** @var array<string | Htmlable> | (Closure(mixed ...): array<string | Htmlable>) | null */
+    protected array | Closure | null $breadcrumbs = null;
 
     /** @var list<Component | string | Htmlable> | Schema */
     protected array | Schema $header = [];
 
-    /** @var list<ActionTrigger> */
-    protected array $headerActions = [];
+    protected ?Schema $headerActions = null;
+
+    /** @var list<Component | string | Htmlable> | Schema */
+    protected array | Schema $footer = [];
 
     protected ?string $navigationLabel = null;
 
@@ -167,28 +177,75 @@ class Page
         return $this->slug ?? Str::kebab(class_basename(static::class));
     }
 
-    public function heading(?string $heading): static
+    /** @param list<Component | string | Htmlable> | Schema | string | Htmlable | null $heading */
+    public function heading(array | Schema | string | Htmlable | null $heading): static
     {
-        $this->heading = $heading;
+        $this->heading = is_string($heading) ? $heading : null;
+        $this->headingSchema = is_string($heading) || $heading === null ? null : Schema::from($heading instanceof Htmlable ? [$heading] : $heading);
 
         return $this;
     }
 
-    public function getHeading(): string
+    public function getHeading(): string | Htmlable | null
     {
-        return filled($this->heading) ? $this->heading : $this->getTitle();
+        return filled($this->heading) ? $this->heading : $this->getDefaultHeading();
     }
 
-    public function subheading(?string $subheading): static
+    protected function getDefaultHeading(): string
     {
-        $this->subheading = $subheading;
+        return $this->getTitle();
+    }
+
+    /** @param list<Component | string | Htmlable> | Schema | string | Htmlable | null $subheading */
+    public function subheading(array | Schema | string | Htmlable | null $subheading): static
+    {
+        $this->subheading = is_string($subheading) ? $subheading : null;
+        $this->subheadingSchema = is_string($subheading) || $subheading === null ? null : Schema::from($subheading instanceof Htmlable ? [$subheading] : $subheading);
 
         return $this;
     }
 
-    public function getSubheading(): ?string
+    public function getSubheading(): string | Htmlable | null
     {
         return filled($this->subheading) ? $this->subheading : null;
+    }
+
+    public function breadcrumb(?string $label): static
+    {
+        $this->breadcrumb = $label;
+
+        return $this;
+    }
+
+    public function getBreadcrumb(): ?string
+    {
+        return $this->breadcrumb;
+    }
+
+    /** @param array<string | Htmlable> | Closure | null $breadcrumbs */
+    public function breadcrumbs(array | Closure | null $breadcrumbs): static
+    {
+        $this->breadcrumbs = $breadcrumbs;
+
+        return $this;
+    }
+
+    /** @return array<string | Htmlable> */
+    public function getBreadcrumbs(): array
+    {
+        if ($this->breadcrumbs instanceof Closure) {
+            return $this->evaluate($this->breadcrumbs, ['page' => $this]);
+        }
+
+        return $this->breadcrumbs ?? $this->getDefaultBreadcrumbs();
+    }
+
+    /** @return array<string | Htmlable> */
+    protected function getDefaultBreadcrumbs(): array
+    {
+        $breadcrumb = $this->getBreadcrumb();
+
+        return $breadcrumb === null ? [] : [$breadcrumb];
     }
 
     /** @param list<Component | string | Htmlable> | Schema $components */
@@ -209,24 +266,41 @@ class Page
         return $schema;
     }
 
-    /** @param list<ActionTrigger> $actions */
-    public function headerActions(array $actions): static
+    /** @param list<Component | string | Htmlable> | Schema $actions */
+    public function headerActions(array | Schema $actions): static
     {
-        $this->headerActions = $actions;
+        $this->headerActions = Schema::from($actions);
 
         return $this;
     }
 
-    /** @return list<ActionTrigger> */
+    /** @return list<Component | string | Htmlable> */
     public function getHeaderActions(): array
     {
-        return $this->headerActions;
+        return $this->headerActions?->getComponents() ?? [];
     }
 
-    /** @return list<ActionTrigger> */
-    protected function getHeaderActionsForSchema(): array
+    protected function getHeaderActionsForSchema(): Schema
     {
-        return $this->getHeaderActions();
+        return Schema::from($this->headerActions ?? [])->components($this->getHeaderActions());
+    }
+
+    /** @param list<Component | string | Htmlable> | Schema $components */
+    public function footer(array | Schema $components): static
+    {
+        $this->footer = Schema::from($components);
+
+        return $this;
+    }
+
+    public function getFooter(): Schema
+    {
+        return $this->configureFooter($this->schemaForConfiguration($this->footer, 'configureFooter'));
+    }
+
+    public function configureFooter(Schema $schema): Schema
+    {
+        return $schema;
     }
 
     public function navigationLabel(?string $label): static
@@ -383,37 +457,53 @@ class Page
     /** @internal */
     public function getPageSchema(): Schema
     {
-        return $this->pageSchemaWithHeader()[0];
+        return $this->pageSchemaWithAreas($this->getContent())[0];
     }
 
-    /** @return array{Schema, 'header' | 'headerActions' | null} */
-    private function pageSchemaWithHeader(): array
+    /** @return array{Schema, array<string, Schema>} */
+    private function pageSchemaWithAreas(Schema $content): array
     {
-        $content = $this->getContent();
-
         if ($this instanceof ResourcePage && $this->getResource()->shouldProtectAgainstConflicts()) {
             $content = clone $content;
             $content->protectsEditorsByDefault = true;
         }
 
-        if ($this->isSimple()) {
-            return [$content, null];
-        }
+        $areas = [];
 
-        $header = $this->getHeader();
-        $key = 'header';
+        if (! $this->isSimple()) {
+            $header = $this->getHeader();
 
-        if ($header->getComponents() === []) {
-            $header = $this->getHeaderActionsForSchema();
-            $key = 'headerActions';
+            if ($header->getComponents() !== []) {
+                $areas['header'] = $header;
+            } else {
+                // Overridden text getters replace configured schemas but can only run during rendering.
+                if ($this->headingSchema !== null && new ReflectionMethod($this, 'getHeading')->getDeclaringClass()->name === self::class) {
+                    $areas['heading'] = $this->headingSchema;
+                }
 
-            if ($header === []) {
-                return [$content, null];
+                if ($this->subheadingSchema !== null && new ReflectionMethod($this, 'getSubheading')->getDeclaringClass()->name === self::class) {
+                    $areas['subheading'] = $this->subheadingSchema;
+                }
+
+                $areas['headerActions'] = $this->getHeaderActionsForSchema();
             }
         }
 
-        // Append the keyed container so content keeps its original keys and positions.
-        return [(clone $content)->components([...$content->getComponents(), Flex::make($header)->key($key)]), $key];
+        $areas['footer'] = $this->getFooter();
+        $areas = array_filter($areas, static fn (Schema $area): bool => $area->getRootComponents() !== []);
+
+        // Append the keyed areas so content keeps its original keys and positions.
+        if ($areas !== []) {
+            $components = $content->getComponents();
+
+            foreach ($areas as $key => $area) {
+                $components[] = Flex::make($area)->key($key);
+            }
+
+            $content = (clone $content)->components($components);
+        }
+
+        return [$content, $areas];
     }
 
     public function validate(): void
@@ -488,42 +578,63 @@ class Page
         return $this instanceof SimplePage;
     }
 
-    /** @return array{title: string, simple?: true, heading: string, subheading?: string, header?: list<array<string, mixed>>, headerLayout?: array<string, mixed>, headerActions?: list<array<string, mixed>>, methodsUrl: string, schema: list<array<string, mixed>>, schemaLayout?: array{columns?: array<string, int>, gap?: string, alignment?: string}} */
+    /** @return array<string, mixed> */
     public function getProps(Context $context, string $url): array
     {
-        [$content, $headerKey] = $this->pageSchemaWithHeader();
-        $tree = new Tree($content, $context, $context->state);
+        $content = $this->getContent();
+        [$page, $areas] = $this->pageSchemaWithAreas($content);
+        $heading = $this->getHeading();
         $subheading = $this->getSubheading();
-        $header = [];
+        $props = [];
         $schema = [];
+
+        if (! $this->isSimple() && ! isset($areas['header'])) {
+            if ($heading instanceof Htmlable) {
+                $props['headingSchema'] = Schema::render([$heading], $context);
+            }
+
+            if ($subheading instanceof Htmlable) {
+                $props['subheadingSchema'] = Schema::render([$subheading], $context);
+            }
+
+            foreach ($this->getBreadcrumbs() as $link => $label) {
+                $props['breadcrumbs'][] = ['label' => Html::content($label), ...(is_string($link) ? ['url' => $link] : [])];
+            }
+        }
+
+        $tree = new Tree($page, $context, $context->state);
 
         foreach ($tree->entries as $entry) {
             if ($entry->ancestors !== []) {
                 continue;
             }
 
-            if ($entry->key !== $headerKey) {
+            $key = $entry->key;
+
+            if (! isset($areas[$key])) {
                 $schema[] = $tree->renderNode($entry, $context, $context->state);
 
                 continue;
             }
 
-            $header[$headerKey] = $tree->render($context, $context->state, $entry);
+            $props[in_array($key, ['heading', 'subheading'], true) ? $key . 'Schema' : $key] = $tree->render($context, $context->state, $entry);
 
-            if (isset($entry->schemaLayoutProps['schemaLayout'])) {
-                $header['headerLayout'] = $entry->schemaLayoutProps['schemaLayout'];
+            $layout = $entry->layoutSchema?->getLayoutProps($entry->context($context, $context->state), $entry->component);
+
+            if (isset($layout['schemaLayout'])) {
+                $props[$key . 'Layout'] = $layout['schemaLayout'];
             }
         }
 
         return [
             'title' => $this->getTitle(),
             ...($this->isSimple() ? ['simple' => true] : []),
-            'heading' => $this->getHeading(),
-            ...($subheading === null ? [] : ['subheading' => $subheading]),
-            ...$header,
+            'heading' => is_string($heading) && filled($heading) ? $heading : $this->getTitle(),
+            ...(is_string($subheading) ? ['subheading' => $subheading] : []),
+            ...$props,
             'methodsUrl' => $url,
             'schema' => $schema,
-            ...$content->getLayoutProps(),
+            ...$content->getLayoutProps($context),
         ];
     }
 }

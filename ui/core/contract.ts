@@ -102,6 +102,21 @@ export interface DatabaseNotificationList {
     hasMore: boolean
 }
 
+export interface GlobalSearchProps {
+    keyBindings: string[]
+    debounce: number
+}
+
+export interface GlobalSearchGroup {
+    resource: string
+    label: string
+    results: {
+        title: string
+        url: string
+        details: { label: string; value: string }[]
+    }[]
+}
+
 /** The panel a page belongs to, sent as the `panel` prop. */
 export interface Panel {
     id: string
@@ -109,6 +124,8 @@ export interface Panel {
     brandName: string
     notifications?: NotificationSettings
     databaseNotifications?: DatabaseNotificationsProps
+    broadcastNotifications?: RealtimeSubscription
+    globalSearch?: GlobalSearchProps
     agent?: AgentProps
     /** Actions in the top bar or below a simple page. */
     actions?: SchemaComponent[]
@@ -209,21 +226,63 @@ export interface UploadTicket extends UploadDestination {
 export type ColumnCount = number
 
 /**
- * Each value applies from its viewport breakpoint until the next supplied value.
+ * Each value applies from its viewport or container breakpoint until the next supplied value.
  * @minProperties 1
  */
 export type Responsive<Value> = Partial<
-    Record<'default' | 'sm' | 'md' | 'lg' | 'xl' | '2xl', Value>
+    Record<
+        | 'default'
+        | 'sm'
+        | 'md'
+        | 'lg'
+        | 'xl'
+        | '2xl'
+        | '@3xs'
+        | '@2xs'
+        | '@xs'
+        | '@sm'
+        | '@md'
+        | '@lg'
+        | '@xl'
+        | '@2xl'
+        | '@3xl'
+        | '@4xl'
+        | '@5xl'
+        | '@6xl'
+        | '@7xl'
+        | '!@sm'
+        | '!@md'
+        | '!@lg'
+        | '!@xl'
+        | '!@2xl',
+        Value
+    >
 >
+
+/** Expressions return breakpoint maps, applied in declaration order. */
+export type GridSetting<Value> =
+    Responsive<Value> | (Responsive<Value> | Expression)[]
+
+/** @asType integer */
+export type ColumnOrder = number
+
+export interface GridPlacement {
+    gridContainer?: boolean
+    columnSpan?: GridSetting<ColumnCount | 'full'>
+    columnStart?: GridSetting<ColumnCount>
+    columnOrder?: GridSetting<ColumnOrder>
+}
 
 /**
  * The grid for a schema's immediate children.
  * @minProperties 1
  */
 export interface SchemaLayout {
-    columns?: Responsive<ColumnCount>
+    columns?: GridSetting<ColumnCount>
     gap?: 'compact' | 'none'
     alignment?: 'start' | 'center' | 'end' | 'between'
+    /** @asType integer */
+    rootHeadingLevel?: number
 }
 
 export type ColumnSpan = Responsive<ColumnCount | 'full'>
@@ -234,13 +293,21 @@ export interface Page {
     /** The schema fills the page without the panel's navigation and header. */
     simple?: boolean
     heading: string
+    headingSchema?: SchemaComponent[]
+    headingLayout?: SchemaLayout
     subheading?: string
-    /** Replaces the visible heading, subheading and header actions. */
+    subheadingSchema?: SchemaComponent[]
+    subheadingLayout?: SchemaLayout
+    breadcrumbs?: { label: TextContent; url?: string }[]
+    /** Replaces the breadcrumbs, visible heading, subheading and header actions. */
     header?: SchemaComponent[]
     headerLayout?: SchemaLayout
     headerActions?: SchemaComponent[]
+    headerActionsLayout?: SchemaLayout
     schema: SchemaComponent[]
     schemaLayout?: SchemaLayout
+    footer?: SchemaComponent[]
+    footerLayout?: SchemaLayout
 
     /**
      * The URL that runs a component's method from a POST whose JSON body holds
@@ -311,6 +378,10 @@ export interface DataListRequest {
     sort?: string
     /** Only with `sort`. */
     direction?: 'asc' | 'desc'
+    /** An empty string clears the list's default grouping. */
+    grouping?: string
+    /** Only with a nonempty `grouping`. */
+    groupingDirection?: 'asc' | 'desc'
     /** A previous or next cursor returned by the same list. */
     cursor?: string
     /** @asType integer */
@@ -335,9 +406,17 @@ export interface DataOptionLabelsRequest {
     optionLabels: string[]
 }
 
+export interface RecordGroup {
+    id: string
+    key: string | null
+    title: string
+    description?: string
+}
+
 export interface DataRecord {
     key: string
     attributes: Record<string, unknown>
+    group?: RecordGroup
 }
 
 export interface DataRecordResponse {
@@ -360,6 +439,8 @@ type Pagination =
 
 export type DataListResponse = Pagination & {
     records: DataRecord[]
+    grouping?: string
+    groupingDirection?: 'asc' | 'desc'
     /** @asType integer */
     perPage: number
 }
@@ -380,6 +461,8 @@ export interface DataOptionLabelsResponse {
  */
 export interface SchemaComponentProps {
     center: CenterProps
+    group: GridProps
+    grid: GridProps
     flex: FlexProps
     fieldset: FieldsetProps
     tabs: TabsProps
@@ -417,11 +500,27 @@ export interface SchemaComponentProps {
     'repeatable-item': Record<string, never>
     'key-value-entry': KeyValueEntryProps
     table: TableProps
+    'table-toolbar': FlexProps
+    'table-heading': Record<string, never>
+    'table-header-actions': Record<string, never>
+    'table-toolbar-actions': Record<string, never>
+    'table-selection-indicator': Record<string, never>
+    'table-search': Record<string, never>
+    'table-grouping': Record<string, never>
+    'table-sorting': Record<string, never>
+    'table-filters': TableFiltersProps
+    'table-filter-indicators': Record<string, never>
+    'table-column-manager': Record<string, never>
+    'table-pagination': Record<string, never>
+    'table-reorder-trigger': Record<string, never>
+    'table-reordering-indicator': Record<string, never>
     'text-column': TextColumnProps
     'checkbox-column': CheckboxColumnProps
     'unordered-list': UnorderedListProps
     form: FormProps
     'text-input': TextInputFieldProps
+    'date-time-picker': DateTimePickerFieldProps
+    'date-range-picker': DateRangePickerFieldProps
     textarea: TextareaFieldProps
     hidden: FieldProps
     checkbox: CheckboxFieldProps
@@ -433,6 +532,8 @@ export interface SchemaComponentProps {
     'collection-item': CollectionItemProps
     repeater: RepeaterFieldProps
     'repeater-item': RepeaterItemProps
+    builder: BuilderFieldProps
+    'builder-item': BuilderItemProps
     'key-value': KeyValueFieldProps
     'key-value-input': KeyValueInputFieldProps
 }
@@ -464,6 +565,8 @@ export interface LazyLoading {
     relativeKey?: string
     placeholder?: string
     fields?: string[]
+    /** Deferred collections whose type selectors belong to the draft. */
+    typedCollections?: string[]
 }
 
 /**
@@ -500,7 +603,10 @@ export type BuiltInSchemaComponent = {
         schema?: SchemaComponent[]
         surfaces?: Record<string, ModalSurfaceDefinition>
         schemaLayout?: SchemaLayout
-        columnSpan?: ColumnSpan
+        gridContainer?: boolean
+        columnSpan?: GridPlacement['columnSpan']
+        columnStart?: GridPlacement['columnStart']
+        columnOrder?: GridPlacement['columnOrder']
         /** Whether this child grows in a flex layout. Defaults to true. */
         grow?: boolean
         /** A boolean expression controlling growth in the surrounding flex layout. */
@@ -527,7 +633,10 @@ export interface CustomSchemaComponent {
     schema?: SchemaComponent[]
     surfaces?: Record<string, ModalSurfaceDefinition>
     schemaLayout?: SchemaLayout
-    columnSpan?: ColumnSpan
+    gridContainer?: boolean
+    columnSpan?: GridPlacement['columnSpan']
+    columnStart?: GridPlacement['columnStart']
+    columnOrder?: GridPlacement['columnOrder']
     grow?: boolean
     growWhen?: Expression
 }
@@ -622,6 +731,7 @@ export interface LazySchemaComponent extends CustomSchemaComponent {
          * components, which the form submits and validates before they load.
          */
         fields?: string[]
+        typedCollections?: string[]
         /**
          * The server's identifier of the explicit group the component loads
          * with. The mounted members of a group in the same schema load in one
@@ -672,6 +782,8 @@ export interface MethodResponse<Result = unknown> {
     errors?: Record<string, string | string[]>
     /** Replace errors only at these state paths, even when validation succeeded. */
     validatedPaths?: string[]
+    /** Submitted field paths whose values and owned rows are now saved. */
+    savedPaths?: string[]
     /** Validation messages that cannot be assigned to a specific field. */
     formErrors?: string[]
     /** Nothing was saved. Only supplied comparisons may be displayed. */
@@ -698,6 +810,10 @@ export interface MethodResponse<Result = unknown> {
     }
     /** The form's components, rendered again after the request changed fields. */
     schema?: SchemaComponent[]
+    /** Replaces the form's layout on a full render or submission. `null` restores the defaults. */
+    schemaLayout?: SchemaLayout | null
+    /** The form's position in its parent grid. `null` restores automatic placement. */
+    gridPlacement?: GridPlacement | null
     /** Only some of the form's components, rendered again, by key. */
     nodes?: Record<string, SchemaComponent>
     /** Replaces this form's own surface definitions on a processed write; omission means empty. */
@@ -706,6 +822,11 @@ export interface MethodResponse<Result = unknown> {
 
 /** A semantic HTML heading level. */
 export type HeadingLevel = 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6'
+
+/** An unstyled group or grid. Its children use the shared schema layout. */
+export interface GridProps {
+    extraAttributes?: ExtraAttributes
+}
 
 /** A child schema centered in the available space. */
 export interface CenterProps {
@@ -1095,6 +1216,8 @@ export interface ActionProps extends ActionTriggerProps {
         method: string
         arguments?: Record<string, unknown>
         writing: boolean
+        /** Wait for pending uploads before saving part of the enclosing form. */
+        savesFormComponent?: boolean
         /** Only present while the configured control retains its default operation. */
         repeaterOperation?:
             | 'add'
@@ -1322,9 +1445,50 @@ export interface BulkActionResult {
     deselectRecordsAfterCompletion: boolean
 }
 
+export interface TableFiltersProps {
+    /** Omit to display the filters not named in another placement. */
+    names?: string[]
+    layout?: 'dropdown' | 'modal'
+    columns?: Responsive<ColumnCount>
+    triggerAction?: TableProps['filtersTriggerAction']
+}
+
+export interface TableColumnVisibility {
+    visibleFrom?: FlexProps['from']
+    hiddenFrom?: FlexProps['from']
+}
+
+/** Layout leaves refer to the same named columns used for sorting and editing. */
+export type TableLayout = TableColumnVisibility & {
+    grow?: boolean
+    columnSpan?: ColumnSpan
+} & (
+        | { name: string }
+        | ({
+              children: TableLayout[]
+              extraAttributes?: ExtraAttributes
+              /** Presence marks the row's disclosure, including an initially open one. */
+              collapsed?: boolean
+          } & (
+              | { type: 'split'; from?: FlexProps['from'] }
+              | { type: 'stack'; space?: number | string; alignment?: string }
+              | { type: 'grid'; columns?: Responsive<ColumnCount> }
+              | { type: 'panel' }
+          ))
+    )
+
 /** One page of a `table`, also returned by its `getRecords` method. */
 export type TableProps = Pagination & {
     extraAttributes?: ExtraAttributes
+    heading?: TextContent
+    description?: TextContent
+    headingLevel?: HeadingLevel
+    headerActionsPosition?: 'adaptive' | 'bottom'
+    reorderRecordsTriggerAction?: SchemaComponent
+    /** Request the position order instead of applying the chosen sort. */
+    reordering?: true
+    /** Identifies the displayed window for `reorderTable` alongside `movedKey` and the zero-based `toIndex`. */
+    reorderToken?: string
     activeTab?: string
     tabs?: {
         key: string
@@ -1347,12 +1511,14 @@ export type TableProps = Pagination & {
         deferred: boolean
         persists: boolean
     }
-    columns: {
+    hasColumnsLayout?: true
+    stackedOnMobile?: true
+    columns: (TableColumnVisibility & {
         name: string
         label: string
         sortable: boolean
         individuallySearchable?: boolean
-    }[]
+    })[]
     searchable?: boolean
     searchPlaceholder?: string
     /** @asType integer */
@@ -1364,6 +1530,10 @@ export type TableProps = Pagination & {
     records: {
         key: string
         cells: SchemaComponent[]
+        group?: RecordGroup
+        layout?: TableLayout[]
+        /** Per-record bounds replace both of the ordinary column's defaults. */
+        columnVisibility?: Record<string, TableColumnVisibility>
         selectable?: boolean
         selected?: true
         recordActions?: SchemaComponent[]
@@ -1388,9 +1558,27 @@ export type TableProps = Pagination & {
     recordActionsAlignment?: Alignment
     recordActionsColumnLabel?: TextContent
     filters: SchemaComponent[]
+    filtersLayout?:
+        | 'dropdown'
+        | 'modal'
+        | 'above_content'
+        | 'above_content_collapsible'
+        | 'below_content'
+        | 'before_content'
+        | 'before_content_collapsible'
+        | 'after_content'
+        | 'after_content_collapsible'
+        | 'hidden'
+    filtersFormColumns?: Responsive<ColumnCount>
+    filtersTriggerAction?: PreparedProps<ActionTriggerProps> & {
+        modal?: PreparedProps<ModalProps>
+    }
+    deferredFilters?: boolean
+    hiddenFilterIndicators?: boolean
     filterForms?: Record<string, SchemaComponent[]>
     filterDrafts?: Record<string, FormValue>
     appliedFilters?: Record<string, FormValue>
+    filterIndicatorCounts?: Record<string, number>
     filterIndicators?: {
         filter: string
         label: string
@@ -1398,6 +1586,17 @@ export type TableProps = Pagination & {
         removeField: string | null
         color: string | null
     }[]
+    groups?: { id: string; label: string }[]
+    /** The applied grouping ID, or an empty string for no grouping. */
+    grouping?: string
+    groupingDirection?: 'asc' | 'desc'
+    collapsible?: true
+    collapsedGroupsByDefault?: true
+    titlePrefixedWithLabel?: false
+    groupingSettingsHidden?: true
+    groupingDirectionSettingHidden?: true
+    groupingSettingsInDropdownOnDesktop?: true
+    groupRecordsTriggerAction?: ActionTriggerProps
     /** Additional sort choices that have no matching column. */
     sorts?: { name: string; label: string }[]
     /** The requested column or named sort, or `null` to use the server's default order. */
@@ -1410,6 +1609,8 @@ export type TableProps = Pagination & {
     paginationPageOptions: number[]
     /** On an empty `getRecords` response, the slot rendered against the current form state. */
     emptyState?: SchemaComponent[]
+    /** Header, footer and action slots refreshed with the records. */
+    layoutSlots?: SchemaComponent[]
     hasRecordUrl: boolean
 }
 
@@ -1637,7 +1838,7 @@ export interface HintProps {
 
 export interface FieldProps extends HintProps {
     name: string
-    /** An untrusted selector at `<name>.<item>.{itemIdentity}` for each rendered item. */
+    /** Untrusted selector at `<name>.<item>.{itemIdentity}`. `type` is reserved for repeatable block types. */
     itemIdentity?: string
     label: string
     helperText: string | null
@@ -1788,6 +1989,60 @@ export interface AffixProps {
     /** Shows the suffix inside the input, without a divider. */
     inlineSuffix: boolean
 }
+
+interface PickerProps extends FieldProps, AffixProps {
+    placeholder: string | null
+    readOnly: boolean
+    date: boolean
+    time: boolean
+    seconds: boolean
+    minDate: string | null
+    maxDate: string | null
+}
+
+/** The `props` of a `date-range-picker`. Both endpoints and day limits are inclusive. */
+export interface DateRangePickerFieldProps extends CustomPickerProps {
+    displayValue: { start: string; end: string } | null
+    minDays: number | null
+    maxDays: number | null
+    presets: DateRangePreset[]
+}
+
+/** A shortcut relative to the browser's current date or a labeled pair of ISO dates. */
+export type DateRangePreset =
+    | 'today'
+    | 'yesterday'
+    | 'weekToDate'
+    | 'pastSevenDays'
+    | 'pastThirtyDays'
+    | 'monthToDate'
+    | 'previousMonth'
+    | 'yearToDate'
+    | { label: string; start: string; end: string }
+
+interface CustomPickerProps extends PickerProps {
+    native: false
+    locale: string
+    displayText: string | null
+    firstDayOfWeek: number
+    disabledDates: string[]
+    defaultFocusedDate: string | null
+    closeOnDateSelection: boolean
+    hoursStep: number
+    minutesStep: number
+    secondsStep: number
+    loadingPlaceholder: string | null
+    extraTriggerAttributes?: ExtraAttributes
+}
+
+/** The `props` of a `date-time-picker`, including date-only and time-only fields. */
+export type DateTimePickerFieldProps =
+    | (PickerProps & {
+          native: true
+          datalist: string[]
+          step: number | string | null
+      })
+    | (CustomPickerProps & { displayValue: string | null })
 
 /** The `props` of a `textarea` component. */
 export interface TextareaFieldProps extends FieldProps {
@@ -2056,6 +2311,25 @@ export interface RepeaterFieldProps extends FieldProps {
     table?: TableColumn[]
 }
 
+/** A collection of typed blocks. The picker supplies `block` to the add action. */
+export interface BuilderFieldProps extends RepeaterFieldProps {
+    /** Only the blocks the user can currently add, in picker order. */
+    blocks: {
+        name: string
+        label: string
+        icon: string | null
+        group: string | null
+    }[]
+    blockLabels: boolean
+    blockPreviews: boolean
+    interactiveBlockPreviews: boolean
+    searchable: boolean
+    searchPrompt: string
+    noSearchResultsMessage: string
+    blockPickerColumns: Record<string, number>
+    blockPickerWidth: string | null
+}
+
 /**
  * The `props` of a `key-value` component, which edits named values in a table.
  * As with a repeater, its value is its row keys in order, its `schema` holds a
@@ -2105,9 +2379,20 @@ export interface RepeaterItemProps extends CollectionItemProps {
     label?: string | null
 }
 
+/** A keyed block with a `type` selector and fields under `<name>.<item>.data`. */
+export interface BuilderItemProps extends RepeaterItemProps {
+    icon: string | null
+    /** A registered component name, or null to render the fields inline. */
+    preview: string | null
+    /** An invisible block retains its data and its key in the collection. */
+    visible: boolean
+}
+
 /** Settings and viewer state for a discussion, including one with no messages. */
 export type DiscussionProps = {
     scope: string
+    /** Identifies the agent available for this participant and discussion. */
+    agent?: string
     readOnly: boolean
     replyable: boolean
     resolvable: boolean
@@ -2119,6 +2404,7 @@ export type DiscussionProps = {
 /** A message after checking the current audience for names and mentions. */
 export type DiscussionMessage = {
     author: string | null
+    agent?: true
     body: string
     replyTo: string | null
     mentions: string[]

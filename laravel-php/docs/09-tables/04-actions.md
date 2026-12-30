@@ -160,9 +160,71 @@ Table::make()
 
 Authorize the destination independently.
 
+## Adding actions to the header
+
+Use `headerActions()` to put actions or [action groups](#grouping-actions) beside the [table heading](overview#adding-a-heading-and-description). These actions run without a row. After a successful write, Filament refreshes the current page with its sort order and applied filters.
+
+```php
+use App\Models\Project;
+use Filament\Actions\Action;
+use Filament\Forms\Components\TextInput;
+use Filament\Tables\Table;
+use Illuminate\Support\Facades\Gate;
+
+Table::make()
+    ->heading('Projects')
+    ->headerActions([
+        Action::make('create')
+            ->label('New project')
+            ->authorize(static fn (): bool => Gate::allows('create', Project::class))
+            ->schema([TextInput::make('name')->required()])
+            ->action(static function (array $data): void {
+                $project = new Project;
+                $project->name = $data['name'];
+                $project->save();
+            }),
+    ]);
+```
+
+On narrow tables, actions wrap below the heading. Use `headerActionsPosition()` to keep them below it at every width:
+
+```php
+use Filament\Tables\Actions\HeaderActionsPosition;
+use Filament\Tables\Table;
+
+Table::make()
+    ->headerActionsPosition(HeaderActionsPosition::Bottom);
+```
+
+<DynamicSetting language="php" methods="headerActionsPosition()" expressions="none" />
+
+## Adding actions to the toolbar
+
+Use `toolbarActions()` to put actions or groups alongside the table controls. To use the validated, applied filters in an action that runs without a record or selection, call `accessTableFilters()` and inject `$tableFilters`. Unapplied edits don't affect the action:
+
+```php
+use Filament\Actions\Action;
+use Filament\Tables\Table;
+use Illuminate\Support\Facades\Cache;
+
+Table::make()
+    ->toolbarActions([
+        Action::make('refreshTotals')
+            ->accessTableFilters()
+            ->action(static function (array $tableFilters): void {
+                $status = $tableFilters['status'] ?? 'all';
+                Cache::forget("project-totals:{$status}");
+            }),
+    ]);
+```
+
+<DynamicSetting language="php" methods="accessTableFilters()" expressions="none" />
+
+Calling `headerActions()` or `toolbarActions()` again replaces that list. Use `pushHeaderActions()` or `pushToolbarActions()` to append actions instead.
+
 ## Running bulk actions
 
-Use `toolbarActions()` to place a `BulkAction` on a [resource table](overview#displaying-a-resource-table). Give it the name of a [record action](../actions/overview#running-an-action-on-selected-records) registered on the resource:
+Use `toolbarActions()` or `headerActions()` to place a `BulkAction` on a [resource table](overview#displaying-a-resource-table). Give it the name of a [record action](../actions/overview#running-an-action-on-selected-records) registered on the resource:
 
 ```php
 namespace App\Filament\Resources\Projects;

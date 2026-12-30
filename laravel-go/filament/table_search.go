@@ -99,6 +99,7 @@ func (t *Table) SearchOnBlur[V bool | func(*Context) (bool, error)](condition V)
 
 func (t *Table) searchTargets(ctx context.Context, search *listSearch, read listRead) error {
 	search.split, search.using = t.search.split, t.search.using
+	search.related = read.related
 	search.splitIndividual = map[string]func(context.Context) (bool, error){}
 	allowed := func(name string) bool {
 		return read.searchFields[name] || t.records != nil && !read.denied[name]
@@ -106,7 +107,8 @@ func (t *Table) searchTargets(ctx context.Context, search *listSearch, read list
 	for _, column := range t.columns {
 		settings := column.columnBase()
 		options := settings.search
-		if options.enabled == nil || settings.bound() && !allowed(settings.name) {
+		bound := settings.bound() || t.records == nil && settings.state == nil
+		if read.hiddenColumns[settings.name] || options.enabled == nil || bound && !allowed(settings.name) {
 			continue
 		}
 		enabled, err := options.enabled(ctx)
@@ -116,7 +118,7 @@ func (t *Table) searchTargets(ctx context.Context, search *listSearch, read list
 		if !enabled {
 			continue
 		}
-		if !settings.bound() {
+		if !bound {
 			denial, err := attributeDenial(ctx, settings.attributeCase, false, nil)
 			if err != nil {
 				return err
@@ -130,10 +132,13 @@ func (t *Table) searchTargets(ctx context.Context, search *listSearch, read list
 			targets.queries = []searchAlternative{{column: settings.name, query: options.query}}
 		} else {
 			columns := options.columns
-			if columns == nil && settings.bound() {
+			if columns == nil && bound {
 				columns = []string{settings.name}
 			}
 			for _, name := range columns {
+				if t.records == nil {
+					name = settings.mappedName(name)
+				}
 				if allowed(name) {
 					targets.columns = append(targets.columns, name)
 				}

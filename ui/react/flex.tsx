@@ -8,15 +8,23 @@ export function Flex({
     extraAttributes,
     schema,
     layout,
-}: FlexProps & { schema: SchemaComponent[]; layout?: SchemaLayout }) {
+    toolbar,
+}: FlexProps & {
+    schema: SchemaComponent[]
+    layout?: SchemaLayout
+    toolbar?: boolean
+}) {
     return (
         <Schema
             schema={schema}
-            layout={layout?.gap ? { gap: layout.gap } : undefined}
+            layout={{
+                gap: layout?.gap,
+                rootHeadingLevel: layout?.rootHeadingLevel,
+            }}
             attributes={extraAttributes}
             growable
             className={[
-                'fi-sc-flex',
+                toolbar ? 'fi-sc-flex fi-ta-header-toolbar' : 'fi-sc-flex',
                 `fi-from-${from}`,
                 `fi-align-${alignment}`,
                 `fi-vertical-align-${verticalAlignment}`,

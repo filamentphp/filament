@@ -201,6 +201,8 @@ func Details(id int64) *filament.Schema {
 
 The entries share one owner lookup. A lazy-loaded section waits until you request it before reading the record. To resolve the key per request, pass a `func(*filament.Context) (any, error)` to `GetRecordSubject()`.
 
+For a `has_many` or `belongs_to_many` relationship, use the same dot notation to display a list. For example, allow `tasks` in `Relationships()` and `tasks.title` in `Attributes()`, then use `infolists.NewTextEntry("tasks.title")`.
+
 ### Loading attributes for a calculation
 
 Use `Requires()` to select the readable attributes a calculation needs. For example, add `Budget int64` to `Project`, allow `budget` on the resource and display only whether the project has funding:

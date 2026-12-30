@@ -1,5 +1,11 @@
 # Filament conformance cases
 
+The [broadcast notification cases](broadcast-notifications.json) deliver one message to the same recipient in sequence. Check the signals for each step on the recipient's private channel, fetch each popup by its signal ID and check the cumulative unread count. The signals must not include message content. Another user must not be able to join or read the recipient's channel.
+
+The [linked layout cases](linked-layouts.json) submit a parent with a belongs-to section. An `initial` name means the parent already exists and links to that record. Save the submitted `name` when filled, otherwise clear the link. Check the link and the independent record's `stored` name separately. Denied child writes must roll back the parent change too.
+
+For `omitted` cases, submit only the parent title. Use a true condition on create and a false condition on update. Neither should change the link.
+
 The [recovery case](recovery.json) reverses an address change through a registered action. The same write changed a code tracked without values. Each host opens the preview, changes the address during review, confirms the refreshed comparison and checks that the new history entry leaves a later phone correction and the code alone.
 
 The [action testing cases](testing-actions.json) submit an archive dialog through each host's application testing helpers. The reason selects a reported outcome and the expected notification, if any.
@@ -36,6 +42,10 @@ The database tests in all three packages share [resource read cases](reads.json)
 
 The [schema read cases](schema-reads.json) vary the organization name and task count on pages of 2 and 100 projects. Each host checks the first row, query count, records loaded and columns fetched with each combination.
 
+`related` searches task titles, then sorts matching projects one per page by organization name, lowest task title or open task count. The project with the lowest title also has the highest title, so reversing the sort must keep the same representative value.
+
+Displaying 50 projects with organization names, two task fields and a task count takes four queries on each host: the pagination count, the page of projects, the organizations and the tasks. Laravel Rust also checks this budget with related searches and sorts when both relationships are in `queryable_relationships()`.
+
 The [resource page cases](resource-pages.json) use the [tenancy fixtures](tenancy.json). On the staff panel, blocked callers can still see the catalogue but cannot open project pages or call their components. On the app panel, the same list page shows each tenant's own projects and a shared catalogue. Use the application test helpers to check the initial table's record count and order, then send `getRecords` to the methods URL returned by the page.
 
 The `tabs` cases use the `filtered` page. Its default `recent` tab selects the `latest` list (`id > 12`), `all` uses the default list and `first-two` adds `id = 11 OR id = 12`. Check `getTabBadges` separately from the records: `recent` can show zero, while `first-two` has no badge. Switch tabs with `getRecords` sorted by `sponsor_id`.
@@ -44,9 +54,13 @@ The `defaults` cases share forms across projects and the catalogue. Projects ena
 
 The [standalone query table cases](query-table.json) use the same projects with no registered resource. The query selects organization 7. The table displays name and status, sorts by name by default and offers page sizes 2 and 5. The status filter matches exactly, `activeOnly` restricts the base query and `cost` accepts inclusive integer budget bounds. The `queryBuilder` filter offers text constraints on name and status, with blank and filled checks on name only. It allows three rules and two levels of groups, including the root. Each case configures the table's `mode` (counted by default), calls `getRecords` and checks the page of keys, pagination fields and any expected indicators or the error status and optional `errorField`.
 
+The list offers `status` and `active` as groupings, with no default. `active` isn't displayed. The [grouping case](cases/tables/grouping.json) uses the orders on `enum-presentation` with a collapsible `status` group, initially collapsed. Pass the chosen direction to the records callback and order by stored status, displaying the enum label as the title.
+
 The status column orders by status then budget. The standalone `status_then_name` query orders both fields in the requested direction, breaking ties by key. Cursor pagination excludes both sorts. The standalone `countries` provider below also accepts `region_then_name` by name.
 
 The [list search cases](list-search.json) use that table. Global search matches name, status and the undisplayed budget. Only name is individually searchable. Each `getRecords` call checks keys and total, or a 422 with `errorField`.
+
+The [record reordering cases](table-reordering.json) start with a fresh table restricted to parent 7. Name is searchable and sortable, the page size is two and the reorder column is `position`. Call `getRecords` with `reordering: true` and the case's arguments, check `keys`, then submit `movedKey` and the zero-based destination `toIndex` with the same arguments and returned `reorderToken` to `reorderTable`. Check positions in ID order, including the other parent, then reload the same window and check `order`. Replaying the old token must return 409.
 
 The [data request cases](data-requests.json) POST JSON to the `_data` routes of panel `admin` and to a standalone `countries` source, using the projects from the [resource read cases](reads.json). Unless `caller` says otherwise, the caller is member 1; member 3 is blocked by the resource. Auditor 2 may never view a budget or a country's population, nor the name of a closed project, nor the region of a country in Asia. Countries offer a `population` attribute case that the fixture rows leave out. The `projects` resource limits its query to organization 7, takes values from the name, status and budget attribute cases, labels options by name, filters by status and by a `cost` form with inclusive integer budget bounds, sorts by name or budget, pages by 2 or 5 and allows the `organization` relationship. Its data source publishes the default, `active`, `assignable` (active and open), `simple` and `cursor` lists, but not `closed`, and only name, status, budget and `organization.name`. `simple` and `cursor` inherit the default list with their respective pagination modes instead of a total. `archive` enables a data source with no attribute cases, so it serves keys only. `directory` uses the same cases and title but declares name, status, an unreadable budget and an unreadable `organization.name` as its resource attributes, pages by 2 or 5 without a default sort, and publishes a `statuses` list that selects only status, so its options and labels fall back to keys. `catalog` has none. `countries` reads the fixture's countries in memory, filters by region, sorts by name and pages by 2 or 5. Cases with `response` check the exact body; `parameter` names the input a `422` rejects. An empty JSON array reads as an empty object, since Laravel PHP can't tell them apart.
 

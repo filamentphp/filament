@@ -215,8 +215,19 @@ The build fails if an alias is already defined. Components in your app pass icon
 | `actions::action-group.dropdown-indicator` | `heroicon-c-chevron-down` | Indicator on the trigger button of an action group's dropdown |
 | `actions::action-group.submenu-indicator` | `heroicon-c-chevron-right` | Indicator on the trigger of a nested action group |
 | `badge.delete-button` | `heroicon-c-x-mark` | Button to remove a badge, such as a chosen option of a multiple select |
-| `forms::components.builder.actions.clone` | `heroicon-m-square-2-stack` | Button to clone a rule or a group of rules |
-| `forms::components.builder.actions.delete` | `heroicon-m-trash` | Button to delete a rule or a group of rules |
+| `forms::components.builder.actions.clone` | `heroicon-m-square-2-stack` | Button to clone a block, rule or group of rules |
+| `forms::components.builder.actions.collapse` | `heroicon-m-chevron-up` | Button to collapse a block |
+| `forms::components.builder.actions.delete` | `heroicon-m-trash` | Button to delete a block, rule or group of rules |
+| `forms::components.builder.actions.edit` | `heroicon-m-pencil-square` | Button to edit a block |
+| `forms::components.builder.actions.expand` | `heroicon-m-chevron-down` | Button to expand a block |
+| `forms::components.builder.actions.move-down` | `heroicon-m-arrow-down` | Button to move a block down |
+| `forms::components.builder.actions.move-up` | `heroicon-m-arrow-up` | Button to move a block up |
+| `forms::components.builder.actions.reorder` | `heroicon-m-arrows-up-down` | Handle to reorder a block |
+| `forms::components.date-time-picker.calendar` | `heroicon-m-calendar` | Button to open the calendar in a date or date-time picker |
+| `forms::components.date-time-picker.clock` | `heroicon-m-clock` | Button to open the time controls in a time picker |
+| `forms::components.date-time-picker.previous-month` | `heroicon-m-chevron-left` | Button to show the previous month in a date picker |
+| `forms::components.date-time-picker.next-month` | `heroicon-m-chevron-right` | Button to show the next month in a date picker |
+| `forms::components.date-time-picker.clear` | `heroicon-c-x-mark` | Button to clear a date or time picker |
 | `forms::components.file-upload.actions.download` | `heroicon-o-arrow-down-tray` | Button to download a file in a file upload field |
 | `forms::components.file-upload.actions.edit` | `heroicon-o-pencil-square` | Button to edit an image in a file upload field |
 | `forms::components.file-upload.actions.open` | `heroicon-o-arrow-top-right-on-square` | Button to open a file in a file upload field |
@@ -276,14 +287,18 @@ The build fails if an alias is already defined. Components in your app pass icon
 | `schema::components.callout.warning` | `heroicon-o-exclamation-circle` | Warning callout |
 | `section.collapse-button` | `heroicon-m-chevron-down` | Button to collapse a section |
 | `tables::actions.column-manager` | `heroicon-m-view-columns` | Button to manage table columns |
+| `tables::actions.disable-reordering` | `heroicon-m-check` | Button to finish reordering records |
+| `tables::actions.enable-reordering` | `heroicon-m-arrows-up-down` | Button to reorder records |
 | `tables::actions.filter` | `heroicon-m-funnel` | Button to open table filters |
+| `tables::actions.group` | `heroicon-m-rectangle-stack` | Button to open grouping settings |
 | `tables::column-manager.move-down` | `heroicon-m-chevron-down` | Button to move a column down |
 | `tables::column-manager.move-up` | `heroicon-m-chevron-up` | Button to move a column up |
 | `tables::empty-state` | `heroicon-o-inbox` | Empty table |
+| `tables::grouping.collapse-button` | `heroicon-m-chevron-up` | Button to toggle a group of rows |
 | `tables::header-cell.sort-asc-button` | `heroicon-m-chevron-up` | Table column sorted in ascending order |
 | `tables::header-cell.sort-button` | `heroicon-m-chevron-down` | Sortable table column with no active sort |
 | `tables::header-cell.sort-desc-button` | `heroicon-m-chevron-down` | Table column sorted in descending order |
-| `tables::reorder.handle` | `heroicon-m-bars-2` | Handle to drag a table column |
+| `tables::reorder.handle` | `heroicon-m-bars-2` | Handle to drag a table column or record |
 
 ## Bundling icons
 

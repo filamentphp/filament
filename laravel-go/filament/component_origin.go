@@ -24,6 +24,7 @@ type ComponentOrigin struct {
 type boundComponentOrigin struct {
 	component Component
 	ctx       *Context
+	disabled  bool
 	title     func(bool) (string, error)
 }
 
@@ -134,13 +135,16 @@ func (o ComponentOrigin) bindComponent(ctx context.Context, page *Page) (*boundC
 	}
 	var outerSection *Section
 	var outerContext *Context
+	var ownerDisabled bool
 	// Rebuild the form as a fresh visit would, never from either visitor's draft.
 	if owner := tree.requestOwner(o.Component, ""); owner >= 0 {
 		entry := &tree.entries[owner]
 		if form := entry.form(); form != nil && entry.key != o.Component {
-			if hidden, _, _, err := tree.hiddenDisabled(ctx, owner, state); err != nil || hidden {
+			hidden, disabled, _, err := tree.hiddenDisabled(ctx, owner, state)
+			if err != nil || hidden {
 				return nil, err
 			}
+			ownerDisabled = disabled
 			outerSection, outerContext = tree.enclosingSection(ctx, owner, state)
 			ctx, err = form.bound(ctx, entry.key)
 			if err != nil {
@@ -160,7 +164,8 @@ func (o ComponentOrigin) bindComponent(ctx context.Context, page *Page) (*boundC
 	if component < 0 {
 		return nil, nil
 	}
-	if hidden, _, _, err := tree.hiddenDisabled(ctx, component, state); err != nil || hidden {
+	hidden, disabled, _, err := tree.hiddenDisabled(ctx, component, state)
+	if err != nil || hidden {
 		return nil, err
 	}
 
@@ -189,7 +194,7 @@ func (o ComponentOrigin) bindComponent(ctx context.Context, page *Page) (*boundC
 		return label + " · " + localization.Get(ctx, "filament-panels::collaboration.record_discussion"), nil
 	}
 
-	return &boundComponentOrigin{component: tree.entries[component].component, ctx: tree.contextFor(ctx, component, state), title: title}, nil
+	return &boundComponentOrigin{component: tree.entries[component].component, ctx: tree.contextFor(ctx, component, state), disabled: ownerDisabled || disabled, title: title}, nil
 }
 
 func (t *tree) enclosingSection(ctx context.Context, index int, state *FormState) (*Section, *Context) {

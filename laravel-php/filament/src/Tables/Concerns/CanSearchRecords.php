@@ -7,6 +7,7 @@ use Filament\Context;
 use Filament\Localization;
 use Filament\Resources\Attribute;
 use Filament\Resources\ListSearch;
+use Filament\Resources\ListSelection;
 use Filament\Tables\Columns\Column;
 use Illuminate\Database\Eloquent\Builder;
 use LogicException;
@@ -111,20 +112,29 @@ trait CanSearchRecords
 
     /**
      * @param  array<string, Attribute>  $requested
+     * @param  array<string, Closure | null>  $namedSorts
      * @return array<string, Attribute>
      */
-    private function withSearchColumns(array $requested): array
+    private function withQueryColumns(array $requested, array $namedSorts): array
     {
         $targets = $this->extraSearchableColumns;
 
-        foreach ($this->getColumns() ?? [] as $column) {
+        foreach ($this->getColumns() ?? [] as $name => $column) {
             if ($column->getSearchQuery() === null) {
                 array_push($targets, ...$column->getSearchColumns());
+            }
+
+            if ($column->readsRelationship() && is_array($sort = $column->getSortQuery())) {
+                array_push($targets, ...$sort);
+            }
+
+            if (($column->readsRelationship() || $column->hasAggregate()) && (isset($namedSorts[$name]) || $column->hasSortSetting() || $column->getSearchColumns() || $column->getSearchQuery())) {
+                $targets[] = $name;
             }
         }
 
         foreach ($targets as $target) {
-            if (is_string($target) && ! str_contains($target, '.')) {
+            if (is_string($target)) {
                 $requested[$target] ??= Attribute::make($target);
             }
         }
@@ -133,23 +143,27 @@ trait CanSearchRecords
     }
 
     /**
-     * @param  array<string, Attribute>  $attributes
      * @param  array<string, Attribute>  $available
      * @param  array<array-key, mixed>  $arguments
      */
-    private function resolveSearch(Context $context, array $attributes, array $available, array $arguments): ListSearch
+    private function resolveSearch(Context $context, ListSelection $selection, array $available, array $arguments): ListSearch
     {
-        $global = $individual = $split = [];
+        $attributes = $selection->attributes;
+        $global = $individual = $split = $aggregateColumns = [];
         $columnSearches = $arguments['columnSearches'] ?? [];
         $denied = $this->records === null ? [] : array_diff_key($this->getBoundAttributes(), $attributes);
         $allowed = fn (string $name): bool => $this->records !== null
             ? ! isset($denied[$name])
-            : isset($available[$name]) && ! str_contains($name, '.') && (
+            : isset($available[$name]) && (
                 ($available[$name]->getAttributeCase() === ($attributes[$name] ?? null)?->getAttributeCase()) || $available[$name]->canViewAttribute()
             );
 
         foreach ($this->getColumns() ?? [] as $name => $column) {
-            if ($column->getAttribute() !== null && ! isset($attributes[$name])) {
+            if ($column->hasAggregate()) {
+                $aggregateColumns[$name] = true;
+            }
+
+            if (isset($selection->hiddenColumns[$name]) || ($column->getAttribute() !== null && ! isset($attributes[$name]))) {
                 continue;
             }
 
@@ -160,7 +174,11 @@ trait CanSearchRecords
                 continue;
             }
 
-            if ($column->getAttribute() !== null ? ! $allowed($name) : ! $column->canViewAttribute()) {
+            if (($column->getAttribute() !== null || $column->readsRelationship() || $column->hasAggregate()) && ! $allowed($name)) {
+                continue;
+            }
+
+            if ($column->getAttribute() === null && ! $column->canViewAttribute()) {
                 continue;
             }
 
@@ -200,7 +218,9 @@ trait CanSearchRecords
         $using = $this->searchUsing === null ? null : $this->searchCallback($context, $this->searchUsing);
         $splitTerms = (isset($arguments['search']) || $columnSearches) && $this->shouldSplitSearchTerms($context);
 
-        return new ListSearch($global, $individual, $enabled, $splitTerms, $split, $using)
-            ->resolve($arguments['search'] ?? null, $columnSearches);
+        $search = new ListSearch($global, $individual, $enabled, $splitTerms, $split, $using);
+        $search->aggregateColumns = $aggregateColumns;
+
+        return $search->resolve($arguments['search'] ?? null, $columnSearches);
     }
 }

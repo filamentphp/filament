@@ -133,6 +133,13 @@ func (t *Table) updateTableColumnState(ctx *Context, input map[string]any) (any,
 	}) {
 		return nil, auth.DenyAsNotFound()
 	}
+	hidden, err := t.columnsLayout.hiddenColumns(t.rowLayoutContext(ctx, selected, index, nil))
+	if err != nil {
+		return nil, err
+	}
+	if hidden[name] {
+		return nil, auth.DenyAsNotFound()
+	}
 	here, err := selected.actionContext(ctx, index)
 	if err != nil {
 		return nil, err
@@ -190,11 +197,11 @@ func (t *Table) refreshEditedRecord(ctx *Context, arguments tableArguments, key 
 		return map[string]any{"record": nil}, err
 	}
 	visible := selected.visibleColumns()
-	record, err := t.renderRecord(ctx, here, selected, index, visible)
+	record, err := t.renderRecord(ctx, here, selected, index, visible, nil)
 	if err != nil {
 		return nil, err
 	}
-	if t.hasToolbar {
+	if selected.selection.tableRecords != nil {
 		available, err := selected.selection.tableRecords.collectTargets(ctx, selected, false, 0)
 		if err != nil {
 			return nil, err

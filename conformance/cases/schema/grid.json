@@ -1,0 +1,285 @@
+{
+    "description": "A group scopes form state without adding a form. Nested grids resolve server callbacks from filled and edited values, while ordered browser rules keep their absolute paths. A partial replacement removes the grid container and preserves child identity.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/grid",
+                "headers": { "X-Inertia": "true" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schemaLayout": { "rootHeadingLevel": 3 },
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "type": "form",
+                                    "key": "profile",
+                                    "schemaLayout": { "columns": { "lg": 3 } },
+                                    "props": {
+                                        "$etc": true,
+                                        "state": {
+                                            "address.mode": "wide",
+                                            "address.city": "York"
+                                        }
+                                    },
+                                    "schema": [
+                                        {
+                                            "type": "group",
+                                            "key": "profile.contact",
+                                            "props": {
+                                                "extraAttributes": {
+                                                    "data-group": "contact"
+                                                }
+                                            },
+                                            "schema": [
+                                                {
+                                                    "$etc": true,
+                                                    "key": "profile.contact.mode"
+                                                },
+                                                {
+                                                    "type": "grid",
+                                                    "key": "profile.contact.fields",
+                                                    "props": {},
+                                                    "gridContainer": true,
+                                                    "schemaLayout": {
+                                                        "columns": {
+                                                            "@md": 2,
+                                                            "!@md": 2,
+                                                            "lg": 4
+                                                        },
+                                                        "gap": "compact"
+                                                    },
+                                                    "schema": [
+                                                        {
+                                                            "type": "text-input",
+                                                            "key": "profile.contact.fields.city",
+                                                            "props": {
+                                                                "$etc": true,
+                                                                "name": "address.city"
+                                                            },
+                                                            "columnSpan": [
+                                                                { "sm": 1 },
+                                                                {
+                                                                    "if": [
+                                                                        {
+                                                                            "eq": [
+                                                                                {
+                                                                                    "state": "address.mode"
+                                                                                },
+                                                                                {
+                                                                                    "value": "wide"
+                                                                                }
+                                                                            ]
+                                                                        },
+                                                                        {
+                                                                            "value": {
+                                                                                "default": 1,
+                                                                                "lg": 2
+                                                                            }
+                                                                        },
+                                                                        {
+                                                                            "value": {
+                                                                                "default": "full"
+                                                                            }
+                                                                        }
+                                                                    ]
+                                                                }
+                                                            ],
+                                                            "columnStart": {
+                                                                "lg": 2
+                                                            },
+                                                            "columnOrder": {
+                                                                "@md": -1,
+                                                                "!@md": 0
+                                                            }
+                                                        },
+                                                        {
+                                                            "type": "custom",
+                                                            "key": "profile.contact.fields.summary",
+                                                            "props": {},
+                                                            "columnSpan": {
+                                                                "default": 1,
+                                                                "lg": 1
+                                                            },
+                                                            "columnOrder": {
+                                                                "lg": 0
+                                                            },
+                                                            "schemaLayout": {
+                                                                "columns": [
+                                                                    {
+                                                                        "if": [
+                                                                            {
+                                                                                "eq": [
+                                                                                    {
+                                                                                        "state": "address.mode"
+                                                                                    },
+                                                                                    {
+                                                                                        "value": "wide"
+                                                                                    }
+                                                                                ]
+                                                                            },
+                                                                            {
+                                                                                "value": {
+                                                                                    "@lg": 2
+                                                                                }
+                                                                            },
+                                                                            {
+                                                                                "value": {
+                                                                                    "lg": 1
+                                                                                }
+                                                                            }
+                                                                        ]
+                                                                    }
+                                                                ]
+                                                            },
+                                                            "schema": [
+                                                                {
+                                                                    "type": "section",
+                                                                    "props": {
+                                                                        "heading": "Address",
+                                                                        "description": null,
+                                                                        "headingLevel": "h2"
+                                                                    }
+                                                                }
+                                                            ]
+                                                        }
+                                                    ]
+                                                }
+                                            ]
+                                        },
+                                        {
+                                            "type": "grid",
+                                            "props": {},
+                                            "schemaLayout": {
+                                                "columns": { "lg": 2 }
+                                            },
+                                            "schema": [
+                                                {
+                                                    "type": "section",
+                                                    "props": {
+                                                        "heading": "Notes",
+                                                        "description": null
+                                                    }
+                                                }
+                                            ]
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/grid",
+                "json": {
+                    "component": "profile",
+                    "method": "afterStateUpdated",
+                    "updated": ["address.mode"],
+                    "old": { "address.mode": "wide" },
+                    "state": {
+                        "address.mode": "narrow",
+                        "address.city": "Bath"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "nodes": {
+                        "profile.contact.fields": {
+                            "type": "grid",
+                            "key": "profile.contact.fields",
+                            "props": {},
+                            "schemaLayout": {
+                                "columns": { "@md": 2, "!@md": 2, "lg": 1 },
+                                "gap": "none"
+                            },
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "key": "profile.contact.fields.city",
+                                    "props": {
+                                        "$etc": true,
+                                        "name": "address.city"
+                                    },
+                                    "columnSpan": [
+                                        { "sm": 1 },
+                                        {
+                                            "if": [
+                                                {
+                                                    "eq": [
+                                                        {
+                                                            "state": "address.mode"
+                                                        },
+                                                        { "value": "wide" }
+                                                    ]
+                                                },
+                                                {
+                                                    "value": {
+                                                        "default": 1,
+                                                        "lg": 2
+                                                    }
+                                                },
+                                                {
+                                                    "value": {
+                                                        "default": "full"
+                                                    }
+                                                }
+                                            ]
+                                        }
+                                    ],
+                                    "columnStart": { "lg": 1 }
+                                },
+                                {
+                                    "$etc": true,
+                                    "key": "profile.contact.fields.summary",
+                                    "columnSpan": { "default": 1, "lg": 2 },
+                                    "columnOrder": { "lg": -1 }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/grid",
+                "json": {
+                    "component": "profile",
+                    "method": "afterStateUpdated",
+                    "updated": ["address.mode", "address.city"],
+                    "old": { "address.mode": "wide", "address.city": "York" },
+                    "state": {
+                        "address.mode": "narrow",
+                        "address.city": "Bath"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "schemaLayout": { "columns": { "lg": 1 } },
+                    "schema": [
+                        { "$etc": true, "key": "profile.contact" },
+                        { "$etc": true, "type": "grid" }
+                    ]
+                }
+            }
+        }
+    ]
+}

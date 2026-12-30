@@ -1,6 +1,136 @@
 <?php
 
 return [
+    'builder' => [
+        'between_items' => 'الوحدتين :first و:second من :label',
+        'item_actions' => 'إجراءات :position',
+        'item_position' => 'الوحدة :position من :label',
+        'messages' => [
+            'busy' => 'انتظر حتى يكتمل التغيير الحالي.',
+            'unavailable' => 'تعذّر تطبيق هذا التغيير. قد لا يكون متاحًا بعد الآن.',
+        ],
+        'reordering' => [
+            'drag' => 'اسحب لإعادة الترتيب',
+            'instructions' => 'اضغط على مفتاح المسافة للالتقاط، واستخدم مفاتيح الأسهم للتحريك، ثم اضغط على المسافة للإفلات أو Escape للإلغاء.',
+            'item' => 'وحدة',
+            'position' => ':label، الموضع :position من :count',
+            'moved' => 'تم نقل :label إلى الموضع :position من :count',
+        ],
+        'actions' => [
+            'clone' => [
+                'label' => 'نسخ',
+            ],
+            'add' => [
+                'label' => 'إضافة إلى :label',
+                'modal' => [
+                    'heading' => 'إضافة إلى :label',
+                    'actions' => [
+                        'add' => [
+                            'label' => 'إضافة',
+                        ],
+                    ],
+                ],
+            ],
+            'add_between' => [
+                'label' => 'إدراج بين',
+                'modal' => [
+                    'heading' => 'إضافة إلى :label',
+                    'actions' => [
+                        'add' => [
+                            'label' => 'إضافة',
+                        ],
+                    ],
+                ],
+            ],
+            'delete' => [
+                'label' => 'حذف',
+            ],
+            'edit' => [
+                'label' => 'تعديل',
+                'modal' => [
+                    'heading' => 'تعديل القسم',
+                    'actions' => [
+                        'save' => [
+                            'label' => 'حفظ التغييرات',
+                        ],
+                    ],
+                ],
+            ],
+            'reorder' => [
+                'label' => 'نقل',
+            ],
+            'move_down' => [
+                'label' => 'تحريك لأسفل',
+            ],
+            'move_up' => [
+                'label' => 'تحريك لأعلى',
+            ],
+            'collapse' => [
+                'label' => 'طيّ',
+            ],
+            'expand' => [
+                'label' => 'توسيع',
+            ],
+            'collapse_all' => [
+                'label' => 'طيّ الكل',
+            ],
+            'expand_all' => [
+                'label' => 'توسيع الكل',
+            ],
+        ],
+        'block_picker' => [
+            'no_search_results_message' => 'لا توجد عناصر تطابق بحثك.',
+            'search_prompt' => 'البحث في العناصر',
+        ],
+    ],
+    'date_range_picker' => [
+        'placeholder' => 'اختر نطاقًا زمنيًا',
+        'validation' => [
+            'min_days' => 'الحد الأدنى لعدد الأيام هو :min.',
+            'max_days' => 'الحد الأقصى لعدد الأيام هو :max.',
+        ],
+        'presets' => [
+            'today' => 'اليوم',
+            'yesterday' => 'أمس',
+            'week_to_date' => 'من بداية الأسبوع حتى اليوم',
+            'past_seven_days' => 'الأيام السبعة الماضية',
+            'past_thirty_days' => 'الأيام الثلاثون الماضية',
+            'month_to_date' => 'من بداية الشهر حتى اليوم',
+            'previous_month' => 'الشهر السابق',
+            'year_to_date' => 'من بداية السنة حتى اليوم',
+        ],
+    ],
+    'date_time_picker' => [
+        'actions' => [
+            'previous_month' => [
+                'label' => 'الشهر السابق',
+            ],
+            'next_month' => [
+                'label' => 'الشهر التالي',
+            ],
+            'clear' => [
+                'label' => 'مسح :label',
+            ],
+        ],
+        'month_select' => [
+            'label' => 'الشهر',
+        ],
+        'year_input' => [
+            'label' => 'السنة',
+        ],
+        'hour_input' => [
+            'label' => 'الساعة',
+        ],
+        'minute_input' => [
+            'label' => 'الدقيقة',
+        ],
+        'second_input' => [
+            'label' => 'الثانية',
+        ],
+        'placeholder' => 'اختر تاريخًا',
+        'time_placeholder' => 'اختر وقتًا',
+        'date_time_placeholder' => 'اختر تاريخًا ووقتًا',
+    ],
     'file_upload' => [
         'actions' => [
             'cancel' => [

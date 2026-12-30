@@ -13,10 +13,80 @@ use Filament\Panel;
 use Filament\Resources\Filters\Filter;
 use Filament\Resources\Record;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Components\HeaderActions;
+use Filament\Tables\Components\Toolbar;
 use Filament\Tables\Table;
 use PHPUnit\Framework\AssertionFailedError;
 
 use function Filament\Testing\page;
+
+it('runs grouped header and toolbar actions without a row and refreshes the filtered table', function (): void {
+    $projects = [];
+    $table = Table::make()->key('projects')->columns([TextColumn::make('name')])
+        ->filters([Filter::make('active')])
+        ->records(static function () use (&$projects): array {
+            return $projects;
+        })
+        ->headerActions([Action::make('removed')])
+        ->headerActions(ActionGroup::make('tools')->actions([
+            Action::make('create')->schema([TextInput::make('name')->required()])
+                ->accessTableFilters(static fn (): bool => true)
+                ->action(static function (array $data, array $tableFilters, ?Record $record = null) use (&$projects): void {
+                    expect($record)->toBeNull()->and($tableFilters)->toBe(['active' => true]);
+                    $projects['p7'] = $data;
+                }),
+        ]))
+        ->pushToolbarActions([Action::make('clear')->accessTableFilters()->accessTableFilters(false)
+            ->action(static function (?array $tableFilters = null) use (&$projects): void {
+                expect($tableFilters)->toBeNull();
+                $projects = [];
+            })]);
+    Panel::make('admin')->pages([Page::make('projects')->content([$table])])->register();
+
+    page($this, '/admin/projects')->filterTable('active')
+        ->assertActionDoesNotExist(TestAction::make('removed')->table())
+        ->callAction(TestAction::make('create')->table(), data: ['name' => 'Oak'])
+        ->assertTableColumnStateSet('name', 'Oak', record: 'p7')
+        ->callAction(TestAction::make('clear')->table(), arguments: ['tableFilters' => ['active' => false]])
+        ->assertCountTableRecords(0);
+});
+
+it('runs an action inside a custom table toolbar with the owning table filters', function (): void {
+    $reviewed = false;
+    $tasks = Table::make()->key('tasks')->columns([TextColumn::make('name')])
+        ->records(static fn (): array => [])
+        ->headerActions([Action::make('assign')])
+        ->header([HeaderActions::make()]);
+    $table = Table::make()->key('projects')->columns([TextColumn::make('name')])
+        ->filters([Filter::make('active')])->records(static fn (): array => [])
+        ->headerActions([Action::make('unplaced')])
+        ->header(static function (Table $component) use (&$reviewed, $tasks): array {
+            if ($reviewed) {
+                return [Action::make('publish'), (clone $tasks)->key('reviewed')];
+            }
+
+            return [$tasks, Toolbar::make([
+                Action::make('review')->accessTableFilters()
+                    ->action(static function (array $tableFilters) use ($component, &$reviewed): array {
+                        $reviewed = true;
+
+                        return [$component->getKey(), $tableFilters];
+                    }),
+            ])];
+        });
+    Panel::make('admin')->pages([Page::make('projects')->content([$table])])->register();
+
+    page($this, '/admin/projects')
+        ->table('projects.header.tasks')->assertActionExists(TestAction::make('assign')->table())
+        ->table('projects')->filterTable('active')
+        ->assertActionDoesNotExist(TestAction::make('unplaced')->table())
+        ->assertActionDoesNotExist(TestAction::make('assign')->table())
+        ->callAction(TestAction::make('review')->table())
+        ->assertActionDoesNotExist(TestAction::make('review')->table())
+        ->assertActionExists(TestAction::make('publish')->table())
+        ->table('projects.header.reviewed')->assertActionExists(TestAction::make('assign')->table())
+        ->response->assertJsonPath('result', ['projects', ['active' => true]]);
+});
 
 it('targets the rendered record throughout an action dialog and refreshes the table', function (): void {
     $projects = ['p.7' => ['name' => 'Oak'], 'p2' => ['name' => 'Ash']];

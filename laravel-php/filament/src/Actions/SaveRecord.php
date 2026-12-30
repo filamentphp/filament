@@ -22,7 +22,7 @@ class SaveRecord
 
     public bool $committed = false;
 
-    /** @param array<string, true> $submitted */
+    /** @param array<string, bool> $submitted */
     public function __construct(
         private readonly FormState $source,
         private readonly Tree $tree,

@@ -54,7 +54,9 @@ Repeater::make('contacts')
     ]);
 ```
 
-In the callback, `$get` reads fields inside the current item and `$state` holds this repeater's items. Return a `Schema` to vary the columns or gap by item. Keep the callback read-only, since users choose the fields through browser state.
+In the callback, `$get` reads fields inside the current item and `$state` holds this repeater's items. Keep the callback read-only, since users choose the fields through browser state.
+
+You may return a `Schema` to vary the columns or gap by item. To change only the layout, use [dynamic grid settings](../schemas/layouts#changing-the-grid-with-form-state).
 
 ## Setting default items
 
@@ -347,7 +349,7 @@ Repeater::make('qualifications')
 
 <DynamicSetting language="php" methods="grid()" expressions="none" />
 
-This method accepts the same options as the [`columns()` method](../schemas/layouts#grid-system), so you may pass an array of breakpoints such as `['md' => 2, 'xl' => 3]`.
+You may pass a count or an array of [breakpoints](../schemas/layouts#grid-system) such as `['md' => 2, 'xl' => 3]`, or a callback returning either.
 
 ## Adding a label to repeater items based on their content
 
@@ -645,6 +647,7 @@ In a fixed form, the browser adds, inserts, clones, deletes and reorders items w
 
 Filament falls back to requests for a repeater when an edit depends on the server:
 
+- Layout callbacks inside an item can require a request. Use grid expressions to change columns or placement in the browser.
 - A callback on `addable()`, `deletable()`, `cloneable()`, `reorderable()`, `itemLabel()` or `maxItems()`, a customized button or an extra item action sends every edit to the server. Use [expressions](../schemas/expressions) to keep these settings in the browser.
 - A default callback or `fillUsing()` on a field inside the items makes adding request the server.
 - A [custom field](custom-fields#supporting-local-repeater-edits) without reusable rendering, a server search, a relationship or `fillUsing()` on the repeater makes adding and cloning request the server.

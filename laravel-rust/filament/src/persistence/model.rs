@@ -1,4 +1,6 @@
-//! Opt-in persistence of a form's root record and its owned relationship tree.
+//! Opt-in persistence of a form's root record and its relationships.
+
+mod linked;
 
 use std::any::{Any, TypeId};
 use std::collections::{HashMap, HashSet};
@@ -7,7 +9,9 @@ use std::future::Future;
 use std::sync::{Arc, OnceLock};
 
 use laravel::db::{self, Builder, IntoExpr};
-use laravel::model::{Column, CreateBuilder, Model, ModelNotFound, Relation, UpdateBuilder};
+use laravel::model::{
+    Column, CreateBuilder, Model, ModelNotFound, Morph, MorphType, Relation, UpdateBuilder,
+};
 use laravel::validation::InvalidInput;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -30,6 +34,9 @@ use crate::schemas::{Component, Inner};
 use crate::subject::Instance;
 use crate::tree::{self, Children, Mode, Tree};
 use crate::{Context, Schema, Subject};
+pub(crate) use linked::LinkedSubject;
+use linked::{Choice, Descriptor, Linked};
+pub use linked::{LayoutRelationship, RelationshipPersistence};
 
 type Authorize = Arc<dyn Fn(Context, Operation) -> CallbackFuture<()> + Send + Sync>;
 type ReadCheck = dyn Fn(Context) -> CallbackFuture<()> + Send + Sync;
@@ -54,7 +61,7 @@ type LockQuery<M> = Arc<dyn Fn(Context) -> CallbackFuture<Builder<M>> + Send + S
 type ModifyQuery<M> = Arc<dyn Fn(Builder<M>) -> Builder<M> + Send + Sync>;
 type ModifyRecords<M> = Arc<dyn Fn(Vec<M>) -> Vec<M> + Send + Sync>;
 
-/// A component's owned native relationship and the [`ModelPersistence`] that
+/// A component's native relationship and the [`ModelPersistence`] that
 /// `relationship_persistence()` gives it, in either order. Both keep their model types
 /// erased, so a persistence for another model than the related one is a startup problem.
 #[derive(Clone, Default)]
@@ -64,16 +71,12 @@ pub(crate) struct RelationshipBinding(Option<Arc<Binding>>);
 #[derive(Clone, Default)]
 struct Binding {
     bind: Option<Arc<BindRelationship>>,
-    persistence: Option<ErasedPersistence>,
+    persistence: Option<RelationshipPersistence>,
+    related_model: Option<(TypeId, Choice)>,
 }
 
-type BindRelationship = dyn Fn(Option<&OrderColumn>, Option<&ErasedPersistence>) -> (RelationshipSubject, Option<String>)
-    + Send
-    + Sync;
-
-/// A `ModelPersistence` of some model, with the model's name for problems.
-#[derive(Clone)]
-struct ErasedPersistence(Arc<dyn Any + Send + Sync>, &'static str);
+type BindRelationship =
+    dyn Fn(Option<&OrderColumn>, &Binding) -> (RelationshipSubject, Option<String>) + Send + Sync;
 
 impl RelationshipBinding {
     /// Sets the native relationship, a collection's or a singular one's.
@@ -82,22 +85,26 @@ impl RelationshipBinding {
         R: Relation<M, Related = N> + Fn(&M) -> Builder<N>,
     {
         Arc::make_mut(self.0.get_or_insert_default()).bind = Some(Arc::new(
-            move |order, persistence| {
-                let (mut persistence, problem) = match persistence {
+            move |order, binding| {
+                let (mut persistence, problem) = match &binding.persistence {
                     None => (ModelPersistence::<N>::new(), None),
-                    Some(ErasedPersistence(persistence, model)) => {
-                        match persistence.downcast_ref::<ModelPersistence<N>>() {
-                            Some(persistence) => (persistence.clone(), None),
-                            None => (
-                                ModelPersistence::new(),
-                                Some(format!(
-                                    "its relationship_persistence() is for the {model} model, but the relationship's related model is {}",
-                                    short_type_name::<N>()
-                                )),
-                            ),
-                        }
-                    }
+                    Some(persistence) => match persistence.single::<N>() {
+                        Some(persistence) => (persistence.clone(), None),
+                        None => (
+                            ModelPersistence::new(),
+                            Some(format!(
+                                "its relationship_persistence() is for the {} model, but the relationship's related model is {}",
+                                persistence.names(),
+                                short_type_name::<N>()
+                            )),
+                        ),
+                    },
                 };
+                let problem = problem.or_else(|| {
+                    binding.related_model.as_ref().map(|_| {
+                        "relationship_related_model() requires a morph_to relationship".to_owned()
+                    })
+                });
                 let problem = problem.or_else(|| {
                     (persistence.after_save.is_some() || persistence.create.is_some()).then(|| {
                         "related persistence cannot configure an after_save or create_using hook"
@@ -131,11 +138,27 @@ impl RelationshipBinding {
     }
 
     /// Adds child checks, server values, hooks or a custom save to the relationship.
-    pub(crate) fn persistence<N: Model>(&mut self, persistence: ModelPersistence<N>) {
-        Arc::make_mut(self.0.get_or_insert_default()).persistence = Some(ErasedPersistence(
-            Arc::new(persistence),
-            short_type_name::<N>(),
-        ));
+    pub(crate) fn persistence(&mut self, persistence: impl Into<RelationshipPersistence>) {
+        Arc::make_mut(self.0.get_or_insert_default()).persistence = Some(persistence.into());
+    }
+
+    pub(crate) fn related_model<
+        E: Morph,
+        T: Into<Option<MorphType<E>>> + Clone + Send + Sync + 'static,
+    >(
+        &mut self,
+        model: Prop<T>,
+    ) {
+        let choice: Choice = Arc::new(move |context| {
+            let model = model.clone();
+            Box::pin(async move { Ok(model.resolve(&context).await?.into().map(MorphType::name)) })
+        });
+        Arc::make_mut(self.0.get_or_insert_default()).related_model =
+            Some((TypeId::of::<E>(), choice));
+    }
+
+    pub(crate) fn without_related_model(&mut self) {
+        Arc::make_mut(self.0.get_or_insert_default()).related_model = None;
     }
 
     /// The bound relationship, with `order` as its persistence's order column, or `None`
@@ -143,7 +166,7 @@ impl RelationshipBinding {
     pub(crate) fn subject(&self, order: Option<&OrderColumn>) -> Option<Arc<RelationshipSubject>> {
         let binding = self.0.as_deref()?;
         let bind = binding.bind.as_ref()?;
-        Some(Arc::new(bind(order, binding.persistence.as_ref()).0))
+        Some(Arc::new(bind(order, binding).0))
     }
 
     /// Problems with the persistence or order column for this relationship.
@@ -155,8 +178,9 @@ impl RelationshipBinding {
             (None, Some(_)) => {
                 vec!["it has relationship_persistence() without relationship()".to_owned()]
             }
-            (Some(bind), persistence) if persistence.is_some() || order.is_some() => {
-                bind(order, persistence.as_ref()).1.into_iter().collect()
+            (Some(bind), _) => bind(order, binding).1.into_iter().collect(),
+            (None, None) if binding.related_model.is_some() => {
+                vec!["it has relationship_related_model() without relationship()".to_owned()]
             }
             _ => Vec::new(),
         }
@@ -276,6 +300,7 @@ pub struct ModelPersistence<M: Model> {
     generation: Option<Generation<M>>,
     attributes: Vec<Arc<dyn Attribute<M>>>,
     associations: Vec<Link<M>>,
+    linked: Vec<Linked<M>>,
     related: Vec<Related<M>>,
     pub(crate) save: Option<Save<M>>,
     pub(crate) lock_query: Option<LockQuery<M>>,
@@ -315,6 +340,7 @@ impl<M: Model> ModelPersistence<M> {
             generation: None,
             attributes: Vec::new(),
             associations: Vec::new(),
+            linked: Vec::new(),
             related: Vec::new(),
             save: None,
             create: None,
@@ -1441,6 +1467,10 @@ impl<M: Model> ModelPersistence<M> {
                 .await?;
                 set_path(&mut values, &relation.path, value);
             }
+            for link in &mapping.linked {
+                let value = link.load(&context, &record, &owner, scope).await?;
+                set_path(&mut values, &link.path, value);
+            }
 
             match &mapping.mutate_data_before_fill {
                 Some(mutate) => mutate(context, values).await,
@@ -1566,6 +1596,12 @@ impl<M: Model> ModelPersistence<M> {
                 }
             }
 
+            for link in &mapping.linked {
+                link.check(&mapping, &context, ownership.as_ref())?;
+            }
+            let original = (!mapping.linked.is_empty())
+                .then(|| record.clone())
+                .flatten();
             let mut foreign = Vec::new();
             let mut pivots = Vec::new();
             for link in &mapping.associations {
@@ -1771,14 +1807,23 @@ impl<M: Model> ModelPersistence<M> {
                     pending.push((relation.prepare)(context.clone(), record.clone(), value).await?);
                 }
             }
+            let refusal = |error: laravel::Error| {
+                if context.edit.is_some() && matches!(error.status().as_u16(), 403 | 404) {
+                    error.with_header("X-Filament-Edit-Refusal", "operation")
+                } else {
+                    error
+                }
+            };
             for save in pending {
-                save.await.map_err(|error| {
-                    if context.edit.is_some() && matches!(error.status().as_u16(), 403 | 404) {
-                        error.with_header("X-Filament-Edit-Refusal", "operation")
-                    } else {
-                        error
-                    }
-                })?;
+                save.await.map_err(refusal)?;
+            }
+            for link in &mapping.linked {
+                if let Some(value) = get_path(&values, &link.path) {
+                    let here = context.clone().with_fresh_record(record.clone());
+                    link.write(&here, original.as_ref(), &mut record, value)
+                        .await
+                        .map_err(refusal)?;
+                }
             }
 
             // Keep the returned model native; loading related values is a separate read.
@@ -1874,7 +1919,11 @@ impl<M: Model> ModelPersistence<M> {
                     None => field.default(&here, &state).await?,
                 };
                 let value = field.apply_fill(&here, &state, value).await?;
-                let value = if normalize {
+                let value = if normalize && field.item_schema().is_none() {
+                    field
+                        .filled_state(&here.with_state(state.snapshot()), value)
+                        .await?
+                } else if normalize {
                     field.to_browser(&here, &state, value).await?
                 } else {
                     value
@@ -1934,8 +1983,15 @@ impl<M: Model> ModelPersistence<M> {
         }
 
         let conditions = if let Some(values) = submitted_values {
-            tree.relationship_conditions(context, &state, values, &context.container(), &submitted)
-                .await?
+            tree.relationship_conditions(
+                context,
+                &state,
+                values,
+                &context.container(),
+                &submitted,
+                None,
+            )
+            .await?
         } else {
             HashMap::new()
         };
@@ -1999,6 +2055,19 @@ impl<M: Model> ModelPersistence<M> {
                 continue;
             }
             if let Some((relationship, schema, children)) = entry.relationship {
+                if let Some(descriptor) = relationship.factory.downcast_ref::<Arc<Descriptor<M>>>()
+                {
+                    mapping.linked.push(Linked {
+                        descriptor: Arc::clone(descriptor),
+                        values_path: join(&self.values_path, &entry.path),
+                        path: entry.path,
+                        condition: entry.condition,
+                        schema,
+                        plans: children,
+                        source: self.source.clone(),
+                    });
+                    continue;
+                }
                 let factory = relationship
                     .factory
                     .downcast_ref::<RelatedFactory<M>>()
@@ -2023,7 +2092,7 @@ impl<M: Model> ModelPersistence<M> {
                         .attribute
                         .as_ref()
                         .filter(|attribute| attribute.name() == foreign)
-                        .and_then(|attribute| attribute.0.downcast_ref::<AttributeFactory<M>>())
+                        .and_then(ColumnBinding::factory::<M>)
                         .ok_or_else(|| {
                             laravel::Error::msg(
                                 "a belongs_to field must map its typed foreign key column",
@@ -2039,12 +2108,9 @@ impl<M: Model> ModelPersistence<M> {
                     column,
                 });
             } else if let Some(attribute) = entry.attribute {
-                let factory = attribute
-                    .0
-                    .downcast_ref::<AttributeFactory<M>>()
-                    .ok_or_else(|| {
-                        laravel::Error::msg("an attribute descriptor belongs to the wrong model")
-                    })?;
+                let factory = attribute.factory::<M>().ok_or_else(|| {
+                    laravel::Error::msg("an attribute descriptor belongs to the wrong model")
+                })?;
                 mapping.attributes.push(factory(entry.path));
             }
         }
@@ -2674,9 +2740,10 @@ impl<M: Model> Link<M> {
 }
 
 type ReadColumn = Arc<dyn Fn(&Context) -> laravel::Result<Option<Value>> + Send + Sync>;
+type ColumnChoices = Result<HashMap<TypeId, ColumnBinding>, &'static str>;
 
 #[derive(Clone)]
-pub(crate) struct ColumnBinding(Arc<dyn Any + Send + Sync>, ReadColumn, &'static str);
+pub(crate) struct ColumnBinding(Instance, ReadColumn, &'static str);
 
 impl ColumnBinding {
     pub(crate) fn new<M: Model, T>(column: Column<M, T>) -> Self
@@ -2706,8 +2773,53 @@ impl ColumnBinding {
         self.2
     }
 
+    fn alternatives<const N: usize>(name: &'static str, columns: [(TypeId, Self); N]) -> Self {
+        let choices = HashMap::from(columns);
+        let choices = Arc::new(if choices.len() != N {
+            Err("shared field columns must belong to distinct models")
+        } else if choices.values().any(|column| column.name() != name) {
+            Err("shared field columns must have the same column name")
+        } else {
+            Ok(choices)
+        });
+        Self(
+            choices.clone(),
+            Arc::new(move |context| {
+                let choices = choices
+                    .as_ref()
+                    .as_ref()
+                    .map_err(|problem| laravel::Error::msg(*problem))?;
+                match context.subject_type().and_then(|model| choices.get(&model)) {
+                    Some(column) => column.read(context),
+                    None => Ok(None),
+                }
+            }),
+            name,
+        )
+    }
+
+    pub(crate) fn problem(&self) -> Option<&'static str> {
+        self.0
+            .downcast_ref::<ColumnChoices>()?
+            .as_ref()
+            .err()
+            .copied()
+    }
+
+    fn factory<M: Model>(&self) -> Option<&AttributeFactory<M>> {
+        if let Some(choices) = self.0.downcast_ref::<ColumnChoices>() {
+            return choices
+                .as_ref()
+                .ok()?
+                .get(&TypeId::of::<M>())?
+                .0
+                .downcast_ref();
+        }
+        self.0.downcast_ref()
+    }
+
     pub(crate) fn belongs_to<M: Model>(&self) -> bool {
-        self.0.is::<AttributeFactory<M>>()
+        self.factory::<M>().is_some()
     }
 
     pub(crate) fn read(&self, context: &Context) -> laravel::Result<Option<Value>> {
@@ -2728,6 +2840,7 @@ type LoadItems =
 
 pub(crate) struct RelationshipSubject {
     factory: Box<dyn Any + Send + Sync>,
+    pub(crate) linked: bool,
     load_items: Box<LoadItems>,
     pub(crate) view_items: Box<dyn Fn(Context) -> CallbackFuture<Vec<Instance>> + Send + Sync>,
     pub(crate) subject: Subject,
@@ -2821,6 +2934,7 @@ impl RelationshipSubject {
         let load = Arc::clone(&factory);
         Self {
             factory: Box::new(factory),
+            linked: false,
             view_items,
             load_items: Box::new(move |context, path, schema| {
                 let related = load(path, schema, Vec::new(), None, "");

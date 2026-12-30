@@ -156,10 +156,11 @@ it('rejects a field transformation that changes the confirmed password', functio
 });
 
 it('keeps the profile independent of tenant selection and respects the full layout', function (): void {
-    Panel::make('team')->tenant(ProfileMember::class)->canAccessPanel(true)->profile(EditProfile::make()->title('My details'), isSimple: false)->pages([Page::make('reports')])->register();
+    Panel::make('team')->tenant(ProfileMember::class)->canAccessPanel(true)->profile(EditProfile::make()->title('My details')->heading(['Account details']), isSimple: false)->pages([Page::make('reports')])->register();
     $page = $this->get('/team/profile', ['X-Inertia' => 'true'])->assertOk()
         ->assertJsonMissingPath('props.page.simple')
         ->assertJsonPath('props.page.title', 'My details')
+        ->assertJsonPath('props.page.headingSchema.0.props.content', 'Account details')
         ->assertJsonPath('props.panel.navigation', [])
         ->assertJsonPath('props.page.schema.0.schema.0.props.state.email', 'asha@example.com');
 

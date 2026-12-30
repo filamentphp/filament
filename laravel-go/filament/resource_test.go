@@ -38,8 +38,16 @@ type projectBrief struct {
 	Summary   *string
 }
 
-// MySQL can't reopen a temporary table in a scope's key subquery.
+// MySQL can't reopen a temporary table in a scope's key subquery or a
+// related group's second order expression.
 var resourceMigration = db.Migration{Name: "2026_12_16_000000_create_projects", Run: func(ctx context.Context) error {
+	if err := schema.Create(ctx, "data_organizations", func(columns *schema.Blueprint) {
+		columns.ID()
+		columns.String("name")
+	}); err != nil {
+		return err
+	}
+
 	return schema.Create(ctx, "projects", func(columns *schema.Blueprint) {
 		columns.ID()
 		columns.Integer("organization_id")

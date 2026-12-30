@@ -313,7 +313,7 @@ func (t *itemTemplate) field(branch *itemBranch, field Field, path string, setti
 
 	support := itemSupport(field)
 	// Modified buttons can depend on position, including the last item's.
-	if len(base.buttons) > 0 || len(base.surfaces) > 0 || !localVisibility(base.hidden, base.disabled) {
+	if len(base.buttons) > 0 || len(base.surfaces) > 0 || !localVisibility(base.hidden, base.disabled) || base.placement.hasCallbacks() || base.itemLayout.hasCallbacks() {
 		branch.protected = true
 	}
 	if support.Component == nil || base.subject.set || base.relationship != nil || base.grow != nil && base.grow.hasCallback() || HasCallbacks(base.label, base.helperText, base.required, base.trim, base.stripCharacters, base.live, base.liveOnBlur, base.liveDebounce) || base.hasCallbacks() || base.hints.hasCallbacks() || slices.ContainsFunc(base.extraInput, func(setting Prop[map[string]string]) bool { return HasCallbacks(setting) }) {
@@ -358,7 +358,7 @@ func (t *itemTemplate) inspect(branch *itemBranch, schema *Schema, parent string
 	if schema.hasLazyLoadingConfiguration() {
 		return false
 	}
-	if schema != nil && schema.subject.set {
+	if schema != nil && (schema.subject.set || schema.layout.hasCallbacks()) {
 		branch.protected = true
 	}
 	for _, component := range schema.children() {
@@ -399,7 +399,7 @@ func (t *itemTemplate) content(branch *itemBranch, component Component, parent s
 		// A withheld subtree may contain collections the browser cannot count.
 		return false
 	}
-	if settings.subject.set || settings.relationship != nil || len(settings.surfaces) > 0 || settings.disabled.dynamic() || settings.disabled.value {
+	if settings.subject.set || settings.relationship != nil || len(settings.surfaces) > 0 || settings.disabled.dynamic() || settings.disabled.value || settings.placement.hasCallbacks() || settings.childLayout.hasCallbacks() {
 		branch.protected = true
 	}
 	if settings.grow != nil && settings.grow.hasCallback() || settings.id.hasCallback() || slices.ContainsFunc(settings.extraAttributes, func(setting Prop[map[string]string]) bool { return HasCallbacks(setting) }) {

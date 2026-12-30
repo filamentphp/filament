@@ -5,11 +5,7 @@ namespace Filament;
 use ArrayObject;
 use Closure;
 use Filament\Forms\FormState;
-use Illuminate\Auth\SessionGuard;
 use Illuminate\Contracts\Auth\Authenticatable;
-use Illuminate\Contracts\Events\Dispatcher;
-use Illuminate\Events\NullDispatcher;
-use Illuminate\Support\Facades\Auth;
 use JsonSerializable;
 use Throwable;
 
@@ -78,37 +74,7 @@ class Inspection implements JsonSerializable
             return $this->panel->getInspectionFacts($this);
         }
 
-        // Policies and callbacks read the caller from the guard in the console and from the request during a request.
-        $guard = Auth::guard();
-        $previous = $guard->hasUser() ? $guard->user() : null;
-        $request = request();
-        $resolver = $request->getUserResolver();
-        $user = $this->user;
-        // Signing the caller in mustn't run `Authenticated` listeners, which could write.
-        $events = ($guard instanceof SessionGuard) ? $guard->getDispatcher() : null;
-
-        if ($guard instanceof SessionGuard && $events instanceof Dispatcher) {
-            $guard->setDispatcher(new NullDispatcher($events));
-        }
-
-        $guard->setUser($user);
-        $request->setUserResolver(static fn (): Authenticatable => $user);
-
-        try {
-            return $this->panel->getInspectionFacts($this);
-        } finally {
-            $request->setUserResolver($resolver);
-
-            if ($previous === null) {
-                Auth::forgetUser();
-            } else {
-                $guard->setUser($previous);
-            }
-
-            if ($guard instanceof SessionGuard && $events instanceof Dispatcher) {
-                $guard->setDispatcher($events);
-            }
-        }
+        return Context::asUser($this->user, fn (): array => $this->panel->getInspectionFacts($this));
     }
 
     /** @return array<string, mixed> */

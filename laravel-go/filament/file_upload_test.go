@@ -1008,6 +1008,57 @@ func TestFileUploadsCanRetryMovesWhenTheSubmitHandlerRejectsAnotherField(t *test
 	metadata(client, methodsURL, "form.cover", file.Reference).AssertNotFound()
 }
 
+func TestSavingAFormComponentRequiresARefillBeforeStoringTemporaryUploads(t *testing.T) {
+	var submitted map[string]any
+	client := newPage(t, recordingForm(&submitted).Schema([]filament.Component{
+		forms.NewFileUpload("cover").Upload(documents().Disk("public")).MoveFiles(true),
+		actions.NewAction("save").SaveFormComponentOnly("cover"),
+	}))
+	photo := webtest.FakeImage("file", "cover.png", 8, 8)
+	file := uploadFile(client, methodsURL, "form.cover", photo).AssertCreated().JSON[filament.UploadFile]()
+	request := call("form.save", "action", nil, map[string]any{"cover": file.Reference})
+	client.PostJSON(methodsURL, request).AssertServerError()
+	metadata(client, methodsURL, "form.cover", file.Reference).AssertOK()
+	assertUploadFiles(t, client, "public")
+	if submitted != nil {
+		t.Fatal("the form submitted without a way to refill the stored reference")
+	}
+}
+
+func TestSavingAFormComponentKeepsMovedFilesTemporaryWhenTheActionRollsBack(t *testing.T) {
+	halt := true
+	var submitted map[string]any
+	client := newPage(t, recordingForm(&submitted).FillUsing(func(*filament.Context) (map[string]any, error) {
+		return submitted, nil
+	}).Schema([]filament.Component{
+		forms.NewFileUpload("cover").Upload(documents().Disk("public")).MoveFiles(true),
+		actions.NewAction("save").SaveFormComponentOnly("cover").DatabaseTransaction(true).
+			After(func(ctx *filament.Context) error {
+				if halt {
+					return filament.ErrHalt
+				}
+				ctx.PartialSuccess("Saved without notifying the editor.")
+
+				return nil
+			}),
+	}))
+	photo := webtest.FakeImage("file", "cover.png", 8, 8)
+	file := uploadFile(client, methodsURL, "form.cover", photo).AssertCreated().JSON[filament.UploadFile]()
+	request := call("form.save", "action", nil, map[string]any{"cover": file.Reference})
+	client.PostJSON(methodsURL, request).AssertOK().AssertJSONPath("outcome", "halt").AssertJSONMissingPath("savedPaths")
+	metadata(client, methodsURL, "form.cover", file.Reference).AssertOK()
+	assertUploadFiles(t, client, "public")
+
+	halt = false
+	response := client.PostJSON(methodsURL, request).AssertOK().AssertJSONPath("savedPaths", []string{"cover"}).
+		AssertJSONPath("outcome", "partialSuccess").AssertJSONPath("message", "Saved without notifying the editor.")
+	stored := submitted["cover"].(string)
+	response.AssertJSONPath("state.cover", stored)
+	metadata(client, methodsURL, "form.cover", file.Reference).AssertNotFound()
+	assertSubmitted(t, submit(client, map[string]any{"cover": stored}))
+	assertUploadFiles(t, client, "public", stored)
+}
+
 func TestFileUploadsMoveStoredFilesOnlyWhenAsked(t *testing.T) {
 	var submitted map[string]any
 	moving := true

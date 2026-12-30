@@ -5,6 +5,7 @@ import type { Page, Panel } from '../core/contract'
 import { ButtonScopeContext } from './action'
 import { DatabaseNotifications } from './database-notifications'
 import { Dropdown } from './dropdown'
+import { GlobalSearch } from './global-search'
 import { Icon } from './icon'
 import {
     isNavigationItemActive,
@@ -44,45 +45,6 @@ export function PanelActions({
                 layout={{ alignment: 'center', gap: 'compact' }}
             />
         </ButtonScopeContext.Provider>
-    )
-}
-
-export function PageHeader({ page }: { page: Page }) {
-    if (page.header?.length) {
-        return (
-            <header className="fi-header">
-                <h1 className="fi-sr-only">{page.heading}</h1>
-                <Schema schema={page.header} layout={page.headerLayout} />
-            </header>
-        )
-    }
-
-    return (
-        <header
-            className={
-                page.subheading
-                    ? 'fi-header fi-header-has-subheading'
-                    : 'fi-header'
-            }
-        >
-            <div>
-                <h1 className="fi-header-heading">
-                    <bdi>{page.heading}</bdi>
-                </h1>
-                {page.subheading && (
-                    <p className="fi-header-subheading">
-                        <bdi>{page.subheading}</bdi>
-                    </p>
-                )}
-            </div>
-            {!!page.headerActions?.length && (
-                <Schema
-                    className="fi-header-actions-ctn"
-                    schema={page.headerActions}
-                    layout={{ alignment: 'start', gap: 'compact' }}
-                />
-            )}
-        </header>
     )
 }
 
@@ -241,10 +203,18 @@ export function PanelLayout({ panel, page, children }: PanelLayoutProps) {
                                 })}
                             </ul>
                         )}
-                    {(panel.agent ||
+                    {(panel.globalSearch ||
+                        panel.agent ||
                         panel.databaseNotifications ||
                         !!panel.actions?.length) && (
                         <div className="fi-topbar-end">
+                            {panel.globalSearch && (
+                                <GlobalSearch
+                                    key={page.methodsUrl}
+                                    {...panel.globalSearch}
+                                    methodsUrl={page.methodsUrl}
+                                />
+                            )}
                             {panel.agent && (
                                 <Schema
                                     unwrapped

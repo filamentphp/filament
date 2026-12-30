@@ -257,6 +257,10 @@ impl LocalItems {
 
     // Inspect complete declarations, even when no real rows exist. A branch
     // can reuse existing keys without being able to manufacture a new row.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "each kind of component declares its items differently"
+    )]
     fn inspect(&mut self, branch: &mut Branch, component: &Component, parent: &str) -> Option<()> {
         let (schema, nested) = match &*component.0 {
             Inner::Form(_) => return None,
@@ -266,6 +270,8 @@ impl LocalItems {
                 }
                 branch.preview |= node.display_items.is_some();
                 branch.server |= node.uses_item_context
+                    || !node.placement.is_local()
+                    || !node.layout.is_local()
                     || node.lazy_loaded.is_some()
                     || !node.surfaces.is_empty()
                     || node.disabled.value() != Some(&false);
@@ -292,6 +298,8 @@ impl LocalItems {
                     branch.reorder_only.insert(owner.to_owned());
                 }
                 branch.server |= !editable(&base.hidden, &base.disabled)
+                    || !base.placement.is_local()
+                    || !base.item_layout.is_local()
                     || !base.surfaces.is_empty()
                     || base
                         .attribute_case()
@@ -355,7 +363,8 @@ impl LocalItems {
                 (schema.value()?, nested)
             }
         };
-        branch.server |= schema.subject.is_some() || schema.lazy_loaded.is_some();
+        branch.server |=
+            schema.subject.is_some() || schema.lazy_loaded.is_some() || !schema.layout.is_local();
         for child in schema.components.iter() {
             self.inspect(branch, child, &nested)?;
         }

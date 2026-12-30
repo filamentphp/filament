@@ -92,6 +92,7 @@ func Tables(projectResource *filament.Resource[models.Project]) *filament.Page {
 				Filters([]filament.ListFilter{
 					filters.NewQueryBuilder().Constraints(filters.NewTextConstraint("name").Nullable(true)),
 				}).
+				Reorderable("position").
 				DefaultSort("position").
 				EmptyStateHeading("No tasks yet"),
 		}),

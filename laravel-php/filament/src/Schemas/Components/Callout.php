@@ -28,8 +28,8 @@ class Callout extends Component
     /** @var string | Htmlable | Expression<string | null> | Closure(mixed ...): (string | Htmlable | null) | null */
     protected string | Htmlable | Expression | Closure | null $description = null;
 
-    /** @var HeadingLevel | Expression<HeadingLevel | string> | Closure(mixed ...): HeadingLevel */
-    protected HeadingLevel | Expression | Closure $headingLevel = HeadingLevel::H2;
+    /** @var HeadingLevel | Expression<HeadingLevel | string> | Closure(mixed ...): HeadingLevel | null */
+    protected HeadingLevel | Expression | Closure | null $headingLevel = null;
 
     /** @var string | Expression<string | null> | Closure(mixed ...): (string | null) | null */
     protected string | Expression | Closure | null $status = null;
@@ -263,7 +263,7 @@ class Callout extends Component
             ...$this->getIconProps($context, $this),
         ];
 
-        if ($this->headingLevel !== HeadingLevel::H2) {
+        if ($this->headingLevel !== null) {
             $level = $context->prop('headingLevel', $this->headingLevel, $this);
             $level = $level instanceof HeadingLevel ? $level->value : $level;
 

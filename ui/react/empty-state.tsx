@@ -3,6 +3,7 @@ import { type ReactNode, useId } from 'react'
 import type { EmptyStateProps } from '../core/contract'
 import { badgeColors } from './badge'
 import { useColor } from './colors'
+import { useHeading } from './heading'
 import { hasIcon, Icon } from './icon'
 import { withAttributes } from './input-attributes'
 import { useInlineContent } from './rich-content'
@@ -10,7 +11,7 @@ import { useInlineContent } from './rich-content'
 export function EmptyState({
     heading,
     description,
-    headingLevel = 'h2',
+    headingLevel,
     icon,
     iconColor,
     iconSize,
@@ -24,9 +25,7 @@ export function EmptyState({
     const title = useInlineContent(heading)
     const message = useInlineContent(description)
     const iconReference = useColor(iconColor ?? 'primary', badgeColors)
-    const Heading = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'].includes(headingLevel)
-        ? headingLevel
-        : 'h2'
+    const { Heading } = useHeading(headingLevel)
 
     return (
         <div

@@ -2,12 +2,15 @@
 
 namespace Filament\Tests;
 
+use Filament\Panel;
+use Filament\Resources\Pages\CreateRecord;
 use Filament\Resources\Pages\ListRecords;
 use Filament\Resources\Pages\Page;
 use Filament\Resources\Resource;
 use Filament\Schema;
 use Filament\Schemas\Components\Text;
 use Filament\Tables\Table;
+use Illuminate\Auth\Access\Response;
 use Illuminate\Database\Eloquent\Model;
 
 class ProjectCategory extends Model {}
@@ -39,6 +42,38 @@ it('resolves resource labels independently of the navigation label and page titl
     expect($page->getTitle())->toBe('Collections')
         ->and($page->title('Overview')->getHeading())->toBe('Overview')
         ->and($page->getNavigationLabel())->toBe('Browse');
+});
+
+it('links only accessible index pages and translates the list breadcrumb on each visit', function (): void {
+    $resource = Resource::make(ProjectCategory::class)->breadcrumb('Collections')->pages([
+        'index' => ListRecords::route('/browse')->content(['Categories'])
+            ->authorizeAccess(static fn (): Response => request()->has('restricted') ? Response::deny() : Response::allow()),
+        'history' => Page::route('/{record}/history')->title('Activity'),
+        'summary' => Page::route('/summary')->breadcrumbs([]),
+    ]);
+    Panel::make('admin')->resources([$resource])->register();
+
+    $this->get('/admin/project-categories/11/history?restricted=1', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.breadcrumbs', [['label' => 'Collections'], ['label' => 'Activity']]);
+    $this->get('/admin/project-categories/summary', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonMissingPath('props.page.breadcrumbs');
+
+    app()->setLocale('ar');
+    $translations = $this->get('/admin/project-categories/browse', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.breadcrumbs', [['label' => 'Collections', 'url' => '/admin/project-categories/browse'], ['label' => 'القائمة']])
+        ->json('props.localization.translations');
+    expect($translations['filament::components/breadcrumbs.label'])->toBe('مسار التصفح');
+});
+
+it('omits the link to a create index for a guest', function (): void {
+    $resource = Resource::make(ProjectCategory::class)->pages([
+        'index' => CreateRecord::route('/')->content(['Create']),
+        'summary' => Page::route('/summary'),
+    ]);
+    Panel::make('admin')->resources([$resource])->register();
+
+    $this->get('/admin/project-categories/summary', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.breadcrumbs.0', ['label' => 'Project Categories']);
 });
 
 it('uses the declared route and navigation settings only on the resource index', function (): void {

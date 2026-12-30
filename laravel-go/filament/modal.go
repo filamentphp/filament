@@ -12,6 +12,7 @@ import (
 // ActionGroupItem is an action or group, such as one in a modal footer or table toolbar.
 type ActionGroupItem interface {
 	baseComponent
+	pageHeaderItem
 	footerForm(primary string) string
 }
 
@@ -394,7 +395,7 @@ func (m *modalSettings) textSettings(submit anyProp, cancel string, description 
 	}
 }
 
-func (m *modalSettings) definition(ctx *Context, name string) (modalDefinition, error) {
+func (m *modalSettings) presentation(ctx *Context) (map[string]any, map[string]*expressionNode, error) {
 	submit, cancel := m.defaultLabels()
 	var description anyProp = fixed[*string](nil)
 	if m.operation {
@@ -405,16 +406,22 @@ func (m *modalSettings) definition(ctx *Context, name string) (modalDefinition, 
 	if m.alignment != nil {
 		alignment, err := AlignmentProp(ctx, *m.alignment)
 		if err != nil {
-			return modalDefinition{}, err
+			return nil, nil, err
 		}
 		settings["alignment"] = alignment
 	}
 	props, expressions, err := resolveProps(ctx, settings)
-	if err != nil {
-		return modalDefinition{}, err
-	}
 	if expressions == nil {
 		expressions = map[string]*expressionNode{}
+	}
+
+	return props, expressions, err
+}
+
+func (m *modalSettings) definition(ctx *Context, name string) (modalDefinition, error) {
+	props, expressions, err := m.presentation(ctx)
+	if err != nil {
+		return modalDefinition{}, err
 	}
 	definition := modalDefinition{
 		Key:                 cmp.Or(m.key, name),

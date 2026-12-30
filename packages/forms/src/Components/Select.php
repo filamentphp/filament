@@ -1114,6 +1114,14 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
                 if (! str_contains($relationshipTitleAttribute, ' as ')) {
                     $relationshipTitleAttribute .= " as {$relationshipTitleAttribute}";
                 }
+
+                $relationshipTitleAttribute = $relationshipQuery->qualifyColumn($relationshipTitleAttribute);
+
+                // `pluck()` only selects the aliased column if no columns are selected yet, but `RelationshipJoiner`
+                // or a `modifyQueryUsing()` function may have selected some already.
+                if (filled($relationshipQuery->getQuery()->columns)) {
+                    $relationshipQuery->addSelect($relationshipTitleAttribute);
+                }
             } else {
                 $relationshipTitleAttribute = $relationshipQuery->qualifyColumn($relationshipTitleAttribute);
             }
@@ -1216,6 +1224,14 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
             if (! str_contains($relationshipTitleAttribute, ' as ')) {
                 $relationshipTitleAttribute .= " as {$relationshipTitleAttribute}";
             }
+
+            $relationshipTitleAttribute = $relationshipQuery->qualifyColumn($relationshipTitleAttribute);
+
+            // `pluck()` only selects the aliased column if no columns are selected yet, but `RelationshipJoiner`
+            // or a `modifyQueryUsing()` function may have selected some already.
+            if (filled($relationshipQuery->getQuery()->columns)) {
+                $relationshipQuery->addSelect($relationshipTitleAttribute);
+            }
         } else {
             $relationshipTitleAttribute = $relationshipQuery->qualifyColumn($relationshipTitleAttribute);
         }
@@ -1310,6 +1326,14 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
             if (! str_contains($relationshipTitleAttribute, ' as ')) {
                 $relationshipTitleAttribute .= " as {$relationshipTitleAttribute}";
             }
+
+            $relationshipTitleAttribute = $relationshipQuery->qualifyColumn($relationshipTitleAttribute);
+
+            // `pluck()` only selects the aliased column if no columns are selected yet, but `RelationshipJoiner`
+            // or a `modifyQueryUsing()` function may have selected some already.
+            if (filled($relationshipQuery->getQuery()->columns)) {
+                $relationshipQuery->addSelect($relationshipTitleAttribute);
+            }
         } else {
             $relationshipTitleAttribute = $relationshipQuery->qualifyColumn($relationshipTitleAttribute);
         }
@@ -1377,7 +1401,8 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
                 ($relationship instanceof BelongsToMany) ||
                 ($relationship instanceof HasOneOrManyThrough)
             ) {
-                $relatedKeys = $relatedRecords
+                // A `HasOneThrough` relationship returns a single record.
+                $relatedKeys = Collection::wrap($relatedRecords)
                     ->pluck(($relationship instanceof BelongsToMany) ? $relationship->getRelatedKeyName() : $relationship->getRelated()->getKeyName())
                     ->map(static fn ($key): string => strval($key));
 
@@ -1403,7 +1428,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
             if ($relationship instanceof HasMany) {
                 $this->state(
                     $relatedRecords
-                        ->pluck($relationship->getLocalKeyName())
+                        ->pluck($relationship->getRelated()->getKeyName())
                         ->all(),
                 );
 
@@ -1413,7 +1438,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
             if ($relationship instanceof HasOne) {
                 $this->state(
                     $relatedRecords?->getAttribute(
-                        $relationship->getLocalKeyName(),
+                        $relationship->getRelated()->getKeyName(),
                     ),
                 );
 
@@ -1436,8 +1461,8 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
         ) {
             $this->modifyRelationshipQuery($relationship->getQuery());
 
-            /** @var Collection $relatedRecords */
-            $relatedRecords = $relationship->getResults();
+            // A `HasOneThrough` relationship returns a single record.
+            $relatedRecords = Collection::wrap($relationship->getResults());
 
             // Cast the related keys to a string, otherwise
             // JavaScript can't handle deselection.
@@ -1479,7 +1504,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
 
             $this->state(
                 $relatedRecords
-                    ->pluck($relationship->getLocalKeyName())
+                    ->pluck($relationship->getRelated()->getKeyName())
                     ->all(),
             );
 
@@ -1495,7 +1520,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
 
             $this->state(
                 $relatedModel?->getAttribute(
-                    $relationship->getLocalKeyName(),
+                    $relationship->getRelated()->getKeyName(),
                 ),
             );
 
@@ -1543,7 +1568,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
             if (! empty($state)) {
                 $relationship = app(RelationshipJoiner::class)->getRelationshipWithoutConstraints(fn () => $this->getRelationship());
 
-                $query = $relationship->getQuery()->whereIn($relationship->getLocalKeyName(), Arr::wrap($state));
+                $query = $relationship->getQuery()->whereIn($relationship->getRelated()->getQualifiedKeyName(), Arr::wrap($state));
 
                 $this->modifyRelationshipQuery($query);
 
@@ -1633,6 +1658,12 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
 
             foreach ($this->getSearchColumns() ?? [] as $searchColumn) {
                 $whereClause = $isFirst ? 'where' : 'orWhere';
+
+                // The relationship query can join an intermediate or pivot table with the same column.
+                // Columns that are passed to `searchable()` may belong to that table instead.
+                if ($this->searchColumns === null) {
+                    $searchColumn = $query->qualifyColumn($searchColumn);
+                }
 
                 apply_search_constraint(
                     $query,
@@ -1941,12 +1972,9 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
             return $relationship->getQualifiedRelatedKeyName();
         }
 
-        if ($relationship instanceof HasOneOrManyThrough) {
-            return $relationship->getQualifiedForeignKeyName();
-        }
-
         if (
             ($relationship instanceof HasOneOrMany) ||
+            ($relationship instanceof HasOneOrManyThrough) ||
             ($relationship instanceof BelongsToThrough)
         ) {
             return $relationship->getRelated()->getQualifiedKeyName();

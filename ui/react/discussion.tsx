@@ -1,3 +1,7 @@
+import {
+    SegmentedControl,
+    SegmentedControlItem,
+} from '@ui-sdk/react/segmented-control'
 import { Textarea } from '@ui-sdk/react/textarea'
 import { useEffect, useId, useRef, useState } from 'react'
 
@@ -7,6 +11,7 @@ import { Button } from './button'
 import { useClipboard } from './clipboard'
 import { useComponentMethod } from './component-methods'
 import { focusFragment } from './follow-fragment'
+import { Icon } from './icon'
 import { InputWrapper } from './input-wrapper'
 import {
     isMethodResponse,
@@ -47,7 +52,7 @@ function useDiscussionWrite({
 }: TimelineSourceProps) {
     const t = useTranslations()
     const methods = useComponentMethod(component)
-    const [busy, setBusy] = useState(false)
+    const [pending, setPending] = useState<string>()
 
     async function write(
         method: string,
@@ -58,7 +63,7 @@ function useDiscussionWrite({
         const id = `discussion-${component}-${sourceKey}`
         const fail = (title: string) =>
             sendNotification({ id, title, status: 'danger' })
-        setBusy(true)
+        setPending(method)
         closeNotification(id)
 
         let shouldRefresh = false
@@ -81,7 +86,17 @@ function useDiscussionWrite({
                 return
             }
 
-            shouldRefresh = method === 'post' || method === 'resolve'
+            shouldRefresh =
+                method === 'post' ||
+                method === 'askAgent' ||
+                method === 'resolve'
+            if (method === 'askAgent' && response.result !== true) {
+                fail(
+                    t(
+                        'filament-schemas::components.discussion.errors.answer_failed',
+                    ),
+                )
+            }
             saved?.()
         } catch (error) {
             if (error instanceof MethodError && error.status === 422) {
@@ -104,12 +119,13 @@ function useDiscussionWrite({
             shouldRefresh = needsRefresh(error)
         } finally {
             if (shouldRefresh) await refresh()
-            setBusy(false)
+            setPending(undefined)
         }
     }
 
     return {
-        disabled: disabled || busy,
+        disabled: disabled || !!pending,
+        pending,
         write,
     }
 }
@@ -125,12 +141,16 @@ function Composer({
 }) {
     const t = useTranslations()
     const methods = useComponentMethod(source.component)
-    const { disabled, write } = useDiscussionWrite(source)
+    const { disabled, pending, write } = useDiscussionWrite(source)
+    const { agent } = source.props as DiscussionProps
+    const [asking, setAsking] = useState(false)
     const [body, setBody] = useState('')
     const [mentioning, setMentioning] = useState(false)
     const [selected, setSelected] = useState<string[]>([])
     const searches = useRef(new Map<string, string>())
     const name = useId()
+
+    if (asking && !agent) setAsking(false)
 
     if (mentioning && !source.props.mentionable) {
         setMentioning(false)
@@ -167,17 +187,60 @@ function Composer({
             key,
             search: searches.current.get(key),
         }))
-        return write('post', { body, replyTo, mentions }, () => {
-            setBody('')
-            setSelected([])
-            setMentioning(false)
-            searches.current.clear()
-            close?.()
-        })
+        return write(
+            asking ? 'askAgent' : 'post',
+            { body, replyTo, ...(asking ? { agent } : { mentions }) },
+            () => {
+                setAsking(false)
+                setBody('')
+                setSelected([])
+                setMentioning(false)
+                searches.current.clear()
+                close?.()
+            },
+        )
     }
 
     return (
         <div className="fi-discussion-composer">
+            {agent && (
+                <div className="fi-discussion-actions">
+                    <SegmentedControl
+                        aria-label={t(
+                            'filament-schemas::components.discussion.agent.address',
+                        )}
+                        className="fi-discussion-recipient"
+                        value={asking ? 'agent' : 'colleagues'}
+                        disabled={source.disabled}
+                        onValueChange={(value) => setAsking(value === 'agent')}
+                    >
+                        <SegmentedControlItem value="colleagues">
+                            {t(
+                                'filament-schemas::components.discussion.agent.colleagues',
+                            )}
+                        </SegmentedControlItem>
+                        <SegmentedControlItem value="agent">
+                            <Icon
+                                alias="panels::topbar.open-agent-button"
+                                size="sm"
+                            />
+                            {t('filament-panels::agent.heading')}
+                        </SegmentedControlItem>
+                    </SegmentedControl>
+                    <span className="fi-discussion-meta" aria-live="polite">
+                        {pending === 'askAgent'
+                            ? t('filament-panels::agent.waiting')
+                            : asking &&
+                              (replyTo
+                                  ? t(
+                                        'filament-schemas::components.discussion.agent.reply',
+                                    )
+                                  : t(
+                                        'filament-schemas::components.discussion.agent.question',
+                                    ))}
+                    </span>
+                </div>
+            )}
             <InputWrapper>
                 <Textarea
                     className="fi-input"
@@ -196,39 +259,43 @@ function Composer({
                               )
                     }
                     placeholder={
-                        replyTo
-                            ? t(
-                                  'filament-schemas::components.discussion.reply.placeholder',
-                              )
-                            : t(
-                                  'filament-schemas::components.discussion.message.placeholder',
-                              )
+                        asking
+                            ? t('filament-panels::agent.placeholder')
+                            : replyTo
+                              ? t(
+                                    'filament-schemas::components.discussion.reply.placeholder',
+                                )
+                              : t(
+                                    'filament-schemas::components.discussion.message.placeholder',
+                                )
                     }
                 />
             </InputWrapper>
             {mentioning && source.props.mentionable && (
-                <Select
-                    name={name}
-                    label={t(
-                        'filament-schemas::components.discussion.mentions.label',
-                    )}
-                    multiple
-                    searchable
-                    options={search}
-                    searchDebounce={250}
-                    maxItems={10}
-                    value={selected}
-                    onValueChange={(value) =>
-                        setSelected(Array.isArray(value) ? value : [])
-                    }
-                    disabled={disabled}
-                    placeholder={t(
-                        'filament-schemas::components.discussion.mentions.placeholder',
-                    )}
-                />
+                <div hidden={asking}>
+                    <Select
+                        name={name}
+                        label={t(
+                            'filament-schemas::components.discussion.mentions.label',
+                        )}
+                        multiple
+                        searchable
+                        options={search}
+                        searchDebounce={250}
+                        maxItems={10}
+                        value={selected}
+                        onValueChange={(value) =>
+                            setSelected(Array.isArray(value) ? value : [])
+                        }
+                        disabled={disabled}
+                        placeholder={t(
+                            'filament-schemas::components.discussion.mentions.placeholder',
+                        )}
+                    />
+                </div>
             )}
             <div className="fi-discussion-actions">
-                {source.props.mentionable && !mentioning && (
+                {!asking && source.props.mentionable && !mentioning && (
                     <Button
                         type="button"
                         color="gray"
@@ -258,13 +325,15 @@ function Composer({
                     disabled={disabled || !body.trim()}
                     onClick={submit}
                 >
-                    {replyTo
-                        ? t(
-                              'filament-schemas::components.discussion.actions.post_reply.label',
-                          )
-                        : t(
-                              'filament-schemas::components.discussion.actions.post_message.label',
-                          )}
+                    {asking
+                        ? t('filament-panels::agent.open')
+                        : replyTo
+                          ? t(
+                                'filament-schemas::components.discussion.actions.post_reply.label',
+                            )
+                          : t(
+                                'filament-schemas::components.discussion.actions.post_message.label',
+                            )}
                 </Button>
             </div>
         </div>
@@ -377,10 +446,20 @@ export function DiscussionEntry(source: TimelineEntryProps) {
         <div className="fi-discussion-message">
             <div className="fi-discussion-meta">
                 <span className="fi-discussion-author">
-                    {data.author ??
+                    {data.agent ? (
+                        <>
+                            <Icon
+                                alias="panels::topbar.open-agent-button"
+                                size="sm"
+                            />
+                            {t('filament-panels::agent.heading')}
+                        </>
+                    ) : (
+                        (data.author ??
                         t(
                             'filament-schemas::components.discussion.former_participant',
-                        )}
+                        ))
+                    )}
                 </span>
                 {discussionLabel(source.sourceKey)}
                 {unread && (

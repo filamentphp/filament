@@ -299,7 +299,7 @@ schemas.NewSection("Billing").
 
 Make the fields it reads [`Live()`](../forms/live-updates) to show the change at once.
 
-To vary the [layout](layouts#grid-system) with the form's state, return a `*filament.Schema` instead of the slice. Leave the setting you want to vary off the section itself.
+To change only the layout, use [dynamic grid settings](layouts#changing-the-grid-with-form-state). If your callback also changes the components, you may return a `*filament.Schema` instead of the slice. Settings on the section override those on the returned schema.
 
 Page and form schemas take fixed components only, so put a section inside them for components that change.
 

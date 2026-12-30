@@ -12,13 +12,13 @@ use super::file_upload::Storage;
 use super::rule_shortcut::SiblingValues;
 use super::{
     AfterStateUpdated, BoxFuture, CallbackFuture, ContentSlot, FieldName, FormState, Limit,
-    RuleShortcut, item_keys, skeleton,
+    RuleShortcut, item_keys, set_path, skeleton,
 };
 use crate::props::{Prop, Props, attributes, default_label, non_empty};
 use crate::schemas::Modal;
 use crate::schemas::{
-    Component, CustomComponent, Hint, Inner, Method, Node, Responsive, Schema, SchemaLayout,
-    Spacing, Span, Surfaces, TableColumn,
+    Component, CustomComponent, GridPlacement, Hint, Inner, Layout, Method, Node, Schema, Surfaces,
+    TableColumn,
 };
 use crate::tree::{Inherited, OwnFlags, Resolution};
 use crate::{Attribute, Attributes, Context, Subject, Upload};
@@ -202,14 +202,20 @@ pub trait Field: fmt::Debug + Send + Sync + 'static {
 
     /// The value the field starts with when the form fills none, in its browser representation.
     /// `null` by default. An app's `fill_using()` may transform it, after which
-    /// [`Field::browser_state`] normalizes the result. A field with [`Field::item_schema`]
+    /// [`Field::filled_state`] normalizes the result. A field with [`Field::item_schema`]
     /// returns its starting items instead, as a list or keyed like a filled value.
     fn default_state<'a>(&'a self, context: &'a Context) -> BoxFuture<'a, Value> {
         let _ = context;
         Box::pin(async { Ok(Value::Null) })
     }
 
-    /// A value the form filled, or a hook's `old` value, converted to the type the field's
+    /// A loaded value or default, after `fill_using()`. Override this when the stored value
+    /// needs a conversion that must not run on edits, even if they have the same shape.
+    fn filled_state<'a>(&'a self, context: &'a Context, value: Value) -> BoxFuture<'a, Value> {
+        self.browser_state(context, value)
+    }
+
+    /// A value written by a hook or method, or a hook's `old` value, converted to the type the field's
     /// React component sends back, such as a number to the text a text input holds. Unchanged
     /// by default.
     fn browser_state<'a>(&'a self, context: &'a Context, value: Value) -> BoxFuture<'a, Value> {
@@ -332,6 +338,21 @@ pub trait Field: fmt::Debug + Send + Sync + 'static {
         None
     }
 
+    /// Fixed alternatives of a dynamic item schema to check at startup without running callbacks.
+    fn fixed_item_schemas(&self) -> Vec<&Schema> {
+        Vec::new()
+    }
+
+    /// Where each item's schema holds its values. Its selector, props and slots stay at the
+    /// item root. An empty path puts the fields at that root too.
+    #[expect(
+        clippy::unnecessary_literal_bound,
+        reason = "implementations can return a path they own"
+    )]
+    fn item_data_path(&self) -> &str {
+        ""
+    }
+
     /// The frontend type of each item wrapper, which receives its `item` key and
     /// [`Field::item_props`].
     fn item_kind(&self) -> &'static str {
@@ -412,7 +433,8 @@ pub trait Field: fmt::Debug + Send + Sync + 'static {
     }
 
     /// An untrusted identity selector carried with each item, separate from its browser key.
-    /// The form preserves it without rendering an input. `ModelPersistence` must resolve and authorize it.
+    /// `type` selects a schema and may repeat. Other selectors identify records and must
+    /// be resolved and authorized by the persistence mapping.
     fn item_identity(&self) -> Option<&str> {
         self.base().has_relationship().then_some("_record")
     }
@@ -470,6 +492,12 @@ pub(crate) fn validate_field(field: &dyn Field) -> Result<(), Vec<String>> {
     let mut problems = field.validate().err().unwrap_or_default();
     let base = field.base();
     problems.extend(base.relationship_problems());
+    #[cfg(feature = "database")]
+    if let Some(attribute) = &base.attribute
+        && let Some(problem) = attribute.problem()
+    {
+        problems.push(problem.to_owned());
+    }
     #[cfg(feature = "database")]
     if let Some(association) = &base.association {
         problems.extend(association.problems());
@@ -530,10 +558,8 @@ pub struct FieldBase {
     #[doc(hidden)]
     pub key: Option<String>,
     #[doc(hidden)]
-    pub column_span: Responsive<Span>,
-    pub(crate) item_columns: Option<Responsive<usize>>,
-    #[doc(hidden)]
-    pub(crate) item_spacing: Spacing,
+    pub placement: GridPlacement,
+    pub(crate) item_layout: Layout,
     #[doc(hidden)]
     pub label: Prop<String>,
     pub(super) has_explicit_label: bool,
@@ -893,9 +919,8 @@ impl FieldBase {
             label: Prop::fixed(default_label(&name.name)),
             has_explicit_label: false,
             key: None,
-            column_span: Responsive::default(),
-            item_columns: None,
-            item_spacing: Spacing::default(),
+            placement: GridPlacement::default(),
+            item_layout: Layout::default(),
             name: name.name,
             helper_text: Prop::fixed(String::new()),
             required: Prop::fixed(false),
@@ -1181,6 +1206,8 @@ pub struct ResolvedField {
     pub(crate) fixed_inline_label: Option<bool>,
     pub(crate) required: bool,
     pub(crate) disabled: bool,
+    /// The browser can unlock a disabled field only if this expression is present.
+    pub(crate) disabled_when: Option<Value>,
     pub(crate) hidden: bool,
     /// The field's `validation_attribute()`, worked out only while the form validates.
     pub(crate) validation_attribute: Option<String>,
@@ -1341,6 +1368,7 @@ impl dyn Field {
             fixed_inline_label: None,
             required: base.required.resolve_in(context, state).await?,
             disabled: inherited.disabled || own.disabled,
+            disabled_when: None,
             hidden: inherited.hidden || own.hidden,
             validation_attribute: None,
             validation_messages: BTreeMap::new(),
@@ -1444,6 +1472,17 @@ impl dyn Field {
 
     pub(crate) fn item_skeleton(&self, value: &Value) -> Value {
         let mut items = skeleton(item_keys(value).filter(|key| valid_item_key(key)));
+        if !self.item_data_path().is_empty()
+            && let Value::Object(items) = &mut items
+        {
+            for item in items.values_mut() {
+                set_path(
+                    item.as_object_mut().expect("item"),
+                    self.item_data_path(),
+                    json!({}),
+                );
+            }
+        }
         if let (Some(identity), Value::Object(items), Value::Object(source)) =
             (self.item_identity(), &mut items, value)
         {
@@ -1500,7 +1539,7 @@ impl dyn Field {
                 if self.base().fill_using.is_some() {
                     return Ok(value);
                 }
-                self.browser_state(&context, value).await
+                self.filled_state(&context, value).await
             }
             None => self.default_state(&context).await,
         }
@@ -1595,19 +1634,7 @@ impl dyn Field {
             kind: base.kind.clone(),
             key,
             hidden: true,
-            hidden_when: None,
-            grow: None,
-            grow_when: None,
-            realtime: None,
-            polling_interval: None,
-            lazy_loaded: None,
-            items_from: None,
-            props: Map::new(),
-            surfaces: Map::new(),
-            expressions: Map::new(),
-            schema: Vec::new(),
-            schema_layout: SchemaLayout::default(),
-            column_span: Responsive::default(),
+            ..Node::default()
         };
 
         if inherited.renders_hidden || own.hidden && own.hidden_when.is_none() {
@@ -1667,6 +1694,7 @@ impl dyn Field {
         if !shared.expressions.contains_key("inlineLabel") {
             resolved.fixed_inline_label = shared.values.get("inlineLabel").and_then(Value::as_bool);
         }
+        resolved.disabled_when = inherited.disabled_expression(&own);
         let mut props = self
             .props(&context.with_state(state.snapshot()), &resolved)
             .await?;
@@ -1678,14 +1706,14 @@ impl dyn Field {
 
         // A field is disabled while any component around it is, so its expression is any of
         // theirs.
-        if let Some(expression) = inherited.disabled_expression(&own) {
+        if let Some(expression) = resolved.disabled_when {
             shared.expressions.insert("disabled".to_owned(), expression);
         }
 
         props.extend(shared);
         node.hidden = false;
         node.hidden_when.clone_from(&own.hidden_when);
-        node.column_span.clone_from(&base.column_span);
+        node.grid = base.placement.resolve(context, state).await?;
         node.props = props.values;
         node.expressions = props.expressions;
 

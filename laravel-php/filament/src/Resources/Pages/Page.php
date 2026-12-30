@@ -4,6 +4,7 @@ namespace Filament\Resources\Pages;
 
 use BackedEnum;
 use Filament\Page as BasePage;
+use Filament\Panel;
 use Filament\Resources\Resource;
 use Illuminate\Support\Str;
 use LogicException;
@@ -78,6 +79,24 @@ class Page extends BasePage
     public function getTitle(): string
     {
         return filled($this->title) ? $this->title : Str::headline($this->getName());
+    }
+
+    public function getBreadcrumb(): string
+    {
+        return $this->breadcrumb ?? $this->getTitle();
+    }
+
+    /** @return array<string> */
+    protected function getDefaultBreadcrumbs(): array
+    {
+        $resource = $this->getResource();
+        $panel = Panel::fromRequest(request());
+
+        if ($resource->hasPage('index') && $panel->getPageAuthorizationResponse($panel->getResourcePage($resource, 'index'))->allowed()) {
+            return [$resource->getUrl(isAbsolute: false) => $resource->getBreadcrumb(), $this->getBreadcrumb()];
+        }
+
+        return [$resource->getBreadcrumb(), $this->getBreadcrumb()];
     }
 
     protected function getErrorNotificationDefaults(): Resource

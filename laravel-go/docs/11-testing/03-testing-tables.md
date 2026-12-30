@@ -170,6 +170,22 @@ func editProject(page *filamenttest.TestPage) {
 }
 ```
 
+## Testing header and toolbar actions
+
+Call `Table()` without a record to target a [header or toolbar action](../tables/actions#adding-actions-to-the-header), including actions in a [custom header or footer](../tables/overview#replacing-the-header-and-footer):
+
+```go
+import "github.com/filamentphp/filament-laravel-go/filamenttest"
+
+func createProject(page *filamenttest.TestPage) {
+	create := filamenttest.NewTestAction("create").
+		Table()
+
+	page.CallAction(create, map[string]any{"name": "Launch"}).
+		AssertActionOutcome("success")
+}
+```
+
 ## Testing bulk actions
 
 Use `SelectTableRecords()` to select records on the current page, then [call the action](testing-actions) with `Table().Bulk()`:

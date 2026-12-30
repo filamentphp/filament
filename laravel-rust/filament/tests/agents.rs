@@ -10,10 +10,11 @@ use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
 use std::sync::{Arc, Mutex};
 
 use filament::agents::{Agent, AgentContext};
+use filament::collaboration::Discussion;
 use filament::forms::{Form, Hidden, Select, SelectOptions, TextInput, Textarea};
 use filament::resources::filters::{Filter, TextFilter};
 use filament::resources::{Attribute, Resource};
-use filament::schemas::Component;
+use filament::schemas::{Component, Timeline};
 use filament::tables::{Table, TextColumn};
 use filament::{Context, HasTenants, Page, Panel, Subject};
 use laravel::ai::{self, Agent as LaravelAgent, Reply, Tool, ToolOutput, Tools};
@@ -30,6 +31,7 @@ use user::User;
 db::migrations!(fn users = "tests/fixtures/authentication");
 db::migrations!(fn tenancy = "tests/fixtures/tenancy");
 db::migrations!(fn agents = "tests/fixtures/agents");
+db::migrations!(fn discussions = "tests/fixtures/discussions");
 
 #[model]
 struct Organization {
@@ -125,6 +127,62 @@ struct General;
 impl LaravelAgent for General {
     fn instructions(&self) -> String {
         "Suggest a clearer name without changing anything.".to_owned()
+    }
+}
+
+#[derive(Clone, Copy)]
+enum DiscussionAssistant {
+    ProviderOptions,
+    History,
+    Tool,
+    Cached,
+    RevokeUser,
+    RemoveTenant,
+}
+
+#[ai::agent]
+impl LaravelAgent for DiscussionAssistant {
+    fn instructions(&self) -> String {
+        "Help with the discussion.".to_owned()
+    }
+
+    fn provider_options(&self, provider: &str) -> Option<ai::ProviderOptions> {
+        matches!(self, Self::ProviderOptions)
+            .then(|| ai::ProviderOptions::new().set(provider, "input", json!("Private history")))
+    }
+
+    fn middleware(&self) -> Vec<ai::BoxedMiddleware> {
+        if !matches!(self, Self::Cached) {
+            return Vec::new();
+        }
+        vec![ai::middleware_fn(|step, _| async move {
+            Ok(ai::StepResult::respond(ai::StepResponse::text(
+                "Private cached answer",
+                step.provider,
+                step.model,
+            )))
+        })]
+    }
+
+    async fn prepare_step(&self, mut step: ai::PendingStep) -> laravel::Result<ai::PendingStep> {
+        match self {
+            Self::History => step.messages.push(ai::Message::user("Private history")),
+            Self::Tool => step.tools.push(read_tool("projectSummary").definition()),
+            Self::ProviderOptions | Self::Cached => {}
+            Self::RevokeUser => {
+                db::table("users")
+                    .filter(col("name").eq("Alice"))
+                    .update(values! { name: "Former admin" })
+                    .await?;
+            }
+            Self::RemoveTenant => {
+                db::table("organizations")
+                    .filter(col("handle").eq("north"))
+                    .delete()
+                    .await?;
+            }
+        }
+        Ok(step)
     }
 }
 
@@ -227,8 +285,8 @@ async fn setup() -> laravel::Result<Fixture> {
     setup_with(|projects| projects).await
 }
 
-async fn setup_with(
-    configure: impl FnOnce(Resource<Project, User>) -> Resource<Project, User>,
+async fn setup_with<A: 'static>(
+    configure: impl FnOnce(Resource<Project, User>) -> Resource<Project, A>,
 ) -> laravel::Result<Fixture> {
     let revoked = Arc::new(AtomicBool::new(false));
     let name_hidden = Arc::new(AtomicBool::new(false));
@@ -245,6 +303,7 @@ async fn setup_with(
         .with_migrations(users())
         .with_migrations(tenancy())
         .with_migrations(agents())
+        .with_migrations(discussions())
         .with_config(|config, _| {
             config.set(Ai::default());
         })
@@ -334,6 +393,361 @@ impl Visit<'_> {
         arguments["source"] = self.agent["source"]["key"].clone();
         self.call("send", arguments).await
     }
+
+    async fn timeline(&self, method: &str, arguments: Value) -> TestResponse {
+        self.app
+            .post(&self.url)
+            .acting_as(self.user)
+            .json(json!({"component":"timeline", "method":method, "arguments":arguments}))
+            .await
+    }
+
+    async fn sources(&self) -> Value {
+        self.timeline("getTimeline", json!({}))
+            .await
+            .assert_ok()
+            .json()["result"]["sources"]
+            .clone()
+    }
+}
+
+async fn discussion_fixture() -> laravel::Result<(Fixture, Value)> {
+    let fixture = setup_with(|projects| {
+        let planning = Discussion::<User>::for_page().authorize_using(|_, _| async { Ok(true) });
+        let dispatch = planning.clone().name("dispatch").allow_agent_participation(
+            |_: Context, participant: User| async move { Ok(participant.name == "Alice") },
+        );
+        let timeline = Timeline::new()
+            .subject(
+                Subject::of::<Project>().resolve_using(|context| async move {
+                    context
+                        .new_query::<Project>()?
+                        .find_or_fail(context.request().route_as::<u64>("record")?)
+                        .await
+                }),
+            )
+            .sources([
+                dispatch.clone(),
+                Discussion::<User>::for_record::<Project>()
+                    .authorize_using(|context, _| async move {
+                        Ok(context.subject::<Project>()?.is_some())
+                    })
+                    .allow_agent_participation(true),
+                planning.name("default"),
+                dispatch
+                    .clone()
+                    .name("reset")
+                    .allow_agent_participation(false),
+                dispatch.name("closed").replyable(false),
+            ]);
+        projects.pages([
+            ("index", Page::route("/")),
+            (
+                "view",
+                Page::route("/{record}")
+                    .agent_context(AgentContext::new().default_record([Project::name]))
+                    .content([timeline.clone()]),
+            ),
+            (
+                "tools",
+                Page::route("/{record}/tools")
+                    .agent(Agent::new(Advisor::default()).tools([read_tool("projectSummary")]))
+                    .content([timeline]),
+            ),
+        ])
+    })
+    .await?;
+    let cases: Value = serde_json::from_str(include_str!("../../../conformance/discussions.json"))?;
+    Ok((fixture, cases["agent"].clone()))
+}
+
+#[laravel::test]
+async fn a_discussion_shares_only_the_question_and_explicit_parent_and_posts_an_unread_reply()
+-> laravel::Result<()> {
+    let (fixture, case) = discussion_fixture().await?;
+    let fake = fixture
+        .app
+        .scope(async || {
+            ai::fake()
+                .prevent_stray_prompts()
+                .reply::<Advisor>(case["answer"].as_str().unwrap())
+        })
+        .await;
+    let page = fixture.visit(&fixture.alice, "north/projects/11").await;
+    let sources = page.sources().await;
+    let props = &sources[0]["props"];
+    assert!(props["agent"].is_string());
+    assert!(sources[1]["props"]["agent"].is_string());
+    for source in &sources.as_array().unwrap()[2..] {
+        assert!(source["props"].get("agent").is_none());
+    }
+    let parent = page
+        .timeline(
+            "dispatch:post",
+            json!({"scope":props["scope"], "body":case["message"]}),
+        )
+        .await
+        .assert_ok()
+        .json()["result"]
+        .clone();
+    let record = &sources[1]["props"];
+    page.timeline("discussion:askAgent", json!({"scope":record["scope"], "agent":record["agent"], "body":case["question"], "replyTo":parent}))
+        .await.assert_not_found();
+    page.timeline("dispatch:askAgent", json!({"scope":props["scope"], "agent":props["agent"], "body":case["question"], "mentions":[{}]}))
+        .await.assert_status(422);
+    fake.assert_nothing_prompted();
+    page.timeline("dispatch:askAgent", json!({
+        "scope":props["scope"], "agent":props["agent"], "body":format!(" {} ", case["question"].as_str().unwrap()),
+        "replyTo":parent, "choices":[page.choice("record")["key"]], "confirmed":true
+    })).await.assert_ok().assert_json_path("result", json!(true));
+    let text = json!({"replyTo":case["message"], "question":case["question"]}).to_string();
+    fake.assert_prompted::<Advisor>(|prompt| prompt.text() == text);
+    let step = fixture.advisor.step(&text);
+    assert_eq!(step.messages, [ai::Message::user(text)]);
+    assert_eq!(step.tools, [] as [ai::ToolDefinition; 0]);
+    assert_eq!(page.sources().await[0]["entries"][0]["data"]["read"], false);
+    let other = fixture.visit(&fixture.bob, "north/projects/11").await;
+    let sources = other.sources().await;
+    assert!(sources[0]["props"].get("agent").is_none());
+    let entries = &sources[0]["entries"];
+    assert_eq!(
+        entries[0]["data"],
+        json!({"agent":true,"author":null,"body":case["answer"],"replyTo":entries[1]["id"],"mentions":[],"read":false})
+    );
+    assert_eq!(entries[1]["data"]["author"], "Alice");
+    assert_eq!(entries[1]["data"]["replyTo"], parent);
+    other.timeline("dispatch:askAgent", json!({"scope":sources[0]["props"]["scope"], "agent":props["agent"], "body":case["question"]}))
+        .await.assert_forbidden();
+    fake.assert_prompted_times::<Advisor>(1);
+    assert!(
+        !fixture
+            .app
+            .scope(async || db::table("agent_conversations").exists().await)
+            .await?
+    );
+    Ok(())
+}
+
+#[laravel::test]
+async fn revoking_the_record_agent_while_answering_leaves_only_the_saved_question()
+-> laravel::Result<()> {
+    let (fixture, case) = discussion_fixture().await?;
+    let revoked = Arc::clone(&fixture.revoked);
+    let withheld = case["withheld"].as_str().unwrap().to_owned();
+    let fake = fixture
+        .app
+        .scope(async move || {
+            ai::fake()
+                .prevent_stray_prompts()
+                .reply_with::<Advisor, _>(move |_| {
+                    revoked.store(true, Ordering::SeqCst);
+                    withheld.clone()
+                })
+        })
+        .await;
+    let page = fixture.visit(&fixture.bob, "north/projects/11").await;
+    let props = &page.sources().await[1]["props"];
+    let arguments =
+        json!({"scope":props["scope"], "agent":props["agent"], "body":case["question"]});
+    page.timeline("discussion:askAgent", arguments.clone())
+        .await
+        .assert_ok()
+        .assert_json_path("result", json!(false));
+    fake.assert_prompted::<Advisor>(|prompt| prompt.text() == case["question"]);
+    let source = &page.sources().await[1];
+    assert!(source["props"].get("agent").is_none());
+    assert_eq!(source["entries"].as_array().unwrap().len(), 1);
+    assert_eq!(source["entries"][0]["data"]["body"], case["question"]);
+    page.timeline("discussion:askAgent", arguments)
+        .await
+        .assert_forbidden();
+    Ok(())
+}
+
+#[laravel::test]
+async fn discussions_reject_stale_agents_and_never_run_tools_or_publish_failed_turns()
+-> laravel::Result<()> {
+    let (fixture, case) = discussion_fixture().await?;
+    let fake = fixture
+        .app
+        .scope(async || {
+            ai::fake().prevent_stray_prompts().script::<Advisor>([
+                Reply::call("projectSummary", json!({})),
+                Reply::text(case["withheld"].as_str().unwrap()),
+            ])
+        })
+        .await;
+    let original = fixture.visit(&fixture.alice, "north/projects/11").await;
+    let page = fixture
+        .visit(&fixture.alice, "north/projects/11/tools")
+        .await;
+    let props = &page.sources().await[1]["props"];
+    page.timeline("discussion:askAgent", json!({"scope":props["scope"], "agent":original.sources().await[1]["props"]["agent"], "body":case["question"]}))
+        .await.assert_forbidden();
+    fake.assert_nothing_prompted();
+    let arguments = json!({"scope":props["scope"], "agent":props["agent"], "body":case["question"], "choices":[page.choice("tool")["key"]], "confirmed":true});
+    // The fake rejects the second prompt before recording it because it has no script left.
+    for _ in 0..2 {
+        page.timeline("discussion:askAgent", arguments.clone())
+            .await
+            .assert_ok()
+            .assert_json_path("result", json!(false));
+    }
+    let entries = &page.sources().await[1]["entries"];
+    assert_eq!(entries.as_array().unwrap().len(), 2);
+    for entry in entries.as_array().unwrap() {
+        assert_eq!(entry["data"]["body"], case["question"]);
+    }
+    fake.assert_prompted_times::<Advisor>(1);
+    Ok(())
+}
+
+#[laravel::test]
+async fn discussion_turns_block_provider_overrides_and_steps_that_add_history_or_tools()
+-> laravel::Result<()> {
+    for assistant in [
+        DiscussionAssistant::ProviderOptions,
+        DiscussionAssistant::History,
+        DiscussionAssistant::Tool,
+    ] {
+        let fixture = setup_guarded_discussion(assistant).await?;
+        let fake = fixture
+            .app
+            .scope(async || {
+                ai::fake()
+                    .prevent_stray_prompts()
+                    .reply::<DiscussionAssistant>("Withheld")
+            })
+            .await;
+        let page = fixture.visit(&fixture.alice, "north/projects/11").await;
+        let props = &page.sources().await[0]["props"];
+        page.timeline(
+            "discussion:askAgent",
+            json!({"scope":props["scope"], "agent":props["agent"], "body":"Hello"}),
+        )
+        .await
+        .assert_ok()
+        .assert_json_path("result", json!(false));
+        fake.assert_nothing_prompted();
+        assert_eq!(
+            page.sources().await[0]["entries"].as_array().unwrap().len(),
+            1
+        );
+    }
+    Ok(())
+}
+
+#[laravel::test]
+async fn discussions_do_not_offer_agents_whose_middleware_can_return_a_cached_answer()
+-> laravel::Result<()> {
+    let fixture = setup_guarded_discussion(DiscussionAssistant::Cached).await?;
+    let fake = fixture
+        .app
+        .scope(async || ai::fake().prevent_stray_prompts())
+        .await;
+    let page = fixture.visit(&fixture.alice, "north/projects/11").await;
+    let props = &page.sources().await[0]["props"];
+    assert!(props.get("agent").is_none());
+    page.timeline(
+        "discussion:askAgent",
+        json!({"scope":props["scope"], "agent":"stale", "body":"Hello"}),
+    )
+    .await
+    .assert_forbidden();
+    fake.assert_nothing_prompted();
+    assert_eq!(page.sources().await[0]["entries"], json!([]));
+    Ok(())
+}
+
+#[laravel::test]
+async fn discussions_do_not_offer_agents_on_pages_authorized_by_a_request_extension()
+-> laravel::Result<()> {
+    let fixture = setup_with(|_| {
+        let discussion = Discussion::<User>::for_page()
+            .authorize_using(|_, _| async { Ok(true) })
+            .allow_agent_participation(true);
+        Resource::<_, Organization>::new(Project::query).pages_from_extension([(
+            "index",
+            Page::route("/").content([Timeline::new().sources([discussion])]),
+        )])
+    })
+    .await?;
+    let page = fixture.visit(&fixture.alice, "north/projects").await;
+    let props = &page.sources().await[0]["props"];
+    assert!(props.get("agent").is_none());
+    page.timeline(
+        "discussion:post",
+        json!({"scope":props["scope"], "body":"Hello"}),
+    )
+    .await
+    .assert_ok();
+    Ok(())
+}
+
+#[laravel::test]
+async fn discussions_reload_the_caller_and_tenant_before_publishing_an_answer()
+-> laravel::Result<()> {
+    for assistant in [
+        DiscussionAssistant::RevokeUser,
+        DiscussionAssistant::RemoveTenant,
+    ] {
+        let fixture = setup_guarded_discussion(assistant).await?;
+        let fake = fixture
+            .app
+            .scope(async || {
+                ai::fake()
+                    .prevent_stray_prompts()
+                    .reply::<DiscussionAssistant>("Withheld")
+            })
+            .await;
+        let page = fixture.visit(&fixture.alice, "north/projects/11").await;
+        let props = &page.sources().await[0]["props"];
+        page.timeline(
+            "discussion:askAgent",
+            json!({"scope":props["scope"], "agent":props["agent"], "body":"Hello"}),
+        )
+        .await
+        .assert_ok()
+        .assert_json_path("result", json!(false));
+        fake.assert_prompted_times::<DiscussionAssistant>(1);
+        fixture
+            .app
+            .scope(async || {
+                if matches!(assistant, DiscussionAssistant::RevokeUser) {
+                    assert_eq!(
+                        User::query().find_or_fail(fixture.alice.id).await?.name,
+                        "Former admin"
+                    );
+                } else {
+                    assert!(Organization::query().find(1).await?.is_none());
+                }
+                assert_eq!(
+                    db::table("filament_discussion_messages")
+                        .pluck::<String>("body")
+                        .await?,
+                    ["Hello"]
+                );
+                Ok::<_, laravel::Error>(())
+            })
+            .await?;
+    }
+    Ok(())
+}
+
+async fn setup_guarded_discussion(assistant: DiscussionAssistant) -> laravel::Result<Fixture> {
+    setup_with(|projects| {
+        let discussion = Discussion::<User>::for_page()
+            .authorize_using(|_, _| async { Ok(true) })
+            .allow_agent_participation(true);
+        projects
+            .authorize_record_using(|user: &User, _: &Project| user.name == "Alice")
+            .agent(Agent::new(assistant))
+            .pages([(
+                "view",
+                Page::route("/{record}").content([Timeline::new().sources([discussion])]),
+            )])
+    })
+    .await
 }
 
 #[laravel::test]

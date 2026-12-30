@@ -38,8 +38,7 @@ class ResolvedComponent
 
     public ?Schema $lazySchema = null;
 
-    /** @var array{schemaLayout?: array{columns?: array<string, int>, gap?: string, alignment?: string}} */
-    public array $schemaLayoutProps = [];
+    public ?Schema $layoutSchema = null;
 
     /** @var array<string, SubjectScope | null> */
     public array $itemSubjects = [];

@@ -284,7 +284,7 @@ Panel::make('projects')
     ->register();
 ```
 
-Use `subheadingSchema()` instead of `subheading()` to include components such as links. Pass `[]` to remove the subheading or `null` to restore the default.
+You may also pass a schema to `subheading()` to include components such as links. Pass `[]` to remove the subheading or `null` to restore the default.
 
 ### Extending an authentication page
 

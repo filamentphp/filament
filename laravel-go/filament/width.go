@@ -65,3 +65,25 @@ var widths = []Width{
 	WidthFitContent, WidthProse, WidthContainer, WidthScreenSmall, WidthScreenMedium, WidthScreenLarge,
 	WidthScreenExtraLarge, WidthScreenTwoExtraLarge, WidthScreen,
 }
+
+// WidthProp checks width values, including every expression branch, and
+// falls back to the calculated width when the setting is empty.
+func WidthProp(ctx *Context, setting Prop[Width], fallback Width) (any, error) {
+	choice, err := OptionalChoiceProp(ctx, setting, "", "width", widths...)
+	if err != nil {
+		return nil, err
+	}
+	width := choice.(Prop[Width])
+	if width.value == "" {
+		width.value = fallback
+		width.omitted = false
+	}
+
+	return MapProp(width, func(value Width) any {
+		if value == "" {
+			return nil
+		}
+
+		return value
+	}), nil
+}

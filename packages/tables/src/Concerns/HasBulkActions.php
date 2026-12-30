@@ -425,6 +425,8 @@ trait HasBulkActions
 
             if ($table->shouldDeselectAllRecordsWhenFiltered()) {
                 $query = $this->filterTableQuery($query);
+            } else {
+                $query = $this->applyFilterBaseQueriesToTableQuery($query);
             }
         } finally {
             $this->shouldApplyTableColumnRelationshipAggregates = $shouldApplyTableColumnRelationshipAggregates;

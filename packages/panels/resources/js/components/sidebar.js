@@ -22,7 +22,11 @@ export default ({
         }
 
         this.$nextTick(() => {
-            if (!this.$store.sidebar.isOpenMobile || !this.$el.isConnected) {
+            if (
+                !this.$store.sidebar.isOpenMobile ||
+                !this.$el.isConnected ||
+                this.$el.contains(document.activeElement)
+            ) {
                 return
             }
 
@@ -33,6 +37,51 @@ export default ({
 
             target?.focus()
         })
+    },
+
+    openGlobalSearch(trigger) {
+        this.$store.sidebar.openForSearch(trigger)
+
+        // `x-show` reveals the search field in the next animation frame.
+        requestAnimationFrame(() =>
+            requestAnimationFrame(() =>
+                document
+                    .querySelector(
+                        '.fi-main-sidebar .fi-global-search-field input',
+                    )
+                    ?.focus(),
+            ),
+        )
+    },
+
+    handleFocusOut(event) {
+        if (
+            !this.$store.sidebar.isOpenForSearch ||
+            this.$el.contains(event.relatedTarget)
+        ) {
+            return
+        }
+
+        this.$nextTick(() => {
+            // `x-on:click.outside` handles clicks that leave nothing focused.
+            if (
+                document.activeElement === document.body ||
+                this.$el.contains(document.activeElement) ||
+                document.activeElement.closest('[aria-modal=true]')
+            ) {
+                return
+            }
+
+            this.$store.sidebar.closeAfterSearch()
+        })
+    },
+
+    handleClickOutside(event) {
+        if (event.target.closest('[aria-modal=true]')) {
+            return
+        }
+
+        this.$store.sidebar.closeAfterSearch()
     },
 
     getFocusableElements() {

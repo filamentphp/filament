@@ -26,14 +26,20 @@ class ListFilters
      * @param  list<BaseFilter>  $definitions
      * @param  array<string, BaseFilter>  $comparisons
      * @param  array<string, mixed>  $input
+     * @param  list<string> | bool  $useDefaults
      */
     public function __construct(
         public array $definitions,
         public array $comparisons,
         public array $input,
         private readonly ?Context $tableContext,
-        private readonly bool $useDefaults,
+        private readonly array | bool $useDefaults,
     ) {}
+
+    public function usesDefault(string $name): bool
+    {
+        return is_array($this->useDefaults) ? in_array($name, $this->useDefaults, true) : $this->useDefaults;
+    }
 
     public function resolve(Filter $filter): void
     {
@@ -47,10 +53,10 @@ class ListFilters
                 $this->schemas[$name] = $rendered['schema'];
                 $defaults = array_filter((array) $rendered['props']['state'], static fn ($value) => filled($value) && $value !== false);
 
-                if ($this->useDefaults && $defaults !== []) {
+                if ($this->usesDefault($name) && $defaults !== []) {
                     $this->input[$name] = $defaults;
                 }
-            } elseif ($this->useDefaults && $filter->getDefaultState()) {
+            } elseif ($this->usesDefault($name) && $filter->getDefaultState()) {
                 $this->input[$name] = true;
             }
         }
@@ -84,7 +90,7 @@ class ListFilters
 
     public function validationFailed(string $name, mixed $input, ValidationException $exception): void
     {
-        if ($this->useDefaults) {
+        if ($this->usesDefault($name)) {
             $this->drafts[$name] = $input;
 
             return;

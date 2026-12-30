@@ -4,7 +4,7 @@ title: Model persistence
 
 ## Introduction
 
-You may load and save Laravel Go model attributes from your fields and owned relationships using the `Persistence()` method. The `filament.NewModelPersistence()` type parameter names its model: without a record, the form creates one, and an existing record from the form's `Subject()` is updated. For plain Go values, use a [subject](subjects) with your own handlers.
+You may load and save Laravel Go model attributes from your fields and relationships using the `Persistence()` method. The `filament.NewModelPersistence()` type parameter names its model: without a record, the form creates one, and an existing record from the form's `Subject()` is updated. For plain Go values, use a [subject](subjects) with your own handlers.
 
 ```go
 import (
@@ -149,6 +149,110 @@ Use a [relationship select](select#integrating-with-a-model-relationship) for a 
 If a pivot row links the record to the current tenant, removing that link rolls back the save before `AfterCreate()` or `AfterUpdate()` runs.
 
 You can also [link existing records from a custom field](custom-fields#linking-existing-records).
+
+## Saving linked records
+
+To edit a customer's details on an order form, pass the name of the order's `belongs_to` relationship to `Relationship()` on a section or another layout. Authorize reading, creating and updating the customer separately, even when the user can edit the order:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+	"go.laravel.com/auth"
+
+	"app/models"
+)
+
+type Order struct {
+	ID         int64
+	CustomerID *int64
+	Customer   *models.User `model:"belongs_to"`
+}
+
+var customers = filament.NewModelPersistence[models.User]().
+	AuthorizeUsing(func(ctx *filament.Context, operation filament.PersistenceOperation) error {
+		return auth.Allow(models.CurrentUser(ctx).IsAdmin)
+	})
+
+schemas.NewSection("Customer").
+	Relationship[Order, models.User]("Customer").
+	RelationshipPersistence(customers).
+	Schema([]filament.Component{
+		forms.NewTextInput("name"),
+		forms.NewTextInput("email").
+			Email(),
+	})
+```
+
+Use the layout on a form with `Persistence()` or in a resource's create or edit form. Filament saves the order first, then updates its customer or creates one and saves the link on the order.
+
+Make `customer_id` nullable and use the same database connection for both models so a failed write or denied permission rolls back the whole save.
+
+Filament ignores changes to a hidden, disabled or omitted section. If the order already has a link but the customer can't be found or is outside the current tenant, Filament ignores the section's changes and keeps the link. An authorization denial fails the request.
+
+### Making a linked record optional
+
+To link a customer only when the name is filled, call `RelationshipCondition(filament.State("customer.name").IsFilled())` on the section. A false condition or a `nil` value for the entire section clears the link without creating or deleting a customer.
+
+### Creating a polymorphic record
+
+For a `morph_to` relationship, make both `customer_id` and `customer_type` nullable. Register the concrete models in `laravel.Options.Morphs` and pass a `ModelPersistence` with `AuthorizeUsing()` for each to `RelationshipPersistence()`.
+
+Pass `RelationshipRelatedModel(model.MorphName[Organization]())` to create an organization, or choose the model from form state. For example, place `forms.NewCheckbox("is_company").Submitted(false)` alongside the section to choose the type without saving the checkbox on the order:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+	"go.laravel.com/model"
+)
+
+type Customer interface{ IsCustomer() }
+
+type User struct {
+	ID   int64
+	Name string
+}
+
+func (User) IsCustomer() {}
+
+type Organization struct {
+	ID   int64
+	Name string
+}
+
+func (Organization) IsCustomer() {}
+
+var _ Customer = (*User)(nil)
+var _ Customer = (*Organization)(nil)
+
+type Order struct {
+	ID           int64
+	CustomerID   *int64
+	CustomerType *string
+	Customer     Customer `model:"morph_to"`
+}
+
+func CustomerSection(people *filament.ModelPersistence[User], companies *filament.ModelPersistence[Organization]) filament.Component {
+	return schemas.NewSection("Customer").
+		Relationship[Order, Customer]("Customer").
+		RelationshipPersistence(people, companies).
+		RelationshipRelatedModel(func(ctx *filament.Context) (string, error) {
+			if ctx.Get("is_company") == true {
+				return model.MorphName[Organization](), nil
+			}
+
+			return model.MorphName[User](), nil
+		}).
+		Schema([]filament.Component{forms.NewTextInput("name")})
+}
+```
+
+<DynamicSetting language="go" methods="RelationshipRelatedModel()" expressions="none" />
+
+Filament always edits an existing customer using its stored type. To leave a missing customer unlinked, omit `RelationshipRelatedModel()`, call `WithoutRelationshipRelatedModel()` or return `"", nil` from the callback.
 
 ## Saving owned relationships
 

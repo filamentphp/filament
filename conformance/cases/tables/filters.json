@@ -1,0 +1,213 @@
+{
+    "description": "A live table starts with open orders, allows the user to clear the default, and restores it on reset.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/table-filters",
+                "headers": { "X-Inertia": "true" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "key": "orders",
+                                    "schema": [
+                                        "$any",
+                                        {
+                                            "$etc": true,
+                                            "props": { "slot": "header" },
+                                            "schema": [
+                                                {
+                                                    "$etc": true,
+                                                    "type": "table-filters",
+                                                    "props": {
+                                                        "names": ["status"]
+                                                    }
+                                                },
+                                                {
+                                                    "$etc": true,
+                                                    "type": "table-toolbar",
+                                                    "schema": [
+                                                        {
+                                                            "$etc": true,
+                                                            "type": "table-filters",
+                                                            "props": {
+                                                                "layout": "modal",
+                                                                "columns": {
+                                                                    "lg": 2
+                                                                },
+                                                                "triggerAction": {
+                                                                    "$etc": true,
+                                                                    "props": {
+                                                                        "$etc": true,
+                                                                        "trigger": "button",
+                                                                        "label": "Channels"
+                                                                    },
+                                                                    "modal": {
+                                                                        "$etc": true,
+                                                                        "props": {
+                                                                            "$etc": true,
+                                                                            "slideOver": true
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    ]
+                                                }
+                                            ]
+                                        }
+                                    ],
+                                    "props": {
+                                        "$etc": true,
+                                        "filtersLayout": "above_content",
+                                        "filtersFormColumns": {
+                                            "md": 2,
+                                            "xl": 3
+                                        },
+                                        "filtersTriggerAction": {
+                                            "$etc": true,
+                                            "props": {
+                                                "$etc": true,
+                                                "trigger": "button",
+                                                "label": "Refine"
+                                            },
+                                            "modal": {
+                                                "$etc": true,
+                                                "props": {
+                                                    "$etc": true,
+                                                    "slideOver": true
+                                                }
+                                            }
+                                        },
+                                        "deferredFilters": false,
+                                        "hiddenFilterIndicators": true,
+                                        "appliedFilters": { "status": "open" },
+                                        "records": [
+                                            { "$etc": true, "key": "b" }
+                                        ]
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/table-filters",
+                "json": {
+                    "component": "orders",
+                    "method": "getRecords",
+                    "arguments": { "filters": {} }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": {
+                        "$etc": true,
+                        "appliedFilters": {},
+                        "records": [
+                            { "$etc": true, "key": "a" },
+                            { "$etc": true, "key": "b" }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/table-filters",
+                "json": {
+                    "component": "orders",
+                    "method": "getRecords",
+                    "arguments": {
+                        "filters": { "channel": "store" },
+                        "resetFilters": ["status"]
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": {
+                        "$etc": true,
+                        "appliedFilters": {
+                            "status": "open",
+                            "channel": "store"
+                        },
+                        "layoutSlots": [
+                            {
+                                "$etc": true,
+                                "props": { "slot": "header" },
+                                "schema": [
+                                    "$any",
+                                    {
+                                        "$etc": true,
+                                        "schema": [
+                                            {
+                                                "$etc": true,
+                                                "props": {
+                                                    "$etc": true,
+                                                    "triggerAction": {
+                                                        "$etc": true,
+                                                        "props": {
+                                                            "$etc": true,
+                                                            "trigger": "button",
+                                                            "label": "Channels"
+                                                        },
+                                                        "modal": {
+                                                            "$etc": true,
+                                                            "props": {
+                                                                "$etc": true,
+                                                                "slideOver": true
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        ]
+                                    }
+                                ]
+                            }
+                        ],
+                        "records": []
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/table-filters",
+                "json": {
+                    "component": "orders",
+                    "method": "getRecords",
+                    "arguments": {}
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": {
+                        "$etc": true,
+                        "appliedFilters": { "status": "open" },
+                        "records": [{ "$etc": true, "key": "b" }]
+                    }
+                }
+            }
+        }
+    ]
+}

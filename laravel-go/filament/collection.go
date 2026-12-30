@@ -84,24 +84,66 @@ func NewCollectionBase[Self any](self Self, kind, name string) CollectionBase[Se
 	return CollectionBase[Self]{ItemsBase: NewItemsBase(self, kind, name), schema: fixed(NewSchema())}
 }
 
+// ItemLayout overrides the layout of a collection's selected item schema.
+type ItemLayout struct{ layoutSettings }
+
+// Columns updates the overrides for individual breakpoints.
+func (l *ItemLayout) Columns[V columnSetting](columns V) {
+	l.columns = l.columns.add("columns", columns)
+}
+
+// Gap sets the spacing override. A nil callback result inherits the schema's gap.
+func (l *ItemLayout) Gap[V spacingSetting](gap V) { l.gap = newSpacing(gap) }
+
+// WithoutGap restores the schema's gap.
+func (l *ItemLayout) WithoutGap() { l.gap = nil }
+
+// Dense overrides the schema's density unless the callback returns nil.
+func (l *ItemLayout) Dense[V spacingSetting](dense V) { l.dense = newSpacing(dense) }
+
+// WithoutDense restores the schema's density.
+func (l *ItemLayout) WithoutDense() { l.dense = nil }
+
+// Apply returns a copy, since several item types may share the same schema.
+func (l *ItemLayout) Apply(schema *Schema) *Schema {
+	item := schema.snapshot()
+	item.layout = l.apply(schema)
+
+	return item
+}
+
 // Columns overrides [Schema.Columns] inside each item, even when Schema is
 // set later or returns a schema from a callback.
-func (r *CollectionBase[Self]) Columns[V int | Columns](columns V) Self {
-	r.itemLayout.columns = new(mergeColumns(r.itemLayout.columns, columns))
+func (r *CollectionBase[Self]) Columns[V columnSetting](columns V) Self {
+	r.itemLayout.Columns(columns)
 
 	return r.self
 }
 
 // Gap overrides [Schema.Gap] inside each item, independently of Columns.
-func (r *CollectionBase[Self]) Gap(gap bool) Self {
-	r.itemLayout.gap = &gap
+func (r *CollectionBase[Self]) Gap[V spacingSetting](gap V) Self {
+	r.itemLayout.Gap(gap)
+
+	return r.self
+}
+
+// WithoutGap restores the item schema's gap setting.
+func (r *CollectionBase[Self]) WithoutGap() Self {
+	r.itemLayout.WithoutGap()
 
 	return r.self
 }
 
 // Dense overrides [Schema.Dense] inside each item.
-func (r *CollectionBase[Self]) Dense(dense bool) Self {
-	r.itemLayout.dense = &dense
+func (r *CollectionBase[Self]) Dense[V spacingSetting](dense V) Self {
+	r.itemLayout.Dense(dense)
+
+	return r.self
+}
+
+// WithoutDense restores the item schema's density setting.
+func (r *CollectionBase[Self]) WithoutDense() Self {
+	r.itemLayout.WithoutDense()
 
 	return r.self
 }
@@ -182,7 +224,9 @@ func (r *ItemsBase[Self]) CopyItem(ctx *Context, item Item, key string) Item {
 	identified := false
 	for _, index := range resolved.fieldsAt(ctx.where.path) {
 		if selector := resolved.entries[index].field.ItemIdentity(); selector != "" {
-			copied.Values[selector] = nil
+			if selector != "type" {
+				copied.Values[selector] = nil
+			}
 			identified = true
 		}
 	}
@@ -190,6 +234,7 @@ func (r *ItemsBase[Self]) CopyItem(ctx *Context, item Item, key string) Item {
 	// Find every nested collection while paths still use the original keys.
 	prefix := join(ctx.where.path, item.Key) + "."
 	collections := map[string]Items{}
+	typed := map[string]bool{}
 	for _, index := range resolved.fields() {
 		entry := &resolved.entries[index]
 		path, nested := strings.CutPrefix(entry.path, prefix)
@@ -197,13 +242,16 @@ func (r *ItemsBase[Self]) CopyItem(ctx *Context, item Item, key string) Item {
 			continue
 		}
 		selector := entry.field.ItemIdentity()
-		if !identified && selector == "" {
+		if selector == "type" {
+			typed[path] = true
+		}
+		if !identified && selector == "" && !insidePaths(path, typed) {
 			continue
 		}
 		value, _ := getPath(copied.Values, path)
 		items, _ := value.(Items)
 		collections[path] = items
-		if selector != "" {
+		if selector != "" && selector != "type" {
 			for _, child := range items {
 				child.Values[selector] = nil
 			}
@@ -228,6 +276,28 @@ func (r *ItemsBase[Self]) ItemsFull(ctx *Context, items Items) (bool, error) {
 	maxItemsForProcessing, err := ctx.where.tree.maxItemsForProcessingAt(ctx, ctx.where.path)
 
 	return len(items) >= maxItemsForProcessing, err
+}
+
+// CollectionContext returns the owning field's scope from an item schema,
+// item props or a built-in button. Writes still reach the same form state.
+func (r *ItemsBase[Self]) CollectionContext(ctx *Context) *Context {
+	container := ctx.where.container
+	if ctx.ItemKey() != "" {
+		container = container[:len(container)-1]
+	}
+	path := strings.Join(container, ".")
+	if resolved := ctx.where.tree; resolved != nil {
+		for _, index := range resolved.fieldsAt(path) {
+			if resolved.entries[index].field.base() == r.base() {
+				return resolved.contextFor(ctx, index, ctx.State)
+			}
+		}
+	}
+	// A schema can resolve before the field index is complete.
+	owner := at(ctx, where{container: container[:len(container)-1], path: path}, ctx.State)
+	owner.itemKey, owner.itemIndex = "", 0
+
+	return owner
 }
 
 // ItemContext scopes settings to an item present when the method started.

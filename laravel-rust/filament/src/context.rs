@@ -23,9 +23,7 @@ use crate::panel::tenancy::Verified;
 use crate::persistence::edit::EditSnapshot;
 use crate::schemas::Trigger;
 use crate::subject::{Replacement, Scope};
-use crate::tables::RecordActionRequest;
-#[cfg(feature = "database")]
-use crate::tables::TableRequest;
+use crate::tables::{LayoutRow, RecordActionRequest, RowLoop, TableRequest};
 use crate::tree::{Inherited, Memo, lock};
 use crate::upload::UploadTarget;
 
@@ -141,6 +139,7 @@ pub(crate) struct ItemScope {
 pub(crate) struct ParentRepeater {
     pub(crate) name: String,
     pub(crate) path: String,
+    pub(crate) data_path: String,
     pub(crate) item_key: String,
     pub(crate) item_index: usize,
     /// The one around the field itself.
@@ -219,8 +218,11 @@ pub struct Context {
     pub(crate) panel: Arc<Settings>,
     pub(crate) component_key: Option<Arc<str>>,
     pub(crate) table_definition_key: Option<Arc<str>>,
+    pub(crate) columns_layout: Option<bool>,
     #[cfg(feature = "database")]
+    pub(crate) table_has_bulk_actions: bool,
     pub(crate) table: Option<Arc<TableRequest>>,
+    pub(crate) table_filters: Option<Arc<Map<String, Value>>>,
     pub(crate) record_action: Option<Arc<RecordActionRequest>>,
     pub(crate) record_action_parent: Option<Arc<Inherited>>,
     pub(crate) form_key: Option<Arc<str>>,
@@ -241,6 +243,7 @@ pub struct Context {
     pub(crate) entry_scope: EntryScope,
     pub(crate) entry_state: Option<Arc<Value>>,
     pub(crate) column_state: Option<Arc<Value>>,
+    pub(crate) layout_row: Option<Arc<LayoutRow>>,
     /// The state a lazy-loaded state group worked out for the entry being rendered.
     pub(crate) lazy_loaded_state: Option<Arc<crate::infolists::LoadedState>>,
     /// Whether the components render in a form that submits directly.
@@ -355,8 +358,11 @@ impl Context {
             panel,
             component_key: None,
             table_definition_key: None,
+            columns_layout: None,
             #[cfg(feature = "database")]
+            table_has_bulk_actions: false,
             table: None,
+            table_filters: None,
             record_action: None,
             record_action_parent: None,
             form_key: None,
@@ -376,6 +382,7 @@ impl Context {
             entry_scope: EntryScope::default(),
             entry_state: None,
             column_state: None,
+            layout_row: None,
             lazy_loaded_state: None,
             submits_directly: false,
             requires_read_only: false,
@@ -526,6 +533,12 @@ impl Context {
     #[must_use]
     pub fn parent_data(&self) -> Option<&Value> {
         self.parent_data.as_deref()
+    }
+
+    /// Validated, applied filters for a header or toolbar action that opted in with `access_table_filters(true)`.
+    #[must_use]
+    pub fn table_filters(&self) -> Option<&Map<String, Value>> {
+        self.table_filters.as_deref()
     }
 
     /// The explicit form's result during an owner handoff, otherwise `null`.
@@ -774,6 +787,7 @@ impl Context {
         };
         form.item(
             &format!("{}.{}", repeater.path, repeater.item_key),
+            &repeater.data_path,
             validate,
         )
         .await
@@ -1051,6 +1065,25 @@ impl Context {
     #[must_use]
     pub fn column_state(&self) -> &Value {
         self.column_state.as_deref().unwrap_or(&Value::Null)
+    }
+
+    /// The key of the table whose columns are being resolved.
+    #[must_use]
+    pub fn table_key(&self) -> Option<&str> {
+        self.columns_layout?;
+        self.component_key.as_deref()
+    }
+
+    /// Whether the current table groups columns in an explicit row layout.
+    #[must_use]
+    pub fn has_columns_layout(&self) -> bool {
+        self.columns_layout.unwrap_or(false)
+    }
+
+    /// The current table layout component's position and its parent record's position.
+    #[must_use]
+    pub fn row_loop(&self) -> Option<&RowLoop> {
+        self.layout_row.as_ref()?.position.as_deref()
     }
 
     /// Sets the value at the state path `path` relative to the component's container, as

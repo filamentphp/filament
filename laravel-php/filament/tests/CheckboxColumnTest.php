@@ -7,8 +7,10 @@ use Filament\Attribute;
 use Filament\Contracts\HasAttribute;
 use Filament\Page;
 use Filament\Panel;
+use Filament\Resources\Record;
 use Filament\Resources\Resource;
 use Filament\Tables\Columns\CheckboxColumn;
+use Filament\Tables\Columns\Layout;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Illuminate\Auth\Access\Response;
@@ -94,6 +96,60 @@ it('rechecks resource and attribute access on a fresh record before saving one a
 
     $this->postJson('/admin/overview', $this->requestBody)->assertOk()->assertJsonPath('result.record.cells.1.props.state', true);
     expect($events)->toBe([[false, true], [true, true]])->and(Report::find(7)->approved)->toBeTrue();
+});
+
+it('rechecks the enclosing layout before saving a cell and rebuilds it after the edit', function (): void {
+    $table = Table::make()->key('reports')->query(Report::query())->columns([
+        TextColumn::make('name'),
+        Layout\Panel::make([
+            Layout\Stack::make([CheckboxColumn::make('approved')])
+                ->visible(static fn (?Record $record): bool => $record !== null && ! $record->attributes['approved']),
+        ])->collapsed(false)->extraAttributes(static fn (Table $table, Layout\Panel $panel, ?object $rowLoop): array => [
+            'data-row' => $table->getKey() . '-' . $rowLoop?->parent?->iteration,
+            'data-fields' => count($panel->getComponents()),
+        ]),
+    ]);
+    Panel::make('admin')->pages([Page::make('overview')->content([$table])])->register();
+    $this->postJson('/admin/overview', ['component' => 'reports', 'method' => 'getRecords'])->assertOk()
+        ->assertJsonPath('result.records.0.layout.1.extraAttributes.data-row', 'reports-1')
+        ->assertJsonPath('result.records.0.layout.1.extraAttributes.data-fields', '1')
+        ->assertJsonPath('result.records.0.layout.1.collapsed', false);
+
+    $this->postJson('/admin/overview', $this->requestBody)->assertOk()
+        ->assertJsonPath('result.record.layout', [['name' => 'name']])
+        ->assertJsonPath('result.record.cells.1.hidden', true);
+    $this->postJson('/admin/overview', array_replace_recursive($this->requestBody, ['arguments' => ['input' => false]]))->assertNotFound();
+    expect(Report::find(7)->approved)->toBeTrue();
+});
+
+it('keeps a hidden default sort query without allowing users to request it', function (): void {
+    DB::table('reports')->insert(['id' => 8, 'name' => 'Expenses', 'approved' => false]);
+    $table = Table::make()->key('reports')->query(Report::query())->columns([
+        TextColumn::make('name'),
+        Layout\Stack::make([CheckboxColumn::make('approved')->sortable(['approved', 'name'])])->hidden(),
+    ])->defaultSort('approved');
+    Panel::make('admin')->pages([Page::make('overview')->content([$table])])->register();
+    $read = ['component' => 'reports', 'method' => 'getRecords'];
+    $this->postJson('/admin/overview', $read)->assertOk()->assertJsonPath('result.records.*.key', ['8', '7']);
+    $this->postJson('/admin/overview', $read + ['arguments' => ['sort' => 'approved']])->assertUnprocessable();
+});
+
+it('keeps authorized inputs for visibility checks when the user hides the source column', function (): void {
+    $table = Table::make()->key('reports')->query(Report::query())->columns([
+        TextColumn::make('name'),
+        TextColumn::make('locked')->toggleable(isToggledHiddenByDefault: true),
+        CheckboxColumn::make('approved')->hidden(static fn (?Record $record): bool => (bool) ($record?->attributes['locked'] ?? false)),
+    ]);
+    Panel::make('admin')->pages([Page::make('overview')->content([$table])])->register();
+    $read = ['component' => 'reports', 'method' => 'getRecords'];
+    $this->postJson('/admin/overview', $read)->assertOk()
+        ->assertJsonPath('result.columns.*.name', ['name', 'approved'])
+        ->assertJsonPath('result.records.0.cells.1.props.state', false);
+
+    DB::table('reports')->update(['locked' => true]);
+    $this->postJson('/admin/overview', $read)->assertOk()->assertJsonPath('result.records.0.cells.1.hidden', true);
+    $this->postJson('/admin/overview', $this->requestBody)->assertNotFound();
+    expect(Report::find(7)->approved)->toBeFalse();
 });
 
 it('edits only applied columns and refreshes cells in their displayed order', function (): void {

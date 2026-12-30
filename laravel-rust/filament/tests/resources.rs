@@ -19,18 +19,22 @@ mod data_sources;
 mod display;
 #[path = "resources/edit.rs"]
 mod edit;
+#[path = "resources/global_search.rs"]
+mod global_search;
 #[path = "resources/receipts.rs"]
 mod receipts;
 #[path = "resources/view.rs"]
 mod view;
 
 use std::collections::BTreeMap;
+use std::panic::catch_unwind;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use filament::actions::{
     Action, ActionApi, ActionReceipt, ActionReceipts, ResultContext, StaleRecord,
 };
+use filament::expression::state;
 use filament::forms::{
     Checkbox, Radio, Repeater, Select, SelectOption, TextInput, Textarea, Toggle,
 };
@@ -43,7 +47,8 @@ use filament::resources::{
     Resource,
 };
 use filament::schemas::{Component, EmptyState, Method, Modal, Section, Text};
-use filament::tables::{Column, PaginationMode, Records, Table, TextColumn};
+use filament::tables::{Column, Group, PaginationMode, Records, Table, TextColumn};
+use filament::testing::{acting_as, page};
 use filament::{Context, Page, Panel, Schema, Subject};
 use laravel::OrAbort;
 use laravel::auth;
@@ -1819,6 +1824,7 @@ async fn membership(mut request: Request, next: Next) -> laravel::Result<Respons
 
 fn project_table(table: Table) -> Table {
     table
+        .list(RecordList::new().groups((Project::status, Project::active)))
         .columns([
             TextColumn::new(Project::name)
                 .sortable(true)
@@ -2023,6 +2029,399 @@ async fn query_builder_custom_operators_match_only_in_their_branch_and_scoped_li
             .filter("queryBuilder", group)
             .await?;
         assert_eq!(page_keys(&page), [2]);
+        Ok(())
+    })
+    .await
+}
+
+#[laravel::test]
+async fn grouping_controls_use_a_standalone_list_without_displaying_or_offering_excluded_inputs() {
+    let table = Table::new()
+        .key("projects")
+        .query(Project::query())
+        .list(
+            RecordList::new()
+                .only([Project::name, Project::status])
+                .filter(Project::organization_id.eq(7))
+                .sorts([])
+                .groups([
+                    Group::new(Project::status)
+                        .label("Stage")
+                        .collapsible(true)
+                        .title_prefixed_with_label(false),
+                    Group::new(Project::budget),
+                ])
+                .default_group(Project::status),
+        )
+        .columns([TextColumn::new(Project::name).sortable(true)])
+        .grouping_settings_in_dropdown_on_desktop(true)
+        .grouping_direction_setting_hidden(true)
+        .group_records_trigger_action(|action| action.button().label("Group projects"));
+    let app = table_app(Panel::new("admin").pages([Page::new("settings").content([table])]));
+    app.scope(seed).await.unwrap();
+    let read = async |arguments| {
+        app.post(common::PAGE)
+            .acting_as(&editor())
+            .json(common::call("projects", "getRecords", arguments, json!({})))
+            .await
+    };
+    let response = read(json!({})).await.assert_ok().json();
+    let result = &response["result"];
+    assert_eq!(result["groups"], json!([{"id":"status","label":"Stage"}]));
+    assert_eq!(result["groupingSettingsInDropdownOnDesktop"], true);
+    assert_eq!(result["groupingDirectionSettingHidden"], true);
+    assert_eq!(
+        result["groupRecordsTriggerAction"]["label"],
+        "Group projects"
+    );
+    assert_eq!(result["titlePrefixedWithLabel"], false);
+    assert_eq!(result["total"], 6);
+    assert_eq!(result["columns"][0]["sortable"], false);
+    assert_eq!(result["records"][0]["group"]["key"], "closed");
+    assert_eq!(result["records"][0]["cells"].as_array().unwrap().len(), 1);
+    let cleared = read(json!({"grouping":""})).await.assert_ok().json();
+    assert_eq!(cleared["result"]["grouping"], "");
+    assert!(cleared["result"]["records"][0].get("group").is_none());
+    read(json!({"grouping":"budget"}))
+        .await
+        .assert_status(422)
+        .assert_invalid(&["arguments.grouping"]);
+    read(json!({"sort":"name"}))
+        .await
+        .assert_status(422)
+        .assert_invalid(&["arguments.sort"]);
+}
+
+#[test]
+fn grouping_flags_reject_form_expressions_when_configured() {
+    let settings: [fn() -> Table; 4] = [
+        || Table::new().collapsed_groups_by_default(state("collapsed").is_true()),
+        || Table::new().grouping_settings_hidden(state("hidden").is_true()),
+        || Table::new().grouping_direction_setting_hidden(state("hidden").is_true()),
+        || Table::new().grouping_settings_in_dropdown_on_desktop(state("dropdown").is_true()),
+    ];
+    for configure in settings {
+        assert!(catch_unwind(configure).is_err());
+    }
+}
+
+#[laravel::test]
+async fn standalone_grouping_lists_keep_table_overrides_in_either_order() {
+    let configure = |table: Table| {
+        table
+            .columns([
+                TextColumn::new(Project::name),
+                TextColumn::new(Project::status),
+            ])
+            .filters([TextFilter::new(Project::status)])
+            .sort_query("by_name", |_, query: Builder<Project>, direction| {
+                query.order_by(Project::name.expr().order(direction))
+            })
+            .default_sort("by_name")
+            .pagination_mode(PaginationMode::Simple)
+            .paginated([1, 2])
+            .default_pagination_page_option(2)
+    };
+    let lists = |table: Table| {
+        table
+            .list(
+                RecordList::new()
+                    .filter(Project::organization_id.eq(9))
+                    .default_group(Project::budget),
+            )
+            .list(
+                RecordList::new()
+                    .filter(Project::organization_id.eq(7))
+                    .groups([Project::active])
+                    .default_group(Project::active)
+                    .filters([TextFilter::new(Project::name)])
+                    .default_sort(Project::status)
+                    .pagination_mode(PaginationMode::Default)
+                    .paginated([5]),
+            )
+    };
+    let page = Page::new("settings").content([
+        lists(configure(
+            Table::new().key("before").query(Project::query()),
+        )),
+        configure(lists(Table::new().key("after").query(Project::query()))),
+    ]);
+    let app = table_app(Panel::new("admin").pages([page]));
+    app.scope(seed).await.unwrap();
+    for key in ["before", "after"] {
+        for (page, expected, more) in [(1, json!(["3", "6"]), true), (3, json!(["8"]), false)] {
+            let arguments = json!({"page":page, "filters":{"status":"open"}});
+            let body = app
+                .post(common::PAGE)
+                .acting_as(&editor())
+                .json(common::call(key, "getRecords", arguments, json!({})))
+                .await
+                .assert_ok()
+                .json();
+            let result = &body["result"];
+            assert_eq!(result["grouping"], "active");
+            assert_eq!(result["paginationPageOptions"], json!([1, 2]));
+            assert_eq!(result["perPage"], 2);
+            assert_eq!(result["hasMore"], more);
+            let keys = result["records"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|row| &row["key"])
+                .collect::<Vec<_>>();
+            assert_eq!(json!(keys), expected);
+        }
+    }
+}
+
+#[laravel::test]
+async fn grouping_typed_numbers_and_booleans_orders_by_the_native_column() -> laravel::Result<()> {
+    let app = common::configure([]).with_migrations(migrations()).create();
+    app.scope(async || {
+        seed().await?;
+        for (group, column, first) in [
+            (Group::new(Project::active), "projects.active", 3_u64),
+            (Group::new(Project::budget), "projects.budget", 6),
+        ] {
+            let projects = scoped_projects()
+                .attributes([
+                    Attribute::new(Project::name),
+                    Attribute::new(Project::active),
+                    Attribute::new(Project::budget),
+                ])
+                .list(RecordList::new().default_group(group).sort_query(
+                    "by_name",
+                    move |_, query: Builder<Project>, _| {
+                        let expected = query.clone().unordered().order_by(db::col(column).asc());
+                        assert_eq!(
+                            query.to_sql().unwrap().text(),
+                            expected.to_sql().unwrap().text()
+                        );
+                        query.order_by(Project::name)
+                    },
+                ));
+            let page = projects.paginate(&editor()).sort("by_name").await?;
+            assert_eq!(page.items()[0].key, first);
+        }
+        Ok(())
+    })
+    .await
+}
+
+#[laravel::test]
+async fn grouping_uses_the_callers_list_and_projected_records_before_sorting_and_paging()
+-> laravel::Result<()> {
+    let app = common::configure([]).with_migrations(migrations()).create();
+    app.scope(async || {
+        seed().await?;
+        let projects = scoped_projects()
+            .table(|table| table.columns([TextColumn::new(Project::name).sortable(true)]))
+            .list(
+                RecordList::new()
+                    .sort_query("append", |_, query: Builder<Project>, _| {
+                        query.order_by(Project::name)
+                    })
+                    .sort_query("replace", |_, query: Builder<Project>, _| {
+                        query.unordered().order_by(Project::name)
+                    })
+                    .groups([Group::new(Project::status)
+                        .get_key_from_record_using(|user: &User, record| {
+                            assert!(user.editor);
+                            assert_eq!(record.attributes.len(), 2);
+                            record.attributes["status"].clone()
+                        })
+                        .get_title_from_record_using(|_, record| {
+                            record.attributes["status"].as_str().unwrap().to_uppercase()
+                        })
+                        .get_description_from_record_using(|_, _, title| format!("State: {title}"))
+                        .order_query_using(|_, query: Builder<Project>, direction| {
+                            assert_eq!(direction, Direction::Desc);
+                            query.order_by(Project::status.asc())
+                        })])
+                    .default_group(|user: &User| user.editor.then_some(Project::status))
+                    .default_group_direction(Direction::Desc),
+            )
+            .lists([
+                (
+                    "simple",
+                    RecordList::new()
+                        .groups(|_: &User, inherited: Vec<_>| inherited)
+                        .pagination_mode(PaginationMode::Simple),
+                ),
+                ("none", RecordList::new().groups([]).without_default_group()),
+                (
+                    "cursor",
+                    RecordList::new().pagination_mode(PaginationMode::Cursor),
+                ),
+            ]);
+        let user = editor();
+        let page = projects
+            .paginate(&user)
+            .list("simple")
+            .sort(Project::name)
+            .await?;
+        assert_eq!(page_keys(&page), [4, 6, 3, 1, 5, 8]);
+        let first = &page.items()[0];
+        assert_eq!(json!(first.attributes), json!({"name":"Fir"}));
+        assert_eq!(
+            json!(first.group),
+            json!({"id":"status","key":"closed","title":"CLOSED","description":"State: CLOSED"})
+        );
+        assert!(
+            projects.paginate(&user).grouping("").await?.items()[0]
+                .group
+                .is_none()
+        );
+        assert!(
+            projects
+                .paginate(&user)
+                .list("none")
+                .grouping(Project::status)
+                .await
+                .is_err()
+        );
+        assert!(projects.paginate(&user).list("cursor").await.is_err());
+        let appended = projects.paginate(&user).sort("append").await?;
+        assert_eq!(page_keys(&appended), [4, 6, 3, 1, 5, 8]);
+        assert!(projects.paginate(&user).sort("replace").await.is_err());
+        let ungrouped = projects
+            .paginate(&user)
+            .grouping("")
+            .sort("replace")
+            .await?;
+        assert_eq!(page_keys(&ungrouped), [6, 3, 4, 1, 5, 8]);
+        Ok(())
+    })
+    .await
+}
+
+#[laravel::test]
+async fn grouping_order_cannot_filter_the_records() -> laravel::Result<()> {
+    let app = common::configure([]).with_migrations(migrations()).create();
+    app.scope(async || {
+        seed().await?;
+        let projects = scoped_projects()
+            .attributes([Attribute::new(Project::status)])
+            .list(
+                RecordList::new().groups([Group::new(Project::status).order_query_using(
+                    |_, query: Builder<Project>, _| {
+                        query
+                            .filter(Project::status.eq("open"))
+                            .order_by(Project::status)
+                    },
+                )]),
+            );
+        let error = projects
+            .paginate(&editor())
+            .grouping(Project::status)
+            .await
+            .unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("a group order may only change ordering")
+        );
+        Ok(())
+    })
+    .await
+}
+
+#[model]
+struct Shipment {
+    id: u64,
+    ordered_at: Option<laravel::time::Timestamp>,
+    amount: f64,
+    code: Option<String>,
+}
+
+#[laravel::test]
+async fn grouping_orders_by_calendar_day_and_preserves_null_and_decimal_keys() -> laravel::Result<()>
+{
+    let app = common::configure([]).with_migrations(migrations()).create();
+    app.scope(async || {
+        db::default_connection()?
+            .schema()
+            .create("shipments", |table| {
+                table.id();
+                table.timestamp("ordered_at").nullable();
+                table.double("amount");
+                table.string("code").nullable();
+            })
+            .await?;
+        for (id, day, amount, code) in [
+            (1_u64, Some("2026-01-02T18:00:00Z"), 5.7, Some(" \t")),
+            (2, None, 5.4, None),
+            (3, Some("2026-01-02T08:00:00Z"), 5.4, Some("")),
+            (4, None, 10.2, Some("A")),
+            (5, None, 10.2, Some("a")),
+            (6, None, 10.2, Some("A")),
+        ] {
+            let ordered_at = day
+                .map(str::parse::<laravel::time::Timestamp>)
+                .transpose()?;
+            db::table("shipments")
+                .insert(values! { id: id, ordered_at: ordered_at, amount: amount, code: code })
+                .await?;
+        }
+        let shipments = Resource::new(Shipment::query)
+            .attributes([
+                Attribute::new(Shipment::ordered_at),
+                Attribute::new(Shipment::amount),
+                Attribute::new(Shipment::code),
+            ])
+            .list(RecordList::new().groups([
+                Group::new(Shipment::ordered_at).date(true),
+                Group::new(Shipment::amount),
+                Group::new("code"),
+            ]));
+        let page = shipments
+            .paginate(&editor())
+            .grouping(Shipment::ordered_at)
+            .await?;
+        let dated = page
+            .items()
+            .iter()
+            .filter(|row| row.group.as_ref().unwrap().key.is_some())
+            .map(|row| row.key)
+            .collect::<Vec<_>>();
+        assert_eq!(dated, [1, 3]);
+        for row in page.items() {
+            let group = row.group.as_ref().unwrap();
+            assert_eq!(
+                group.key.as_deref(),
+                dated.contains(&row.key).then_some("2026-01-02")
+            );
+            assert_eq!(
+                group.title,
+                if dated.contains(&row.key) {
+                    "Jan 2, 2026"
+                } else {
+                    ""
+                }
+            );
+        }
+        let page = shipments.paginate(&editor()).grouping("amount").await?;
+        let keys = page
+            .items()
+            .iter()
+            .map(|row| row.group.as_ref().unwrap().key.as_deref().unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(keys, ["5.4", "5.4", "5.7", "10.2", "10.2", "10.2"]);
+        let page = shipments.paginate(&editor()).grouping("code").await?;
+        let keys = page.items().iter().map(|row| row.key).collect::<Vec<_>>();
+        assert!(keys.windows(3).any(|rows| rows == [1, 2, 3]));
+        assert!(keys.windows(2).any(|rows| rows == [4, 6]));
+        for row in page.items() {
+            let key = row.group.as_ref().unwrap().key.as_deref();
+            assert_eq!(
+                key,
+                match row.key {
+                    4 | 6 => Some("A"),
+                    5 => Some("a"),
+                    _ => None,
+                }
+            );
+        }
         Ok(())
     })
     .await
@@ -2926,7 +3325,7 @@ async fn standalone_tables_filter_sort_and_page_fixed_and_contextual_queries() {
             Ok(projects(user.organization_id))
         },
     );
-    let page = Page::new("settings").content([
+    let page = Page::new("settings").content(vec![
         project_table(fixed),
         project_table(contextual),
         project_table(Table::new().key("simple").query(projects(7)))
@@ -3617,7 +4016,7 @@ async fn named_list_tables_key_by_slug_and_list_and_name_the_plural_model_label_
             ),
         ])
         .table(|table| table.columns([TextColumn::new(Project::name)]));
-    let content = [
+    let content = vec![
         projects.get_table(),
         projects.get_table_for_list("open"),
         projects.get_table_for_list("closed"),
@@ -3749,6 +4148,85 @@ async fn only_direct_bindings_infer_attributes_and_explicit_lists_override_table
     })
     .await
     .expect("table defaults");
+}
+
+#[laravel::test]
+async fn scalar_filter_defaults_narrow_table_queries_but_not_direct_list_reads() {
+    let projects = Resource::<Project, User>::new(Project::query)
+        .attributes([
+            Attribute::new(Project::name),
+            Attribute::new(Project::status),
+            Attribute::new(Project::budget).readable(false),
+        ])
+        .modify_query_using(|user, query| {
+            query.filter(Project::organization_id.eq(user.organization_id))
+        })
+        .table(|table| {
+            table
+                .columns([
+                    TextColumn::new(Project::name),
+                    TextColumn::new(Project::status),
+                ])
+                .filters((
+                    TextFilter::new(Project::name)
+                        .default(|user: &User| (user.organization_id == 7).then_some("Ash")),
+                    TextFilter::new(Project::budget).default(|_: &User| -> &str {
+                        panic!("an unavailable filter must not evaluate its default")
+                    }),
+                    SelectFilter::new(Project::status)
+                        .options([("open", "Open"), ("closed", "Closed")])
+                        .default("open"),
+                ))
+        });
+    let projects = Arc::new(projects);
+    let content = [projects.get_table()];
+    let panel = Panel::new("admin")
+        .resources([Arc::clone(&projects)])
+        .pages([Page::new("settings").content(content)]);
+    let app = table_app(panel);
+    app.scope(async || {
+        seed().await?;
+        assert_eq!(projects.paginate(&member(1, 7)).await?.total(), Some(6));
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .expect("read the list without defaults");
+    page(&acting_as(&app, &member(1, 7)), common::PAGE)
+        .await
+        .assert_count_table_records(1)
+        .assert_can_see_table_records([6])
+        .remove_table_filters()
+        .await
+        .assert_count_table_records(6)
+        .filter_table("status", "closed")
+        .await
+        .assert_count_table_records(1)
+        .assert_can_see_table_records([4])
+        .reset_table_filters()
+        .await
+        .assert_count_table_records(1)
+        .assert_can_see_table_records([6]);
+    app.post(common::PAGE)
+        .acting_as(&member(1, 7))
+        .json(common::call(
+            "projects",
+            "getRecords",
+            json!({"filters":{"name":"Oak", "status":"invalid"}, "resetFilters":["status"]}),
+            json!({}),
+        ))
+        .await
+        .assert_ok()
+        .assert_json_path(
+            "result.appliedFilters",
+            json!({"name":"Oak", "status":"open"}),
+        )
+        .assert_json_path("result.total", 3);
+    page(&acting_as(&app, &member(2, 9)), common::PAGE)
+        .await
+        .assert_can_see_table_records([2])
+        .assert_schema_component_exists_using("projects", |props| {
+            props["appliedFilters"] == json!({"status":"open"})
+        });
 }
 
 #[laravel::test]

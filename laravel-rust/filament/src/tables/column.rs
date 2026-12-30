@@ -14,6 +14,7 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 
 use super::editable_column::EditableColumn;
+use super::layout::{Layout, Placement};
 use super::search::ColumnSearch;
 use super::text_column::TextSettings;
 use crate::expression::blank;
@@ -102,6 +103,13 @@ pub struct Column<A = Context> {
 }
 
 impl<A> Column<A> {
+    crate::column_layout_builders!();
+
+    #[doc(hidden)]
+    pub fn placement(&mut self) -> &mut Placement {
+        self.cell.placement.get_or_insert_default()
+    }
+
     /// Binds a field to the registered React component `kind`.
     ///
     /// # Panics
@@ -120,6 +128,7 @@ impl<A> Column<A> {
                 name,
                 kind,
                 label: label.into(),
+                placement: None,
                 toggleable: false.into(),
                 toggled_hidden_by_default: false.into(),
                 state: None,
@@ -280,9 +289,10 @@ impl<A> fmt::Debug for Column<A> {
 
 pub(crate) struct Cell {
     pub name: AttributeName,
-    pub(super) attribute_case: Option<Arc<Attribute>>,
+    pub(crate) attribute_case: Option<Arc<Attribute>>,
     pub(super) text: Option<Box<TextSettings>>,
     pub(super) editable: Option<Box<EditableColumn>>,
+    pub(super) placement: Option<Box<Placement>>,
     pub(super) toggleable: Prop<bool>,
     pub(super) toggled_hidden_by_default: Prop<bool>,
     pub requirements: Option<Prop<Vec<AttributeName>>>,
@@ -500,6 +510,8 @@ macro_rules! column_builders {
     (@methods $type:ident) => {
         $crate::column_database_builders!($type);
         impl<A> $type<A> {
+            $crate::column_layout_builders!(column);
+
             /// Selects extra readable fields for this calculation only.
             #[must_use]
             pub fn requires<Kind>(
@@ -633,22 +645,22 @@ macro_rules! column_builders {
     };
 }
 
-/// An array or vector of columns, or a tuple of up to twelve different types.
+/// An array or vector of columns or groups, or a tuple of up to twelve different types.
 pub trait IntoColumns<A, Kind> {
     #[doc(hidden)]
-    fn into_columns(self) -> Vec<Column<A>>;
+    fn into_columns(self) -> Vec<Layout<Column<A>>>;
 }
 
-impl<A, I: IntoIterator<Item: Into<Column<A>>>> IntoColumns<A, ()> for I {
-    fn into_columns(self) -> Vec<Column<A>> {
+impl<A, I: IntoIterator<Item: Into<Layout<Column<A>>>>> IntoColumns<A, ()> for I {
+    fn into_columns(self) -> Vec<Layout<Column<A>>> {
         self.into_iter().map(Into::into).collect()
     }
 }
 
 macro_rules! columns {
     ($($item:ident $index:tt),+) => {
-        impl<Access, $($item: Into<Column<Access>>),+> IntoColumns<Access, Self> for ($($item,)+) {
-            fn into_columns(self) -> Vec<Column<Access>> {
+        impl<Access, $($item: Into<Layout<Column<Access>>>),+> IntoColumns<Access, Self> for ($($item,)+) {
+            fn into_columns(self) -> Vec<Layout<Column<Access>>> {
                 vec![$(self.$index.into()),+]
             }
         }

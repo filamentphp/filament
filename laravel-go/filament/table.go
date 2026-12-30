@@ -26,11 +26,17 @@ type Table struct {
 	ComponentBase[*Table]
 	listTabs
 	selectionSettings
+	groupingSettings
+	reorderSettings
 	search           tableSearch
 	keySet           bool
 	embeddable       Prop[bool]
 	columns          []Column
+	columnsLayout    tableLayout
+	hasColumnsLayout bool
+	stackedOnMobile  Prop[bool]
 	defaults         RecordList
+	standaloneList   *RecordList
 	resource         func(*Context) (ResourceReader, error)
 	query            func(*Context, listRead, ListOptions) (*RecordPage, *resolvedList, error)
 	checkFilters     func([]ListFilter) error
@@ -46,6 +52,15 @@ type Table struct {
 	emptyState       func(*Context, *EmptyState) (Component, error)
 	fixedEmptyState  bool
 	emptyHeading     *Prop[string]
+
+	heading, description   any // Prop[string] or Prop[HTMLString]
+	headingLevel           Prop[HeadingLevel]
+	headerActionsPosition  Prop[HeaderActionsPosition]
+	filtersLayout          Prop[FiltersLayout]
+	filtersFormColumns     Prop[Columns]
+	filtersTriggerAction   func(*Context, *Action) (*Action, error)
+	deferredFilters        Prop[bool]
+	hiddenFilterIndicators Prop[bool]
 
 	columnManager           *Prop[bool]
 	reorderableColumns      Prop[bool]
@@ -67,12 +82,25 @@ type tableList struct {
 func NewTable() *Table {
 	table := &Table{embeddable: fixed(true), deferColumnManager: fixed(true), persistColumnsInSession: fixed(true)}
 	table.clearWhenFiltered = fixed(true)
+	table.headingLevel = fixed(HeadingLevelH2)
+	table.headerActionsPosition = fixed(HeaderActionsPositionAdaptive)
+	table.reorderCondition = fixed(true)
 	table.WithoutSearchPlaceholder().WithoutSearchDebounce()
-	table.ComponentBase = NewLeafComponentBase(table, "a table", "emptyState", "toolbarActions")
+	table.ComponentBase = NewLeafComponentBase(table, "a table", "emptyState", "headerActions", "toolbarActions", "header", "footer")
 	table.ComponentBase.Key("table")
-	table.fieldRestriction = errors.New("filament: a table's empty state cannot contain fields bound to the surrounding form")
+	table.fieldRestriction = errors.New("filament: a table's header, footer or empty state cannot contain fields bound to the surrounding form")
 
-	return table.WithoutEmptyState()
+	return table.WithoutEmptyState().WithoutFiltersLayout().DeferFilters(true).HiddenFilterIndicators(false)
+}
+
+// Slot keeps the empty state and action lists ahead of the custom layouts.
+func (t *Table) Slot[V SlotContent](name string, content V) *Table {
+	t.ComponentBase.Slot(name, content)
+	slices.SortStableFunc(t.slots, func(left, right *slot) int {
+		return slices.Index(t.leafSlots, left.name) - slices.Index(t.leafSlots, right.name)
+	})
+
+	return t
 }
 
 // Embeddable controls access to the resource's default table outside its pages.
@@ -130,6 +158,7 @@ func (t *Table) Records[F recordProvider[ListOptions]](load F) *Table {
 	t.paginatedRecords = !all
 	t.records = func(ctx *Context, selection *resolvedList) (*RecordPage, error) {
 		options := selection.options
+		options.IsPaginated = t.paginatedRecords && (!options.IsReordering || selection.reordering.paginated)
 		options.Cursor, options.PaginationMode = selection.position.Native, selection.mode
 		options.ColumnSearches = maps.Clone(options.ColumnSearches)
 		if options.Search != nil {
@@ -138,6 +167,20 @@ func (t *Table) Records[F recordProvider[ListOptions]](load F) *Table {
 		rows, page, err := loadRecords(ctx, options, load)
 		if err != nil {
 			return nil, err
+		}
+		if options.IsReordering && page != nil {
+			// RecordPage would report the requested window, not the one the provider returned.
+			numbered, ok := page.(interface{ CurrentPage() int })
+			if !ok || numbered.CurrentPage() != options.Page || options.IsPaginated && page.PerPage() != options.PerPage {
+				return nil, orderConflict(ctx)
+			}
+		}
+		if options.IsReordering && !options.IsPaginated {
+			if page != nil && (page.HasMorePages() || page.PerPage() < len(rows)) {
+				return nil, errors.New("filament: return all records when reordering without pagination")
+			}
+
+			return &RecordPage{total: len(rows), items: rows, selection: selection}, nil
 		}
 		if page == nil {
 			page = pagination.New(rows, len(rows), pagination.Page{Number: 1, Size: options.PerPage})
@@ -156,16 +199,45 @@ func (t *Table) WithoutRecords() *Table {
 	return t
 }
 
-// Columns replaces the columns in display order.
-func (t *Table) Columns(columns ...Column) *Table {
-	seen := map[string]bool{}
-	for _, column := range columns {
-		if nilResourceDefinition(column) || seen[column.columnBase().name] {
-			panic("filament: table columns need unique names")
-		}
-		seen[column.columnBase().name] = true
+// List replaces the standalone list without changing explicit table settings.
+func (t *Table) List(list *RecordList) *Table {
+	if list == nil || t.list != nil {
+		panic("filament: configure a resource's list on the resource, or pass a list to a standalone table")
 	}
-	t.columns = append([]Column{}, columns...)
+	t.standaloneList = new(*list)
+
+	return t
+}
+
+func (t *Table) withStandaloneList() *Table {
+	if t.standaloneList == nil {
+		return t
+	}
+	table := *t
+	table.defaults = *t.defaults.withDefaults(t.standaloneList)
+	// A table can override just the direction of its list's default sort.
+	if table.defaults.sort == nil {
+		table.defaults.sort = t.standaloneList.sort
+	}
+	table.standaloneList = nil
+
+	return &table
+}
+
+func (t *Table) validateResourceDefinition() {
+	if t == nil || t.query != nil || t.records != nil {
+		panic("filament: a resource supplies its table's records")
+	}
+	if t.standaloneList != nil {
+		panic("filament: configure the list on the resource")
+	}
+}
+
+// Columns replaces the columns and layout groups in display order.
+func (t *Table) Columns(columns ...ColumnLayout) *Table {
+	t.columns = make([]Column, 0, len(columns))
+	t.hasColumnsLayout = false
+	t.columnsLayout = t.registerColumns(columns, map[string]bool{}, map[*columnGroup]bool{})
 
 	return t
 }
@@ -352,9 +424,10 @@ func (t *Table) Validate() error {
 	if (t.query == nil) == (t.records == nil) || len(t.columns) == 0 {
 		return errors.New("filament: a table needs columns and either a query or custom records")
 	}
-	if t.hasToolbar && t.resource == nil {
+	if t.resource == nil && t.hasBulkActions(nil) {
 		return errors.New("filament: bulk actions require a resource table")
 	}
+	t = t.withStandaloneList()
 	if t.records != nil && t.paginatedRecords != (t.defaults.sizes != nil) {
 		return errors.New("filament: return a paginator for a paginated table and a slice otherwise")
 	}
@@ -380,6 +453,21 @@ func (t *Table) Render(ctx *Context) (Node, error) {
 	return Node{Type: "table", Props: props}, err
 }
 
+type tableTriggerCustomizer interface {
+	func(*Action) | func(*Action) *Action | func(*Context, *Action) (*Action, error)
+}
+
+func tableTriggerCallback[V tableTriggerCustomizer](configure V) func(*Context, *Action) (*Action, error) {
+	switch callback := any(configure).(type) {
+	case func(*Action):
+		return func(_ *Context, action *Action) (*Action, error) { callback(action); return action, nil }
+	case func(*Action) *Action:
+		return func(_ *Context, action *Action) (*Action, error) { return callback(action), nil }
+	default:
+		return any(configure).(func(*Context, *Action) (*Action, error))
+	}
+}
+
 type tableRead uint8
 
 const (
@@ -388,21 +476,27 @@ const (
 	openRecord
 	resolveRecord
 	resolveBulk
+	resolveActionFilters
 	refreshRecord
+	saveOrder
 )
 
 type tableArguments struct {
-	Tab            json.RawMessage `json:"tab,omitempty"`
-	Filters        map[string]any  `json:"filters,omitempty"`
-	Search         any             `json:"search,omitempty"`
-	ColumnSearches any             `json:"columnSearches,omitempty"`
-	Sort           *string         `json:"sort"`
-	Direction      *string         `json:"direction"`
-	Page           *int            `json:"page"`
-	PerPage        *int            `json:"perPage"`
-	Cursor         *string         `json:"cursor"`
-	Key            string          `json:"key,omitempty"`
-	Selection      *string         `json:"selection"`
+	Tab               json.RawMessage `json:"tab,omitempty"`
+	Filters           map[string]any  `json:"filters,omitempty"`
+	ResetFilters      any             `json:"resetFilters,omitempty"`
+	Search            any             `json:"search,omitempty"`
+	ColumnSearches    any             `json:"columnSearches,omitempty"`
+	Sort              *string         `json:"sort"`
+	Direction         *string         `json:"direction"`
+	Grouping          jsontext.Value  `json:"grouping,omitempty"`
+	GroupingDirection jsontext.Value  `json:"groupingDirection,omitempty"`
+	Page              *int            `json:"page"`
+	PerPage           *int            `json:"perPage"`
+	Cursor            *string         `json:"cursor"`
+	Key               string          `json:"key,omitempty"`
+	Selection         *string         `json:"selection"`
+	Reordering        bool            `json:"reordering,omitempty"`
 	// An explicit null is a malformed selection change, not an omitted one.
 	Select    jsontext.Value `json:"select,omitempty"`
 	Deselect  jsontext.Value `json:"deselect,omitempty"`
@@ -425,6 +519,9 @@ func (t *Table) Methods() map[string]Method {
 	}
 	if t.hasEditableColumns() {
 		methods["updateTableColumnState"] = Method{isolated: true, call: t.updateTableColumnState}
+	}
+	if t.reorderColumn != nil {
+		methods["reorderTable"] = Method{isolated: true, call: t.reorderTable}
 	}
 	if len(t.tabs) > 0 {
 		methods["getTabBadges"] = NewMethod(func(ctx *Context, _ struct{}) (map[string]string, error) {
@@ -457,10 +554,6 @@ func (t *Table) clone() *Table {
 }
 
 func (t *Table) emptyStateSchema(ctx *Context) ([]Component, error) {
-	if t.statePath != "" {
-		// The slot is inside StatePath, but both callbacks belong to the table.
-		ctx.where.container, _ = relativeScope(ctx.where.container, nil, "../")
-	}
 	configure, heading := t.emptyState, t.emptyHeading
 	state := NewEmptyState(localization.Get(ctx, "filament-tables::table.empty.heading", "model", cmp.Or(t.pluralModelLabel, localization.Get(ctx, "filament-tables::table.default_plural_model_label")))).Icon("tables::empty-state").IconColor(ColorGray).Contained(false)
 	if heading != nil {
@@ -499,6 +592,15 @@ func (t *Table) boundAttributes() []ResourceAttribute {
 
 func (a tableArguments) options() (ListOptions, error) {
 	options := ListOptions{Filters: a.Filters}
+	var err error
+	// Laravel's ConvertEmptyStrings middleware turns the explicit “no grouping” choice into null.
+	if a.Grouping.Kind() == 'n' {
+		a.Grouping = jsontext.Value(`""`)
+	}
+	options.Grouping, options.GroupingDirection, err = parseGrouping(a.Grouping, a.GroupingDirection)
+	if err != nil {
+		return options, err
+	}
 	if a.Cursor != nil {
 		if *a.Cursor == "" {
 			return options, InvalidSelection("cursor")
@@ -597,17 +699,55 @@ func (t *Table) selectedRecords(ctx *Context, arguments tableArguments, operatio
 	if err != nil {
 		return nil, err
 	}
-	request, err := arguments.options()
 	rendering := operation == renderTable || operation == getRecords || operation == refreshRecord
+	var available *tableReordering
+	if rendering || operation == saveOrder {
+		available, err = t.resolveReordering(ctx, operation)
+		if err != nil {
+			return nil, err
+		}
+		if arguments.Reordering && available == nil && (operation == saveOrder || operation == refreshRecord) {
+			return nil, web.Errorf(http.StatusForbidden, "%s", localization.Get(ctx, "filament-tables::table.reordering.unavailable"))
+		}
+	}
 	read := listRead{
 		table: t, tab: tab,
-		sortColumns:  t.columns,
-		controls:     rendering || operation == resolveBulk,
-		withSubjects: operation == refreshRecord || (rendering || operation == resolveRecord) && len(t.recordActions) > 0,
+		reorderOption: available,
+		sortColumns:   t.columns,
+		controls:      rendering || operation == resolveBulk,
+		controlsOnly:  operation == resolveActionFilters,
+		withSubjects:  operation == refreshRecord || operation == saveOrder || (rendering || operation == resolveRecord) && len(t.recordActions) > 0,
+	}
+	if arguments.Reordering && available != nil {
+		arguments.Grouping, arguments.GroupingDirection = nil, nil
+		read.reordering = available
+		read.withSubjects = operation == refreshRecord || operation == saveOrder
+	}
+	if read.controls && t.hasBulkActions(ctx) {
+		if t.resource == nil {
+			return nil, errors.New("filament: bulk actions require a resource table")
+		}
+		read.bulkActions = true
 	}
 	if rendering {
 		read.arguments = &arguments
 	}
+	if arguments.ResetFilters != nil {
+		names, ok := arguments.ResetFilters.([]any)
+		if !ok {
+			return nil, wire.InvalidArguments("arguments.resetFilters", localization.Get(ctx, "filament-tables::validation.invalid_selection"))
+		}
+		read.resetFilters = make(map[string]bool, len(names))
+		for _, value := range names {
+			name, ok := value.(string)
+			if !ok {
+				return nil, wire.InvalidArguments("arguments.resetFilters", localization.Get(ctx, "filament-tables::validation.invalid_selection"))
+			}
+			read.resetFilters[name] = true
+			delete(arguments.Filters, name)
+		}
+	}
+	request, err := arguments.options()
 	var page *RecordPage
 	var selection *resolvedList
 	if err == nil {
@@ -628,6 +768,9 @@ func (t *Table) selectedRecords(ctx *Context, arguments tableArguments, operatio
 	if err != nil {
 		return nil, err
 	}
+	if read.controlsOnly {
+		return &selectedTablePage{selection: selection}, nil
+	}
 	if page == nil {
 		return nil, errors.New("filament: expected a table page, not nil")
 	}
@@ -645,10 +788,33 @@ func (t *Table) selectedRecords(ctx *Context, arguments tableArguments, operatio
 		identities[index], seen[key] = key, true
 	}
 
-	return &selectedTablePage{selection, page, rows, identities}, nil
+	selected := &selectedTablePage{selection, page, rows, identities}
+	if selection.reordering != nil {
+		if err := selection.reordering.capture(ctx, t, selected); err != nil {
+			return nil, err
+		}
+	}
+
+	return selected, nil
 }
 
 func (t *Table) read(ctx *Context, arguments tableArguments, operation tableRead) (any, error) {
+	if resolved := ctx.where.tree; operation != openRecord && resolved != nil && (t.reorderColumn != nil || len(t.recordActions) > 0 || t.hasEditableColumns()) {
+		// Row controls and reordering inherit the table's disabled state, including on getRecords reads.
+		index := resolved.indexOf(ctx.where.key)
+		if operation == getRecords {
+			var err error
+			ctx, err = resolved.contextAround(ctx, index, ctx.State)
+			if err != nil {
+				return nil, err
+			}
+		}
+		flags, err := resolved.own(ctx, index, ctx.State)
+		if err != nil {
+			return nil, err
+		}
+		ctx.where.inheritDisabled(flags)
+	}
 	selected, err := t.selectedRecords(ctx, arguments, operation)
 	if err != nil {
 		return nil, err
@@ -666,24 +832,19 @@ func (t *Table) read(ctx *Context, arguments tableArguments, operation tableRead
 		return url, err
 	}
 
-	if resolved := ctx.where.tree; (len(t.recordActions) > 0 || selected.selection.columns.hasEditable) && resolved != nil {
-		// Row controls inherit the table's disabled state, including on getRecords reads.
-		index := resolved.indexOf(ctx.where.key)
-		if operation == getRecords {
-			ctx, err = resolved.contextAround(ctx, index, ctx.State)
-			if err != nil {
-				return nil, err
-			}
-		}
-		flags, err := resolved.own(ctx, index, ctx.State)
-		if err != nil {
-			return nil, err
-		}
-		ctx.where.inheritDisabled(flags)
-	}
 	props, err := t.props(ctx, arguments, selected)
 	if err != nil {
 		return nil, err
+	}
+	if err := t.headerProps(ctx, props); err != nil {
+		return nil, err
+	}
+	if operation == getRecords {
+		// Method results bypass the component renderer. The schema already owns the expressions.
+		props, _, err = resolveProps(ctx, props)
+		if err != nil {
+			return nil, err
+		}
 	}
 	if tab := selected.selection.tab; tab != nil {
 		tabs := make([]map[string]any, len(t.tabs))
@@ -695,14 +856,15 @@ func (t *Table) read(ctx *Context, arguments tableArguments, operation tableRead
 		}
 		props["tabs"], props["activeTab"] = tabs, tab.key
 	}
-	if operation == getRecords && len(selected.rows) == 0 {
+	if operation == getRecords {
 		// The draft may have changed since the table's schema last rendered.
 		resolved := ctx.where.tree
-		for _, index := range resolved.entries[resolved.indexOf(ctx.where.key)].children {
-			if child, ok := resolved.entries[index].component.(*slot); ok && child.name == "emptyState" {
-				props["emptyState"], err = resolved.renderAll(ctx, []int{index}, ctx.State)
-				break
-			}
+		slots := resolved.entries[resolved.indexOf(ctx.where.key)].children
+		if len(selected.rows) == 0 && len(slots) > 0 {
+			props["emptyState"], err = resolved.renderAll(ctx, slots[:1], ctx.State)
+		}
+		if err == nil && len(slots) > 1 {
+			props["layoutSlots"], err = resolved.renderAll(ctx, slots[1:], ctx.State)
 		}
 	}
 	if err == nil && arguments.ColumnManager != nil {
@@ -725,6 +887,8 @@ func (t *Table) recordKey(key any) (string, error) {
 }
 
 func (t *Table) load(ctx *Context, request ListOptions, read listRead) (*RecordPage, *resolvedList, error) {
+	t = t.withStandaloneList()
+	read.table = t
 	if t.query != nil {
 		return t.query(ctx, read, request)
 	}
@@ -741,7 +905,26 @@ func (t *Table) load(ctx *Context, request ListOptions, read listRead) (*RecordP
 			read.denied[attribute.name] = true
 		}
 	}
+	if err := read.checkReorderPosition(ctx, nil, fields); err != nil {
+		return nil, nil, err
+	}
 	defaults := t.defaults
+	read.only = intersectAllowed(read.only, defaults.only)
+	read.groupFields = func(names []string) (map[string]resourceField, error) {
+		available := make(map[string]resourceField)
+		for _, name := range names {
+			if read.denied[name] {
+				continue
+			}
+			field, bound := fields[name]
+			if !bound {
+				field.attribute = NewAttribute(name)
+			}
+			available[name] = field
+		}
+
+		return available, nil
+	}
 	if defaults.sizes == nil {
 		if request.Page > 1 {
 			return nil, nil, InvalidSelection("page")
@@ -756,6 +939,36 @@ func (t *Table) load(ctx *Context, request ListOptions, read listRead) (*RecordP
 		return nil, nil, err
 	}
 	page, err := t.records(ctx.Clone(), selection)
+	if err == nil && selection.grouping != nil {
+		page.items = slices.Clone(page.items)
+		options := selection.groupField.attribute.displayOptions(selection.groupField.columnType)
+		// Project only the heading. Edit and action checks still need the original record.
+		for index, row := range page.items {
+			input := selection.groupRecord(row)
+			for _, column := range t.columns {
+				name := column.columnBase().name
+				field, bound := fields[name]
+				if _, present := input.Attributes[name]; !present || !bound || !field.attribute.checksView() {
+					continue
+				}
+				var subject any = row.Attributes
+				if _, editable := column.(editableColumn); editable {
+					subject = row
+				}
+				allowed, err := resourceAllowed(field.attribute.ViewAuthorization(ctx, subject))
+				if err != nil {
+					return nil, nil, err
+				}
+				if !allowed {
+					delete(input.Attributes, name)
+				}
+			}
+			page.items[index].Group, err = selection.grouping.describe(ctx, input, options)
+			if err != nil {
+				return nil, nil, err
+			}
+		}
+	}
 	if !t.paginatedRecords {
 		selection.sizes = []int{}
 	}
@@ -799,12 +1012,24 @@ func (p *selectedTablePage) visibleColumns() []visibleColumn {
 	return visible
 }
 
-func (t *Table) renderRecord(ctx, here *Context, selected *selectedTablePage, index int, visible []visibleColumn) (map[string]any, error) {
+func (t *Table) renderRecord(ctx, here *Context, selected *selectedTablePage, index int, visible []visibleColumn, loop *RowLoop) (map[string]any, error) {
 	selection := selected.selection
+	layoutContext := t.rowLayoutContext(ctx, selected, index, loop)
+	hidden, err := t.columnsLayout.hiddenColumns(layoutContext)
+	if err != nil {
+		return nil, err
+	}
+	shown := map[string]bool{}
+	var visibility map[string]map[string]any
 	cells := make([]wireNode, len(visible))
 	var canEdit *bool
 	for position, column := range visible {
 		settings := column.columnBase()
+		if hidden[settings.name] {
+			cells[position] = hiddenNode(settings.kind)
+
+			continue
+		}
 		display := selection.recordFor(selected.rows[index], settings.name)
 		source := ctx
 		editable, ok := column.Column.(editableColumn)
@@ -845,10 +1070,34 @@ func (t *Table) renderRecord(ctx, here *Context, selected *selectedTablePage, in
 			}
 		}
 		cells[position] = cell
+		if t.hasColumnsLayout {
+			shown[settings.name] = true
+		} else if layout := column.layoutBase(); layout.hasDynamicBreakpoints() {
+			bounds := map[string]any{}
+			if err := layout.visibilityProps(layoutContext, bounds); err != nil {
+				return nil, err
+			}
+			if visibility == nil {
+				visibility = map[string]map[string]any{}
+			}
+			// An empty object clears the bounds on the heading for this row.
+			visibility[settings.name] = bounds
+		}
 	}
 	key := selected.identities[index]
 	record := map[string]any{"key": key, "cells": cells}
-	if here != nil && len(t.recordActions) > 0 {
+	if selection.grouping != nil {
+		record["group"] = selected.rows[index].Group
+	}
+	if t.hasColumnsLayout {
+		record["layout"], err = t.columnsLayout.render(layoutContext, shown)
+		if err != nil {
+			return nil, err
+		}
+	} else if len(visibility) > 0 {
+		record["columnVisibility"] = visibility
+	}
+	if here != nil && len(t.recordActions) > 0 && selection.reordering == nil {
 		if err := t.renderRecordActions(here, key, record); err != nil {
 			return nil, err
 		}
@@ -910,9 +1159,16 @@ func (t *Table) props(ctx *Context, arguments tableArguments, selected *selected
 		return nil, err
 	}
 	manager := selection.columns
+	if t.hasColumnsLayout {
+		props["hasColumnsLayout"] = true
+	} else if stacked, err := t.stackedOnMobile.Resolve(t.layoutContext(ctx)); err != nil {
+		return nil, err
+	} else if stacked {
+		props["stackedOnMobile"] = true
+	}
 	visible := selected.visibleColumns()
 	records := make([]map[string]any, len(rows))
-	withSubjects := len(t.recordActions) > 0 || manager.hasEditable
+	withSubjects := len(t.recordActions) > 0 && selection.reordering == nil || manager.hasEditable
 	for index := range rows {
 		var here *Context
 		if withSubjects {
@@ -921,7 +1177,7 @@ func (t *Table) props(ctx *Context, arguments tableArguments, selected *selected
 				return nil, err
 			}
 		}
-		records[index], err = t.renderRecord(ctx, here, selected, index, visible)
+		records[index], err = t.renderRecord(ctx, here, selected, index, visible, newRowLoop(index, len(rows), nil))
 		if err != nil {
 			return nil, err
 		}
@@ -931,18 +1187,29 @@ func (t *Table) props(ctx *Context, arguments tableArguments, selected *selected
 	props["appliedFilters"] = selection.appliedFilters
 	props["sort"], props["direction"] = arguments.Sort, *cmp.Or(arguments.Direction, new("asc"))
 	props["paginationPageOptions"] = selection.sizes
-	props["hasRecordUrl"] = t.recordURL != nil
+	props["hasRecordUrl"] = t.recordURL != nil && selection.reordering == nil
 	maps.Copy(props, selected.page.metadata())
 	if manager.props != nil {
 		props["columnManager"] = manager.props
 	}
-	if err := t.recordActionsProps(ctx, props); err != nil {
+	if selection.canReorder {
+		trigger, err := t.renderReorderTrigger(ctx, selection.reordering != nil)
+		if err != nil {
+			return nil, err
+		}
+		if trigger != nil {
+			props["reorderRecordsTriggerAction"] = trigger
+		}
+	}
+	if selection.reordering != nil {
+		props["reordering"], props["reorderToken"] = true, selection.reordering.token
+	} else if err := t.recordActionsProps(ctx, props); err != nil {
 		return nil, err
 	}
 	if selection.options.Cursor != "" {
 		props["cursor"] = selection.options.Cursor
 	}
-	if t.hasToolbar {
+	if selection.tableRecords != nil {
 		if err := t.selectionControls(ctx, arguments, selected, records, props); err != nil {
 			return nil, err
 		}
@@ -950,11 +1217,14 @@ func (t *Table) props(ctx *Context, arguments tableArguments, selected *selected
 	if err := t.searchProps(ctx, selection, props); err != nil {
 		return nil, err
 	}
+	if err := t.groupingProps(ctx, selection, props); err != nil {
+		return nil, err
+	}
 	if len(selection.filterDrafts) > 0 {
 		props["filterDrafts"] = selection.filterDrafts
 	}
-	if len(selection.indicators) > 0 {
-		props["filterIndicators"] = selection.indicators
+	if err := t.renderFilterSettings(ctx, selection, props); err != nil {
+		return nil, err
 	}
 
 	return props, nil

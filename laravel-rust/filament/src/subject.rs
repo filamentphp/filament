@@ -10,6 +10,8 @@ use crate::Context;
 use crate::forms::CallbackFuture;
 #[cfg(feature = "database")]
 use crate::infolists::DisplaySubject;
+#[cfg(feature = "database")]
+use crate::persistence::model::LinkedSubject;
 use crate::tree::lock;
 
 pub(crate) type Instance = Arc<dyn Any + Send + Sync>;
@@ -171,6 +173,14 @@ impl Subject {
         // their values through the display reader, never directly from that model.
         #[cfg(feature = "database")]
         let (subject_type, instance, display) = match instance {
+            Some(ref instance) if let Some(linked) = instance.downcast_ref::<LinkedSubject>() => {
+                // An empty morph still has a parent scope, but no concrete model until creation.
+                (
+                    linked.model.unwrap_or(subject_type),
+                    linked.record.clone(),
+                    None,
+                )
+            }
             Some(instance)
                 if let Some(display) = instance.downcast_ref::<DisplaySubject>()
                     && let Some((kind, record)) = display.0.view_record() =>
@@ -183,14 +193,16 @@ impl Subject {
             }
             instance => (subject_type, instance, None),
         };
-        let scope = scope.unwrap_or_else(|| {
-            Arc::new(Scope {
-                subject_type,
-                resource: self.0.resource.clone(),
-                instance: Mutex::default(),
-                parent: context.subject.clone(),
-            })
-        });
+        let scope = scope
+            .filter(|scope| scope.subject_type == subject_type)
+            .unwrap_or_else(|| {
+                Arc::new(Scope {
+                    subject_type,
+                    resource: self.0.resource.clone(),
+                    instance: Mutex::default(),
+                    parent: context.subject.clone(),
+                })
+            });
 
         {
             let mut current = lock(&scope.instance);
@@ -382,7 +394,12 @@ impl Context {
     /// The native Rust type, or `None` in a data-only scope.
     #[must_use]
     pub fn subject_type(&self) -> Option<TypeId> {
-        self.subject.as_ref().map(|scope| scope.subject_type)
+        let model = self.subject.as_ref()?.subject_type;
+        #[cfg(feature = "database")]
+        if model == TypeId::of::<LinkedSubject>() {
+            return None;
+        }
+        Some(model)
     }
 
     pub(crate) fn has_subject(&self) -> bool {
@@ -393,7 +410,7 @@ impl Context {
 
     #[cfg(feature = "database")]
     pub(crate) fn allows_form_column(&self, column: &str) -> bool {
-        // The resource's attributes govern its root, not an owned relationship.
+        // The resource's attributes govern its root, not a related record.
         self.form_columns
             .as_ref()
             .is_none_or(|columns| columns.contains(column))
@@ -410,11 +427,11 @@ impl Context {
     /// # Errors
     /// Returns an error when `M` differs from the subject type.
     pub fn subject<M: Send + Sync + 'static>(&self) -> laravel::Result<Option<Arc<M>>> {
-        let Some(scope) = &self.subject else {
+        let Some(subject_type) = self.subject_type() else {
             return Ok(None);
         };
 
-        if scope.subject_type != TypeId::of::<M>() {
+        if subject_type != TypeId::of::<M>() {
             return Err(laravel::Error::msg(
                 "the requested instance type does not match the subject type",
             ));
@@ -461,7 +478,7 @@ impl Context {
         Ok(())
     }
 
-    pub(crate) fn publish_subject(&self) -> Option<impl FnOnce()> {
+    pub(crate) fn publish_subject(&self) -> Option<impl FnOnce() + use<>> {
         if let Some(scope) = &self.subject
             && let Some(replacement) = &self.replacement
             && let Some(instance) = lock(&replacement.0).take()

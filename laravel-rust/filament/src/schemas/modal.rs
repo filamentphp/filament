@@ -423,10 +423,14 @@ impl Modal {
         Ok(props)
     }
 
+    pub(crate) async fn props(&self, context: &Context) -> laravel::Result<Props> {
+        let props = self.presentation(context, None).await?;
+        self.settings.render(props, context).await
+    }
+
     pub(crate) async fn definition(&self, name: &str, context: &Context) -> laravel::Result<Value> {
         let surface = &self.surface;
-        let props = self.presentation(context, None).await?;
-        let props = self.settings.render(props, context).await?;
+        let props = self.props(context).await?;
         let mut definition = json!({
             "props":props.values, "expressions":props.expressions,
             "key":surface.key.as_deref().unwrap_or(name), "applyForm":surface.apply.as_ref().map(|(key,_)| key),

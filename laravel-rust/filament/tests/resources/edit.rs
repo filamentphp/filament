@@ -5,7 +5,7 @@ use filament::expression::{state, when};
 use filament::forms::TextInput;
 use filament::notifications::Notification;
 use filament::resources::{Attribute, Resource};
-use filament::schemas::{Method, Modal, Step};
+use filament::schemas::{Method, Modal, Section, Step};
 use filament::tables::{Table, TextColumn};
 use filament::{Attributes, Context, Page, Panel, Subject};
 use laravel::Enum;
@@ -275,6 +275,73 @@ async fn editing_the_page_record_rechecks_access_and_confirms_only_committed_sav
         saved.delete().await?;
         assert_inaccessible(&app, &user, &content, "Deleted", deleted).await;
         assert_eq!(Project::query().count().await?, 0);
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+}
+
+#[laravel::test]
+async fn a_section_save_in_an_edit_modal_runs_the_edit_hooks_without_closing() {
+    let edit = EditAction::new()
+        .success_notification_title(|_: Context| async { panic!("whole-form notification") })
+        .success_redirect_url(|_: Context| async { panic!("whole-form redirect") })
+        .schema((
+            Section::new("Details")
+                .key("details")
+                .schema([TextInput::new(Project::name).required(true)])
+                .footer(Action::new("save").save_form_component_only("details")),
+            TextInput::new(Project::status).required(true),
+        ))
+        .mutate_data_using(|_, mut data| async move {
+            assert_eq!(data.len(), 1);
+            let name = data["name"].as_str().unwrap().to_uppercase();
+            data.insert("name".to_owned(), name.into());
+            Ok(data)
+        })
+        .after(|_, project: Project| async move {
+            if project.name == "ROLLBACK" {
+                return Err(ActionFailed.into());
+            }
+            Ok(())
+        });
+    let app = app(projects(), &edit);
+    app.scope(async || {
+        let mut record = project(1, "Atlas").await?;
+        let content = prepare(&app, PAGE).await;
+        let mut request = save(&content, json!({"name":"Rollback", "status":""}));
+        request["method"] = json!("surface");
+        request["arguments"]["request"]["component"] = json!("form.details.footer.save");
+        request["arguments"]["request"]["method"] = json!("action");
+        let post = async |request: &Value| {
+            app.post(PAGE)
+                .acting_as(&editor())
+                .json(request.clone())
+                .await
+                .assert_ok()
+                .json()["result"]
+                .clone()
+        };
+        let failed = post(&request).await;
+        assert_eq!(failed["outcome"], "failure");
+        assert!(failed.get("savedPaths").is_none());
+        assert_eq!(Project::find_or_fail(1).await?.name, "Atlas");
+
+        record.update().name("Other").await?;
+        request["arguments"]["request"]["state"]["name"] = json!("Meridian");
+        let conflict = post(&request).await;
+        let field = &conflict["conflict"]["fields"][0];
+        assert_eq!(field["saved"], "Other");
+        request["arguments"]["request"]["resolutions"] =
+            json!({"name":{"choice":"draft", "token":field["token"]}});
+        let saved = post(&request).await;
+        assert_eq!(saved["savedPaths"], json!(["name"]));
+        assert_eq!(saved["state"]["name"], "MERIDIAN");
+        assert!(saved.get("submitted").is_none());
+        assert!(saved.get("completion").is_none());
+        let stored = Project::find_or_fail(1).await?;
+        assert_eq!(stored.name, "MERIDIAN");
+        assert_eq!(stored.status, "draft");
         Ok::<_, laravel::Error>(())
     })
     .await

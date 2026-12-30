@@ -92,7 +92,7 @@ schemas.NewEmptyState("No recent activity").
 
 ## Changing the heading level
 
-The heading defaults to `h2`. Use `HeadingLevel()` to match the surrounding heading structure without changing the appearance:
+The heading inherits the [schema's heading level](layouts#setting-the-starting-heading-level). Use `HeadingLevel()` to override it without changing the appearance:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go/schemas"

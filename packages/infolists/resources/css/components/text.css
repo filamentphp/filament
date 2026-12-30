@@ -100,13 +100,30 @@
         }
     }
 
-    &.fi-align-end,
-    &.fi-align-right {
+    &.fi-align-end {
         @apply text-end;
 
         ul&,
         & ul {
             @apply justify-end;
+        }
+    }
+
+    &.fi-align-left {
+        @apply text-left;
+
+        ul&,
+        & ul {
+            justify-content: left;
+        }
+    }
+
+    &.fi-align-right {
+        @apply text-right;
+
+        ul&,
+        & ul {
+            justify-content: right;
         }
     }
 

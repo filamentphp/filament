@@ -286,21 +286,20 @@ struct ActionPlacement {
     /// The address of the registered definition.
     definition: usize,
     page: String,
-    /// A bulk placement's own settings and the resource of the table whose toolbar runs it.
+    /// A bulk placement's own settings and the resource of the table that runs it.
     bulk: Option<(Arc<Action>, String)>,
 }
 
 impl Placements {
-    /// `toolbar` is the resource of the table whose toolbar holds `components`, directly or
-    /// through action groups. No other part of a table runs a bulk action.
-    fn find(&mut self, components: &[Component], page: &str, toolbar: Option<&str>) {
+    /// `table` is the resource of the header or footer containing these components.
+    fn find(&mut self, components: &[Component], page: &str, table: Option<&str>) {
         for component in components {
             match &*component.0 {
                 Inner::Node(node) => {
                     if let Some(action) = &node.action
                         && let Some(definition) = &action.registration
                     {
-                        let bulk = action.bulk.clone().zip(toolbar.map(str::to_owned));
+                        let bulk = action.bulk.clone().zip(table.map(str::to_owned));
                         if bulk.is_some() == action.bulk.is_some() {
                             self.actions.push(ActionPlacement {
                                 definition: definition.as_ptr().addr(),
@@ -314,30 +313,24 @@ impl Placements {
                             .push((slug.clone(), list.clone(), page.to_owned()));
                     }
                     self.find_in_surfaces(&node.surfaces, page);
-                    let owner = node.table.as_ref().and(node.resource_reads.first());
+                    let inherited = table.filter(|_| {
+                        node.table.is_none() && (!node.is_action || node.is_action_group())
+                    });
                     for slot in &node.slots {
-                        match (&*slot.0, owner) {
-                            (Inner::Node(slot), Some((resource, _))) if slot.is_toolbar_slot() => {
-                                match slot.schema.value() {
-                                    Some(schema) => {
-                                        self.find(
-                                            &schema.components,
-                                            page,
-                                            Some(resource.as_str()),
-                                        );
-                                    }
-                                    None => self.add_unknown(page),
-                                }
+                        let owner = match &*slot.0 {
+                            Inner::Node(slot)
+                                if node.table.is_some() && slot.is_table_action_slot() =>
+                            {
+                                node.resource_reads
+                                    .first()
+                                    .map(|(resource, _)| resource.as_str())
                             }
-                            _ => self.find(std::slice::from_ref(slot), page, None),
-                        }
+                            _ => inherited,
+                        };
+                        self.find(std::slice::from_ref(slot), page, owner);
                     }
                     match node.schema.value() {
-                        Some(schema) => self.find(
-                            &schema.components,
-                            page,
-                            toolbar.filter(|_| node.is_action_group()),
-                        ),
+                        Some(schema) => self.find(&schema.components, page, inherited),
                         None => self.add_unknown(page),
                     }
                 }

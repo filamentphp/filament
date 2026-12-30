@@ -36,11 +36,20 @@ func (c *conversation[U]) page(ctx *filament.Context, cursor, focus *string) (*f
 		"scope": c.scope, "following": following, "resolved": resolved, "readOnly": c.readOnly,
 		"replyable": c.replyable, "resolvable": c.resolvable, "mentionable": !c.readOnly && c.discussion.search != nil,
 	}}
+	if !resolved {
+		agent, err := c.agent(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if agent != nil {
+			page.Props["agent"] = agent.Key
+		}
+	}
 	if len(rows) > 25 {
 		rows = rows[:25]
 		page.NextCursor = new(strconv.FormatInt(rows[24].ID, 10))
 	}
-	names := map[string]*string{}
+	names := map[string]*string{agentAuthor: nil}
 	for _, row := range rows {
 		var identities []string
 		if err := json.Unmarshal([]byte(row.Mentions), &identities); err != nil {
@@ -69,9 +78,13 @@ func (c *conversation[U]) page(ctx *filament.Context, cursor, focus *string) (*f
 		if row.ReplyTo != nil {
 			replyTo = new(strconv.FormatInt(*row.ReplyTo, 10))
 		}
+		data := map[string]any{"author": names[row.Author], "body": row.Body, "replyTo": replyTo, "mentions": mentions, "read": row.Seen != nil}
+		if row.Author == agentAuthor {
+			data["agent"] = true
+		}
 		page.Entries = append(page.Entries, filament.TimelineEntry{
 			ID: strconv.FormatInt(row.ID, 10), OccurredAt: row.CreatedAt.UTC().Format("2006-01-02T15:04:05.000000Z"),
-			Data: map[string]any{"author": names[row.Author], "body": row.Body, "replyTo": replyTo, "mentions": mentions, "read": row.Seen != nil},
+			Data: data,
 		})
 	}
 
@@ -162,9 +175,13 @@ func (c *conversation[U]) post(ctx *filament.Context, arguments map[string]any) 
 		}
 	}
 
-	id, err := c.store.post(ctx, c.discussion.Key(), strings.TrimSpace(body), replyTo, mentions)
+	return c.save(ctx, c.store.identity, strings.TrimSpace(body), replyTo, mentions)
+}
+
+func (c *conversation[U]) save(ctx *filament.Context, author, body string, replyTo any, mentions []string) (string, error) {
+	id, err := c.store.post(ctx, c.discussion.Key(), author, body, replyTo, mentions)
 	if err != nil {
-		return nil, err
+		return "", err
 	}
 	if !filament.CanStoreNotificationReference(ctx) {
 		return id, nil
@@ -172,7 +189,7 @@ func (c *conversation[U]) post(ctx *filament.Context, arguments map[string]any) 
 	after := ctx.Clone()
 	if err := db.AfterCommit(ctx.Context, func(committed context.Context) error {
 		after.Context = committed
-		c.notify(after, id, mentions)
+		c.notify(after, author, id, mentions)
 
 		return nil
 	}); err != nil {
@@ -187,12 +204,12 @@ type messageReference struct {
 	ID    string `json:"id"`
 }
 
-func (c *conversation[U]) notify(ctx *filament.Context, id string, mentions []string) {
+func (c *conversation[U]) notify(ctx *filament.Context, author, id string, mentions []string) {
 	followers, err := c.store.followers().Pluck[string](ctx, "identity")
 	if err != nil {
 		laravel.Report(ctx, err)
 	}
-	seen := map[string]bool{c.store.identity: true}
+	seen := map[string]bool{author: true}
 	for _, identity := range append(mentions, followers...) {
 		if seen[identity] {
 			continue

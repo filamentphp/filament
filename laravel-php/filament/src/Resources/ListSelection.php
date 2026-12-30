@@ -6,6 +6,7 @@ use Closure;
 use Filament\Context;
 use Filament\Resources\Filters\BaseFilter;
 use Filament\Tables\Enums\PaginationMode;
+use Filament\Tables\Grouping\Group;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Contracts\Pagination\CursorPaginator;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
@@ -20,18 +21,55 @@ use LogicException;
 /** @internal */
 class ListSelection
 {
+    /** @var array<string, Group> */
+    public array $groups = [];
+
+    public ?Group $grouping = null;
+
+    /** @var 'asc' | 'desc' */
+    public string $groupingDirection = 'asc';
+
+    /** @var array<string, Attribute> */
+    public array $groupingInputs = [];
+
+    public bool $fixedGrouping = false;
+
     /** @var non-empty-list<string> | Closure | null */
     public array | Closure | null $sortQuery = null;
 
     /** @var array<string, array<string, true>> */
     public array $columnInputs = [];
 
-    /** @var array<string, array{string, string, string}> */
+    /** @var array<string, Attribute> */
+    public array $columnViewRules = [];
+
+    /** @var array<string, true> */
+    public array $hiddenColumns = [];
+
+    /** @var array<string, array{string, string, string, ?Closure}> */
     public array $aggregates = [];
 
     private string $cursorScope;
 
     public ?ListSearch $search = null;
+
+    /** @return array{grouping?: string, groupingDirection?: string} */
+    public function dataGrouping(): array
+    {
+        return $this->grouping === null ? [] : ['grouping' => $this->grouping->getId(), 'groupingDirection' => $this->groupingDirection];
+    }
+
+    /**
+     * @param  array<string, mixed>  $values
+     * @return array{id: string, key: ?string, title: string, description?: string} | null
+     */
+    public function describeGroup(int | string $key, array $values): ?array
+    {
+        return $this->grouping?->describe(app(Record::class, [
+            'key' => $key,
+            'attributes' => array_intersect_key($values, $this->groupingInputs),
+        ]), $this->groupingInputs[$this->grouping->getColumn()]);
+    }
 
     /**
      * @param  array<string, Attribute>  $attributes

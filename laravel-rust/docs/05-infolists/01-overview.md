@@ -82,11 +82,12 @@ use crate::models::{Project, User};
 
 fn projects() -> Resource<Project, User> {
     Resource::new(Project::query)
-        .relationships([Project::organization])
+        .relationships((Project::organization, Project::tasks))
         .attributes([
             Attribute::new(Project::name),
             Attribute::new(Project::budget),
             Attribute::new("organization.slug"),
+            Attribute::new("tasks.title"),
         ])
 }
 
@@ -94,6 +95,7 @@ fn details(projects: &Resource<Project, User>, id: u64) -> Schema {
     Schema::new([
         TextEntry::new("name"),
         TextEntry::new("organization.slug"),
+        TextEntry::new("tasks.title"),
     ])
         .subject(projects.get_record_subject(id))
 }
@@ -101,7 +103,9 @@ fn details(projects: &Resource<Project, User>, id: u64) -> Schema {
 
 Register the resource on the page's panel. A missing or unauthorized record returns a 404. For [verified middleware access](../resources/overview#reading-records-with-a-verified-membership), use `get_record_subject_from_extension()` instead.
 
-The first rendered entry that needs the record loads it. Fixed values and entries reading form state don't load the record unless you request attributes with `requires()`. Entries inside a lazy schema wait until that schema loads.
+The first rendered entry that needs the record loads it. `tasks.title` lists the titles of the project's tasks in one lookup.
+
+Fixed values and entries reading form state don't load the record unless you request attributes with `requires()`. Entries inside a lazy schema wait until that schema loads.
 
 ### Loading attributes for a calculation
 

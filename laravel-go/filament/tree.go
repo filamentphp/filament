@@ -36,6 +36,7 @@ type tree struct {
 	// fieldIndexes the fields, in definition order.
 	roots        []int
 	fieldIndexes []int
+	linkedFills  []linkedFill
 	// values are the values the components were resolved for.
 	values *FormState
 	// Schema callbacks can inspect ancestors before the tree is complete.
@@ -109,7 +110,7 @@ type entry struct {
 	location     string
 	parent       int
 	children     []int
-	schemaLayout schemaLayout
+	schemaLayout layoutSettings
 	lazySchema   *Schema
 	entryScope   entryScope
 	// A callback anywhere above this component can replace it on a live update.
@@ -243,7 +244,9 @@ type resolveMode struct {
 	fieldRestriction error
 	// Only the persistent form and mapped relationships change the owner.
 	// A plain layout can override or clear its callbacks' subject independently.
-	owner *subjectScope
+	owner        *subjectScope
+	canRead      func(*Context, string) (bool, error)
+	missingMorph *linkedLayout
 }
 
 func (m *resolveMode) bindRelationship(ctx *Context, relationship *relationshipSetting, address string, collection bool) (*Context, error) {
@@ -270,9 +273,33 @@ func (m *resolveMode) bindRelationship(ctx *Context, relationship *relationshipS
 		}
 	}
 	ctx.subject = cmp.Or(m.owner, ctx.subject)
+	if m.missingMorph != nil {
+		// The choice runs only on creation. A nested relationship can already
+		// resolve against its declared parent type, without a record to query.
+		for _, target := range m.missingMorph.models {
+			if target.typeOf == relationship.parent {
+				ctx.subject = &subjectScope{subjectType: relationship.parent, parent: ctx.subject.parent}
+				break
+			}
+		}
+		m.missingMorph = nil
+	}
+	if relationship.link != nil && m.canRead != nil {
+		if err := relationship.link.checkRead(ctx, m.canRead); err != nil {
+			return nil, err
+		}
+	}
 	bound, err := (subjectSetting{set: true, value: relationship.subject}).context(ctx, address+"/relationship")
 	if err != nil {
 		return nil, err
+	}
+	if relationship.link != nil {
+		bound.subject.subjectType = relationship.subject.subjectType
+		if bound.subject.instance != nil {
+			bound.subject.subjectType = reflect.TypeOf(bound.subject.instance).Elem()
+		} else if bound.subject.subjectType.Kind() == reflect.Interface && m.owner != nil {
+			m.missingMorph = relationship.link
+		}
 	}
 	if ctx.subject != nil && ctx.subject.view != nil {
 		// Keep projecting values through the root resource, not the related model.
@@ -284,6 +311,7 @@ func (m *resolveMode) bindRelationship(ctx *Context, relationship *relationshipS
 	}
 	if m.owner != nil {
 		m.owner = bound.subject
+		m.canRead = nil
 	}
 
 	return bound, nil
@@ -321,7 +349,7 @@ func resolveTree(schema *Schema, keys []string, mode resolveMode) (*tree, error)
 		}
 	}
 	if len(keys) == 0 || mode.live && targets != nil {
-		if err := resolved.checkRefreshTargets(targets, mode); err != nil {
+		if err := resolved.checkFormTargets(targets, mode); err != nil {
 			return nil, err
 		}
 	}
@@ -348,22 +376,30 @@ func resolveTree(schema *Schema, keys []string, mode resolveMode) (*tree, error)
 
 // Startup enters forms in place. Live form trees resolve separately but
 // their actions still address only forms on the same page or surface.
-func (t *tree) checkRefreshTargets(targets *tree, mode resolveMode) error {
+func (t *tree) checkFormTargets(targets *tree, mode resolveMode) error {
+	dynamicModal := mode.modal != nil && mode.modal.schema.dynamic()
 	for index := range t.entries {
 		entry := &t.entries[index]
 		action, ok := entry.component.(actionComponent)
-		if !ok || action.formToRefresh() == nil {
+		if !ok {
+			continue
+		}
+		if component := action.formComponentToSave(); !mode.live && component != "" {
+			form := t.enclosingForm(entry.parent)
+			if form == "" {
+				return errors.New("filament: SaveFormComponentOnly requires an enclosing form")
+			}
+			target := join(form, component)
+			if t.indexOf(target) < 0 && !dynamicModal && !t.mayBeDynamic(target) {
+				return fmt.Errorf("filament: SaveFormComponentOnly must target a component in the form: %q", target)
+			}
+		}
+		if action.formToRefresh() == nil {
 			continue
 		}
 		key, explicit := action.formToRefresh().(string)
 		if !explicit {
-			key = strings.Join(t.rootKeys, ".")
-			for parent := entry.parent; parent >= 0; parent = t.entries[parent].parent {
-				if t.entries[parent].form() != nil {
-					key = t.entries[parent].key
-					break
-				}
-			}
+			key = t.enclosingForm(entry.parent)
 			if key == "" && mode.modal != nil {
 				key = mode.modal.applyForm
 			}
@@ -372,7 +408,7 @@ func (t *tree) checkRefreshTargets(targets *tree, mode resolveMode) error {
 			return errors.New("filament: RefreshForm requires a local form key, an enclosing form or a primary modal form")
 		}
 		target := targets.indexOf(key)
-		if !mode.live && target < 0 && (mode.modal != nil && mode.modal.schema.dynamic() || targets.mayBeDynamic(key)) {
+		if !mode.live && target < 0 && (dynamicModal || targets.mayBeDynamic(key)) {
 			continue
 		}
 		if target < 0 || targets.entries[target].form() == nil {
@@ -554,26 +590,30 @@ func (t *tree) push(entry entry) int {
 }
 
 // Startup walks into forms; live form trees already have root keys.
-func (t *tree) inForm(parent int) bool {
-	if len(t.rootKeys) > 0 {
-		return true
-	}
+func (t *tree) enclosingForm(parent int) string {
 	for ancestor := parent; ancestor >= 0; ancestor = t.entries[ancestor].parent {
 		if t.entries[ancestor].form() != nil {
-			return true
+			return t.entries[ancestor].key
 		}
 	}
 
-	return false
+	return strings.Join(t.rootKeys, ".")
 }
 
 func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inherited resolveMode, slots ...*slot) error {
+	item := parent >= 0 && t.entries[parent].item != ""
+	itemRoot := statePath
+	if item {
+		if path := t.entries[t.entries[parent].parent].field.ItemDataPath(); path != "" {
+			statePath = with(statePath, path)
+		}
+	}
 	if schema.hasLazyLoadingConfiguration() {
 		var owner *componentSettings
 		if parent >= 0 {
 			owner = settingsOf(t.entries[parent].component)
 		}
-		if owner == nil || strings.TrimSpace(owner.ownKey()) == "" || inherited.direct || inherited.entryScope.displayItem {
+		if !item && (owner == nil || strings.TrimSpace(owner.ownKey()) == "") || inherited.direct || inherited.entryScope.displayItem {
 			return errors.New("filament: a lazy child schema requires a keyed owner in an ordinary page or form")
 		}
 		t.entries[parent].lazySchema = schema
@@ -597,13 +637,13 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 		if err != nil {
 			return err
 		}
-		if parent >= 0 && t.entries[parent].item != "" {
+		if item {
 			// The selectors belong to the item schema, not its descendants.
 			bound.itemKey, bound.itemIndex = "", 0
 		}
 		body.ctx = bound
 	}
-	if parent >= 0 && t.entries[parent].item != "" {
+	if item {
 		// Item props and method guards run in the same scope as the item's children.
 		t.entries[parent].entryScope = body.entryScope
 		if bound, ok := body.ctx.(*Context); ok {
@@ -621,6 +661,10 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 			mode = inherited
 		} else {
 			component = components[position-len(slots)]
+		}
+		statePath := statePath
+		if _, button := component.(*slot); item && button {
+			statePath = itemRoot
 		}
 		location := strconv.Itoa(position)
 		if parent >= 0 {
@@ -645,7 +689,7 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 				return fmt.Errorf("filament: a %q component: %s", here.kind(), problems[0])
 			}
 		}
-		if action, ok := component.(actionComponent); ok && action.validatesParent() && !t.inForm(parent) {
+		if action, ok := component.(actionComponent); ok && action.validatesParent() && t.enclosingForm(parent) == "" {
 			return errors.New("filament: ValidateParentForm requires a surrounding form")
 		}
 		surfaces, err := surfacesOf(component)
@@ -771,7 +815,7 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 
 		switch component := component.(type) {
 		case formComponent:
-			if mode.fieldRestriction != nil && t.inForm(parent) {
+			if mode.fieldRestriction != nil && t.enclosingForm(parent) != "" {
 				return errors.New("filament: a form cannot be nested inside another form")
 			}
 			form := component.formBase()
@@ -860,6 +904,14 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 			t.entries[index].dynamic = !fixed
 
 			items := []string{"*"}
+			var alternatives []*Schema
+			if variants, ok := component.(interface{ FixedItemSchemas() []*Schema }); ok && !mode.live && !fixed {
+				alternatives = variants.FixedItemSchemas()
+				items = make([]string, len(alternatives))
+				for position := range alternatives {
+					items[position] = "*" + strconv.Itoa(position)
+				}
+			}
 			if mode.live {
 				// Items a callback set as a list or an object of their values
 				// get keys, so their fields find their values.
@@ -904,7 +956,10 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 				}
 				schema, fixed := itemSchema.Value()
 				if !fixed && !mode.live {
-					continue
+					if len(alternatives) == 0 {
+						continue
+					}
+					schema = alternatives[position]
 				}
 				if mode.live && !hidden && (!fixed || schema != nil && schema.subject.set) {
 					callback := at(itemMode.ctx, where{container: itemState, entryScope: itemMode.entryScope}, nil)
@@ -931,7 +986,7 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 					location:     location + "/" + item,
 					parent:       index,
 					dynamic:      !fixed,
-					schemaLayout: here.field.itemLayout.apply(schema.layout),
+					schemaLayout: here.field.itemLayout.apply(schema),
 				})
 				if t.entries[index].itemIndexes == nil {
 					t.entries[index].itemIndexes = make(map[string]int, len(items))
@@ -993,6 +1048,13 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 
 			here.dynamic = settings.schema.dynamic()
 			index := t.push(here)
+			if relationship != nil && relationship.link != nil && mode.owner != nil && mode.owner.instance != nil {
+				for _, target := range relationship.link.models {
+					if target.mutatesFill && target.typeOf == mode.owner.subjectType {
+						t.linkedFills = append(t.linkedFills, linkedFill{index, target, mode.owner.instance})
+					}
+				}
+			}
 
 			children, _ := settings.schema.Value()
 			mode.fieldRestriction = cmp.Or(settings.fieldRestriction, mode.fieldRestriction)
@@ -1029,6 +1091,12 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 						return err
 					}
 					if !hidden || resolvesHiddenItem(component) {
+						// A table's area callbacks read the table's own scope, before its StatePath.
+						if position < len(slots) && parent >= 0 {
+							if _, table := t.entries[parent].component.(*Table); table {
+								place.container = t.entries[parent].container
+							}
+						}
 						callback := at(mode.ctx, place, nil)
 						if _, action := component.(ActionGroupItem); action {
 							callback.itemKey, callback.itemIndex = t.actionItem(parent)
@@ -1046,7 +1114,8 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 			}
 
 			children = children.snapshot()
-			t.entries[index].schemaLayout = settings.childLayout.apply(children.layout)
+			// Layout callbacks need the settled state, including fields later in the schema.
+			t.entries[index].schemaLayout = settings.childLayout.apply(children)
 			if _, group := component.(interface{ actionGroup() }); group {
 				if settings.key == "" {
 					return errors.New("filament: an action group needs a key")
@@ -1122,6 +1191,26 @@ func (t *tree) stateParent(index int) int {
 	}
 
 	return parent
+}
+
+func (t *tree) inItem(index int) bool {
+	for parent := t.stateParent(index); parent >= 0; parent = t.stateParent(parent) {
+		if t.entries[parent].itemSchema() != nil {
+			return true
+		}
+	}
+
+	return false
+}
+
+func (t *tree) inComponent(index, owner int) bool {
+	for current := index; current >= 0; current = t.entries[current].parent {
+		if current == owner {
+			return true
+		}
+	}
+
+	return false
 }
 
 // ancestors returns the components around the entry index, innermost first.
@@ -1233,6 +1322,9 @@ func (t *tree) contextAround(ctx context.Context, index int, state *FormState) (
 	here := t.contextFor(ctx, index, state)
 
 	for _, ancestor := range t.ancestors(index) {
+		if here.where.table == nil {
+			here.where.table, _ = t.entries[ancestor].component.(*Table)
+		}
 		flags, err := t.own(ctx, ancestor, state)
 		if err != nil {
 			return nil, err
@@ -1639,15 +1731,17 @@ func (t *tree) mayBeDynamic(key string) bool {
 }
 
 // A sibling can submit under the same state path without participating in
-// this relationship. Only fields inside the relationship count.
-func (t *tree) hasSubmittedField(index int, submitted map[int]bool) bool {
+// this relationship. Only fields inside the relationship count. A linked
+// layout also needs input, not just the fields restored during validation.
+func (t *tree) hasSubmittedField(index int, submitted map[int]bool, linked bool) bool {
 	for _, slot := range t.entries[index].slots {
-		if t.hasSubmittedField(slot, submitted) {
+		if t.hasSubmittedField(slot, submitted, linked) {
 			return true
 		}
 	}
 	for _, child := range t.entries[index].children {
-		if submitted[child] || t.hasSubmittedField(child, submitted) {
+		sent, participates := submitted[child]
+		if participates && (!linked || sent) || t.hasSubmittedField(child, submitted, linked) {
 			return true
 		}
 	}
@@ -1670,7 +1764,7 @@ func (t *tree) persistenceSchema(ctx context.Context, state *FormState, indexes 
 				}
 				components = append(components, slots...)
 			}
-			if !submitted[index] {
+			if _, participates := submitted[index]; !participates {
 				continue
 			}
 			field := &persistenceField{Field: entry.field.Field, settings: *entry.field.fieldSettings, source: t.contextFor(ctx, index, copyState(state))}
@@ -1715,7 +1809,14 @@ func (t *tree) persistenceSchema(ctx context.Context, state *FormState, indexes 
 				relationship := *local.relationship
 				relationship.source = t.contextFor(ctx, index, copyState(state))
 				local.relationship = &relationship
-				relationship.excluded = !t.hasSubmittedField(index, submitted)
+				relationship.excluded = !t.hasSubmittedField(index, submitted, relationship.link != nil)
+				if relationship.link != nil && !relationship.excluded {
+					hidden, disabled, _, err := t.hiddenDisabled(ctx, index, state)
+					if err != nil {
+						return nil, err
+					}
+					relationship.excluded = hidden || disabled
+				}
 				if !relationship.excluded {
 					condition, err = local.relationshipCondition.resolve(relationship.source, state)
 					if err != nil {

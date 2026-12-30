@@ -8,7 +8,10 @@ use filament::forms::{Form, Select, TextInput};
 use filament::navigation::{NavigationGroup, NavigationItem};
 use filament::notifications::Notification;
 use filament::schemas::{Method, Section, Text};
-use filament::{Color, Context, Heroicon, Page, Panel, Plugin, Schema, Subject};
+use filament::testing::page;
+use filament::{
+    Breadcrumb, Color, Context, Heroicon, HtmlString, Page, Panel, Plugin, Schema, Subject,
+};
 use laravel::OrAbort;
 use laravel::auth::{self, Access};
 use laravel::cookie::EncryptCookies;
@@ -40,18 +43,34 @@ async fn page_headers_keep_content_keys_and_only_dispatch_the_visible_actions() 
         }))
     };
     let reports = Page::new("reports")
+        .heading("Old heading")
+        .heading(("Reports", export("Heading")))
+        .subheading(Schema::center([export("Subheading")]))
+        .header([export("Replaced")])
+        .header(Schema::default())
         .header_actions([ActionGroup::new("tools").actions([export("Header")])])
         .content([export("Content")]);
     let custom = Page::new("summary")
         .heading("Summary")
+        .subheading([export("Hidden")])
+        .breadcrumbs(|_: Context| async { Err(laravel::Error::msg("replaced trail")) })
         .header_actions([export("Hidden")])
-        .header(Schema::new((Text::new("Quarterly reports"), export("Custom"))).columns(2));
-    let simple = Page::simple("join").header([export("Hidden")]);
+        .header(Schema::new((Text::new("Quarterly reports"), export("Custom"))).columns(2))
+        .footer([export("Footer")]);
+    let simple = Page::simple("join")
+        .breadcrumb("Join")
+        .header([export("Hidden")])
+        .footer([Text::new("Help")]);
     let app = common::app([Panel::new("admin").pages([reports, custom, simple])]);
     app.get("/admin/reports")
         .await
         .assert_ok()
         .assert_inertia()
+        .missing("page.breadcrumbs")
+        .equals("page.heading", "Reports")
+        .equals("page.headingSchema.1.key", "heading.export")
+        .equals("page.subheadingSchema.0.key", "subheading.export")
+        .equals("page.subheadingLayout.alignment", "center")
         .equals(
             "page.headerActions.0.schema.0.key",
             "headerActions.tools.export",
@@ -62,12 +81,31 @@ async fn page_headers_keep_content_keys_and_only_dispatch_the_visible_actions() 
         .assert_ok()
         .assert_inertia()
         .equals("page.heading", "Summary")
+        .missing("page.breadcrumbs")
+        .missing("page.subheadingSchema")
+        .missing("page.headerActions")
         .equals("page.headerLayout.columns.lg", 2)
-        .equals("page.header.1.key", "header.export");
+        .equals("page.header.1.key", "header.export")
+        .equals("page.footer.0.key", "footer.export");
+    app.get("/admin/join")
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .missing("page.breadcrumbs")
+        .missing("page.header")
+        .equals("page.footer.0.props.content", "Help");
     let call = |path: &str, key: &str| {
         app.post(path)
             .json(common::call(key, "action", json!({}), json!({})))
     };
+    call("/admin/reports", "heading.export")
+        .await
+        .assert_ok()
+        .assert_json_path("result", "Heading");
+    call("/admin/reports", "subheading.export")
+        .await
+        .assert_ok()
+        .assert_json_path("result", "Subheading");
     call("/admin/reports", "headerActions.tools.export")
         .await
         .assert_ok()
@@ -80,12 +118,68 @@ async fn page_headers_keep_content_keys_and_only_dispatch_the_visible_actions() 
         .await
         .assert_ok()
         .assert_json_path("result", "Custom");
+    call("/admin/summary", "footer.export")
+        .await
+        .assert_ok()
+        .assert_json_path("result", "Footer");
+    call("/admin/summary", "subheading.export")
+        .await
+        .assert_not_found();
     call("/admin/summary", "headerActions.export")
         .await
         .assert_not_found();
     call("/admin/join", "header.export")
         .await
         .assert_not_found();
+}
+
+#[laravel::test]
+async fn page_areas_require_a_keyed_component_for_lazy_loading() {
+    let reports = Page::new("reports").footer(Schema::center(["Totals"]).lazy_loaded(true));
+    let app = common::app([Panel::new("admin").pages([reports])]);
+    let error = app.boot().await.unwrap_err().to_string();
+    assert!(error.contains("keyed component"), "{error}");
+}
+
+#[laravel::test]
+async fn page_breadcrumbs_replace_the_default_trail_for_the_current_request() {
+    let reports = Page::new("reports")
+        .breadcrumb("Reports")
+        .breadcrumbs([Breadcrumb::new("Replaced")])
+        .breadcrumbs(|context: Context| async move {
+            let year = context.request().header("X-Year").or_abort(400)?;
+            Ok(vec![
+                Breadcrumb::new(HtmlString::new("<strong>Reports</strong>")).url("/admin/reports"),
+                Breadcrumb::new(year),
+            ])
+        });
+    let summary = Page::new("summary").breadcrumb("Overview");
+    let help = Page::new("help")
+        .breadcrumb("Help")
+        .breadcrumbs([])
+        .footer([Action::new("contact").url("/support")]);
+    let app = common::app([Panel::new("admin").pages([reports, summary, help])]);
+    for year in ["2025", "2026"] {
+        app.get("/admin/reports")
+            .header("X-Year", year)
+            .await
+            .assert_ok()
+            .assert_inertia()
+            .equals("page.breadcrumbs.0.label.plain", "Reports")
+            .equals("page.breadcrumbs.0.url", "/admin/reports")
+            .equals("page.breadcrumbs.1.label", year);
+    }
+    app.get("/admin/summary")
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .equals("page.breadcrumbs", json!([{"label":"Overview"}]));
+    page(&app, "/admin/help")
+        .await
+        .assert_action_exists("contact")
+        .response
+        .assert_inertia()
+        .missing("page.breadcrumbs");
 }
 
 #[laravel::test]

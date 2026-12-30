@@ -25,14 +25,15 @@ class ProductResource extends Resource
 
     public function configureTable(Table $table): Table
     {
-        return $table->columns([
+        return $table->heading('Product inventory')->description('Review prices and stock levels.')->columns([
             TextColumn::make('name')->sortable(),
             TextColumn::fromAttribute(ProductAttribute::Price)->formatStateUsing(static fn (float $state): string => '£' . number_format($state, 2)),
             TextColumn::fromAttribute(ProductAttribute::Stock),
         ])->filters([
             Filter::make('available')->label('In stock')->query(static fn (Builder $query): Builder => $query->where('stock', '>', 0)),
-        ])->toolbarActions([
+        ])->headerActions([
             $this->getAction('export'),
+        ])->toolbarActions([
             $this->getAction('exportSelected'),
         ]);
     }

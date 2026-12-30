@@ -30,6 +30,7 @@ pub fn panel(upload_documents_to_s3: bool, shared_project_id: Option<u64>) -> Pa
     let (products, products_page) = pages::products::resource_and_page();
     Panel::new("admin")
         .brand_name("Admin")
+        .global_search_key_bindings(["command+k", "ctrl+k"])
         .sidebar_collapsible_on_desktop(true)
         .login::<User>()
         .database_notifications(true)

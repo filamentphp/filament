@@ -30,7 +30,7 @@ impl EmptyState {
             settings: Settings {
                 heading: heading.into().0,
                 description: Content::Plain(String::new().into()),
-                heading_level: HeadingLevel::H2.into(),
+                heading_level: Prop::fixed(None),
                 icon: String::new().into(),
                 icon_color: None,
                 icon_size: None,
@@ -55,10 +55,10 @@ impl EmptyState {
         self
     }
 
-    /// Sets the semantic heading level without changing its appearance. Defaults to [`HeadingLevel::H2`].
+    /// Overrides the inherited semantic heading level without changing its appearance.
     #[must_use]
     pub fn heading_level(mut self, level: impl Into<Prop<HeadingLevel>>) -> Self {
-        self.settings.heading_level = level.into();
+        self.settings.heading_level = level.into().optional();
         self
     }
 
@@ -142,7 +142,7 @@ impl From<EmptyState> for Component {
 struct Settings {
     heading: Content,
     description: Content,
-    heading_level: Prop<HeadingLevel>,
+    heading_level: Prop<Option<HeadingLevel>>,
     icon: Prop<String>,
     icon_color: Option<Prop<Color>>,
     icon_size: Option<Prop<IconSize>>,
@@ -161,8 +161,7 @@ impl Settings {
         Some(EmptyStateProps {
             heading: self.heading.fixed()?,
             description: Some(self.description.fixed()?).filter(|text| text != ""),
-            heading_level: Some(*self.heading_level.value()?)
-                .filter(|level| *level != HeadingLevel::H2),
+            heading_level: *self.heading_level.value()?,
             icon: non_empty(self.icon.value()?.clone()),
             icon_color: match &self.icon_color {
                 Some(color) => Some(color.value()?.clone()),
@@ -188,7 +187,7 @@ impl Settings {
             Content::Html(html) => props.prop("description", html, context).await?,
         };
 
-        if self.heading_level.value() != Some(&HeadingLevel::H2) {
+        if self.heading_level.value() != Some(&None) {
             props = props
                 .prop("headingLevel", &self.heading_level, context)
                 .await?;

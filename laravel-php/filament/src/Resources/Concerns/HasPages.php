@@ -2,6 +2,7 @@
 
 namespace Filament\Resources\Concerns;
 
+use Filament\Panel;
 use Filament\Resources\Pages\Page;
 use Illuminate\Database\Eloquent\Model;
 use LogicException;
@@ -56,6 +57,11 @@ trait HasPages
         ?string $panel = null,
         ?Model $tenant = null,
     ): string {
+        return $this->resolvePagePanel($panel)->resourcePageUrl($this, $name ?? 'index', $parameters, $isAbsolute, $tenant);
+    }
+
+    private function resolvePagePanel(?string $panel = null): Panel
+    {
         if ($panel === null) {
             $current = request()->route('filamentPanel');
             $panel = is_string($current) && isset($this->panels[$current]) ? $current : null;
@@ -69,8 +75,6 @@ trait HasPages
             throw new LogicException('Register the resource on a panel and specify the panel when there is more than one.');
         }
 
-        $registered = $this->panels[$panel] ?? throw new LogicException("This resource is not registered on panel [{$panel}].");
-
-        return $registered->resourcePageUrl($this, $name ?? 'index', $parameters, $isAbsolute, $tenant);
+        return $this->panels[$panel] ?? throw new LogicException("This resource is not registered on panel [{$panel}].");
     }
 }

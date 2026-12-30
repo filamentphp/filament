@@ -5,7 +5,7 @@ use laravel::str::Str;
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
-use super::{Member, RegisteredAgent, Registration, SendPrompt};
+use super::{Discuss, Member, RegisteredAgent, Registration, SendPrompt};
 use crate::collaboration::audience::Participant;
 use crate::forms::{BoxFuture, Form};
 use crate::panel::auth::digest;
@@ -13,8 +13,24 @@ use crate::panel::origin::PageLocation;
 use crate::schemas::Inner;
 use crate::{Context, Page};
 
-pub(crate) type ResolveSource =
-    for<'a> fn(&'a Context, &'a Page, &'a RegisteredAgent) -> BoxFuture<'a, Option<Source>>;
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct ResolveSource {
+    pub(crate) uses_extension: bool,
+    pub(crate) bind: for<'a> fn(&'a Context, &'a Page) -> BoxFuture<'a, (Context, Value)>,
+    pub(crate) populate: for<'a> fn(&'a Context, &'a Page, &'a mut Source) -> BoxFuture<'a, ()>,
+}
+
+struct Authorized<'a> {
+    agent: &'a RegisteredAgent,
+    context: Context,
+    location: PageLocation,
+    key: String,
+}
+
+pub(crate) struct DiscussionAgent {
+    pub(crate) key: String,
+    pub(crate) prompt: Discuss,
+}
 
 #[derive(Serialize)]
 pub(super) struct Choice {
@@ -59,26 +75,17 @@ impl Source {
         }
     }
 
-    pub(super) async fn resolve(context: &Context, page: &Page) -> laravel::Result<Option<Self>> {
+    async fn registration<'a>(
+        context: &'a Context,
+        page: &'a Page,
+    ) -> laravel::Result<Option<Authorized<'a>>> {
         let Some(agent) = Self::agent(context, page) else {
             return Ok(None);
         };
-        if let Some(resource) = &page.resource {
-            return (resource.agent_source)(context, page, agent).await;
-        }
-        let Some(mut source) = Self::new(context, page, agent, Value::Null).await? else {
-            return Ok(None);
+        let (context, target) = match &page.resource {
+            Some(resource) => (resource.agent_source.bind)(context, page).await?,
+            None => (context.clone(), Value::Null),
         };
-        source.components(context, page).await?;
-        Ok(Some(source))
-    }
-
-    pub(crate) async fn new(
-        context: &Context,
-        page: &Page,
-        agent: &RegisteredAgent,
-        target: Value,
-    ) -> laravel::Result<Option<Self>> {
         let viewer = &context
             .request()
             .extension::<Participant>()
@@ -89,22 +96,12 @@ impl Source {
                 "sharing answers requires authorize_using()",
             ));
         }
-        let mut participants = BTreeMap::new();
-        if let Some(check) = &agent.check {
-            if check(context.clone(), viewer.clone()).await?.is_none() {
-                return Ok(None);
-            }
-            if let Some(members) = &agent.members {
-                for identity in members(context.clone()).await? {
-                    let Some(user) = check(context.clone(), identity.clone()).await? else {
-                        participants.clear();
-                        break;
-                    };
-                    participants.insert(digest(&identity), user);
-                }
-            }
+        if let Some(check) = &agent.check
+            && check(context.clone(), viewer.clone()).await?.is_none()
+        {
+            return Ok(None);
         }
-        let location = PageLocation::for_agent(context).or_abort(404)?;
+        let location = PageLocation::for_agent(&context).or_abort(404)?;
         // Falling back to the same SDK type at a broader level must not change a thread's policy.
         let level = match page.agent {
             Registration::Page(_) => "page",
@@ -113,6 +110,60 @@ impl Source {
             Registration::Disabled => return Ok(None),
         };
         let key = digest(serde_json::to_vec(&(&location, level, agent.name, target))?);
+        Ok(Some(Authorized {
+            agent,
+            context,
+            location,
+            key,
+        }))
+    }
+
+    pub(crate) async fn discussion(
+        context: &Context,
+        page: &Page,
+        scope: &str,
+        component: &str,
+    ) -> laravel::Result<Option<DiscussionAgent>> {
+        // Rebinding a page cannot rebuild access supplied by application middleware.
+        if page
+            .resource
+            .as_ref()
+            .is_some_and(|resource| resource.agent_source.uses_extension)
+        {
+            return Ok(None);
+        }
+        let Some(registration) = Self::registration(context, page).await? else {
+            return Ok(None);
+        };
+        let Some(prompt) = (registration.agent.discuss)() else {
+            return Ok(None);
+        };
+        Ok(Some(DiscussionAgent {
+            key: digest(serde_json::to_vec(&(scope, registration.key, component))?),
+            prompt,
+        }))
+    }
+
+    pub(super) async fn resolve(context: &Context, page: &Page) -> laravel::Result<Option<Self>> {
+        let Some(Authorized {
+            agent,
+            context,
+            location,
+            key,
+        }) = Self::registration(context, page).await?
+        else {
+            return Ok(None);
+        };
+        let mut participants = BTreeMap::new();
+        if let (Some(check), Some(members)) = (&agent.check, &agent.members) {
+            for identity in members(context.clone()).await? {
+                let Some(user) = check(context.clone(), identity.clone()).await? else {
+                    participants.clear();
+                    break;
+                };
+                participants.insert(digest(&identity), user);
+            }
+        }
         let mut title = page.title_text();
         if page.resource.is_some()
             && let Some(record) = &location.record
@@ -133,8 +184,8 @@ impl Source {
             source.add("tool", &name, Value::Null, None)?;
         }
         if let Some(settings) = &page.agent_context {
-            let defaults = settings.page.defaults.resolve(context).await?;
-            let mut optional = settings.page.optional.resolve(context).await?;
+            let defaults = settings.page.defaults.resolve(&context).await?;
+            let mut optional = settings.page.optional.resolve(&context).await?;
             for (field, value) in defaults {
                 optional.remove(&field);
                 source.add("page", &field, value, None)?.is_default = true;
@@ -143,6 +194,10 @@ impl Source {
                 source.add("page", &field, value, None)?;
             }
         }
+        if let Some(resource) = &page.resource {
+            (resource.agent_source.populate)(&context, page, &mut source).await?;
+        }
+        source.components(&context, page).await?;
         Ok(Some(source))
     }
 
@@ -179,11 +234,7 @@ impl Source {
         Ok(())
     }
 
-    pub(crate) async fn components(
-        &mut self,
-        context: &Context,
-        page: &Page,
-    ) -> laravel::Result<()> {
+    async fn components(&mut self, context: &Context, page: &Page) -> laravel::Result<()> {
         let Some(settings) = &page.agent_context else {
             return Ok(());
         };

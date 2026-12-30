@@ -86,6 +86,32 @@ func exportReady(ctx *filament.Context) error {
 }
 ```
 
+## Receiving database notifications
+
+After [setting up WebSockets](broadcast-notifications#setting-up-websockets-in-a-panel), use `SendToDatabaseAndDispatch()` to refresh each recipient's unread count and open list when the notification is stored. Call `Broadcast()` to show a pop-up too:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+
+	"app/models"
+)
+
+func assignProject(ctx *filament.Context, user *models.User) error {
+	notification := filament.NewNotification().
+		Title("Project assigned").
+		Info()
+
+	if err := notification.SendToDatabaseAndDispatch(ctx, user); err != nil {
+		return err
+	}
+
+	return notification.Broadcast(ctx, user)
+}
+```
+
+`SendToDatabase()` stores the notification without signaling open pages. The list and unread count refresh on reconnect, so recipients can still read notifications they missed while offline or with the page closed.
+
 ## Sending notifications from a background job
 
 Outside a panel request, pass the configured panel to `Panel()` and, for a [tenant panel](../02-panels/tenancy), the tenant model to `Tenant()`.

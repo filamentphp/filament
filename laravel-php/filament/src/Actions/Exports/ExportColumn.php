@@ -5,6 +5,7 @@ namespace Filament\Actions\Exports;
 use BackedEnum;
 use Closure;
 use DateTimeInterface;
+use Filament\Concerns\CanAggregateRelatedModels;
 use Filament\Concerns\HasAttributeCase;
 use Filament\Context;
 use Filament\Contracts\HasAttribute;
@@ -25,6 +26,7 @@ use UnitEnum;
 
 class ExportColumn
 {
+    use CanAggregateRelatedModels;
     use HasAttributeCase;
     use HasName;
 
@@ -39,8 +41,7 @@ class ExportColumn
 
     protected bool | Closure $isEnabledByDefault = true;
 
-    /** @var array{string, string | Closure, string | Closure} | null */
-    protected ?array $aggregate = null;
+    protected bool $hasState = false;
 
     protected mixed $state = null;
 
@@ -180,80 +181,10 @@ class ExportColumn
         return $context->evaluateBoolean($this->isEnabledByDefault, parameters: $this->parameters());
     }
 
-    public function counts(string | Closure | null $relationships): static
-    {
-        return $this->aggregate('count', $relationships, '*');
-    }
-
-    public function exists(string | Closure | null $relationships): static
-    {
-        return $this->aggregate('exists', $relationships, '*');
-    }
-
-    public function avg(string | Closure | null $relationship, string | Closure | null $column): static
-    {
-        return $this->aggregate('avg', $relationship, $column);
-    }
-
-    public function sum(string | Closure | null $relationship, string | Closure | null $column): static
-    {
-        return $this->aggregate('sum', $relationship, $column);
-    }
-
-    public function min(string | Closure | null $relationship, string | Closure | null $column): static
-    {
-        return $this->aggregate('min', $relationship, $column);
-    }
-
-    public function max(string | Closure | null $relationship, string | Closure | null $column): static
-    {
-        return $this->aggregate('max', $relationship, $column);
-    }
-
-    protected function aggregate(string $operation, string | Closure | null $relationship, string | Closure | null $column): static
-    {
-        $this->aggregate = ($relationship === null || $column === null) ? null : [$operation, $relationship, $column];
-        $this->state = null;
-
-        return $this;
-    }
-
-    /** @internal */
-    public function hasAggregate(): bool
-    {
-        return $this->aggregate !== null;
-    }
-
-    /** @return array{string, string, string} | null */
-    public function getAggregate(Context $context): ?array
-    {
-        if ($this->aggregate === null) {
-            return null;
-        }
-
-        [$operation, $relationship, $column] = $this->aggregate;
-        $relationship = $context->evaluate($relationship, parameters: $this->parameters());
-
-        if ($relationship === null) {
-            return null;
-        }
-
-        $column = $context->evaluate($column, parameters: $this->parameters());
-
-        if ($column === null) {
-            return null;
-        }
-
-        if (! is_string($relationship) || ! is_string($column)) {
-            throw new LogicException('Expected a relationship and a column name.');
-        }
-
-        return [$operation, $relationship, $column];
-    }
-
     public function state(mixed $state): static
     {
         $this->aggregate = null;
+        $this->hasState = $state !== null;
         $this->state = $state;
 
         return $this;
@@ -267,7 +198,7 @@ class ExportColumn
     /** @internal */
     public function hasState(): bool
     {
-        return $this->state !== null;
+        return $this->hasState;
     }
 
     public function default(mixed $state): static

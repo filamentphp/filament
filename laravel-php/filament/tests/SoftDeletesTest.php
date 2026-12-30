@@ -293,6 +293,34 @@ it('rechecks each policy independently after the page opens', function (string $
         ->and(Project::withTrashed()->sole()->trashed())->toBe($action !== 'delete');
 })->with(['delete', 'restore', 'forceDelete']);
 
+it('rechecks the trashed filter and restored record generation before reordering', function (): void {
+    DB::statement('alter table projects add generation integer default 0');
+    DB::statement('alter table projects add position integer default 1');
+    Project::restoring(static function (Project $project): void {
+        $project->generation++;
+    });
+    $other = Project::forceCreate(['slug' => 'other', 'position' => 2]);
+    $projects = Resource::make(Project::class)
+        ->generationUsing(static fn (Project $record): int => $record->generation)
+        ->table(Table::make()->columns([TextColumn::make('slug')])->reorderable('position')->filters([TrashedFilter::make()]));
+    Panel::make('staff')->resources([$projects])->pages([\Filament\Page::make('overview')->content([$projects->getTable()])])->register();
+    $url = '/staff/overview';
+    $read = ['component' => 'projects', 'method' => 'getRecords', 'arguments' => ['reordering' => true]];
+    $token = $this->postJson($url, $read)->assertOk()->json('result.reorderToken');
+    $save = ['component' => 'projects', 'method' => 'reorderTable', 'arguments' => ['reordering' => true, 'movedKey' => '2', 'toIndex' => 0, 'reorderToken' => $token]];
+    $other->delete();
+    $this->postJson($url, $read)->assertOk()->assertJsonPath('result.records.*.key', ['1']);
+    $this->postJson($url, $save)->assertConflict();
+    $other->restore();
+    $this->postJson($url, $save)->assertConflict();
+    $other->delete();
+    $read['arguments']['filters'] = ['trashed' => ['value' => '1']];
+    $token = $this->postJson($url, $read)->assertOk()->assertJsonPath('result.records.*.key', ['1', '2'])->json('result.reorderToken');
+    $save['arguments'] = $read['arguments'] + ['movedKey' => '2', 'toIndex' => 0, 'reorderToken' => $token];
+    $this->postJson($url, $save)->assertOk();
+    expect(Project::onlyTrashed()->sole()->position)->toBe(1)->and($this->project->fresh()->position)->toBe(2);
+});
+
 it('rechecks the generation and filters of a saved table selection before deleting', function (): void {
     DB::statement('alter table projects add generation integer default 0');
     Project::restoring(static function (Project $project): void {

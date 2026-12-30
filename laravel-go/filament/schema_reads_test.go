@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/filamenttest"
 	"github.com/filamentphp/filament-laravel-go/infolists"
 	"github.com/filamentphp/filament-laravel-go/schemas"
 	"github.com/filamentphp/filament-laravel-go/tables"
@@ -23,10 +24,13 @@ type displayProject struct {
 	ID             int64
 	OrganizationID int64 `json:"-"`
 	Name           displayName
+	Email          string
 	Budget         int64
 	TasksCount     int64
 	Organization   *displayOrganization `model:"belongs_to"`
 	Tasks          []displayTask        `model:"has_many,foreign_key=project_id"`
+	CurrentTasks   []displayTask        `model:"has_many,foreign_key=project_id,scope=Current"`
+	HiddenTasks    []displayTask        `model:"has_many,foreign_key=project_id" json:"-"`
 }
 
 func (displayProject) TableName() string { return "schema_projects" }
@@ -41,6 +45,13 @@ type displayTask struct {
 	ID        displayTaskID
 	ProjectID int64
 	Amount    *int64
+	Title     string
+	Open      bool
+	DeletedAt *string `json:"-"`
+}
+
+func (displayTask) Current(query *model.Builder[displayTask]) *model.Builder[displayTask] {
+	return query.WhereNull("deleted_at")
 }
 
 type displayTaskID int64
@@ -75,9 +86,9 @@ func (n *displayName) Scan(value any) error {
 // read a temporary table twice in one query, and commits a transaction that creates an ordinary table.
 var schemaReadsMigration = db.Migration{Name: "2026_12_23_000002_create_schema_read_test_tables", Run: func(ctx context.Context) error {
 	for _, statement := range []string{
-		"create table schema_projects (id integer primary key, organization_id integer, name text, budget integer, tasks_count integer default 98765)",
+		"create table schema_projects (id integer primary key, organization_id integer, name text, email varchar(255) default 'parent@example.org', budget integer, tasks_count integer default 98765)",
 		"create table display_organizations (id integer primary key, name text, email text)",
-		"create table display_tasks (id integer primary key, project_id integer, amount bigint)",
+		"create table display_tasks (id integer primary key, project_id integer, amount bigint, title text, open boolean, deleted_at text)",
 	} {
 		if _, err := db.Exec(ctx, statement); err != nil {
 			return err
@@ -89,7 +100,15 @@ var schemaReadsMigration = db.Migration{Name: "2026_12_23_000002_create_schema_r
 
 type schemaReads struct {
 	Organizations, Tasks []db.Values
-	Pages                []struct {
+	Related              struct {
+		Tasks  []db.Values
+		Search string
+		Orders []struct {
+			Column, Direction string
+			First             int
+		}
+	}
+	Pages []struct {
 		Size                int
 		Organization, Tasks bool
 		First               []any
@@ -188,6 +207,296 @@ func TestResourceTablesLoadOnlyRequestedColumnsAndRelationshipsForThePage(t *tes
 				t.Fatalf("expected both bound attributes in direct reads, got %v, %v", page, err)
 			}
 		})
+	}
+}
+
+func TestResourceTableBatchesRelatedListsAndCountsForFiftyRows(t *testing.T) {
+	cases := schemaReadCases(t)
+	cases.Tasks = []db.Values{
+		{"id": 1, "project_id": 1, "title": "Design", "amount": 0},
+		{"id": 2, "project_id": 1, "title": "Build", "amount": 5},
+		{"id": 3, "project_id": 2, "title": "Test", "amount": 3},
+		{"id": 4, "project_id": 2, "title": "  ", "amount": 3},
+	}
+	projects := displayProjects().List(filament.NewRecordList().Groups([]string{"organization.id", "tasks.title"})).Attributes([]filament.ResourceAttribute{
+		filament.NewAttribute("organization.id"), filament.NewAttribute("organization.name"), filament.NewAttribute("tasks.title"), filament.NewAttribute("tasks.amount"), filament.NewAttribute("tasks_count"),
+	}).Table(tables.NewTable().Columns(
+		tables.NewTextColumn("organization.name"), tables.NewTextColumn("tasks.title"), tables.NewTextColumn("tasks.amount"), tables.NewTextColumn("tasks_count").Counts("tasks").Sortable(true),
+	).Paginated(50))
+	var queries []string
+	client := cases.client(t, &queries, projects, projects.GetTable(), infolists.NewTextEntry("tasks.title").Key("titles").Subject(projects.GetRecordSubject(1)).LazyLoaded(true))
+	client.Get(editPage).AssertOK().AssertPropCount("page.schema.0.props.records", 50).
+		AssertProp("page.schema.0.props.records.0.cells.0.props.state", "North").
+		AssertProp("page.schema.0.props.records.0.cells.1.props.items.0.state", "Design").
+		AssertProp("page.schema.0.props.records.0.cells.1.props.items.1.state", "Build").
+		AssertProp("page.schema.0.props.records.0.cells.2.props.items.0.state", 0).
+		AssertProp("page.schema.0.props.records.0.cells.3.props.state", 2).
+		AssertPropCount("page.schema.0.props.records.1.cells.1.props.items", 1).
+		AssertPropCount("page.schema.0.props.records.1.cells.2.props.items", 2).
+		AssertProp("page.schema.0.props.records.2.cells.1.props.state", nil)
+	if len(queries) != 4 || displayScans["tasks"] != 4 || displayScans["North"] != 1 || displayScans["South"] != 1 {
+		t.Fatalf("got scans %v and queries %v, want count, page and one query for each relationship", displayScans, queries)
+	}
+	queries = nil
+	client.PostJSON(editPage, call("projects", "getRecords", map[string]any{"grouping": "organization.id", "sort": "tasks_count"}, nil)).AssertOK().AssertJSONPath("result.records.0.group.key", "7")
+	if len(queries) != 4 {
+		t.Fatalf("grouping and displaying the organization should share a query, got %v", queries)
+	}
+	client.PostJSON(editPage, call("projects", "getRecords", map[string]any{"grouping": "tasks.title"}, nil)).AssertUnprocessable()
+	client.PostJSON(editPage, call("titles", "filament:load", nil, nil)).AssertOK().AssertSee("Design").AssertSee("Build")
+}
+
+func TestResourceTableSearchesAndOrdersRelatedValuesBeforePagination(t *testing.T) {
+	cases := schemaReadCases(t)
+	cases.Tasks = cases.Related.Tasks
+	for _, task := range cases.Tasks {
+		task["open"] = task["open"] == float64(1)
+	}
+	projects := displayProjects().Table(tables.NewTable().Columns(
+		tables.NewTextColumn("name").Searchable(true),
+		tables.NewTextColumn("organization.name").Sortable(true).Searchable(true),
+		tables.NewTextColumn("tasks.title").Sortable(true).Searchable(true).SearchableIsIndividual(true),
+		tables.NewTextColumn("open_tasks").CountsWhere("tasks", func(_ *filament.Context, query *model.Builder[displayTask]) *model.Builder[displayTask] {
+			return query.WhereEq("open", true)
+		}).Sortable(true).Searchable(true).SearchableIsIndividual(true),
+	).Paginated(1).DefaultSort("open_tasks").DefaultSortDirection(db.Desc))
+	var queries []string
+	client := cases.client(t, &queries, projects, projects.GetTable())
+	page := filamenttest.Page(t, client, editPage).AssertCanSeeTableRecords(2).SearchTable(cases.Related.Search)
+	for _, order := range cases.Related.Orders {
+		direction, err := db.ParseDirection(order.Direction)
+		if err != nil {
+			t.Fatal(err)
+		}
+		page.SortTable(order.Column, direction).AssertCanSeeTableRecords(order.First)
+	}
+	page.SearchTable("South Design").AssertCanSeeTableRecords(2).
+		SearchTableColumns(map[string]string{"open_tasks": "1"}).AssertCountTableRecords(0).
+		SearchTable("").AssertCountTableRecords(1).AssertCanSeeTableRecords(1).
+		SearchTableColumns(map[string]string{"tasks.title": "Review 50%"}).AssertCountTableRecords(1).AssertCanSeeTableRecords(1).
+		SearchTableColumns(nil).SearchTable("2").AssertCanSeeTableRecords(2).
+		SearchTable("").SearchTableColumns(map[string]string{"open_tasks": "0"}).AssertCountTableRecords(98)
+}
+
+func TestResourceTableResolvesMappedSearchAndOrderFieldsOnTheSameRelationship(t *testing.T) {
+	for _, allowed := range []bool{true, false} {
+		t.Run(fmt.Sprintf("allowed=%t", allowed), func(t *testing.T) {
+			cases := schemaReadCases(t)
+			cases.Organizations[0]["email"] = "z@example.org"
+			cases.Organizations[1]["email"] = "a@example.org"
+			only := []string{"email", "organization.name", "tasks.id"}
+			if allowed {
+				only = append(only, "organization.email")
+			}
+			projects := displayProjects().List(filament.NewRecordList().Only(only...)).Table(tables.NewTable().Columns(
+				tables.NewTextColumn("organization.name").Searchable([]string{"email", "tasks.id"}).SearchableIsIndividual(true).Sortable([]string{"email", "name"}),
+			).Paginated(1).DefaultSort("organization.name"))
+			var queries []string
+			client := cases.client(t, &queries, projects, projects.GetTable())
+			page := filamenttest.Page(t, client, editPage)
+			if allowed {
+				page.AssertCanSeeTableRecords(2).SortTable("organization.name", db.Desc).AssertCanSeeTableRecords(100).
+					SearchTableColumns(map[string]string{"organization.name": "a@example"}).AssertCountTableRecords(1).AssertCanSeeTableRecords(2).
+					SearchTableColumns(nil)
+			} else {
+				page.AssertCanSeeTableRecords(1).SearchTable("a@example").AssertCountTableRecords(0)
+				client.PostJSON(editPage, call("projects", "getRecords", map[string]any{"sort": "organization.name"}, nil)).AssertUnprocessable()
+			}
+			page.SearchTable("parent@example").AssertCountTableRecords(0).SearchTable("9").AssertCountTableRecords(1).AssertCanSeeTableRecords(2)
+			direct, err := projects.Paginate(client.Context())
+			if err != nil || direct.Items()[0].Key != int64(1) {
+				t.Fatalf("got direct page %v, %v, want key order without the table's related default", direct, err)
+			}
+		})
+	}
+}
+
+func TestResourceTableRequiresRelatedAccessForNamedAndCustomSorts(t *testing.T) {
+	for _, allowed := range []bool{true, false} {
+		t.Run(fmt.Sprintf("allowed=%t", allowed), func(t *testing.T) {
+			byName := func(_ context.Context, query *model.Builder[displayProject], direction db.Direction) *model.Builder[displayProject] {
+				return query.OrderByDirection("name", direction)
+			}
+			projects := displayProjects().Table(tables.NewTable().Columns(
+				tables.NewTextColumn("organization.name").SortableQuery(byName),
+				tables.NewTextColumn("total").Counts("tasks"),
+			).SortQuery("total", byName).Paginated(1).DefaultSort("total"))
+			if !allowed {
+				projects.WithoutRelationships()
+			}
+			var queries []string
+			client := schemaReadCases(t).client(t, &queries, projects, projects.GetTable())
+			page := filamenttest.Page(t, client, editPage)
+			if allowed {
+				page.AssertCanSeeTableRecords(2).SortTable("organization.name").AssertCanSeeTableRecords(2).SortTable("total").AssertCanSeeTableRecords(2)
+				return
+			}
+			page.AssertCanSeeTableRecords(1)
+			for _, name := range []string{"organization.name", "total"} {
+				client.PostJSON(editPage, call("projects", "getRecords", map[string]any{"sort": name}, nil)).AssertUnprocessable()
+			}
+		})
+	}
+}
+
+func TestResourceTableNarrowsEachAggregateWithinTheRelationshipScope(t *testing.T) {
+	cases := schemaReadCases(t)
+	cases.Tasks = []db.Values{
+		{"id": 1, "project_id": 1, "open": true, "amount": 2, "deleted_at": nil},
+		{"id": 2, "project_id": 1, "open": true, "amount": 6, "deleted_at": nil},
+		{"id": 3, "project_id": 1, "open": false, "amount": 7, "deleted_at": nil},
+		{"id": 4, "project_id": 1, "open": true, "amount": 100, "deleted_at": "2026-01-01"},
+		{"id": 5, "project_id": 2, "open": false, "amount": 4, "deleted_at": nil},
+	}
+	open := func(_ *filament.Context, query *model.Builder[displayTask]) *model.Builder[displayTask] {
+		return query.WhereEq("open", true).OrWhereEq("amount", 100)
+	}
+	projects := displayProjects().Relationships(filament.NewRelationship[displayTask]("current_tasks")).Table(tables.NewTable().Columns(
+		tables.NewTextColumn("all").CountsWhere("current_tasks", open).Counts("current_tasks"),
+		tables.NewTextColumn("open").CountsWhere(func(*filament.Context) (string, error) { return "current_tasks", nil }, open),
+		tables.NewTextColumn("closed").CountsWhere("current_tasks", func(_ *filament.Context, query *model.Builder[displayTask]) *model.Builder[displayTask] {
+			return query.WhereEq("open", false)
+		}),
+		tables.NewTextColumn("has_open").ExistsWhere("current_tasks", open),
+		tables.NewTextColumn("total").SumWhere("current_tasks", "amount", open).Searchable(true).Sortable(true),
+		tables.NewTextColumn("average").AvgWhere("current_tasks", "amount", open),
+		tables.NewTextColumn("low").MinWhere("current_tasks", "amount", open),
+		tables.NewTextColumn("high").MaxWhere("current_tasks", "amount", open),
+		tables.NewTextColumn("matched").CountsWhere("current_tasks", func(_ *filament.Context, query *model.Builder[displayTask]) *model.Builder[displayTask] {
+			return query.Join("display_organizations", "display_organizations.id", "=", "amount")
+		}),
+	))
+	var queries []string
+	client := cases.client(t, &queries, projects, projects.GetTable())
+	page := filamenttest.Page(t, client, editPage)
+	for index, row := range [][]any{{3, 2, 1, true, 8, 4, 2, 6, 1}, {1, 0, 1, false, nil, nil, nil, nil, 0}} {
+		for position, name := range []string{"all", "open", "closed", "has_open", "total", "average", "low", "high", "matched"} {
+			page.AssertTableColumnStateSet(name, row[position], index+1)
+		}
+	}
+	if len(queries) != 2 {
+		t.Fatalf("got queries %v, want count and page", queries)
+	}
+	page.SearchTable("108").AssertCountTableRecords(0).SearchTable("8").AssertCanSeeTableRecords(1)
+}
+
+func TestResourceTableKeepsScopedPivotLinksWithTheirOwnParent(t *testing.T) {
+	teams := filament.NewResource[linkTeam]().Relationships(filament.NewRelationship[linkMember]("editors")).Table(tables.NewTable().Columns(
+		tables.NewTextColumn("editors.name").Searchable(true).Sortable(true),
+		tables.NewTextColumn("editors_count").Counts("editors").SearchableIsIndividual(true).Sortable(true),
+	))
+	client := newClient(t, filament.NewPanel("admin").Resources(teams).Pages(filament.NewPage("edit").Content(filament.NewSchema(teams.GetTable()))))
+	example := relationshipActionExample(t)
+	example.seed(t, client)
+	if err := db.Table("team_links").Insert(client.Context(), db.Values{"team_id": 2, "member_id": example.Linked, "editor": true}); err != nil {
+		t.Fatal(err)
+	}
+	filamenttest.Page(t, client, editPage).AssertTableColumnStateSet("editors_count", 0, 1).AssertTableColumnStateSet("editors_count", 1, 2).
+		SortTable("editors_count", db.Desc).AssertCanSeeTableRecordsInOrder(2, 1).
+		SearchTable("Ada").AssertCountTableRecords(1).AssertCanSeeTableRecords(2).
+		SearchTable("").SearchTableColumns(map[string]string{"editors_count": "1"}).AssertCountTableRecords(1).AssertCanSeeTableRecords(2)
+}
+
+type relatedAttribute string
+
+func (a relatedAttribute) Attribute() *filament.Attribute {
+	return filament.NewAttribute(string(a)).AuthorizeView(func(ctx *filament.Context) error {
+		record, err := ctx.Subject[displayProject]()
+		if err != nil {
+			return err
+		}
+
+		return auth.Allow(record == nil || record.ID != 1)
+	})
+}
+
+func TestResourceTableKeepsRelatedGroupHeadingsWithinColumnViewRules(t *testing.T) {
+	for _, hidden := range []bool{false, true} {
+		t.Run(fmt.Sprintf("hidden=%t", hidden), func(t *testing.T) {
+			projects := displayProjects().Attributes([]filament.ResourceAttribute{filament.NewAttribute("name"), filament.NewAttribute("organization.name")}).
+				List(filament.NewRecordList().DefaultGroup("organization.name")).
+				Table(tables.NewTable().Columns(tables.NewTextColumn("name"), tables.NewTextColumnFromAttribute(relatedAttribute("organization.name")).Toggleable(true).ToggledHiddenByDefault(hidden)))
+			var queries []string
+			client := schemaReadCases(t).client(t, &queries, projects, projects.GetTable())
+			client.Get(editPage).AssertOK().AssertProp("page.schema.0.props.records.0.key", "1").
+				AssertProp("page.schema.0.props.records.0.group.title", "").
+				AssertProp("page.schema.0.props.records.1.group.title", "North")
+		})
+	}
+}
+
+func TestResourceTableCannotSummarizeARestrictedRelatedAttribute(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		source filament.ResourceAttribute
+	}{
+		{"unreadable", filament.NewAttribute("tasks.id").Readable(false)},
+		{"group", filament.NewAttributeGroup("private").Readable(false).Attributes(filament.NewAttribute("tasks.id"))},
+		{"view", filament.NewAttributeFromAttribute(relatedAttribute("tasks.id"))},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			projects := displayProjects().Attributes([]filament.ResourceAttribute{filament.NewAttribute("total"), test.source}).Table(tables.NewTable().Columns(
+				tables.NewTextColumn("total").Sum("tasks", "id").SearchableIsIndividual(true).Sortable(true),
+			).DefaultSort("total").DefaultSortDirection(db.Desc))
+			var queries []string
+			client := schemaReadCases(t).client(t, &queries, projects, projects.GetTable())
+			client.Get(editPage).AssertOK().AssertPropMissing("page.schema.0.props.searchable").
+				AssertProp("page.schema.0.props.records.0.key", "1").AssertProp("page.schema.0.props.records.0.cells.0.props.state", nil)
+			client.PostJSON(editPage, call("projects", "getRecords", map[string]any{"sort": "total"}, nil)).AssertUnprocessable()
+			client.PostJSON(editPage, call("projects", "getRecords", map[string]any{"columnSearches": map[string]string{"total": "9"}}, nil)).AssertUnprocessable()
+			if strings.Contains(strings.Join(queries, " "), "display_tasks") {
+				t.Fatalf("got queries %v, want no access to restricted tasks", queries)
+			}
+		})
+	}
+}
+
+func TestResourceTableRefusesRelatedPredicatesWithoutUnconditionalReadAccess(t *testing.T) {
+	projects := displayProjects().Relationships(
+		filament.NewRelationship[displayTask]("tasks"), filament.NewRelationship[displayTask]("hidden_tasks"),
+	).Attributes([]filament.ResourceAttribute{
+		filament.NewAttribute("tasks.id"), filament.NewAttributeFromAttribute(relatedAttribute("total")),
+		filament.NewAttribute("tasks.deleted_at"), filament.NewAttribute("hidden"), filament.NewAttribute("unlisted"),
+		filament.NewAttribute("capped"), filament.NewAttributeGroup("restricted").Readable(false).Attributes(filament.NewAttribute("grouped")),
+	}).List(filament.NewRecordList().Only("tasks.id", "total", "tasks.deleted_at", "hidden", "unlisted", "grouped")).
+		Table(tables.NewTable().Columns(
+			tables.NewTextColumnFromAttribute(relatedAttribute("tasks.id")).SearchableIsIndividual(true).Sortable(true),
+			tables.NewTextColumn("total").Counts("tasks").SearchableIsIndividual(true).Sortable(true),
+			tables.NewTextColumn("tasks.deleted_at").SearchableIsIndividual(true).Sortable(true),
+			tables.NewTextColumn("hidden").Counts("hidden_tasks").SearchableIsIndividual(true).Sortable(true),
+			tables.NewTextColumn("unlisted").Counts("organization").SearchableIsIndividual(true).Sortable(true),
+			tables.NewTextColumn("capped").Counts("tasks").SearchableIsIndividual(true).Sortable(true),
+			tables.NewTextColumn("grouped").Counts("tasks").SearchableIsIndividual(true).Sortable(true),
+		))
+	var queries []string
+	client := schemaReadCases(t).client(t, &queries, projects, projects.GetTable())
+	response := client.Get(editPage).AssertOK().AssertPropMissing("page.schema.0.props.searchable").
+		AssertProp("page.schema.0.props.records.1.cells.0.props.items.0.state", 9).
+		AssertProp("page.schema.0.props.records.1.cells.1.props.state", 1)
+	for index, name := range []string{"tasks.id", "total", "tasks.deleted_at", "hidden", "unlisted", "capped", "grouped"} {
+		response.AssertProp(fmt.Sprintf("page.schema.0.props.records.0.cells.%d.props.state", index), nil).
+			AssertPropMissing(fmt.Sprintf("page.schema.0.props.records.0.cells.%d.props.items", index))
+		client.PostJSON(editPage, call("projects", "getRecords", map[string]any{"sort": name}, nil)).AssertUnprocessable()
+		client.PostJSON(editPage, call("projects", "getRecords", map[string]any{"columnSearches": map[string]string{name: "1"}}, nil)).AssertUnprocessable()
+	}
+}
+
+func TestResourceTableSearchesAndSortsHiddenRelationshipsWithoutLoadingTheirRows(t *testing.T) {
+	projects := displayProjects().Table(tables.NewTable().Columns(
+		tables.NewTextColumn("name").Searchable("tasks.id"),
+		tables.NewTextColumn("organization.name").Sortable(true).Toggleable(true).ToggledHiddenByDefault(true),
+		tables.NewTextColumn("total").Counts("tasks").Sortable(true).SearchableIsIndividual(true).Toggleable(true).ToggledHiddenByDefault(true),
+	).Searchable([]string{"organization.name"}).Paginated(1))
+	var queries []string
+	client := schemaReadCases(t).client(t, &queries, projects, projects.GetTable(), projects.GetTable().Key("cursor").PaginationMode(filament.PaginationModeCursor))
+	client.PostJSON(editPage, call("projects", "getRecords", map[string]any{
+		"sort": "organization.name", "direction": "desc", "search": "South 9", "columnSearches": map[string]string{"total": "1"},
+	}, nil)).AssertOK().AssertJSONPath("result.records.0.key", "2").AssertJSONCount("result.columns", 1)
+	if len(queries) != 2 || displayScans["tasks"] != 0 || displayScans["South"] != 0 {
+		t.Fatalf("got scans %v and queries %v, want only count and page", displayScans, queries)
+	}
+	for _, name := range []string{"organization.name", "total"} {
+		client.PostJSON(editPage, call("cursor", "getRecords", map[string]any{"sort": name}, nil)).AssertUnprocessable()
 	}
 }
 
@@ -453,12 +762,16 @@ func TestResourceSummariesRespectRelatedTenantOwnership(t *testing.T) {
 	organizations := filament.NewResource[organization]().ScopeToTenant(false).
 		Relationships(filament.NewRelationship[tenantProject]("projects")).
 		Table(tables.NewTable().Columns(
-			tables.NewTextColumn("total").Counts("projects"),
+			tables.NewTextColumn("total").Counts("projects").Sortable(true),
 			tables.NewTextColumn("any").Exists("projects"),
 			tables.NewTextColumn("first").Min("projects", "id"),
 			tables.NewTextColumn("last").Max("projects", "id"),
 			tables.NewTextColumn("mean").Avg("projects", "id"),
 			tables.NewTextColumn("sum").Sum("projects", "id"),
+			tables.NewTextColumn("projects.id").Searchable(true),
+			tables.NewTextColumn("matching").CountsWhere("projects", func(_ *filament.Context, query *model.Builder[tenantProject]) *model.Builder[tenantProject] {
+				return query.WhereEq("id", 11).OrWhereEq("id", 13)
+			}).SearchableIsIndividual(true).SearchableIsGlobal(false),
 		))
 	page := filament.NewPage("projects").Content([]filament.Component{organizations.GetTable()})
 	panel := func(id string) *filament.Panel {
@@ -474,7 +787,15 @@ func TestResourceSummariesRespectRelatedTenantOwnership(t *testing.T) {
 	}
 	for _, visit := range cases.EagerLoads {
 		response := client.Get(visit.Path).AssertOK()
+		search := filamenttest.Page(t, client, visit.Path).SortTable("total", db.Desc)
+		first, matches := 0, 0
 		for index, ids := range visit.ProjectsByOrganization {
+			if len(ids) > len(visit.ProjectsByOrganization[first]) {
+				first = index
+			}
+			if index == 0 && len(ids) == 2 {
+				matches = 1
+			}
 			prefix := fmt.Sprintf("page.schema.0.props.records.%d.cells.", index)
 			response.AssertProp(prefix+"0.props.state", len(ids)).AssertProp(prefix+"1.props.state", len(ids) > 0)
 			if len(ids) > 0 {
@@ -486,5 +807,7 @@ func TestResourceSummariesRespectRelatedTenantOwnership(t *testing.T) {
 					AssertProp(prefix+"4.props.state", float64(sum)/float64(len(ids))).AssertProp(prefix+"5.props.state", sum)
 			}
 		}
+		search.Response.AssertJSONPath("result.records.0.key", fmt.Sprint(first+1))
+		search.SearchTable("13").AssertCountTableRecords(matches).SearchTable("").SearchTableColumns(map[string]string{"matching": "2"}).AssertCountTableRecords(matches)
 	}
 }

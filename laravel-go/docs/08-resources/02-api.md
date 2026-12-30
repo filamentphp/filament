@@ -67,7 +67,7 @@ func StaffProjects[T any](projects *filament.Resource[T]) *filament.Resource[T] 
 }
 ```
 
-`Only()` limits the result, search, attribute sorts and attribute filters, including aliases. If it removes the list's default sort, the API orders by ascending primary key. Use `Only()` with no arguments for keys alone or `WithoutOnly()` to remove the API restriction.
+`Only()` limits the result, search, groupings, attribute sorts and attribute filters, including aliases. If it removes the list's default sort, the API orders by ascending primary key. Use `Only()` with no arguments for keys alone or `WithoutOnly()` to remove the API restriction.
 
 `Only()` and `Readable()` don't limit [named conditions](../tables/filters), which can query hidden attributes, so register them only for callers who may filter by them.
 
@@ -536,7 +536,7 @@ func StaffPanel[T any](projects *filament.Resource[T], apiTokens func(*web.Reque
 }
 ```
 
-Pass `StaffProjects(projects)` to `StaffPanel()` to use the API restrictions above. On a panel with tenancy, fetch the document from the tenant's URL, such as `GET /api/staff/{tenant}/openapi.json`. The document describes the caller's available routes, attributes, filters, sorts and page sizes, and the [input and result](#describing-inputs-and-results) of each exposed action. Enabling the document doesn't enable any reads or actions.
+Pass `StaffProjects(projects)` to `StaffPanel()` to use the API restrictions above. On a panel with tenancy, fetch the document from the tenant's URL, such as `GET /api/staff/{tenant}/openapi.json`. The document describes the caller's available routes, attributes, filters, sorts, groupings and page sizes, and the [input and result](#describing-inputs-and-results) of each exposed action. Enabling the document doesn't enable any reads or actions.
 
 Filament checks resource access and resolves settings, including select filter options, without running the resource query. Your callbacks may still query the database.
 
@@ -618,7 +618,7 @@ JSON:API reserves `type` for the resource slug and `id` for the record key as a 
 
 Use `fields[projects]=name,status` on a lookup or list to request specific attributes. Filament ignores unknown field names and returns only attributes you can read. Invalid names and fieldsets for other resource types return `400`. Use `fields[projects]=` for an empty `attributes` object.
 
-Selecting fields doesn't change search, filters, sorts or pagination. With the [status filter](overview#filtering-and-sorting-a-list), `GET /api/staff/projects?filter[status]=open&fields[projects]=name` filters by status without returning it.
+Selecting fields doesn't change search, filters, sorting, grouping or pagination. With the [status filter](overview#filtering-and-sorting-a-list), `GET /api/staff/projects?filter[status]=open&fields[projects]=name` filters by status without returning it.
 
 ## Reading a list
 
@@ -649,6 +649,43 @@ The API also offers [named sorts](overview#defining-a-named-sort) defined on the
 Set the [pagination mode](overview#choosing-a-pagination-mode) on the resource list or the API route. With simple pagination, `meta.hasMore` replaces `meta.total`.
 
 With cursor pagination, `meta.previousCursor` and `meta.nextCursor` replace `meta.page` and `meta.total`. Pass a non-null cursor as `page[cursor]` instead of `page[number]`, keeping the same list, filters, `searchTerm`, `columnSearches`, sort and page size. An invalid cursor returns `400`.
+
+### Grouping records
+
+Use `Groups()` on the resource list to let API clients group records. An API route can narrow those choices, but can't add groupings or inherit them from a table.
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"go.laravel.com/db"
+)
+
+filament.NewRecordList().
+	Groups([]string{"status"}).
+	DefaultGroup("status").
+	DefaultGroupDirection(db.Desc)
+```
+
+Pass `groupBy=status` for ascending order or `groupBy=-status` for descending order. For a relationship, use the declared path, such as `groupBy=organization.name`.
+
+Omit `groupBy` to use the list's default. To clear the grouping instead, send `groupBy=`.
+
+If the list sets `DefaultGroup()` without `Groups()`, the API keeps that grouping unless you exclude its ID with `Groups()` on the route. Including its ID keeps the source definition, even when the route supplies another `Group` with the same ID.
+
+`GET /api/staff/projects?groupBy=status&sort=name&fields[projects]=name` sorts projects by name within each status. Each record includes `meta.group` even though `attributes` omits `status`:
+
+```json
+{
+    "type": "projects",
+    "id": "3",
+    "attributes": { "name": "Elm" },
+    "meta": { "group": { "id": "status", "key": "open", "title": "open" } }
+}
+```
+
+Identify a group by its `id` and nullable `key`. Use `title` and the optional `description` for display. Pagination counts records, so a group may span pages.
+
+An unavailable grouping, including one requested with cursor pagination, returns `400` with `errors[0].source.parameter` set to `groupBy`.
 
 ### Searching and sorting by attribute
 

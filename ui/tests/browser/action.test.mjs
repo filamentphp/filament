@@ -1926,6 +1926,40 @@ test('a confirmed URL follows its expression color, keeps Cancel neutral and onl
     await expect(page).toHaveURL('http://filament.test/site')
 })
 
+test('a dialog starts its own heading outline unless its schema sets a level', async (context) => {
+    const edit = modalButton('edit')
+    const review = modalButton('review', { label: 'Review' })
+    for (const button of [edit, review]) {
+        button.surfaces.modal.content = surfaceContent({}, [
+            { type: 'section', props: { heading: 'Contact details' } },
+        ])
+    }
+    review.surfaces.modal.content.schemaLayout = { rootHeadingLevel: 5 }
+    const page = await renderRepeater(context, null, {
+        inForm: false,
+        component: {
+            type: 'section',
+            props: { heading: 'Membership', headingLevel: 'h3' },
+            schema: [edit, review],
+        },
+    })
+    for (const [name, level] of [
+        ['Edit', 3],
+        ['Review', 5],
+    ]) {
+        await page.getByRole('button', { name }).click()
+        const dialog = page.getByRole('dialog', { name })
+        await expect(
+            dialog.getByRole('heading', { name, level: 2 }),
+        ).toBeVisible()
+        await expect(
+            dialog.getByRole('heading', { name: 'Contact details', level }),
+        ).toBeVisible()
+        await dialog.getByRole('button', { name: 'Cancel' }).click()
+        await expect(dialog).toHaveCount(0)
+    }
+})
+
 test('confirmation schemas support nested modals and confirmed custom footer buttons through the surface lifecycle', async (context) => {
     const requests = []
     const accept = confirmedButton(
@@ -2279,6 +2313,15 @@ test('a footer confirmation validates the live draft, keeps newer edits and repl
     check.expressions = {
         disabled: { eq: [{ state: 'name' }, { value: 'Locked' }] },
     }
+    check.columnOrder = [
+        {
+            if: [
+                check.expressions.disabled,
+                { value: { default: -1 } },
+                { value: { default: 2 } },
+            ],
+        },
+    ]
     const editor = editorWithFooter(
         {
             type: 'footer-action',
@@ -2331,8 +2374,11 @@ test('a footer confirmation validates the live draft, keeps newer edits and repl
     await button('Edit').click()
     const field = page.getByRole('textbox')
     const trigger = button('Check draft')
+    const cell = page.locator('.fi-sc-item:has(> .fi-modal-footer-action)')
+    await expect(cell).toHaveCSS('order', '2')
     await field.fill('Locked')
     await expect(trigger).toBeDisabled()
+    await expect(cell).toHaveCSS('order', '-1')
     await field.fill('')
     await trigger.click()
     await expect(field).toBeFocused()

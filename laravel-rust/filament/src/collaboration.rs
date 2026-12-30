@@ -53,6 +53,8 @@ pub struct Discussion<User> {
     name: Option<String>,
     policy: Option<Policy<User>>,
     search: Option<Search<User>>,
+    #[cfg(feature = "agents")]
+    allow_agent_participation: Arc<dyn Participation<User>>,
     read_only: Arc<dyn Participation<User>>,
     replyable: Arc<dyn Participation<User>>,
     resolvable: Arc<dyn Participation<User>>,
@@ -67,6 +69,8 @@ impl<User> Discussion<User> {
             name: None,
             policy: None,
             search: None,
+            #[cfg(feature = "agents")]
+            allow_agent_participation: Arc::new(false),
             read_only: Arc::new(false),
             replyable: Arc::new(true),
             resolvable: Arc::new(true),
@@ -128,6 +132,14 @@ impl<User> Discussion<User> {
     #[must_use]
     pub fn without_mentionable_users(mut self) -> Self {
         self.search = None;
+        self
+    }
+
+    /// Lets participants ask the page's agent to reply in this discussion.
+    #[cfg(feature = "agents")]
+    #[must_use]
+    pub fn allow_agent_participation(mut self, condition: impl Participation<User>) -> Self {
+        self.allow_agent_participation = Arc::new(condition);
         self
     }
 
@@ -214,25 +226,33 @@ impl<User: Model + Authenticatable<Id = <User as Model>::Key>> TimelineSource fo
     }
 
     fn methods(&self) -> BTreeMap<String, Method> {
-        ["searchMentions", "post", "follow", "resolve", "markRead"]
-            .into_iter()
-            .map(|name| {
-                let source = self.clone();
-                let handler = move |context: Context, arguments: Value| {
-                    let source = source.clone();
-                    async move {
-                        let conversation =
-                            Conversation::open(&source, &context).await?.or_abort(404)?;
-                        conversation.call(name, &arguments).await
-                    }
-                };
-                let method = if name == "searchMentions" {
-                    Method::new(handler)
-                } else {
-                    Method::write(handler)
-                };
-                (name.to_owned(), method)
-            })
-            .collect()
+        [
+            "searchMentions",
+            "post",
+            "follow",
+            "resolve",
+            "markRead",
+            #[cfg(feature = "agents")]
+            "askAgent",
+        ]
+        .into_iter()
+        .map(|name| {
+            let source = self.clone();
+            let handler = move |context: Context, arguments: Value| {
+                let source = source.clone();
+                async move {
+                    let conversation =
+                        Conversation::open(&source, &context).await?.or_abort(404)?;
+                    conversation.call(name, &arguments).await
+                }
+            };
+            let method = if name == "searchMentions" {
+                Method::new(handler)
+            } else {
+                Method::write(handler)
+            };
+            (name.to_owned(), method)
+        })
+        .collect()
     }
 }

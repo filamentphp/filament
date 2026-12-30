@@ -188,6 +188,26 @@ Page::make('dashboard')
     ->subheading('Here is what changed since your last visit.');
 ```
 
+### Using components in the heading
+
+You may pass a schema to `heading()` or `subheading()`. When you replace the visible heading, Filament uses the page title for the browser tab and a visually hidden level-one heading:
+
+```php
+use Filament\Page;
+use Filament\Schemas\Components\Text;
+
+Page::make('checkout')
+    ->title('Checkout')
+    ->heading([
+        'Checkout',
+        Text::make('Draft')
+            ->badge(),
+    ])
+    ->subheading(['Save your payment and delivery details separately.']);
+```
+
+Use component callbacks for values that change with the request. Keep the level-one heading for Filament and use level two for sections inside the page.
+
 ## Customizing the page header
 
 To place actions beside the heading, override `getHeaderActions()` on your page class or use `headerActions()` on an instance:
@@ -203,4 +223,107 @@ Page::make('dashboard')
     ]);
 ```
 
-To replace the heading, subheading and actions together, override `configureHeader()` or pass a schema to `header()`. An empty schema restores the default header. [Simple pages](#using-a-simple-page) use their own header in the content instead.
+To replace the breadcrumbs, heading, subheading and actions together, override `configureHeader()` or pass a schema to `header()`. An empty schema restores the default header. [Simple pages](#using-a-simple-page) use their own header in the content instead.
+
+### Submitting a form from the page header
+
+Pass the form's key to `submit()`. On narrow screens, header actions move below the heading. Use `Schema::end()` to keep them at the end of the row.
+
+Both **Save address** buttons run pending field updates, validate the address and focus the first error. While the address is saving, Filament disables both buttons and leaves the payment draft untouched:
+
+```php
+use Filament\Actions\Action;
+use Filament\Forms\Components\Form;
+use Filament\Forms\Components\TextInput;
+use Filament\Page;
+use Filament\Schema;
+
+Page::make('checkout')
+    ->headerActions(Schema::end([
+        Action::make('saveAddress')
+            ->label('Save address')
+            ->submit('address'),
+    ]))
+    ->content([
+        Form::make('payment')
+            ->schema([
+                TextInput::make('cardholder'),
+            ])
+            ->submitActionLabel('Save payment')
+            ->submitUsing(static function (array $data): void {
+                session()->put('checkout.payment', $data);
+            }),
+        Form::make('address')
+            ->schema([
+                TextInput::make('street')
+                    ->required(),
+            ])
+            ->submitActionLabel('Save address')
+            ->submitUsing(static function (array $data): void {
+                session()->put('checkout.address', $data);
+            }),
+    ]);
+```
+
+To keep only the header button, use `submitAction(false)` on the form. The header accepts other components alongside actions, including [custom components](../schemas/custom-components).
+
+## Adding a page footer
+
+Override `configureFooter()` or use `footer()` to place a schema below the page content. You can use the same actions and dialogs here as in the header:
+
+```php
+use Filament\Actions\Action;
+use Filament\Page;
+use Filament\Schema;
+
+Page::make('checkout')
+    ->footer(Schema::end([
+        Action::make('orders')
+            ->requiresConfirmation()
+            ->url('/admin/orders'),
+    ]));
+```
+
+From a custom React component, use [`openAction('footer.orders')`](../../../ui/docs/actions-and-modals#opening-an-action-by-its-key) to open this confirmation dialog.
+
+## Customizing breadcrumbs
+
+Resource pages show the resource's plural label followed by **List**, **Create** or the custom page title. Filament links the resource label to its index if the user can access it. Use `breadcrumb()` on the resource or page to change its label.
+
+Standalone pages have no breadcrumbs by default. Set `breadcrumb()` for a single label, or override `getBreadcrumbs()` or use `breadcrumbs()` for a full trail. Use URLs as keys for links:
+
+```php
+use Filament\Page;
+
+Page::make('checkout')
+    ->breadcrumbs([
+        '/admin/orders' => 'Orders',
+        'Checkout',
+    ]);
+```
+
+Use `breadcrumbs([])` to hide the trail and `breadcrumbs(null)` to restore the defaults.
+
+<DynamicSetting language="php" methods="breadcrumbs()" expressions="none" />
+
+For a page under a parent record, resolve the parent through the resource before showing its name. Authorize the page and its actions separately.
+
+This example uses the record's primary key in the URL and a readable `name` attribute:
+
+```php
+use Filament\Resources\Pages\Page;
+use Illuminate\Http\Request;
+
+Page::route('/{record}/history')
+    ->breadcrumbs(static function (Page $page, Request $request): array {
+        $resource = $page->getResource();
+        $project = $resource->find($request->route('record'), only: ['name']);
+        $name = $project->attributes['name'] ?? null;
+
+        if (! is_string($name)) {
+            abort(404);
+        }
+
+        return [$resource->getBreadcrumb(), $name, $page->getTitle()];
+    });
+```

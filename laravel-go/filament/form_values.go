@@ -67,6 +67,28 @@ func (f *formSettings) fillMissing(ctx context.Context, key string, values *Form
 			}
 		}
 
+		// A linked policy with a fill hook needs the whole layout before the
+		// individual fields convert their values. An action override fills it itself.
+		if convert && source == nil {
+			for _, fill := range resolved.linkedFills {
+				entry := &resolved.entries[fill.index]
+				if _, exists := getPath(filledItems, entry.path); exists {
+					continue
+				}
+				here := resolved.contextFor(ctx, fill.index, values)
+				here.subject = entry.owner
+				var schema []Component
+				for _, index := range entry.children {
+					schema = append(schema, resolved.entries[index].component)
+				}
+				data, err := fill.model.load(here, here, schema, fill.record)
+				if err != nil {
+					return nil, err
+				}
+				filledItems.Set(entry.path, data)
+			}
+		}
+
 		// Each field's value is placed first, so that converting one, or
 		// working out a default, reads the earlier ones as converted or
 		// defaulted, and the later ones as the source has them.
@@ -236,7 +258,7 @@ func (f *formSettings) fillMissing(ctx context.Context, key string, values *Form
 				}
 
 				value, err = field.toBrowser(here, state, value)
-			case item.ok && item.fill || field.ItemSchema() != nil:
+			case field.ItemSchema() != nil:
 				value, err = field.toBrowser(here, state, value)
 			}
 
@@ -415,15 +437,18 @@ func (f *formSettings) initialState(ctx context.Context, key string) (*FormState
 		if err != nil {
 			return nil, err
 		}
-		source = func(_ *formField, path string) (any, bool, error) {
-			value, ok := getPath(filled, path)
+		if filled != nil {
+			source = func(_ *formField, path string) (any, bool, error) {
+				value, ok := getPath(filled, path)
 
-			return value, ok, nil
+				return value, ok, nil
+			}
 		}
 	}
 
 	values := NewFormState(nil)
-	resolved, err := f.fillMissing(ctx, key, values, true, nil, source, nil)
+	// An editor starts with browser values, but still fills missing defaults.
+	resolved, err := f.fillMissing(ctx, key, values, f.schema == nil || !f.schema.editsDraft, nil, source, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -642,14 +667,24 @@ func (f *formSettings) submittedSource(ctx context.Context, input map[string]any
 		items, _ := browserItems(keys).(Items)
 		// Dropping invalid or repeated keys from an owned list could turn
 		// malformed input into a request to delete the omitted records.
-		if browser && f.persistence != nil && field.relationship != nil && (!isList || len(items) != len(keys)) {
+		if browser && (identity == "type" || f.persistence != nil && field.relationship != nil) && (!isList || len(items) != len(keys)) {
 			return nil, false, wire.InvalidArguments(path, localization.Get(ctx, "filament-forms::validation.collection_keys"))
 		}
 		if !isList {
 			return value, true, nil
 		}
 		for index := range items {
-			items[index].Values[identity] = cloneValue(input[path+"."+items[index].Key+"."+identity])
+			item := join(path, items[index].Key)
+			selector := input[join(item, identity)]
+			if browser && identity == "type" {
+				name, _ := selector.(string)
+				_, wholeItem := input[item]
+				_, wholeData := input[join(item, field.ItemDataPath())]
+				if strings.TrimSpace(name) == "" || wholeItem || wholeData {
+					return nil, false, wire.InvalidArguments(item, localization.Get(ctx, "filament-forms::validation.builder.invalid_block"))
+				}
+			}
+			items[index].Values[identity] = cloneValue(selector)
 		}
 
 		return items, true, nil
@@ -887,6 +922,15 @@ func (f *formSettings) initialValue(ctx context.Context, key string, resolved *t
 			if selector == nil {
 				return nil, false, nil
 			}
+			// A type selects a schema, not a record. Only the original key can
+			// retain a protected value, and only while its type still matches.
+			if identity == "type" {
+				if !sameSelector(initial.Get(loadedPath+"."+parts[index+1]+"."+identity), selector) {
+					return nil, false, nil
+				}
+
+				break
+			}
 			value, present := getPath(initial, loadedPath)
 			if mapped && (!present || initialHelpers[loadedPath]) {
 				// The initial schema didn't include this collection. Refill just
@@ -1117,6 +1161,11 @@ func (f *formSettings) filledValues(ctx context.Context, key string) (map[string
 	value, err := fillUsing(newContext(ctx, nil))
 	if err != nil {
 		return nil, err
+	}
+	if f.schema != nil && f.schema.editsDraft {
+		if draft, ok := value.(map[string]any); ok {
+			return draft, nil
+		}
 	}
 
 	values, err := wire.Object(value)

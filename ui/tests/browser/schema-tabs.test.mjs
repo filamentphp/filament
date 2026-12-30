@@ -27,6 +27,28 @@ const form = (schema) => ({
     schema,
 })
 
+test('a revealed tab measures its own grid container', async (context) => {
+    const account = tab('Account', [input('name'), input('email')])
+    account.gridContainer = true
+    account.schemaLayout = { columns: { '@md': 2 } }
+    const page = await schemaPage(context, [
+        form([tabs([tab('Profile'), account])]),
+    ])
+    await page.getByRole('tab', { name: 'Account' }).click()
+    const panel = page.getByRole('tabpanel')
+    await expect(panel.locator('[data-columns]')).toHaveCSS(
+        'grid-template-columns',
+        /^\S+px \S+px$/,
+    )
+    await panel.evaluate((element) => {
+        element.style.width = '400px'
+    })
+    await expect(panel.locator('[data-columns]')).toHaveCSS(
+        'grid-template-columns',
+        /^\S+px$/,
+    )
+})
+
 test('manual activation keeps drafts, loads a badge independently and reveals a nested deferred error', async (context) => {
     const requests = []
     const billing = tab('Billing', [], { lazyLoadedBadge: true })

@@ -670,6 +670,24 @@ func conformanceFixture() *filament.Panel {
 		conformanceCombinations(),
 		subjectConformancePage(),
 		selectDefaultsConformancePage(),
+		filament.NewPage("checkout").RegisterNavigation(false).
+			Breadcrumbs([]filament.Breadcrumb{{Label: "Orders", URL: "/admin/orders"}, {Label: "Checkout"}}).
+			Heading(filament.Start([]filament.Component{schemas.NewText("Order"), schemas.NewText("Draft").Badge(true)})).
+			Subheading(filament.NewSchema(schemas.NewText("Shipping details"), schemas.NewText("Tomorrow").Key("delivery").LazyLoaded(true))).
+			HeaderActions(filament.End([]filament.Component{actions.NewAction("save").SubmitForm("address")})).
+			Content([]filament.Component{
+				forms.NewForm("payment").Schema(filament.NewSchema(forms.NewTextInput("name"))),
+				recordingConformanceFormWithFill("address", map[string]any{"name": "", "copy": ""},
+					forms.NewTextInput("name").Required(true).AfterStateUpdated(func(ctx *filament.Context) error {
+						ctx.Set("copy", ctx.String("name"))
+
+						return nil
+					}),
+					forms.NewTextInput("copy")),
+			}).
+			Footer(filament.Center([]filament.Component{
+				actions.NewAction("help").Action(filament.NewMethod(func(*filament.Context, struct{}) (string, error) { return "Help", nil })),
+			}).RootHeadingLevel(3)),
 		filament.NewPage("hidden-fields").Content([]filament.Component{recordingConformanceForm("form",
 			forms.NewHidden("source").Default("  web  ").Required(true).Rules([]validation.Rule{rule.Min(3)}).
 				FillUsing(func(_ *filament.Context, value any) (any, error) {
@@ -747,6 +765,7 @@ func conformanceFixture() *filament.Panel {
 		fillCallbacksConformancePage(),
 		fillCallbackErrorsConformancePage(),
 		schemaLayoutConformancePage(),
+		gridConformancePage(),
 		fieldsetsConformancePage(),
 		tabsConformancePage(),
 		flexLayoutConformancePage(),
@@ -764,9 +783,33 @@ func conformanceFixture() *filament.Panel {
 		repeatableEntriesConformancePage(),
 		keyValueEntriesConformancePage(),
 		keyValueConformancePage(),
+		builderConformancePage(),
+		filament.NewPage("date-time-picker").Content(filament.NewSchema(recordingConformanceForm("pickers",
+			forms.NewDatePicker("day").MinDate("2026-03-01T00:30:00+09:00").MaxDate("2026-03-31").Default("2026-03-01"),
+			forms.NewTimePicker("alarm").Seconds(false).MinDate("09:05").MinutesStep(15).Default("09:20"),
+			forms.NewDateTimePicker("start").Native(false).Seconds(false).MinutesStep(15).
+				Date(func(ctx *filament.Context) (bool, error) { return ctx.String("day") != "2026-03-30", nil }).
+				MinDate("2026-03-05T09:00").MaxDate("2026-11-01T05:30:00Z").
+				Timezone("America/New_York").DisplayFormat("2006-01-02 15:04").Default("2026-03-05 18:30"),
+			forms.NewDateRangePicker("period").Format("02/01/2006").DisplayFormat("02.01.2006").
+				MinDate("2026-03-01").MaxDate("2026-03-31").DisabledDates([]string{"2026-03-12"}).
+				MinDays(2).MaxDays(5).
+				Presets([]forms.DateRangePreset{
+					forms.DateRangePresetToday,
+					forms.NewDateRangePreset("Sale", "2026-03-02", "2026-03-05"),
+					forms.DateRangePresetMonthToDate,
+				}).Default(map[string]string{"start": "01/03/2026", "end": "02/03/2026"}),
+		), recordingConformanceForm("bounds",
+			forms.NewDateTimePicker("window").Timezone("America/New_York").
+				MinDate("2026-11-01T05:15:00Z").MaxDate("2026-11-01T06:05:00Z").MinutesStep(10),
+			forms.NewDateTimePicker("gap").Timezone("America/New_York").MaxDate("2026-03-08T02:30"),
+		))),
 		approvalConformancePage(),
+		tableHeaderConformancePage(),
 		recordActionsConformancePage(),
+		tableLayoutConformancePage(),
 		tablesConformancePage(),
+		tableFiltersConformancePage(),
 		enumPresentationConformancePage(),
 		liveTasksConformancePage(),
 		formSettingsConformancePage(),
@@ -1105,6 +1148,19 @@ func conformanceFixture() *filament.Panel {
 		}),
 		filament.NewPage("validation").Content([]filament.Component{conformanceValidation()}),
 		filament.NewPage("validation-shortcuts").Content([]filament.Component{conformanceValidationShortcuts()}),
+		filament.NewPage("section-save").RegisterNavigation(false).Content([]filament.Component{recordingConformanceForm("order",
+			schemas.NewSection("Delivery").Key("delivery").Schema([]filament.Component{
+				forms.NewTextInput("city").Required(true).Same("destination").SubmitUsing(func(_ *filament.Context, value any) (any, error) {
+					return strings.ToUpper(value.(string)), nil
+				}),
+				forms.NewTextInput("check").Required(true).Submitted(false),
+				forms.NewTextInput("locked").Disabled(true),
+			}).Footer([]filament.Component{actions.NewAction("save").SaveFormComponentOnly("delivery")}),
+			forms.NewTextInput("destination"),
+			forms.NewTextInput("note").Required(true),
+			actions.NewAction("saveNote").Before(func(ctx *filament.Context) error { return ctx.ValidateSchema("order.destination") }).SaveFormComponentOnly("note"),
+			actions.NewAction("denied").SaveFormComponentOnly("note").AuthorizeUsing(func(*filament.Context) error { return auth.Allow(false) }),
+		)}),
 		wizardConformancePage(),
 		filament.NewPage("lazy-entries").Content([]filament.Component{
 			infolists.NewTextEntry("health").LazyLoadedStateGroup(conformanceMetrics).LazyLoadedStateKey("score").Badge(true),
@@ -1836,6 +1892,29 @@ func repeaterSimpleConformancePage() *filament.Page {
 			"tags":     []any{"red", "blue"},
 		})),
 	})
+}
+
+func builderConformancePage() *filament.Page {
+	return filament.NewPage("builder").Content(filament.NewSchema(
+		recordingConformanceFormWithFill("article", map[string]any{
+			"body": []map[string]any{{"type": "heading", "data": map[string]any{"title": "Welcome"}}},
+		}, forms.NewBuilder("body").Blocks([]*forms.BuilderBlock{
+			forms.NewBuilderBlockGroup("Content",
+				forms.NewBuilderBlock("heading").Icon("heroicon-o-h1").MaxItems(1).Preview("heading").
+					Schema([]filament.Component{forms.NewTextInput("title").Required(true)}),
+				forms.NewBuilderBlock("paragraph").Schema([]filament.Component{forms.NewTextInput("text").Required(true)}),
+			),
+			forms.NewBuilderBlock("draft").Hidden(true),
+			forms.NewBuilderBlock("private").Authorize(false),
+		}).Collapsible(true).Cloneable(true).Searchable(true).BlockIcons(true).BlockPickerColumns(filament.Columns{"md": 2}).
+			MoveDownAction(func(action *filament.Action) *filament.Action { return action.Label("Later") }).
+			MinItems(1).MaxItems(3).MaxItemsForProcessing(4)),
+		forms.NewForm("preview").Schema(filament.NewSchema(
+			forms.NewBuilder("body").BlockPreviews(true).BlockPreviewsAreInteractive(true).Blocks([]*forms.BuilderBlock{
+				forms.NewBuilderBlock("heading").Preview("heading").Schema([]filament.Component{forms.NewTextInput("title").Required(true)}),
+			}),
+		)),
+	))
 }
 
 func keyValueConformancePage() *filament.Page {

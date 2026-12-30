@@ -1,9 +1,13 @@
+#[cfg(feature = "agents")]
+use std::any::Any;
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use laravel::OrAbort;
 use laravel::auth::Authenticatable;
 use laravel::db;
 use laravel::model::Model;
+#[cfg(feature = "agents")]
+use laravel_core::context::{Context as LaravelContext, Internals};
 use laravel_core::crypt::hmac;
 use laravel_core::html::escape;
 use serde::Deserialize;
@@ -12,15 +16,21 @@ use url::form_urlencoded;
 
 use super::Discussion;
 use super::audience::{Audience, display_name, identify};
-use super::store::Store;
+use super::store::{AGENT, Store};
+#[cfg(feature = "agents")]
+use crate::agents::{DiscussionAgent, Source};
 use crate::database_notifications;
 use crate::forms::BoxFuture;
 use crate::notifications::Notification;
+#[cfg(feature = "agents")]
+use crate::panel::CurrentPanel;
+#[cfg(feature = "agents")]
+use crate::panel::origin::{Location, PageLocation};
 use crate::schemas::{TimelineEntry, TimelinePage, TimelineSource};
 use crate::{Context, HtmlString};
 
-pub(super) struct Conversation<'a, User> {
-    source: &'a Discussion<User>,
+pub(super) struct Conversation<User> {
+    source: Discussion<User>,
     audience: Audience<User>,
     current: User,
     scope: String,
@@ -30,10 +40,10 @@ pub(super) struct Conversation<'a, User> {
     resolvable: bool,
 }
 
-impl<'a, User: Model + Authenticatable<Id = <User as Model>::Key>> Conversation<'a, User> {
+impl<User: Model + Authenticatable<Id = <User as Model>::Key>> Conversation<User> {
     pub async fn open(
-        source: &'a Discussion<User>,
-        context: &'a Context,
+        source: &Discussion<User>,
+        context: &Context,
     ) -> laravel::Result<Option<Self>> {
         let request = context.request();
         let Some(audience) = Audience::resolve(
@@ -70,7 +80,7 @@ impl<'a, User: Model + Authenticatable<Id = <User as Model>::Key>> Conversation<
                 .evaluate(context.clone(), current.clone())
                 .await?;
         Ok(Some(Self {
-            source,
+            source: source.clone(),
             audience,
             current,
             scope,
@@ -97,7 +107,7 @@ impl<'a, User: Model + Authenticatable<Id = <User as Model>::Key>> Conversation<
             None
         };
         let mut entries = Vec::new();
-        let mut names = HashMap::new();
+        let mut names = HashMap::from([(AGENT.to_owned(), None)]);
         for message in messages {
             let identities: Vec<String> = serde_json::from_str(&message.mentions)?;
             for identity in std::iter::once(&message.author).chain(&identities) {
@@ -110,36 +120,50 @@ impl<'a, User: Model + Authenticatable<Id = <User as Model>::Key>> Conversation<
                 .iter()
                 .filter_map(|identity| names[identity].as_ref())
                 .collect::<Vec<_>>();
+            let mut data = Map::from_iter([
+                ("author".to_owned(), json!(names[&message.author])),
+                ("body".to_owned(), message.body.into()),
+                ("mentions".to_owned(), json!(mentions)),
+                ("read".to_owned(), reads.contains(&message.id).into()),
+                (
+                    "replyTo".to_owned(),
+                    json!(message.reply_to.map(|id| id.to_string())),
+                ),
+            ]);
+            if message.author == AGENT {
+                data.insert("agent".to_owned(), true.into());
+            }
             entries.push(TimelineEntry {
                 id: message.id.to_string(),
                 occurred_at: message.created_at,
-                data: Map::from_iter([
-                    ("author".to_owned(), json!(names[&message.author])),
-                    ("body".to_owned(), message.body.into()),
-                    ("mentions".to_owned(), json!(mentions)),
-                    ("read".to_owned(), reads.contains(&message.id).into()),
-                    (
-                        "replyTo".to_owned(),
-                        json!(message.reply_to.map(|id| id.to_string())),
-                    ),
-                ]),
+                data,
             });
         }
+        let resolved = self.store.resolved().await?;
+        let props = Map::from_iter([
+            ("scope".to_owned(), self.scope.clone().into()),
+            ("readOnly".to_owned(), self.read_only.into()),
+            ("replyable".to_owned(), self.replyable.into()),
+            ("resolvable".to_owned(), self.resolvable.into()),
+            (
+                "mentionable".to_owned(),
+                (!self.read_only && self.source.search.is_some()).into(),
+            ),
+            ("following".to_owned(), self.store.following().await?.into()),
+            ("resolved".to_owned(), resolved.into()),
+        ]);
+        #[cfg(feature = "agents")]
+        let props = {
+            let mut props = props;
+            if !resolved && let Some(agent) = self.agent().await? {
+                props.insert("agent".to_owned(), agent.key.into());
+            }
+            props
+        };
         Ok(TimelinePage {
             entries,
             next_cursor,
-            props: Map::from_iter([
-                ("scope".to_owned(), self.scope.clone().into()),
-                ("readOnly".to_owned(), self.read_only.into()),
-                ("replyable".to_owned(), self.replyable.into()),
-                ("resolvable".to_owned(), self.resolvable.into()),
-                (
-                    "mentionable".to_owned(),
-                    (!self.read_only && self.source.search.is_some()).into(),
-                ),
-                ("following".to_owned(), self.store.following().await?.into()),
-                ("resolved".to_owned(), self.store.resolved().await?.into()),
-            ]),
+            props,
         })
     }
 
@@ -161,7 +185,9 @@ impl<'a, User: Model + Authenticatable<Id = <User as Model>::Key>> Conversation<
                     .collect();
                 return Ok(Value::Array(options));
             }
-            "post" => return self.post(arguments).await.map(Value::String),
+            "post" => return Ok(Value::String(self.post(arguments).await?.to_string())),
+            #[cfg(feature = "agents")]
+            "askAgent" => return self.ask_agent(arguments).await.map(Value::Bool),
             "follow" => {
                 self.store
                     .follow(
@@ -224,7 +250,7 @@ impl<'a, User: Model + Authenticatable<Id = <User as Model>::Key>> Conversation<
         Ok(candidates)
     }
 
-    async fn post(self, arguments: &Value) -> laravel::Result<String> {
+    async fn post(&self, arguments: &Value) -> laravel::Result<i64> {
         if self.read_only {
             return Err(laravel::abort(403));
         }
@@ -258,6 +284,16 @@ impl<'a, User: Model + Authenticatable<Id = <User as Model>::Key>> Conversation<
                 mentions.push(identify(&user)?);
             }
         }
+        self.save(body, reply, mentions, false).await
+    }
+
+    async fn save(
+        &self,
+        body: &str,
+        reply: Option<i64>,
+        mentions: Vec<String>,
+        agent: bool,
+    ) -> laravel::Result<i64> {
         let id = self
             .store
             .post(
@@ -266,22 +302,25 @@ impl<'a, User: Model + Authenticatable<Id = <User as Model>::Key>> Conversation<
                 body.trim(),
                 reply,
                 &mentions,
+                agent,
             )
             .await?;
         if self.audience.context.panel.database_notifications.is_some()
             && let Some(component_key) = self.audience.context.component_key.clone()
         {
             let source_key = self.source.key().to_owned();
-            let reference = json!({"scope": self.audience.key, "id": id});
-            let audience = self.audience;
-            let store = self.store;
+            let reference = json!({"scope": self.audience.key, "id": id.to_string()});
+            let audience = self.audience.clone();
+            let store = self.store.clone();
             db::after_commit(move || async move {
                 let mut recipients: BTreeSet<_> = mentions.into_iter().collect();
                 match store.follower_identities().await {
                     Ok(followers) => recipients.extend(followers),
                     Err(error) => laravel::report(error),
                 }
-                recipients.remove(&store.identity);
+                if !agent {
+                    recipients.remove(&store.identity);
+                }
                 for identity in recipients {
                     let result = match audience.participant(&identity).await {
                         Ok(Some(user)) => {
@@ -306,6 +345,110 @@ impl<'a, User: Model + Authenticatable<Id = <User as Model>::Key>> Conversation<
             .await?;
         }
         Ok(id)
+    }
+
+    #[cfg(feature = "agents")]
+    async fn allows_agent(&self) -> laravel::Result<bool> {
+        let context = &self.audience.context;
+        Ok(self.replyable
+            && context.component_key.is_some()
+            && self
+                .source
+                .allow_agent_participation
+                .evaluate(context.clone(), self.current.clone())
+                .await?)
+    }
+
+    #[cfg(feature = "agents")]
+    async fn agent(&self) -> laravel::Result<Option<DiscussionAgent>> {
+        let context = &self.audience.context;
+        if !self.allows_agent().await? {
+            return Ok(None);
+        }
+        let Some(location) = PageLocation::for_agent(context) else {
+            return Ok(None);
+        };
+        let Some((page, root)) = location.bind(context).await? else {
+            return Ok(None);
+        };
+        Source::discussion(
+            &root,
+            page,
+            &self.scope,
+            context.component_key.as_deref().or_abort(404)?,
+        )
+        .await
+    }
+
+    #[cfg(feature = "agents")]
+    async fn reauthorize(&self, key: &str) -> laravel::Result<(Self, DiscussionAgent)> {
+        let participant = self
+            .audience
+            .user(&self.store.identity)
+            .await?
+            .or_abort(404)?;
+        // Native resource queries use the unit of work's verified tenant, not just the request.
+        let work = LaravelContext::expect("discussion agent");
+        // tenantquery:allow fresh: a new Laravel context in the same transaction, not a model reload.
+        work.fresh()
+            .with_locale(work.locale())
+            .run_work(async {
+                CurrentPanel::restore(self.audience.context.panel.clone())?;
+                let (page, root, binding) =
+                    Location::for_agent(&self.audience.context, participant).await?;
+                let source: &dyn Any = binding.source(self.source.key()).or_abort(404)?;
+                let discussion = source.downcast_ref::<Discussion<User>>().or_abort(404)?;
+                let current = Self::open(discussion, &binding.context)
+                    .await?
+                    .or_abort(404)?;
+                if !current.allows_agent().await? || current.store.resolved().await? {
+                    return Err(laravel::abort(403));
+                }
+                let agent = Source::discussion(
+                    &root,
+                    page,
+                    &current.scope,
+                    binding.context.component_key.as_deref().or_abort(404)?,
+                )
+                .await?
+                .filter(|agent| agent.key == key)
+                .or_abort(403)?;
+                Ok((current, agent))
+            })
+            .await
+    }
+
+    #[cfg(feature = "agents")]
+    async fn ask_agent(self, arguments: &Value) -> laravel::Result<bool> {
+        let agent = self
+            .agent()
+            .await?
+            .filter(|agent| arguments["agent"] == agent.key)
+            .or_abort(403)?;
+        if arguments
+            .get("mentions")
+            .is_some_and(|mentions| mentions.as_array().is_none_or(|items| !items.is_empty()))
+        {
+            return Err(laravel::abort(422));
+        }
+        let question = self.post(arguments).await?;
+
+        // The question was saved. A failed answer must not invite a duplicate post.
+        let result = async {
+            let (current, authorized) = self.reauthorize(&agent.key).await?;
+            let text = current.store.prompt(question).await?;
+            let answer = (authorized.prompt)(text).await?;
+            let (current, _) = self.reauthorize(&agent.key).await?;
+            current
+                .save(&answer, Some(question), Vec::new(), true)
+                .await
+        }
+        .await;
+        if let Err(error) = result {
+            laravel::report(error);
+            return Ok(false);
+        }
+        Ok(true)
     }
 
     fn url(&self) -> Option<String> {

@@ -223,9 +223,95 @@ tables.NewTable().
 
 Authorize the destination independently.
 
+## Adding actions to the header
+
+Use `HeaderActions()` to put actions or [action groups](#grouping-actions) beside the [table heading](overview#adding-a-heading-and-description). These actions run without a row. After a successful write, Filament refreshes the current page with its sort order and applied filters.
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/tables"
+	"go.laravel.com/auth"
+	"go.laravel.com/model"
+)
+
+type Project struct {
+	ID    int64
+	Name  string
+	Owner string
+}
+
+tables.NewTable().
+	Heading("Projects").
+	HeaderActions(
+		actions.NewAction("create").
+			Label("New project").
+			AuthorizeUsing(func(ctx *filament.Context) error {
+				return auth.Allow(auth.ID(ctx) != "")
+			}).
+			Schema([]filament.Component{
+				forms.NewTextInput("name").
+					Required(true),
+			}).
+			Action(filament.NewWriteMethod(func(ctx *filament.Context, data map[string]string) (any, error) {
+				project := &Project{Name: data["name"], Owner: auth.ID(ctx)}
+
+				return nil, model.Create(ctx, project)
+			})),
+	)
+```
+
+On narrow tables, actions wrap below the heading. Use `HeaderActionsPosition()` to keep them below it at every width:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/tables"
+)
+
+tables.NewTable().
+	HeaderActionsPosition(filament.HeaderActionsPositionBottom)
+```
+
+<DynamicSetting language="go" methods="HeaderActionsPosition()" expressions="none" />
+
+Use `WithoutHeaderActionsPosition()` to restore the default, `filament.HeaderActionsPositionAdaptive`.
+
+## Adding actions to the toolbar
+
+Use `ToolbarActions()` to put actions or groups alongside the table controls. To use the validated, applied filters in an action that runs without a record or selection, call `AccessTableFilters(true)` and read `ctx.TableFilters()`. Unapplied edits don't affect the action:
+
+```go
+import (
+	"cmp"
+
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/tables"
+	"go.laravel.com/cache"
+)
+
+tables.NewTable().
+	ToolbarActions(
+		actions.NewAction("refreshTotals").
+			AccessTableFilters(true).
+			Action(filament.NewWriteMethod(func(ctx *filament.Context, _ struct{}) (any, error) {
+				status, _ := ctx.TableFilters()["status"].(string)
+
+				return nil, cache.Forget(ctx, "project-totals:"+cmp.Or(status, "all"))
+			})),
+	)
+```
+
+<DynamicSetting language="go" methods="AccessTableFilters()" expressions="none" />
+
+Calling `HeaderActions()` or `ToolbarActions()` again replaces that list. Call either without arguments to clear the list, or use `PushHeaderActions()` or `PushToolbarActions()` to append actions instead.
+
 ## Running bulk actions
 
-Use `ToolbarActions()` to place a bulk action on a [resource table](overview#displaying-a-resource-table). Pass the [record action](../actions/overview#running-an-action-on-selected-records) registered on the resource to `actions.NewBulkAction()`:
+Use `ToolbarActions()` or `HeaderActions()` to place a bulk action on a [resource table](overview#displaying-a-resource-table). Pass the [record action](../actions/overview#running-an-action-on-selected-records) registered on the resource to `actions.NewBulkAction()`:
 
 ```go
 import (

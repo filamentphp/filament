@@ -56,10 +56,15 @@ export function useWizard() {
 
 export function WizardStep({
     componentKey,
+    gridContainer,
     label,
     extraAttributes,
     children,
-}: WizardStepProps & { componentKey: string; children: ReactNode }) {
+}: WizardStepProps & {
+    componentKey: string
+    gridContainer?: boolean
+    children: ReactNode
+}) {
     const wizard = useContext(StepContext)!
     const active = wizard.current === componentKey
     const key = encodeURIComponent(componentKey)
@@ -67,7 +72,11 @@ export function WizardStep({
     return (
         <SchemaPanel
             {...withAttributes(extraAttributes, {
-                className: ['fi-sc-wizard-step', active && 'fi-active']
+                className: [
+                    'fi-sc-wizard-step',
+                    active && 'fi-active',
+                    gridContainer && 'fi-grid-ctn',
+                ]
                     .filter(Boolean)
                     .join(' '),
             })}
@@ -604,7 +613,7 @@ export function Wizard({
                     navigation: { getCurrentStepIndex: () => index, goToStep },
                 }}
             >
-                <Schema schema={panels} unwrapped />
+                <Schema schema={panels} layout={layout} unwrapped />
                 {usesFormActions && actions
                     ? actions.target && createPortal(footer, actions.target)
                     : footer}

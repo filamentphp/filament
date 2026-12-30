@@ -40,6 +40,164 @@ Use `NewTextFilter()` for an exact match on a readable attribute, or `NewSelectF
 
 To let users combine conditions with AND and OR, add a [query builder](query-builder) to the table.
 
+## Applying a filter by default
+
+Use `Default()` on a `SelectFilter` or `TextFilter` to filter the table when it first loads. Users can remove the filter and choose **Reset** to restore the default:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/filters"
+
+filters.NewSelectFilter("status").
+	Options([][2]string{{"open", "Open"}, {"closed", "Closed"}}).
+	Default("open")
+```
+
+Filament ignores a default that isn't in the select's options. Use `WithoutDefault()` to remove a previously configured default.
+
+You may also pass a callback to `Default()`. It receives `context.Context` and returns a `string`, `int` or `int64` and an `error`.
+
+## Applying filters as users edit
+
+By default, changes take effect when users choose **Apply filters**. Use `DeferFilters(false)` to apply changes as users edit, after a short pause for text input:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/tables"
+
+tables.NewTable().
+	DeferFilters(false)
+```
+
+<DynamicSetting language="go" methods="DeferFilters()" expressions="none" />
+
+## Positioning filters
+
+By default, filters open in a dropdown. To display them above the table, pass `filament.FiltersLayoutAboveContent` to `FiltersLayout()`:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/filters"
+	"github.com/filamentphp/filament-laravel-go/tables"
+)
+
+tables.NewTable().
+	Filters([]filament.ListFilter{
+		filters.NewTextFilter("customer"),
+		filters.NewTextFilter("reference"),
+		filters.NewTextFilter("country"),
+	}).
+	FiltersLayout(filament.FiltersLayoutAboveContent).
+	FiltersFormColumns(3)
+```
+
+Use `filament.FiltersLayoutModal` to open the filters in a modal, or `WithoutFiltersLayout()` to restore the dropdown.
+
+<DynamicSetting language="go" methods="FiltersLayout()" expressions="none" />
+
+### Displaying filters above or below the table
+
+Use `filament.FiltersLayoutAboveContentCollapsible` for a panel above the table that starts collapsed, or `filament.FiltersLayoutBelowContent` to display filters below pagination.
+
+### Displaying filters beside the table
+
+`filament.FiltersLayoutBeforeContent` and `filament.FiltersLayoutAfterContent` place filters beside the table. Use `filament.FiltersLayoutBeforeContentCollapsible` or `filament.FiltersLayoutAfterContentCollapsible` for a side panel that starts collapsed. When the table is narrow, the filters open in a dropdown instead.
+
+### Hiding the filter controls
+
+Use `filament.FiltersLayoutHidden` to hide the default controls. Filters you place in the header or footer stay visible. Users can still remove applied filters using their indicators.
+
+### Arranging filters in columns
+
+Above and below the table, filters use one column by default, two at `sm`, three at `lg`, four at `xl` and five at `2xl`. Other layouts use one column.
+
+Pass an integer to `FiltersFormColumns()` to set the number of columns from the `lg` breakpoint up. To use different counts at different breakpoints, pass `filament.Columns`:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/tables"
+)
+
+tables.NewTable().
+	FiltersFormColumns(filament.Columns{"md": 2, "xl": 3})
+```
+
+Use `WithoutFiltersFormColumns()` to restore the default columns for the current layout.
+
+<DynamicSetting language="go" methods="FiltersFormColumns()" expressions="none" />
+
+## Customizing the filters trigger action
+
+Use `FiltersTriggerAction()` to customize the button that opens the filters. You may also use the action's [modal](../actions/modals) to open the filters in a slide-over:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/filters"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+	"github.com/filamentphp/filament-laravel-go/tables"
+)
+
+tables.NewTable().
+	Filters([]filament.ListFilter{filters.NewTextFilter("customer")}).
+	FiltersTriggerAction(func(action *filament.Action) {
+		action.Button().
+			Label("Refine").
+			Modal(schemas.NewModal().
+				SlideOver(true))
+	})
+```
+
+The trigger action controls how the button and modal look. The table supplies the filter fields and footer actions, so you can't add custom modal content or extra footer actions here.
+
+Use `WithoutFiltersTriggerAction()` to restore the default icon button.
+
+## Displaying filters in multiple places
+
+Define the filters once on the table. In the [header or footer](overview#replacing-the-header-and-footer), pass their names to `tables.NewFilters()` to display just those filters. For example, display the [query builder](query-builder) inline, the status in a dropdown and the remaining filters in a modal:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/tables"
+)
+
+tables.NewTable().
+	FiltersTriggerAction(func(action *filament.Action) {
+		action.Button()
+	}).
+	Header(filament.NewSchema(
+		tables.NewFilters("queryBuilder").
+			Columns(1),
+		tables.NewToolbar(
+			tables.NewFilters("status").
+				Dropdown().
+				TriggerAction(func(action *filament.Action) {
+					action.Label("Status")
+				}),
+			tables.NewFilters().
+				Modal().
+				Columns(2).
+				TriggerAction(func(action *filament.Action) {
+					action.Label("More filters")
+				}),
+		),
+		tables.NewFilterIndicators(),
+	))
+```
+
+Filters display inline unless you call `Dropdown()` or `Modal()`. Each filter appears in the first visible panel that names it. The first visible panel without names shows the rest.
+
+**Apply filters**, **Reset** and the trigger's badge apply only to that panel. Unsaved edits in other panels stay in place. `DeferFilters()` and `tables.NewFilterIndicators()` apply to the whole table.
+
+### Overriding the table's settings
+
+Each panel uses its own `Columns()`, then the table's `FiltersFormColumns()`, then the default for that panel's layout. `TriggerAction()` customizes the action after the table's `FiltersTriggerAction()` runs.
+
+Use `WithoutColumns()` or `WithoutTriggerAction()` to restore the table's settings. Use `WithoutLayout()` to restore inline controls.
+
+Replacing the header removes its default controls. Replacing the footer removes the `filament.FiltersLayoutBelowContent` panel. Side panels keep any filters you haven't placed elsewhere.
+
 ## Using a toggle instead of a checkbox
 
 Use `Toggle()` instead of a checkbox and `Default(true)` to enable the filter when the table first loads:
@@ -121,7 +279,7 @@ filters.NewFilter("cost").
 
 Use fields suitable for direct submission. Use fixed select options instead of server search. Uploads, repeaters, lazy loading and polling aren't supported.
 
-Field defaults apply only when the table first loads. If the defaults fail validation, the filter form shows them as a draft without filtering the records. For example, you may set `Default("30")` on `until` and require the user to fill `from` before applying the filter.
+Field defaults apply when the table first loads and when users choose **Reset**. If the defaults fail validation, the filter form shows them as a draft without filtering the records. For example, you may set `Default("30")` on `until` and require the user to fill `from` before applying the filter.
 
 Use `WithoutForm()` to return to a boolean filter.
 
@@ -147,6 +305,19 @@ filters.NewIndicator("Featured only").
 ```
 
 <DynamicSetting language="go" methods="Label() Color() Removable() RemoveField()" expressions="none" />
+
+### Hiding the filter indicators
+
+Use `HiddenFilterIndicators(true)` to hide the filter and search indicators above the table. The conditions still apply:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/tables"
+
+tables.NewTable().
+	HiddenFilterIndicators(true)
+```
+
+<DynamicSetting language="go" methods="HiddenFilterIndicators()" expressions="none" />
 
 ## Modifying the base query
 

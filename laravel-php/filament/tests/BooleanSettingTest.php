@@ -10,6 +10,8 @@ use Filament\Actions\ResourceAction;
 use Filament\Actions\ViewAction;
 use Filament\Context;
 use Filament\Expression;
+use Filament\Forms\Components\Builder;
+use Filament\Forms\Components\Builder\Block;
 use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Form;
 use Filament\Schema;
@@ -77,7 +79,17 @@ function makeBooleanSettingOwner(string $class): Component | Surface
         return Chart::make('line');
     }
 
+    // A block needs a name, even though typed blocks can supply a default one.
+    if ($class === Block::class) {
+        return Block::make('probe');
+    }
+
     $owner = $class::make(...array_fill(0, new ReflectionMethod($class, 'make')->getNumberOfRequiredParameters(), 'probe'));
+
+    // A builder reads its item settings for each item, so it needs an item, as a repeater has by default.
+    if ($owner instanceof Builder) {
+        $owner->blocks([Block::make('probe')])->default([['type' => 'probe', 'data' => []]]);
+    }
 
     if ($owner instanceof Section) {
         $owner->key('section');
@@ -192,6 +204,11 @@ it('rejects an expression that returns a non-boolean in a dormant branch', funct
         }
 
         Schema::render([$owner instanceof Field ? Form::make('form')->schema([$owner]) : $owner], $context);
+
+        // A builder reads some block settings, such as `hiddenLabel()`, only for its items.
+        if ($owner instanceof Block) {
+            Schema::render([Form::make('form')->schema([Builder::make('probe')->blocks([$owner])->default([['type' => 'probe', 'data' => []]])])], $context);
+        }
 
         // Display components don't render their disabled state, and some field settings only apply after rendering.
         if ($method === 'disabled') {

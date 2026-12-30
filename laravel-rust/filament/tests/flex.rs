@@ -11,6 +11,22 @@ use laravel::testing::prelude::*;
 use serde_json::Value;
 
 #[laravel::test]
+async fn flex_rejects_grid_breakpoints_including_in_inactive_expression_branches() {
+    for flex in [
+        Flex::new(["Details"]).from(Breakpoint::ContainerSm),
+        Flex::new(["Details"]).from(|_| async { Ok(Breakpoint::FallbackLg) }),
+        Flex::new(["Details"]).from(when(
+            state("compact").is_true(),
+            Breakpoint::ContainerMd,
+            Breakpoint::Md,
+        )),
+    ] {
+        let app = common::form_app(Form::new("settings").schema([flex]));
+        app.get(common::PAGE).await.assert_server_error();
+    }
+}
+
+#[laravel::test]
 async fn native_shortcuts_replace_callbacks_and_restore_defaults_without_placeholder_arguments() {
     let empty = || Schema::default();
     let app = common::app([Panel::new("admin").pages([Page::new("home").content([

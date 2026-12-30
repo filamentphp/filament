@@ -81,6 +81,12 @@ abstract class Field extends Component implements RendersDisabledState
         return null;
     }
 
+    /** The path inside each item for its schema's fields. Its selector, props and slots stay at the item root. */
+    public function getItemDataPath(): string
+    {
+        return '';
+    }
+
     public function getItemType(): string
     {
         return 'collection-item';
@@ -167,6 +173,7 @@ abstract class Field extends Component implements RendersDisabledState
         return true;
     }
 
+    /** The item's selector. `type` selects a schema and may repeat; other selectors identify records. */
     public function getItemIdentity(): ?string
     {
         return ($this->getRelationship() !== null && $this->getItemSchema() !== null) ? '_record' : null;
@@ -534,6 +541,11 @@ abstract class Field extends Component implements RendersDisabledState
             }
         }
 
+        return $this->toFilledState($context, $value);
+    }
+
+    protected function toFilledState(Context $context, mixed $value): mixed
+    {
         return $this->toBrowser($context, $value);
     }
 

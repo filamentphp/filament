@@ -48,6 +48,20 @@ class Conversations
         }
     }
 
+    /** @param Closure(Tool): void $authorize */
+    public static function prompt(LaravelAgent $agent, string $prompt, Closure $authorize): AgentResponse
+    {
+        // SDK middleware can change a step's tools after `withTools()`.
+        self::$toolChecks ??= new WeakMap;
+        self::$toolChecks[$agent] = $authorize;
+
+        try {
+            return $agent->prompt($prompt);
+        } finally {
+            unset(self::$toolChecks[$agent]);
+        }
+    }
+
     private readonly string $directory;
 
     private readonly string $owner;
@@ -375,9 +389,7 @@ class Conversations
 
             $agent->withTools(array_values($tools));
 
-            // SDK middleware can change a step's tools after `withTools()`.
-            self::$toolChecks ??= new WeakMap;
-            self::$toolChecks[$agent] = static function (Tool $tool) use ($tools, $read, $suggest, $edit, $context, $thread, $origin): void {
+            return self::prompt($agent, $prompt, static function (Tool $tool) use ($tools, $read, $suggest, $edit, $context, $thread, $origin): void {
                 $key = array_search($tool, $tools, true);
                 abort_if($key === false, 409);
 
@@ -388,13 +400,7 @@ class Conversations
                 $location = $thread['locations'][$origin];
                 $current = ComponentOrigin::resolvePage($context, $location, AgentSource::resolve(...));
                 abort_unless($current?->key === $origin && ! array_diff($location['used'], array_keys($current->choices)) && isset($current->tools[$key]) && $tool::class === $current->tools[$key]::class, 404);
-            };
-
-            try {
-                return $agent->prompt($prompt);
-            } finally {
-                unset(self::$toolChecks[$agent]);
-            }
+            });
         }) ?? abort(404);
 
         $id = $response->conversationId ?? abort(404);

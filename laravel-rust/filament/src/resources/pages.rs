@@ -238,6 +238,8 @@ impl<M: Model, A: 'static> Resource<M, A> {
             Some(|resource| Schema::new([resource.get_form_content_component()]));
         self.with_pages(
             pages,
+            #[cfg(feature = "agents")]
+            false,
             |context, slug, creating| {
                 Box::pin(async move {
                     let Some(user) = context.request().user::<A>().await? else {
@@ -266,7 +268,7 @@ impl<M: Model, A: 'static> Resource<M, A> {
     {
         self.action("create")
             .expect("register CreateAction::new() on the resource to use a create page")
-            .into_create_page_form::<M, A>(self.page_url("index"))
+            .into_create_page_form::<M, A>(self.page_url("index", true))
     }
 
     /// Like [`pages()`](Self::pages), using verified access added by middleware.
@@ -286,6 +288,8 @@ impl<M: Model, A: 'static> Resource<M, A> {
         self.pages.create_form = None;
         self.with_pages(
             pages,
+            #[cfg(feature = "agents")]
+            true,
             |context, slug, creating| {
                 Box::pin(async move {
                     let Some(access) = context.request().extension::<A>() else {
@@ -310,7 +314,7 @@ impl<M: Model, A: 'static> Resource<M, A> {
         Ok(access)
     }
 
-    fn page_url(&self, page: &'static str) -> Prop<String> {
+    fn page_url(&self, page: &'static str, absolute: bool) -> Prop<String> {
         let identity = Arc::clone(&self.identity);
         Prop::from(move |context: Context| {
             let resource = context.resource_by_identity::<M, A>(&identity);
@@ -319,7 +323,12 @@ impl<M: Model, A: 'static> Resource<M, A> {
                 if !resource.has_page(page) {
                     return Ok(String::new());
                 }
-                resource.url().context(&context).page(page).build()
+                resource
+                    .url()
+                    .context(&context)
+                    .page(page)
+                    .absolute(absolute)
+                    .build()
             }
         })
     }
@@ -327,6 +336,7 @@ impl<M: Model, A: 'static> Resource<M, A> {
     fn with_pages(
         mut self,
         pages: impl IntoIterator<Item = (impl Into<String>, Page)>,
+        #[cfg(feature = "agents")] uses_extension: bool,
         authorize: AuthorizePage,
         table: ListTable<M, A>,
     ) -> Self
@@ -337,7 +347,11 @@ impl<M: Model, A: 'static> Resource<M, A> {
         self.pages.authorize = Some(authorize);
         #[cfg(feature = "agents")]
         {
-            self.pages.agent_source = Some(Self::agent_source);
+            self.pages.agent_source = Some(ResolveSource {
+                uses_extension,
+                bind: Self::bind_agent,
+                populate: Self::populate_agent_source,
+            });
         }
         self.pages.table = Some(table);
         self.pages.routes.clear();
@@ -400,6 +414,13 @@ impl<M: Model, A: 'static> Resource<M, A> {
     #[must_use]
     pub fn plural_model_label(mut self, label: impl Into<String>) -> Self {
         self.pages.plural = Some(label.into()).filter(|label| !label.trim().is_empty());
+        self
+    }
+
+    /// Sets the resource's breadcrumb instead of its plural model label.
+    #[must_use]
+    pub fn breadcrumb(mut self, label: impl Into<String>) -> Self {
+        self.pages.defaults = self.pages.defaults.breadcrumb(label);
         self
     }
 
@@ -537,6 +558,18 @@ impl<M: Model, A: 'static> Resource<M, A> {
             .unwrap_or_else(|| self.pages.label.plural())
     }
 
+    pub(super) fn title_case_plural_label(&self) -> String {
+        let mut label = self.plural_label();
+        if self.pages.title_case {
+            label = label
+                .split(' ')
+                .map(Str::upper_first)
+                .collect::<Vec<_>>()
+                .join(" ");
+        }
+        label
+    }
+
     pub(super) fn register_pages(&self) -> Vec<Arc<Page>> {
         if self.pages.routes.is_empty() {
             return Vec::new();
@@ -546,21 +579,15 @@ impl<M: Model, A: 'static> Resource<M, A> {
             "invalid resource page slug [{}]",
             self.slug
         );
-        let mut label = self.plural_label();
-        if self.pages.title_case {
-            label = label
-                .split(' ')
-                .map(Str::upper_first)
-                .collect::<Vec<_>>()
-                .join(" ");
-        }
+        let label = self.title_case_plural_label();
         let defaults = self.pages.defaults.clone().title(&label);
+        let index_url = self.page_url("index", false);
         let create = self
             .pages
             .routes
             .iter()
             .any(|(name, page)| name == "create" && matches!(page.route_kind, Some(Kind::Create)))
-            .then(|| self.page_url("create"));
+            .then(|| self.page_url("create", true));
         self.pages
             .routes
             .iter()
@@ -573,9 +600,9 @@ impl<M: Model, A: 'static> Resource<M, A> {
                             let schema = self.pages.table.expect("list table")(self, &page);
                             page = page.content(schema);
                         }
-                        if let Some(url) = &create {
-                            for action in &mut page.header_actions {
-                                action.link_to_create_page(&self.identity, url);
+                        if let (Some(url), Some(actions)) = (&create, &mut page.header_actions) {
+                            for component in Arc::make_mut(&mut actions.components) {
+                                component.link_to_create_page(&self.identity, url);
                             }
                         }
                         PageTitle::Fixed(label.clone())
@@ -595,6 +622,8 @@ impl<M: Model, A: 'static> Resource<M, A> {
                 let resource = ResourcePage {
                     slug: self.slug.clone(),
                     name: name.clone(),
+                    breadcrumb: defaults.breadcrumb.as_ref().unwrap_or(&label).clone(),
+                    index_url: index_url.clone(),
                     creating: matches!(kind, Kind::Create),
                     protects_editors: self.pages.protects_editors,
                     authorize: self.pages.authorize.expect("page access"),

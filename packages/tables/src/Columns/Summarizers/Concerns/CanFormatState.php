@@ -163,11 +163,14 @@ trait CanFormatState
 
     public function formatState(mixed $state): mixed
     {
-        $isHtml = $this->isHtml();
-
-        $state = $this->evaluate($this->formatStateUsing ?? $state, [
+        return $this->decorateFormattedState($this->evaluate($this->formatStateUsing ?? $state, [
             'state' => $state,
-        ]);
+        ]));
+    }
+
+    protected function decorateFormattedState(mixed $state): mixed
+    {
+        $isHtml = $this->isHtml();
 
         if ($isHtml) {
             $state ??= '';
@@ -182,6 +185,12 @@ trait CanFormatState
         if ($state instanceof Htmlable) {
             $isHtml = true;
             $state = $state->toHtml();
+        }
+
+        if (blank($state)) {
+            $state = $this->evaluate($this->placeholder);
+
+            return $isHtml ? new HtmlString(e($state)) : $state;
         }
 
         $prefix = $this->getPrefix();
@@ -213,10 +222,6 @@ trait CanFormatState
             }
 
             $state .= $suffix;
-        }
-
-        if (blank($state)) {
-            $state = $this->evaluate($this->placeholder);
         }
 
         return $isHtml ? new HtmlString($state) : $state;

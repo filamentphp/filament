@@ -169,7 +169,7 @@ async fn only_bound_timestamp_columns_get_a_default_date_format() {
                 ])
             })
     };
-    let tables = [
+    let tables = vec![
         table("typed", TextColumn::new(Order::paid_at)),
         table("named", TextColumn::new("paid_at")),
         table(

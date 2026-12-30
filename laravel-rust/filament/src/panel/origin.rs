@@ -2,6 +2,8 @@ use std::path::Path;
 use std::sync::Arc;
 
 use laravel::OrAbort;
+#[cfg(feature = "agents")]
+use laravel::auth::Authenticatable;
 use laravel::axum::body::Body;
 use laravel::axum::extract::OriginalUri;
 use laravel::axum::http::{Extensions, Request as HttpRequest};
@@ -18,8 +20,13 @@ use tower::layer::util::Identity;
 #[cfg(feature = "agents")]
 use url::form_urlencoded;
 
+#[cfg(feature = "agents")]
+use super::auth::PanelUser;
+#[cfg(feature = "agents")]
+use super::tenancy::Verified;
 use super::{Page, Settings, TenantRoute, tenancy};
 use crate::Context;
+use crate::inspection::Caller;
 use crate::schemas::{Inner, NodeProps, TimelineSource};
 use crate::tree::Tree;
 
@@ -43,7 +50,7 @@ impl Settings {
         self: &Arc<Self>,
         url: &str,
         host: &str,
-        caller: &crate::inspection::Caller,
+        caller: &Caller,
     ) -> laravel::Result<Request> {
         let make = || {
             HttpRequest::get(url)
@@ -136,6 +143,14 @@ pub(crate) struct PageLocation {
 }
 
 impl PageLocation {
+    pub(crate) fn destination(page: &Page, record: &str, query: Option<&str>) -> Self {
+        Self {
+            page: page.slug().to_owned(),
+            record: page.slug().contains("{record}").then(|| record.to_owned()),
+            query: query.map(str::to_owned),
+        }
+    }
+
     pub(crate) fn capture(context: &Context) -> Option<Self> {
         let request = context.request();
         Some(Self {
@@ -162,6 +177,21 @@ impl PageLocation {
         &self,
         context: &'a Context,
     ) -> laravel::Result<Option<(&'a Page, Context)>> {
+        let Some((page, request)) = self.request(context).await? else {
+            return Ok(None);
+        };
+        let context = Context::page_context(request, Arc::clone(&context.panel), page);
+        // A denial makes this origin unavailable, but a failed policy must still surface.
+        if !page.can_access(&context).await? {
+            return Ok(None);
+        }
+        Ok(Some((page, context)))
+    }
+
+    async fn request<'a>(
+        &self,
+        context: &'a Context,
+    ) -> laravel::Result<Option<(&'a Page, Request)>> {
         let Some(page) = context
             .panel
             .pages
@@ -170,14 +200,11 @@ impl PageLocation {
         else {
             return Ok(None);
         };
-        let Some(context) = accessible(rebind(context, page, self).await.map(Some))? else {
-            return Ok(None);
-        };
-        // A denial makes this origin unavailable, but a failed policy must still surface.
-        if !page.can_access(&context).await? {
-            return Ok(None);
-        }
-        Ok(Some((page, context)))
+        accessible(
+            rebind(context, page, self)
+                .await
+                .map(|request| Some((page.as_ref(), request))),
+        )
     }
 }
 
@@ -200,17 +227,54 @@ impl Location {
         let Some((page, context)) = self.page.bind(context).await? else {
             return Ok(None);
         };
-        accessible(self.bind_component(page, context).await)
+        accessible(self.bind_component(page, context, false).await)
+    }
+
+    #[cfg(feature = "agents")]
+    pub(crate) async fn for_agent<User: Authenticatable>(
+        context: &Context,
+        participant: User,
+    ) -> laravel::Result<(&Page, Context, Binding)> {
+        let location = Self {
+            page: PageLocation::for_agent(context).or_abort(404)?,
+            component: context.component_key.as_deref().or_abort(404)?.to_owned(),
+        };
+        let (page, mut request) = location.page.request(context).await?.or_abort(404)?;
+        // Page and resource policies must see the reloaded caller and tenant, not the original cache.
+        Caller::new(participant.clone()).restore(&mut request);
+        request.extensions_mut().insert(PanelUser(participant));
+        let panel = &context.panel;
+        if let Some(tenancy) = &panel.tenancy {
+            let original = request
+                .extensions_mut()
+                .remove::<Verified>()
+                .or_abort(404)?;
+            if !(tenancy.identify)(panel, &mut request, false).await?
+                || request.extension::<Verified>().or_abort(404)?.identity != original.identity
+            {
+                return Err(laravel::abort(404));
+            }
+        }
+        let root = Context::for_page(request, Arc::clone(panel), page).await?;
+        let binding = location
+            .bind_component(page, root.clone(), true)
+            .await?
+            .or_abort(404)?;
+        Ok((page, root, binding))
     }
 
     async fn bind_component(
         &self,
         page: &Page,
         context: Context,
+        writes: bool,
     ) -> laravel::Result<Option<Binding>> {
         let tree = page.tree(&context).await?;
         let index = Page::target(&tree, &self.component, None).or_abort(404)?;
-        if !tree.usable(index, &context, context.state(), false).await? {
+        if !tree
+            .usable(index, &context, context.state(), writes)
+            .await?
+        {
             return Ok(None);
         }
         let entry = &tree.entries[index];
@@ -221,7 +285,7 @@ impl Location {
             let state = form.initial_state(&bound, key).await?;
             let children = form.tree(&bound, key, &state).await?;
             let child = children.index_of(&self.component).or_abort(404)?;
-            if !children.usable(child, &bound, &state, false).await? {
+            if !children.usable(child, &bound, &state, writes).await? {
                 return Ok(None);
             }
             let bound = bound.sharing(&state);
@@ -300,7 +364,7 @@ async fn rebind(
     context: &Context,
     page: &Page,
     location: &PageLocation,
-) -> laravel::Result<Context> {
+) -> laravel::Result<Request> {
     let panel = &context.panel;
     let recipient = context.request();
     let prefix = panel.current_path(recipient).trim_end_matches('/');
@@ -347,5 +411,5 @@ async fn rebind(
     if let Some(tenant) = extensions.get_mut::<TenantRoute>() {
         tenant.methods_url = url;
     }
-    Ok(Context::page_context(request, Arc::clone(panel), page))
+    Ok(request)
 }

@@ -97,8 +97,7 @@ impl Pagination {
         }
     }
 
-    #[cfg(feature = "database")]
-    pub(super) fn has_more(&self, page: u64, size: u64) -> bool {
+    pub(crate) fn has_more(&self, page: u64, size: u64) -> bool {
         match self {
             Self::Counted(total) => page.saturating_mul(size) < *total,
             Self::Simple(more) => *more,

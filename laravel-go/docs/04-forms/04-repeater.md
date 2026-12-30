@@ -71,7 +71,9 @@ forms.NewRepeater("contacts").
 	})
 ```
 
-In the callback, `ctx.Get()` reads fields inside the current item, and `ctx.ItemKey()` and `ctx.ItemIndex()` return the item's key and zero-based position. Return a `*filament.Schema` to vary the columns or gap by item. Keep the callback read-only, since users choose the fields through browser state.
+In the callback, `ctx.Get()` reads fields inside the current item, and `ctx.ItemKey()` and `ctx.ItemIndex()` return the item's key and zero-based position. Keep the callback read-only, since users choose the fields through browser state.
+
+You may return a `*filament.Schema` to vary the columns or gap by item. To change only the layout, use [dynamic grid settings](../schemas/layouts#changing-the-grid-with-form-state).
 
 <DynamicSetting language="go" methods="Schema()" expressions="none" />
 
@@ -419,7 +421,7 @@ forms.NewRepeater("qualifications").
 
 <DynamicSetting language="go" methods="Grid()" expressions="none" />
 
-This method accepts the same options as the [`Columns()` method](../schemas/layouts#grid-system), so you may pass breakpoints such as `filament.Columns{"md": 2, "xl": 3}`.
+You may pass a count or [breakpoint map](../schemas/layouts#grid-system) such as `filament.Columns{"md": 2, "xl": 3}`.
 
 ## Adding a label to repeater items based on their content
 
@@ -733,6 +735,7 @@ In a fixed form, the browser adds, inserts, clones, deletes and reorders items w
 
 Filament falls back to requests for a repeater when an edit depends on the server:
 
+- Layout callbacks inside an item can require a request. Use grid expressions to change columns or placement in the browser.
 - A callback on `Addable()`, `Deletable()`, `Cloneable()`, `Reorderable()`, `ItemLabel()` or `MaxItems()`, a customized button or an extra item action sends every edit to the server. Use [expressions](../schemas/expressions) to keep these settings in the browser.
 - A default callback or `FillUsing()` on a field inside the items makes adding request the server.
 - A [custom field](custom-fields) without reusable rendering, a server search, a relationship or `FillUsing()` on the repeater makes adding and cloning request the server.

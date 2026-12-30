@@ -6,8 +6,7 @@ use serde_json::Value;
 use super::{Action, ParentForm};
 use crate::props::{Prop, Props, default_label};
 use crate::schemas::{
-    Component, CustomComponent, Dropdown, DropdownConfiguration, NodeProps, Responsive, Span,
-    Triggers,
+    Component, CustomComponent, Dropdown, DropdownConfiguration, NodeProps, Triggers,
 };
 use crate::{Color, Context};
 
@@ -22,13 +21,6 @@ enum Item {
 }
 
 impl ActionGroupItem {
-    #[cfg(feature = "database")]
-    pub(crate) fn link_to_create_page(&mut self, resource: &Arc<()>, url: &Prop<String>) {
-        if let Item::Action(action) = &mut self.0 {
-            action.link_to_create_page(resource, url);
-        }
-    }
-
     pub(crate) fn into_component(self) -> Component {
         self.into_component_with(std::convert::identity)
     }
@@ -50,6 +42,12 @@ impl From<Action> for ActionGroupItem {
 impl From<ActionGroup> for ActionGroupItem {
     fn from(group: ActionGroup) -> Self {
         Self(Item::Group(group.into()))
+    }
+}
+
+impl From<ActionGroupItem> for Component {
+    fn from(item: ActionGroupItem) -> Self {
+        item.into_component()
     }
 }
 
@@ -152,19 +150,7 @@ impl ActionGroup {
         self
     }
 
-    /// Sets the span in the surrounding schema.
-    #[must_use]
-    pub fn column_span(mut self, span: impl Into<Responsive<Span>>) -> Self {
-        self.component = self.component.column_span(span);
-        self
-    }
-
-    /// Spans the whole row.
-    #[must_use]
-    pub fn column_span_full(mut self) -> Self {
-        self.component = self.component.column_span_full();
-        self
-    }
+    crate::component_builders!(@placement);
 
     /// Sets HTML attributes for the group's trigger, replacing those set before, as
     /// [`CustomComponent::extra_attributes`] takes them.

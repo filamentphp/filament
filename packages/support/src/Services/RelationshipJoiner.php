@@ -6,6 +6,7 @@ use Closure;
 use Illuminate\Contracts\Database\Query\Expression as ExpressionContract;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\HasOneOrManyThrough;
 use Illuminate\Database\Eloquent\Relations\MorphToMany;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Database\Query\Builder as QueryBuilder;
@@ -14,6 +15,7 @@ use Illuminate\Database\Query\JoinClause;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Str;
 use LogicException;
+use Znck\Eloquent\Relations\BelongsToThrough;
 
 use function Filament\Support\is_database_driver_supported;
 
@@ -221,6 +223,15 @@ class RelationshipJoiner
                     $relationshipQuery->getModel()->getTable() . '.*',
                 ]);
             }
+        }
+
+        // Through relationships join the intermediate table. Only the related table's columns are selected,
+        // so that the columns of the intermediate table, such as its `id`, do not replace them when hydrating.
+        if (
+            ($relationship instanceof HasOneOrManyThrough) ||
+            ($relationship instanceof BelongsToThrough)
+        ) {
+            $relationshipQuery->getQuery()->columns ??= [$relationshipQuery->qualifyColumn('*')];
         }
 
         return $relationshipQuery;

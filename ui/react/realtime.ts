@@ -3,11 +3,13 @@ import { callMethod } from './call-method'
 import { MethodError, unconfirmed } from './method-error'
 import { independentRead, nextRefreshSequence, poll } from './poll'
 
+type ChangeListener = (data?: { popup?: string }) => void
+
 interface Subscription {
     subscribed: boolean
     subscriptionPending: boolean
-    bind(event: string, listener: () => void): void
-    unbind(event: string, listener: () => void): void
+    bind(event: string, listener: ChangeListener): void
+    unbind(event: string, listener: ChangeListener): void
 }
 
 interface Client {
@@ -51,6 +53,10 @@ let client: Client | undefined
 export function configureRealtime(factory?: Realtime) {
     if (connect !== factory && !listeners.size) client = undefined
     connect = factory
+}
+
+export function hasRealtime() {
+    return !!connect
 }
 
 export function denied(error: unknown) {
@@ -329,7 +335,7 @@ export function listen(
     refresh: () => Promise<void>,
     joined: () => void,
     disconnected?: () => void,
-    changed: () => void = refresh,
+    changed: ChangeListener = refresh,
     heartbeat?: number,
 ) {
     function ready() {
@@ -418,8 +424,14 @@ export function listen(
         listeners.delete(channel)
         // Pusher defers leaving a pending channel until the join succeeds, which may never happen.
         const reset = subscription.subscriptionPending
-        if (!listeners.size || reset) socket.disconnect()
+        if (reset) socket.disconnect()
         socket.unsubscribe(channel)
         if (reset && listeners.size) socket.connect()
+        // Inertia unmounts the old page just before the next one subscribes.
+        if (!reset && !listeners.size) {
+            queueMicrotask(() => {
+                if (client !== socket || !listeners.size) socket.disconnect()
+            })
+        }
     }
 }

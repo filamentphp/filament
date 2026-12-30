@@ -1,0 +1,56 @@
+[
+    { "case": "create", "name": "Ada", "linked": true, "stored": "Ada" },
+    {
+        "case": "update",
+        "initial": "Ada",
+        "name": "Grace",
+        "linked": true,
+        "stored": "Grace"
+    },
+    { "case": "skip", "name": "", "linked": false },
+    {
+        "case": "unlink",
+        "initial": "Ada",
+        "name": "",
+        "linked": false,
+        "stored": "Ada"
+    },
+    {
+        "case": "hidden",
+        "initial": "Ada",
+        "name": "",
+        "linked": true,
+        "stored": "Ada"
+    },
+    {
+        "case": "disabled",
+        "initial": "Ada",
+        "name": "Grace",
+        "linked": true,
+        "stored": "Ada"
+    },
+    {
+        "case": "excluded",
+        "initial": "Ada",
+        "name": "",
+        "linked": true,
+        "stored": "Ada"
+    },
+    { "case": "omitted-create", "omitted": true, "linked": false },
+    {
+        "case": "omitted-update",
+        "omitted": true,
+        "initial": "Ada",
+        "linked": true,
+        "stored": "Ada"
+    },
+    { "case": "deny-create", "name": "Grace", "denied": true, "linked": false },
+    {
+        "case": "deny-update",
+        "initial": "Ada",
+        "name": "Grace",
+        "denied": true,
+        "linked": true,
+        "stored": "Ada"
+    }
+]

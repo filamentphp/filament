@@ -1,6 +1,136 @@
 <?php
 
 return [
+    'builder' => [
+        'between_items' => 'blocks :first and :second of :label',
+        'item_actions' => 'Actions for :position',
+        'item_position' => 'block :position of :label',
+        'messages' => [
+            'busy' => 'Wait for the current change to finish.',
+            'unavailable' => 'This change could not be applied. It may no longer be available.',
+        ],
+        'reordering' => [
+            'drag' => 'Drag to reorder',
+            'instructions' => 'Press Space to pick up, use the arrow keys to move, then Space to drop or Escape to cancel.',
+            'item' => 'Block',
+            'position' => ':label, position :position of :count',
+            'moved' => ':label moved to position :position of :count',
+        ],
+        'actions' => [
+            'clone' => [
+                'label' => 'Clone',
+            ],
+            'add' => [
+                'label' => 'Add to :label',
+                'modal' => [
+                    'heading' => 'Add to :label',
+                    'actions' => [
+                        'add' => [
+                            'label' => 'Add',
+                        ],
+                    ],
+                ],
+            ],
+            'add_between' => [
+                'label' => 'Insert between',
+                'modal' => [
+                    'heading' => 'Add to :label',
+                    'actions' => [
+                        'add' => [
+                            'label' => 'Add',
+                        ],
+                    ],
+                ],
+            ],
+            'delete' => [
+                'label' => 'Delete',
+            ],
+            'edit' => [
+                'label' => 'Edit',
+                'modal' => [
+                    'heading' => 'Edit block',
+                    'actions' => [
+                        'save' => [
+                            'label' => 'Save changes',
+                        ],
+                    ],
+                ],
+            ],
+            'reorder' => [
+                'label' => 'Move',
+            ],
+            'move_down' => [
+                'label' => 'Move down',
+            ],
+            'move_up' => [
+                'label' => 'Move up',
+            ],
+            'collapse' => [
+                'label' => 'Collapse',
+            ],
+            'expand' => [
+                'label' => 'Expand',
+            ],
+            'collapse_all' => [
+                'label' => 'Collapse all',
+            ],
+            'expand_all' => [
+                'label' => 'Expand all',
+            ],
+        ],
+        'block_picker' => [
+            'no_search_results_message' => 'No blocks match your search.',
+            'search_prompt' => 'Search blocks',
+        ],
+    ],
+    'date_range_picker' => [
+        'placeholder' => 'Select a date range',
+        'validation' => [
+            'min_days' => 'The minimum number of days is :min.',
+            'max_days' => 'The maximum number of days is :max.',
+        ],
+        'presets' => [
+            'today' => 'Today',
+            'yesterday' => 'Yesterday',
+            'week_to_date' => 'Week to date',
+            'past_seven_days' => 'Past seven days',
+            'past_thirty_days' => 'Past thirty days',
+            'month_to_date' => 'Month to date',
+            'previous_month' => 'Previous month',
+            'year_to_date' => 'Year to date',
+        ],
+    ],
+    'date_time_picker' => [
+        'actions' => [
+            'previous_month' => [
+                'label' => 'Previous month',
+            ],
+            'next_month' => [
+                'label' => 'Next month',
+            ],
+            'clear' => [
+                'label' => 'Clear :label',
+            ],
+        ],
+        'month_select' => [
+            'label' => 'Month',
+        ],
+        'year_input' => [
+            'label' => 'Year',
+        ],
+        'hour_input' => [
+            'label' => 'Hour',
+        ],
+        'minute_input' => [
+            'label' => 'Minute',
+        ],
+        'second_input' => [
+            'label' => 'Second',
+        ],
+        'placeholder' => 'Select a date',
+        'time_placeholder' => 'Select a time',
+        'date_time_placeholder' => 'Select a date and time',
+    ],
     'file_upload' => [
         'actions' => [
             'cancel' => [

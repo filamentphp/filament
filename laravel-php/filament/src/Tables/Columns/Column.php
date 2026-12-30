@@ -5,6 +5,7 @@ namespace Filament\Tables\Columns;
 use BackedEnum;
 use Closure;
 use DateTimeInterface;
+use Filament\Concerns\CanAggregateRelatedModels;
 use Filament\Concerns\HasAttributeCase;
 use Filament\Context;
 use Filament\Contracts\HasAttribute;
@@ -13,6 +14,7 @@ use Filament\Resources\Attribute;
 use Filament\Resources\Record;
 use Filament\Schemas\Concerns\HasName;
 use Filament\Subject\HasRequiredAttributes;
+use Filament\Tables\Columns\Concerns\HasLayout;
 use Filament\Tables\Table;
 use Illuminate\Support\Reflector;
 use Illuminate\Support\Str;
@@ -22,7 +24,9 @@ use UnitEnum;
 
 abstract class Column
 {
+    use CanAggregateRelatedModels;
     use HasAttributeCase;
+    use HasLayout;
     use HasName;
     use HasRequiredAttributes;
 
@@ -62,79 +66,10 @@ abstract class Column
 
     protected ?Closure $formatStateUsing = null;
 
-    /** @var array{string, string | Closure, string | Closure} | null */
-    protected ?array $aggregate = null;
-
-    public function counts(string | Closure | null $relationships): static
+    /** @return array{column: self} */
+    private function parameters(): array
     {
-        return $this->aggregate('count', $relationships, '*');
-    }
-
-    public function exists(string | Closure | null $relationships): static
-    {
-        return $this->aggregate('exists', $relationships, '*');
-    }
-
-    public function avg(string | Closure | null $relationship, string | Closure | null $column): static
-    {
-        return $this->aggregate('avg', $relationship, $column);
-    }
-
-    public function sum(string | Closure | null $relationship, string | Closure | null $column): static
-    {
-        return $this->aggregate('sum', $relationship, $column);
-    }
-
-    public function min(string | Closure | null $relationship, string | Closure | null $column): static
-    {
-        return $this->aggregate('min', $relationship, $column);
-    }
-
-    public function max(string | Closure | null $relationship, string | Closure | null $column): static
-    {
-        return $this->aggregate('max', $relationship, $column);
-    }
-
-    protected function aggregate(string $operation, string | Closure | null $relationship, string | Closure | null $column): static
-    {
-        $this->aggregate = ($relationship === null || $column === null) ? null : [$operation, $relationship, $column];
-        $this->hasState = false;
-        $this->state = null;
-
-        return $this;
-    }
-
-    /** @internal */
-    public function hasAggregate(): bool
-    {
-        return $this->aggregate !== null;
-    }
-
-    /** @return array{string, string, string} | null */
-    public function getAggregate(Context $context): ?array
-    {
-        if ($this->aggregate === null) {
-            return null;
-        }
-
-        [$operation, $relationship, $column] = $this->aggregate;
-        $relationship = $context->evaluate($relationship, parameters: ['column' => $this]);
-
-        if ($relationship === null) {
-            return null;
-        }
-
-        $column = $context->evaluate($column, parameters: ['column' => $this]);
-
-        if ($column === null) {
-            return null;
-        }
-
-        if (! is_string($relationship) || ! is_string($column)) {
-            throw new LogicException('Expected a relationship and a column name.');
-        }
-
-        return [$operation, $relationship, $column];
+        return ['column' => $this];
     }
 
     public function __construct(
@@ -214,7 +149,12 @@ abstract class Column
     /** @internal */
     public function needsBoundAttributes(): bool
     {
-        return $this->usesRecord($this->state, hasState: false) || $this->usesRecord($this->formatStateUsing);
+        return $this->usesRecord($this->state, hasState: false)
+            || $this->usesRecord($this->formatStateUsing)
+            || $this->usesRecord($this->isHidden)
+            || $this->usesRecord($this->isVisible)
+            || $this->usesRecord($this->visibleFrom)
+            || $this->usesRecord($this->hiddenFrom);
     }
 
     protected function usesRecord(mixed $setting, bool $hasState = true): bool
@@ -275,7 +215,14 @@ abstract class Column
     /** @return list<string> */
     public function getSearchColumns(): array
     {
-        return $this->searchColumns ?? ($this->getAttribute() === null ? [] : [$this->getName()]);
+        return $this->searchColumns !== null
+            ? array_map($this->queryPath(...), $this->searchColumns)
+            : ($this->hasState || $this->isSearchable === false ? [] : [$this->getName()]);
+    }
+
+    private function queryPath(string $field): string
+    {
+        return $this->readsRelationship() && ! str_contains($field, '.') ? Str::before($this->name, '.') . '.' . $field : $field;
     }
 
     public function getSearchQuery(): ?Closure
@@ -317,13 +264,19 @@ abstract class Column
     /** @return non-empty-list<string> | Closure | null */
     public function getSortQuery(): array | Closure | null
     {
-        return $this->sortQuery;
+        return is_array($this->sortQuery) ? array_map($this->queryPath(...), $this->sortQuery) : $this->sortQuery;
     }
 
     /** @internal */
     public function allowsCustomSort(Table $table): bool
     {
-        return ! $this->hasAggregate() && ! $this->readsRelationship() && ((! $this->hasSortable) || $this->attribute->isSortable($this, $table));
+        return (! $this->hasSortable) || $this->attribute->isSortable($this, $table);
+    }
+
+    /** @internal */
+    public function hasSortSetting(): bool
+    {
+        return $this->hasSortable;
     }
 
     public function getAttribute(): ?Attribute

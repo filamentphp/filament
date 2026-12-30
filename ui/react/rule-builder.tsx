@@ -40,9 +40,9 @@ type Condition = {
     settings?: Record<string, FormValue>
 }
 type Group = { boolean: 'and' | 'or'; rules: Rule[] }
-type Rule = Group | Condition
+export type Rule = Group | Condition
 
-function countRules(rule: Rule): number {
+export function countRules(rule: Rule): number {
     return 'rules' in rule
         ? rule.rules.reduce((count, child) => count + countRules(child), 0)
         : 1
@@ -164,7 +164,7 @@ function RuleFields({
     constraint: Constraint
     path: string
     disabled: boolean
-    change: (rule: Condition) => void
+    change: (rule: Condition, typing?: boolean) => void
 }) {
     const form = useFieldState()!
     const choices = constraint.operators.flatMap((operator) => [
@@ -225,11 +225,17 @@ function RuleFields({
                         submitting={form.submitting}
                         errors={form.errors}
                         errorPrefix={`${path}.settings.`}
-                        setValue={(name, value) => {
-                            change({
-                                ...rule,
-                                settings: { ...rule.settings, [name]: value },
-                            })
+                        setValue={(name, value, debounce) => {
+                            change(
+                                {
+                                    ...rule,
+                                    settings: {
+                                        ...rule.settings,
+                                        [name]: value,
+                                    },
+                                },
+                                Boolean(debounce),
+                            )
                             return undefined
                         }}
                     />
@@ -254,7 +260,7 @@ function RuleGroup({
     path: string
     remaining: number
     actions?: ReactNode
-    change: (group: Group) => void
+    change: (group: Group, typing?: boolean) => void
 }) {
     const t = useTranslations()
     const { rules, boolean } = group
@@ -321,14 +327,14 @@ function RuleGroup({
         )
         const cloneable = countRules(rule) <= remaining
 
-        function update(next: Rule | null) {
+        function update(next: Rule | null, typing?: boolean) {
             if (!next || ('rules' in next && !next.rules.length)) {
                 focus.current = index
                 change({ boolean, rules: rules.toSpliced(index, 1) })
                 return
             }
             identity.keys.set(next, key)
-            change({ boolean, rules: rules.with(index, next) })
+            change({ boolean, rules: rules.with(index, next) }, typing)
         }
 
         const controls = (
@@ -546,9 +552,10 @@ export function RuleBuilder(
                 group={group}
                 path={props.name}
                 remaining={props.maxRules - countRules(group)}
-                change={(next) => {
-                    if (!props.disabled)
-                        field.commit(next.rules.length ? next : null)
+                change={(next, typing) => {
+                    if (props.disabled) return
+                    const update = typing ? field.setValue : field.commit
+                    update(next.rules.length ? next : null)
                 }}
             />
         </FieldWrapper>

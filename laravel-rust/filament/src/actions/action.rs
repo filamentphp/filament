@@ -10,6 +10,7 @@ use std::sync::Arc;
 #[cfg(feature = "database")]
 use std::sync::Weak;
 
+use laravel::OrAbort;
 #[cfg(feature = "database")]
 use laravel::auth::Authenticatable;
 #[cfg(feature = "database")]
@@ -45,10 +46,10 @@ use crate::forms::Form;
 #[cfg(feature = "database")]
 use crate::forms::{CallbackFuture, InputDescription, describe_input};
 use crate::notifications::Notification;
-use crate::props::{Prop, Props, default_label, non_empty};
+use crate::props::{Prop, Props, attributes, default_label, non_empty};
 use crate::schemas::{
     Component, ComponentSchema, CustomComponent, Method, MethodMode, ModalConfiguration, NodeProps,
-    RefreshForm, Responsive, ResultSerializationError, Schema, Span, Triggers, Wizard, WizardSteps,
+    RefreshForm, ResultSerializationError, Schema, Triggers, Wizard, WizardSteps,
 };
 #[cfg(feature = "database")]
 use crate::schemas::{Inner, Modal};
@@ -61,6 +62,7 @@ struct Lifecycle {
     after: Option<Method>,
     limit: Option<(Prop<String>, Limit)>,
     validate_parent: bool,
+    access_table_filters: Option<Prop<bool>>,
     #[cfg(feature = "database")]
     transaction: bool,
     #[cfg(feature = "database")]
@@ -104,6 +106,13 @@ impl Lifecycle {
                     } else {
                         arguments
                     };
+                    if let Some(access) = &lifecycle.access_table_filters
+                        && access.resolve(&context).await?
+                    {
+                        let request = context.table.as_ref().or_abort(404)?;
+                        context.table_filters =
+                            Some(Arc::new(request.table.filters(request).await?));
+                    }
                     if let Some((key, limit)) = &lifecycle.limit {
                         rate_limit::attempt(&key.resolve(&context).await?, *limit).await??;
                     }
@@ -622,6 +631,27 @@ super::trigger_methods!(Action);
 crate::component_builders!(@scope Action);
 
 impl Action {
+    /// Resolves just the control's appearance, without registering a method or a modal.
+    pub(crate) async fn trigger_props(&self, context: &Context) -> laravel::Result<Value> {
+        let mut props = Props::new()
+            .prop("label", &self.label, context)
+            .await?
+            .prop_map("icon", &self.icon, context, non_empty)
+            .await?
+            .prop("disabled", &self.component.disabled, context)
+            .await?;
+        if let Some(color) = &self.color {
+            props = props.prop("color", color, context).await?;
+        }
+        let (props, trigger) = self.triggers.render(props, context, false).await?;
+        if trigger == "iconButton" && props.values["icon"].is_null() {
+            return Err(laravel::Error::msg("an icon button needs an icon"));
+        }
+        Ok(Value::Object(
+            self.settings.render(props, context).await?.values,
+        ))
+    }
+
     /// Shows a popup after success, replacing any title-only setting.
     #[must_use]
     pub fn success_notification(mut self, notification: impl Into<Prop<Notification>>) -> Self {
@@ -725,6 +755,71 @@ impl Action {
 
     pub(crate) fn name(&self) -> &str {
         self.component.key.as_deref().unwrap_or_default()
+    }
+
+    pub(crate) async fn is_authorized(&self, context: &Context) -> laravel::Result<bool> {
+        match &self.component.authorized {
+            Some(check) => check.resolve(context).await,
+            None => Ok(true),
+        }
+    }
+
+    /// Runs a registered user handler with server-derived input, without its UI lifecycle.
+    pub(crate) async fn run_shared(
+        &self,
+        context: &Context,
+        data: Map<String, Value>,
+    ) -> laravel::Result<()> {
+        let Some(Operation::Call(method, Call::Shared(registered))) = &self.operation else {
+            return Err(laravel::Error::msg(
+                "expected a shared action bound with for_user()",
+            ));
+        };
+        if !registered(&context.panel.shared_actions) {
+            return Err(laravel::abort(404));
+        }
+        #[cfg(feature = "database")]
+        if self.record.is_some() || self.retryable {
+            return Err(laravel::Error::msg("expected a non-retryable user action"));
+        }
+        method.call(context.clone(), data).await?;
+        Ok(())
+    }
+
+    /// Only the presentation is needed when the owner supplies the operation and modal body.
+    pub(crate) async fn trigger_presentation(
+        mut self,
+        context: &Context,
+    ) -> laravel::Result<Value> {
+        let mut props = render_trigger(
+            Props::new(),
+            context,
+            &self.label,
+            &self.icon,
+            self.color.as_ref(),
+            &self.triggers,
+        )
+        .await?
+        .prop("disabled", &self.component.disabled, context)
+        .await?;
+        let attributes = attributes(
+            &self.component.extra_attributes,
+            self.component.id.as_deref(),
+            context,
+            context.state(),
+        )
+        .await?;
+        if !attributes.is_empty() {
+            props = props.insert("extraAttributes", attributes);
+        }
+
+        let mut trigger = json!(props.into_prepared());
+        if let Some(mut modal) = self.component.surfaces.take_modal() {
+            modal.with_default_heading(&self.label);
+            let props = modal.props(context).await?;
+            trigger["modal"] = json!({"props":props.values, "expressions":props.expressions});
+        }
+        Ok(trigger)
     }
 
     #[cfg(feature = "database")]
@@ -876,6 +971,7 @@ impl Action {
             self.registration = None;
             self.handler_kind = None;
         }
+        self.component.action_node().form_component_to_save = None;
         self.operation = operation;
     }
 
@@ -1115,7 +1211,7 @@ impl Action {
     }
 
     #[cfg(feature = "database")]
-    pub(crate) fn link_to_create_page(&mut self, resource: &Arc<()>, url: &Prop<String>) {
+    fn create_page_link(&self) -> Option<Arc<Self>> {
         if self.name() != "create"
             || !matches!(
                 self.handler_kind,
@@ -1125,25 +1221,22 @@ impl Action {
                 )
             )
             || self.submit_form.is_none()
-            || !self
-                .prebuilt
-                .as_ref()
-                .is_some_and(|bound| Arc::ptr_eq(&bound.resource, resource))
             || self
                 .registration
                 .as_ref()
                 .and_then(Weak::upgrade)
                 .is_none_or(|action| action.name() != "create")
         {
-            return;
+            return None;
         }
         // Keep the placement's authorization, but never mount or execute its modal.
-        self.operation = Some(Operation::Navigate(url.clone()));
-        self.component.surfaces.take_modal();
-        self.submit_form = None;
-        self.fill = None;
-        self.feedback.remove("successNotification");
-        self.settings.success_redirect_url = None;
+        let mut link = self.clone();
+        link.component.surfaces.take_modal();
+        link.submit_form = None;
+        link.fill = None;
+        link.feedback.remove("successNotification");
+        link.settings.success_redirect_url = None;
+        Some(Arc::new(link))
     }
 
     #[cfg(feature = "database")]
@@ -1244,6 +1337,21 @@ impl Action {
         self
     }
 
+    /// Makes the owning table's validated filters available through [`Context::table_filters`].
+    ///
+    /// # Panics
+    /// Panics for a form expression. Use a fixed flag or a context callback.
+    #[must_use]
+    pub fn access_table_filters(mut self, condition: impl Into<Prop<bool>>) -> Self {
+        let condition = condition.into();
+        assert!(
+            !condition.is_expression(),
+            "table filter access does not support form expressions"
+        );
+        self.lifecycle.access_table_filters = Some(condition);
+        self
+    }
+
     /// Runs both hooks and the action in a transaction on the default connection.
     #[cfg(feature = "database")]
     #[must_use]
@@ -1291,19 +1399,7 @@ impl Action {
         self
     }
 
-    /// Sets the button's span in its parent schema.
-    #[must_use]
-    pub fn column_span(mut self, span: impl Into<Responsive<Span>>) -> Self {
-        self.component = self.component.column_span(span);
-        self
-    }
-
-    /// Spans the whole row by default, retaining larger breakpoints.
-    #[must_use]
-    pub fn column_span_full(mut self) -> Self {
-        self.component = self.component.column_span_full();
-        self
-    }
+    crate::component_builders!(@placement);
 
     /// Sets the visible label or icon button's accessible name.
     #[must_use]
@@ -1429,6 +1525,35 @@ impl Action {
     #[must_use]
     pub fn action(mut self, method: Method) -> Self {
         self.replace_operation(Some(Operation::Call(method, Call::Method)));
+        self
+    }
+
+    /// Validates and saves one component of the enclosing form, by its key relative
+    /// to the form. Target the whole repeater rather than a component in an item.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the key is empty.
+    #[must_use]
+    pub fn save_form_component_only(mut self, key: impl Into<String>) -> Self {
+        let key = key.into();
+        assert!(!key.trim().is_empty(), "a form component key is required");
+        let target = key.clone();
+        self = self.action(
+            Method::write(move |context, arguments: Map<String, Value>| {
+                let key = target.clone();
+                async move {
+                    let form = context.writing_form.as_ref().ok_or_else(|| {
+                        laravel::Error::msg(
+                            "saving a form component requires an action inside a form",
+                        )
+                    })?;
+                    form.save(&key, arguments).await
+                }
+            })
+            .settle_updates(true),
+        );
+        self.component.action_node().form_component_to_save = Some(key);
         self
     }
 
@@ -1692,17 +1817,6 @@ impl Action {
         Ok(())
     }
 
-    #[cfg(feature = "database")]
-    fn is_bulk(&self) -> bool {
-        matches!(self.operation, Some(Operation::Call(_, Call::Bulk(_))))
-            || self
-                .component
-                .action
-                .as_ref()
-                .and_then(|node| node.file.as_ref())
-                .is_some_and(|file| file.bulk)
-    }
-
     fn configure(&mut self) -> Result<Props, &'static str> {
         self.validate()?;
         #[cfg(feature = "database")]
@@ -1719,7 +1833,7 @@ impl Action {
         }
         #[cfg(feature = "database")]
         {
-            if self.is_bulk() {
+            if self.component.is_bulk_action() {
                 props = props.insert("bulk", true);
             }
             if matches!(self.operation, Some(Operation::Call(_, Call::Shared(_))))
@@ -2140,8 +2254,32 @@ impl RecordBinding {
     }
 }
 
+#[cfg(feature = "database")]
+impl Component {
+    pub(crate) fn link_to_create_page(&mut self, resource: &Arc<()>, url: &Prop<String>) {
+        if let Inner::Node(node) = &*self.0
+            && let Some(link) = node
+                .action
+                .as_ref()
+                .and_then(|action| action.create_page_link.as_deref())
+            && link
+                .prebuilt
+                .as_ref()
+                .is_some_and(|bound| Arc::ptr_eq(&bound.resource, resource))
+        {
+            let mut action = link.clone();
+            action.operation = Some(Operation::Navigate(url.clone()));
+            *self = action.into();
+        }
+    }
+}
+
 impl From<Action> for Component {
     fn from(mut action: Action) -> Self {
+        #[cfg(feature = "database")]
+        if let Some(link) = action.create_page_link() {
+            action.component.action_node().create_page_link = Some(link);
+        }
         let base = match action.configure() {
             Ok(props) => action.modal_props(props),
             Err(error) => {
@@ -2157,6 +2295,11 @@ impl From<Action> for Component {
         if let Some(registration) = action.registration {
             action.component.action_node().registration = Some(registration);
         }
+        let saves_form_component = action
+            .component
+            .action_node()
+            .form_component_to_save
+            .is_some();
         let settings = Arc::new((
             action.label,
             action.icon,
@@ -2179,25 +2322,20 @@ impl From<Action> for Component {
                     let (label, icon, color, operation, confirmation, base, triggers, options) =
                         &*settings;
                     let (optional, feedback) = options;
-                    let mut props = base
-                        .clone()
-                        .prop("label", label, &context)
-                        .await?
-                        .prop_map("icon", icon, &context, non_empty)
-                        .await?
-                        .insert("action", ())
-                        .insert("url", ());
+                    let mut props = render_trigger(
+                        base.clone(),
+                        &context,
+                        label,
+                        icon,
+                        color.as_ref(),
+                        triggers,
+                    )
+                    .await?
+                    .insert("action", ())
+                    .insert("url", ());
                     #[cfg(feature = "database")]
                     if let Some(record) = record {
                         record.add_read_identifier(&mut props, &context).await?;
-                    }
-                    let trigger;
-                    (props, trigger) = triggers.render(props, &context, false).await?;
-                    if trigger == "iconButton" && props.values["icon"].is_null() {
-                        return Err(laravel::Error::msg("an icon button needs an icon"));
-                    }
-                    if let Some(color) = color {
-                        props = props.prop("color", color, &context).await?;
                     }
                     if let Some(confirmation) = confirmation {
                         props = props
@@ -2220,6 +2358,8 @@ impl From<Action> for Component {
                                 json!({"method":"action", "writing":method.mode.writes()});
                             if let Call::Repeater(operation) = call {
                                 action["repeaterOperation"] = json!(operation);
+                            } else if saves_form_component {
+                                action["savesFormComponent"] = json!(true);
                             }
                             props.insert("action", action)
                         }
@@ -2233,4 +2373,27 @@ impl From<Action> for Component {
             })
             .into()
     }
+}
+
+async fn render_trigger(
+    props: Props,
+    context: &Context,
+    label: &Prop<String>,
+    icon: &Prop<String>,
+    color: Option<&Prop<Color>>,
+    triggers: &Triggers,
+) -> laravel::Result<Props> {
+    let props = props
+        .prop("label", label, context)
+        .await?
+        .prop_map("icon", icon, context, non_empty)
+        .await?;
+    let (mut props, trigger) = triggers.render(props, context, false).await?;
+    if trigger == "iconButton" && props.values["icon"].is_null() {
+        return Err(laravel::Error::msg("an icon button needs an icon"));
+    }
+    if let Some(color) = color {
+        props = props.prop("color", color, context).await?;
+    }
+    Ok(props)
 }

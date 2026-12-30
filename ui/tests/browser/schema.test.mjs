@@ -1329,6 +1329,295 @@ test('responsive spans follow the immediate grid without changing contact field 
     await checkAccessibility(page)
 })
 
+test('a query container fills the available width in a centered schema', async (context) => {
+    const page = await schemaPage(context, [
+        {
+            type: 'form',
+            key: 'settings',
+            props: { state: {}, submitActionLabel: null },
+            schemaLayout: { alignment: 'center' },
+            schema: [
+                {
+                    type: 'grid',
+                    props: {},
+                    gridContainer: true,
+                    schemaLayout: { columns: { '@md': 2 }, gap: 'none' },
+                    schema: [field('city', 'City'), field('region', 'Region')],
+                },
+            ],
+        },
+    ])
+    for (const width of [447, 448]) {
+        await page.locator('form').evaluate((form, width) => {
+            form.style.width = `${width}px`
+        }, width)
+        expect((await page.getByLabel('City').boundingBox()).width).toBe(
+            width === 447 ? 447 : 224,
+        )
+    }
+})
+
+test('hidden inputs stay mounted without reserving a group cell', async (context) => {
+    const page = await schemaPage(context, [
+        {
+            type: 'form',
+            key: 'settings',
+            props: { state: { token: 'saved' }, submitActionLabel: 'Save' },
+            schemaLayout: { columns: { default: 2 } },
+            schema: [
+                {
+                    type: 'group',
+                    props: {},
+                    schema: [
+                        {
+                            type: 'hidden',
+                            key: 'settings.token',
+                            props: { name: 'token' },
+                        },
+                        {
+                            ...field('extra', 'Extra'),
+                            hiddenWhen: { filled: { state: 'name' } },
+                        },
+                    ],
+                },
+                field('name', 'Name'),
+                field('city', 'City'),
+            ],
+        },
+    ])
+    const name = page.getByLabel('Name')
+    const city = page.getByLabel('City')
+    expect((await city.boundingBox()).y).toBeGreaterThan(
+        (await name.boundingBox()).y,
+    )
+    await name.fill('Ada')
+    await expect(page.getByLabel('Extra')).toHaveCount(0)
+    expect((await city.boundingBox()).y).toBe((await name.boundingBox()).y)
+    expect(
+        await page
+            .locator('form')
+            .evaluate((form) => new FormData(form).get('token')),
+    ).toBe('saved')
+})
+
+test('nested grids use the nearest container, clamp placement and keep keyboard order', async (context) => {
+    const page = await schemaPage(context, [
+        {
+            type: 'form',
+            key: 'settings',
+            columnSpan: { default: 'full' },
+            props: { submitActionLabel: 'Save', state: {} },
+            gridContainer: true,
+            schemaLayout: { columns: { '@md': 2 }, gap: 'none' },
+            schema: [
+                {
+                    type: 'grid',
+                    props: {},
+                    gridContainer: true,
+                    schemaLayout: {
+                        columns: { '@md': 3, '!@md': 5 },
+                        gap: 'none',
+                    },
+                    schema: [
+                        {
+                            ...field('first', 'First name'),
+                            columnStart: { '@md': 2 },
+                            columnSpan: { default: 4 },
+                        },
+                        {
+                            ...field('last', 'Last name'),
+                            columnOrder: { '@md': -1 },
+                        },
+                        {
+                            ...field('email', 'Email'),
+                            columnStart: { default: 9 },
+                        },
+                    ],
+                },
+            ],
+        },
+    ])
+    const first = page.getByLabel('First name')
+    const last = page.getByLabel('Last name')
+    const email = page.getByLabel('Email')
+    await first.fill('Ada')
+    for (const width of [894, 896, 894]) {
+        await page.locator('form').evaluate((form, width) => {
+            form.style.width = `${width}px`
+        }, width)
+        const [firstBox, lastBox, emailBox] = await Promise.all(
+            [first, last, email].map((input) => input.boundingBox()),
+        )
+        if (width === 894) {
+            expect(firstBox.width).toBe(447)
+            expect(lastBox.y).toBeGreaterThan(firstBox.y)
+            expect(emailBox.x).toBe(firstBox.x)
+        } else {
+            expect(firstBox.width).toBeCloseTo((448 * 2) / 3, 1)
+            expect(lastBox.y).toBe(firstBox.y)
+            expect(lastBox.x).toBeLessThan(firstBox.x)
+            expect(emailBox.x + emailBox.width).toBeCloseTo(
+                firstBox.x + firstBox.width,
+                1,
+            )
+            await first.press('Tab')
+            await expect(last).toBeFocused()
+            await last.press('Tab')
+            await expect(email).toBeFocused()
+        }
+    }
+    await expect(first).toHaveValue('Ada')
+})
+
+test('a custom field reflows with form state without losing its value, focus or identity', async (context) => {
+    const filled = { filled: { state: 'amount' } }
+    const page = await schemaPage(context, [
+        {
+            type: 'form',
+            key: 'settings',
+            props: { submitActionLabel: 'Save', state: {} },
+            schema: [
+                {
+                    type: 'group',
+                    props: { extraAttributes: { id: 'prices' } },
+                    schemaLayout: {
+                        columns: [
+                            { default: 2 },
+                            {
+                                if: [
+                                    filled,
+                                    { value: { md: 3 } },
+                                    { value: { md: 2 } },
+                                ],
+                            },
+                        ],
+                        gap: 'none',
+                    },
+                    schema: [
+                        {
+                            ...field('amount', 'Amount'),
+                            type: 'amount',
+                            columnStart: [
+                                { md: 2 },
+                                {
+                                    if: [
+                                        filled,
+                                        { value: { md: null } },
+                                        { value: { md: 2 } },
+                                    ],
+                                },
+                            ],
+                            columnSpan: [
+                                {
+                                    if: [
+                                        filled,
+                                        { value: { default: 'full' } },
+                                        { value: { default: 1 } },
+                                    ],
+                                },
+                            ],
+                        },
+                        {
+                            ...field('currency', 'Currency'),
+                            hiddenWhen: filled,
+                        },
+                        field('tax', 'Tax'),
+                    ],
+                },
+            ],
+        },
+    ])
+    const amount = page.getByLabel('Amount')
+    const original = await amount.elementHandle()
+    const width = (await page.locator('#prices').boundingBox()).width
+    await expect(amount).toHaveValue('')
+    expect((await amount.boundingBox()).x).toBeGreaterThan(
+        (await page.locator('#prices').boundingBox()).x,
+    )
+    expect((await amount.boundingBox()).width).toBeCloseTo(width / 2, 1)
+    await amount.fill('45')
+    await expect(page.getByLabel('Currency')).toHaveCount(0)
+    expect((await amount.boundingBox()).width).toBe(width)
+    expect((await page.getByLabel('Tax').boundingBox()).width).toBeCloseTo(
+        width / 3,
+        1,
+    )
+    expect(
+        await original.evaluate((input) => input === document.activeElement),
+    ).toBe(true)
+    await expect(amount).toHaveValue('45')
+    await amount.clear()
+    await expect(page.getByLabel('Currency')).toBeVisible()
+    expect((await amount.boundingBox()).width).toBeCloseTo(width / 2, 1)
+})
+
+test('only titled sections advance the heading level through nested layouts', async (context) => {
+    const section = (heading, schema = [], props = {}) => ({
+        type: 'section',
+        props: { heading, ...props },
+        schema,
+    })
+    const page = await schemaPage(context, [
+        {
+            type: 'grid',
+            props: {},
+            schemaLayout: { rootHeadingLevel: 5 },
+            schema: [
+                section('Account', [
+                    {
+                        type: 'group',
+                        props: {},
+                        schema: [
+                            section(null, [
+                                section('Billing', [section('Notes')]),
+                                section('Delivery', [section('Address')], {
+                                    headingLevel: 'h2',
+                                }),
+                                {
+                                    type: 'flex',
+                                    props: { from: 'md' },
+                                    schemaLayout: { rootHeadingLevel: 4 },
+                                    schema: [section('Contact')],
+                                },
+                                {
+                                    type: 'repeatable-entry',
+                                    props: {
+                                        label: 'Offices',
+                                        table: [{ label: 'Branch' }],
+                                    },
+                                    schema: [
+                                        {
+                                            type: 'repeatable-item',
+                                            key: 'west',
+                                            props: {},
+                                            schemaLayout: {
+                                                rootHeadingLevel: 3,
+                                            },
+                                            schema: [section('Bristol')],
+                                        },
+                                    ],
+                                },
+                            ]),
+                        ],
+                    },
+                ]),
+            ],
+        },
+    ])
+    for (const [name, level] of [
+        ['Account', 5],
+        ['Billing', 6],
+        ['Delivery', 2],
+        ['Address', 3],
+        ['Contact', 4],
+        ['Bristol', 3],
+    ]) {
+        await expect(page.getByRole('heading', { name, level })).toBeVisible()
+    }
+    await expect(page.locator('p').filter({ hasText: 'Notes' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Notes' })).toHaveCount(0)
+})
+
 test('spans recover after a narrower grid and hidden fields release their cells and tab stops', async (context) => {
     const page = await schemaPage(context, [
         {
@@ -1393,7 +1682,76 @@ test('spans recover after a narrower grid and hidden fields release their cells 
     await expect(province).toBeFocused()
 })
 
-test('full updates and successful submissions replace the section grid independently of the form', async (context) => {
+test('a form uses its own draft and refreshed placement in the surrounding grid', async (context) => {
+    const schema = [field('mode', 'Mode', { onBlur: true })]
+    const page = await schemaPage(
+        context,
+        [
+            {
+                type: 'grid',
+                props: {},
+                schemaLayout: { columns: { default: 2 }, gap: 'none' },
+                schema: [
+                    {
+                        type: 'form',
+                        key: 'settings',
+                        schema,
+                        props: {
+                            submitActionLabel: 'Save',
+                            state: { mode: 'wide' },
+                        },
+                        columnSpan: [
+                            {
+                                if: [
+                                    {
+                                        eq: [
+                                            { state: 'mode' },
+                                            { value: 'wide' },
+                                        ],
+                                    },
+                                    { value: { default: 'full' } },
+                                    { value: { default: 1 } },
+                                ],
+                            },
+                        ],
+                    },
+                ],
+            },
+        ],
+        ({ method, state }) =>
+            method === 'submit'
+                ? {
+                      result: null,
+                      submitted: { state, schema },
+                      gridPlacement: null,
+                  }
+                : {
+                      result: null,
+                      schema,
+                      gridPlacement: {
+                          columnStart: { default: 2 },
+                          gridContainer: true,
+                      },
+                  },
+    )
+    const mode = page.getByLabel('Mode')
+    const form = page.locator('form')
+    const wide = await form.boundingBox()
+    await mode.fill('short')
+    await expect
+        .poll(async () => (await form.boundingBox()).width)
+        .toBeCloseTo(wide.width / 2, 1)
+    await mode.press('Tab')
+    await expect
+        .poll(async () => (await form.boundingBox()).x)
+        .toBeCloseTo(wide.x + wide.width / 2, 1)
+    await expect(page.locator('.fi-grid-ctn > form')).toBeVisible()
+    await page.getByRole('button', { name: 'Save' }).click()
+    await expect.poll(async () => (await form.boundingBox()).x).toBe(wide.x)
+    await expect(page.locator('.fi-grid-ctn > form')).toHaveCount(0)
+})
+
+test('full updates and successful submissions replace form and section grids independently', async (context) => {
     const fields = (columns) => [
         field('mode', 'Mode', { onBlur: true }),
         field('team', 'Team'),
@@ -1415,12 +1773,13 @@ test('full updates and successful submissions replace the section grid independe
             method === 'submit'
                 ? {
                       result: null,
+                      schemaLayout: { columns: { md: 2 }, gap: 'none' },
                       submitted: {
                           state: { ...state, first: state.first.trim() },
                           schema: fields(3),
                       },
                   }
-                : { result: null, schema: fields(1) },
+                : { result: null, schema: fields(1), schemaLayout: null },
     )
     const mode = page.getByLabel('Mode')
     const team = page.getByLabel('Team')
@@ -1428,13 +1787,13 @@ test('full updates and successful submissions replace the section grid independe
     const last = page.getByLabel('Last name')
     await first.fill('Grace ')
     const formWidth = (await page.locator('form').boundingBox()).width
-    const checkGrid = async (columns) => {
+    const checkGrid = async (columns, stacked = false) => {
         expect((await page.locator('form').boundingBox()).width).toBe(formWidth)
         const left = await mode.boundingBox()
         const right = await team.boundingBox()
-        expect(left.width).toBe(formWidth / 2)
-        expect(right.x).toBe(left.x + left.width)
-        expect(right.y).toBe(left.y)
+        expect(left.width).toBe(stacked ? formWidth : formWidth / 2)
+        expect(right.x).toBe(stacked ? left.x : left.x + left.width)
+        expect(right.y > left.y).toBe(stacked)
         const section = page.getByRole('region', { name: 'Details' })
         expect((await section.boundingBox()).width).toBe(formWidth)
         const firstBox = await first.boundingBox()
@@ -1450,7 +1809,7 @@ test('full updates and successful submissions replace the section grid independe
         .toBeGreaterThan((await first.boundingBox()).y)
     await expect(team).toBeFocused()
     await expect(first).toHaveValue('Grace ')
-    expect(await checkGrid(1)).toBeCloseTo(contentWidth, 1)
+    expect(await checkGrid(1, true)).toBeCloseTo(contentWidth, 1)
 
     await page.getByRole('button', { name: 'Save' }).click()
     await expect(first).toHaveValue('Grace')

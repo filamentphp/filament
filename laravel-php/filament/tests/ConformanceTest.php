@@ -20,7 +20,12 @@ use Filament\Facades\FilamentHistory;
 use Filament\Facades\FilamentRealtime;
 use Filament\FontFamily;
 use Filament\FontWeight;
+use Filament\Forms\Components\Builder;
+use Filament\Forms\Components\Builder\Block;
 use Filament\Forms\Components\Checkbox;
+use Filament\Forms\Components\DatePicker;
+use Filament\Forms\Components\DateRangePicker;
+use Filament\Forms\Components\DateTimePicker;
 use Filament\Forms\Components\Field;
 use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Form;
@@ -31,7 +36,9 @@ use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\TimePicker;
 use Filament\Forms\Components\Toggle;
+use Filament\Forms\Enums\DateRangePreset;
 use Filament\Forms\FormState;
 use Filament\Forms\Get;
 use Filament\Forms\SelectOption;
@@ -57,6 +64,7 @@ use Filament\Persistence\ModelPersistence;
 use Filament\Resources\Attribute;
 use Filament\Resources\Filters\SelectFilter;
 use Filament\Resources\Record;
+use Filament\Resources\RecordList;
 use Filament\Resources\Resource;
 use Filament\Schema;
 use Filament\Schemas\Components\Button;
@@ -69,6 +77,8 @@ use Filament\Schemas\Components\Dropdown;
 use Filament\Schemas\Components\EmptyState;
 use Filament\Schemas\Components\Fieldset;
 use Filament\Schemas\Components\Flex;
+use Filament\Schemas\Components\Grid;
+use Filament\Schemas\Components\Group as SchemaGroup;
 use Filament\Schemas\Components\Icon;
 use Filament\Schemas\Components\Image;
 use Filament\Schemas\Components\Inbox;
@@ -92,9 +102,19 @@ use Filament\Size;
 use Filament\SlideOverPosition;
 use Filament\Support\Exceptions\Halt;
 use Filament\Support\State\LazyLoadedStateGroup;
+use Filament\Tables\Actions\HeaderActionsPosition;
 use Filament\Tables\Columns\CheckboxColumn;
 use Filament\Tables\Columns\Column;
+use Filament\Tables\Columns\Layout;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Components\Filters;
+use Filament\Tables\Components\HeaderActions;
+use Filament\Tables\Components\Heading;
+use Filament\Tables\Components\Pagination;
+use Filament\Tables\Components\Toolbar;
+use Filament\Tables\Components\ToolbarActions;
+use Filament\Tables\Enums\FiltersLayout;
+use Filament\Tables\Grouping\Group;
 use Filament\Tables\Table;
 use Filament\TextSize;
 use Filament\Upload;
@@ -562,6 +582,20 @@ class ConformanceFixture
                 Repeater::make('notes')->defaultItems(0)->schema([TextInput::make('text')]),
             ]),
         ]), static::combinationsPage(),
+            Page::make('checkout')->registerNavigation(false)
+                ->title('Checkout')
+                ->breadcrumbs(['/admin/orders' => 'Orders', 'Checkout'])
+                ->heading(Schema::start(['Order', Text::make('Draft')->badge()]))
+                ->subheading(['Shipping details', Text::make('Tomorrow')->key('delivery')->lazyLoaded()])
+                ->headerActions(Schema::end([Action::make('save')->submit('address')]))
+                ->content([
+                    Form::make('payment')->schema([TextInput::make('name')]),
+                    static::recordingForm('address', [
+                        TextInput::make('name')->required()->afterStateUpdated(static fn (Context $context) => $context->set('copy', $context->getString('name'))),
+                        TextInput::make('copy'),
+                    ], ['name' => '', 'copy' => '']),
+                ])
+                ->footer(Schema::center([Action::make('help')->action(static fn (): string => 'Help')])->rootHeadingLevel(3)),
             Page::make('hidden-fields')->content([static::recordingForm('form', [
                 Hidden::make('source')->default('  web  ')->required()->rules(['min:3'])
                     ->fillUsing(static fn (string $state): string => strtoupper(trim($state)))
@@ -588,6 +622,19 @@ class ConformanceFixture
                         ->data(static fn (Context $context): array => $context->getString('period') === 'year' ? ['labels' => ['Jan', 'Feb'], 'datasets' => [['data' => [3, 9]]]] : [])
                         ->chartAssistiveContent(static fn (array $data): string => 'Sales rose to ' . $data['datasets'][0]['data'][1])
                         ->emptyState(EmptyState::make('No sales')->footer([Action::make('import')->action(static fn (): string => 'Imported')])),
+                ]),
+            ]),
+            Page::make('section-save')->registerNavigation(false)->content([
+                static::recordingForm('order', [
+                    Section::make('Delivery')->key('delivery')->schema([
+                        TextInput::make('city')->required()->same('destination')->submitUsing(static fn (string $state): string => strtoupper($state)),
+                        TextInput::make('check')->required()->submitted(false),
+                        TextInput::make('locked')->disabled(),
+                    ])->footer(Action::make('save')->saveFormComponentOnly('delivery')),
+                    TextInput::make('destination'),
+                    TextInput::make('note')->required(),
+                    Action::make('saveNote')->before(static fn (Context $context) => $context->validateSchema('order.destination'))->saveFormComponentOnly('note'),
+                    Action::make('denied')->saveFormComponentOnly('note')->authorize(false),
                 ]),
             ]),
             Page::make('wizard')->registerNavigation(false)->content([
@@ -719,19 +766,46 @@ class ConformanceFixture
             ]),
             Page::make('enum-presentation')->content([
                 Table::make()->key('orders')
+                    ->list(RecordList::make()->groups([Group::make('status')->collapsible()]))
+                    ->collapsedGroupsByDefault()
                     ->columns([TextColumn::make('status')->badge()->toggleable()->sortable(), TextColumn::make('history'), TextColumn::make('reference')->state('A42')->toggleable(isToggledHiddenByDefault: true)])
                     ->reorderableColumns()
                     ->filters([SelectFilter::make('status')->options(ShippingStatus::class)])
-                    ->records(static fn (array $filters): array => array_filter([
-                        'first' => ['status' => ShippingStatus::AwaitingPickup, 'history' => [ShippingStatus::AwaitingPickup]],
-                        'second' => ['status' => ShippingStatus::Shipped, 'history' => ShippingStatus::cases()],
-                    ], static fn (array $order): bool => ! isset($filters['status']) || $order['status']->value === $filters['status'])),
+                    ->records(static function (array $filters, ?string $grouping, string $groupingDirection): array {
+                        $orders = array_filter([
+                            'first' => ['status' => ShippingStatus::AwaitingPickup, 'history' => [ShippingStatus::AwaitingPickup]],
+                            'second' => ['status' => ShippingStatus::Shipped, 'history' => ShippingStatus::cases()],
+                        ], static fn (array $order): bool => ! isset($filters['status']) || $order['status']->value === $filters['status']);
+
+                        return $grouping === 'status' && $groupingDirection === 'desc' ? array_reverse($orders, true) : $orders;
+                    }),
                 TextEntry::make('status')->state(ShippingStatus::Shipped)->badge(),
                 TextEntry::make('history')->state(ShippingStatus::cases()),
                 Form::make('edit')->schema([
                     Radio::make('delivery')->options(ShippingStatus::class),
                     Select::make('status')->options(ShippingStatus::class),
                 ]),
+            ]),
+            Page::make('table-header')->content([
+                Table::make()->key('tasks')
+                    ->heading('Open tasks')->headingLevel(HeadingLevel::H3)
+                    ->description(static fn (): string => 'Tasks awaiting review.')
+                    ->columns([TextColumn::make('name'), TextColumn::make('status')])
+                    ->records(static fn (): array => ['t7' => ['name' => 'Oak', 'status' => 'open']])
+                    ->filters([SelectFilter::make('status')->options(['open' => 'Open', 'closed' => 'Closed'])])
+                    ->headerActions([
+                        Action::make('create')->schema([TextInput::make('name')->required()])
+                            ->action(static fn (array $data, ?array $tableFilters = null): string => $tableFilters === null ? $data['name'] : 'Unexpected filters'),
+                    ], position: HeaderActionsPosition::Bottom)
+                    ->toolbarActions(ActionGroup::make('tools')->actions([
+                        Action::make('refresh')->accessTableFilters()
+                            ->action(static fn (array $tableFilters): string => $tableFilters['status'] ?? 'all'),
+                    ]))
+                    ->header(static fn (): array => [
+                        Toolbar::make([Heading::make(), HeaderActions::make()])->alignBetween(),
+                        Text::make('Review queue'),
+                    ])
+                    ->footer([Toolbar::make([ToolbarActions::make(), Pagination::make()])]),
             ]),
             Page::make('record-actions')->content([
                 Table::make()->key('projects')
@@ -753,6 +827,33 @@ class ConformanceFixture
                     ->recordAction('edit'),
             ]),
             static::approvalPage(),
+            Page::make('table-layout')->content([
+                Table::make()->key('projects')->columnManager()->columns([
+                    Layout\Split::make([
+                        Layout\Stack::make([
+                            TextColumn::make('name')->sortable(),
+                            TextColumn::make('owner')->visibleFrom('sm')->toggleable(isToggledHiddenByDefault: true),
+                        ])->space(1)->alignEnd(),
+                        TextColumn::make('status')->grow(false),
+                    ])->from(Breakpoint::Md),
+                    Layout\Panel::make([
+                        Layout\Grid::make(['md' => 3])->schema([
+                            TextColumn::make('notes')->columnSpan(['md' => 2]),
+                            TextColumn::make('tasks'),
+                        ])->hiddenFrom('xl'),
+                    ])->collapsed(static fn (Record $record): bool => $record->key === 'p7')
+                        ->hidden(static fn (?Record $record): bool => $record?->key === 'p9'),
+                    Layout\Stack::make([TextColumn::make('secret')->sortable()->searchable(isIndividual: true)])->hidden(),
+                ])->records(static fn (): array => [
+                    'p7' => ['name' => 'Oak', 'owner' => 'Ada', 'status' => 'Open', 'notes' => 'Call', 'tasks' => 3],
+                    'p8' => ['name' => 'Pine', 'owner' => 'Grace', 'status' => 'Open', 'notes' => 'Email', 'tasks' => 2],
+                    'p9' => ['name' => 'Yew', 'owner' => 'Lin', 'status' => 'Closed', 'notes' => 'Private', 'tasks' => 1],
+                ])->recordUrl(static fn (Record $record): string => '/projects/' . $record->key),
+                Table::make()->key('mobile')->stackedOnMobile()->columns([
+                    TextColumn::make('name')->hiddenFrom('lg'),
+                    TextColumn::make('owner')->visibleFrom(static fn (?Record $record): ?string => $record?->key === 'p7' ? null : 'md'),
+                ])->records(static fn (): array => ['p7' => ['name' => 'Oak', 'owner' => 'Ada']]),
+            ]),
             Page::make('tables')->content([
                 Table::make()->key('recent')
                     ->columns([
@@ -763,6 +864,28 @@ class ConformanceFixture
                     ])
                     ->records(static fn (): array => ['p7' => ['name' => 'Oak', 'status' => 'open']])
                     ->recordUrl(static fn (Record $record): string => '/projects/' . $record->key),
+            ]),
+            Page::make('table-filters')->content([
+                Table::make()->key('orders')
+                    ->columns([TextColumn::make('status'), TextColumn::make('channel')])
+                    ->filters([
+                        SelectFilter::make('status')->options(['open' => 'Open', 'closed' => 'Closed'])->default('open'),
+                        SelectFilter::make('channel')->options(['online' => 'Online', 'store' => 'Store']),
+                    ], layout: FiltersLayout::AboveContent)
+                    ->filtersFormColumns(['md' => 2, 'xl' => 3])
+                    ->filtersTriggerAction(static fn (Action $action): Action => $action->button()->label('Refine')->modal(Modal::make()->slideOver()))
+                    ->header([
+                        Filters::make(['status']),
+                        Toolbar::make([
+                            Filters::make()->modal()->columns(2)->triggerAction(static fn (Action $action): Action => $action->label('Channels')),
+                        ]),
+                    ])
+                    ->deferFilters(false)
+                    ->hiddenFilterIndicators()
+                    ->records(static fn (array $filters): array => array_filter(
+                        ['a' => ['status' => 'closed', 'channel' => 'store'], 'b' => ['status' => 'open', 'channel' => 'online']],
+                        static fn (array $order): bool => array_diff_assoc($filters, $order) === [],
+                    )),
             ]),
             Page::make('numbers')->title('Numbers')->content([static::recordingForm('numbers', [
                 TextInput::make('quantity')->integer()->minValue(1)->maxValue(100),
@@ -1067,6 +1190,7 @@ class ConformanceFixture
             ]),
             static::repeaterOperationsPage(),
             static::schemaLayoutPage(),
+            static::gridPage(),
             static::flexLayoutPage(),
             Page::make('repeater-simple-invalid')->content([
                 Form::make('form')->schema([
@@ -1160,6 +1284,43 @@ class ConformanceFixture
             static::repeatableEntriesPage(),
             static::keyValueEntriesPage(),
             static::keyValuePage(),
+            Page::make('builder')->content([
+                static::recordingForm('article', [
+                    Builder::make('body')->blocks([
+                        'Content' => [
+                            Block::make('heading')->icon('heroicon-o-h1')->maxItems(1)->preview('heading')
+                                ->schema([TextInput::make('title')->required()]),
+                            Block::make('paragraph')->schema([TextInput::make('text')->required()]),
+                        ],
+                        Block::make('draft')->hidden(),
+                        Block::make('private')->authorize(false),
+                    ])->collapsible()->cloneable()->searchable()->blockIcons()->blockPickerColumns(['md' => 2])
+                        ->moveDownAction(static fn (Action $action): Action => $action->label('Later'))
+                        ->minItems(1)->maxItems(3)->maxItemsForProcessing(4),
+                ], ['body' => [['type' => 'heading', 'data' => ['title' => 'Welcome']]]]),
+                Form::make('preview')->schema([
+                    Builder::make('body')->blockPreviews(areInteractive: true)->blocks([
+                        Block::make('heading')->preview('heading')->schema([TextInput::make('title')->required()]),
+                    ]),
+                ]),
+            ]),
+            Page::make('date-time-picker')->content([static::recordingForm('pickers', [
+                DatePicker::make('day')->minDate('2026-03-01T00:30:00+09:00')->maxDate('2026-03-31')->default('2026-03-01'),
+                TimePicker::make('alarm')->seconds(false)->minDate('09:05')->minutesStep(15)->default('09:20'),
+                DateTimePicker::make('start')->native(false)->seconds(false)->minutesStep(15)
+                    ->timezone('America/New_York')->date(static fn (Get $get): bool => $get('day') !== '2026-03-30')
+                    ->minDate('2026-03-05T09:00')->maxDate('2026-11-01T05:30:00Z')
+                    ->displayFormat('Y-m-d H:i')->default('2026-03-05 18:30'),
+                DateRangePicker::make('period')->format('d/m/Y')->displayFormat('d.m.Y')
+                    ->minDate('2026-03-01')->maxDate('2026-03-31')->disabledDates(['2026-03-12'])
+                    ->minDays(2)->maxDays(5)
+                    ->presets([DateRangePreset::Today, 'Sale' => ['2026-03-02', '2026-03-05'], DateRangePreset::MonthToDate])
+                    ->default(['start' => '01/03/2026', 'end' => '02/03/2026']),
+            ]), static::recordingForm('bounds', [
+                DateTimePicker::make('window')->timezone('America/New_York')
+                    ->minDate('2026-11-01T05:15:00Z')->maxDate('2026-11-01T06:05:00Z')->minutesStep(10),
+                DateTimePicker::make('gap')->timezone('America/New_York')->maxDate('2026-03-08T02:30'),
+            ])]),
             Page::make('form-settings')->content([
                 Form::make('draft')->key('shown')->extraAttributes(['class' => 'compact', 'data-step' => 'one'])->schema([TextInput::make('name')]),
                 Form::make('concealed')->hidden()->submitUsing(static fn (): null => null)->schema([TextInput::make('name')]),
@@ -3117,6 +3278,36 @@ class ConformanceFixture
                     ])->columns(2),
                 ]),
             Form::make('other')->schema([TextInput::make('first')->default('Separate')]),
+        ]));
+    }
+
+    protected static function gridPage(): Page
+    {
+        $wide = Expression::state('mode')->is('wide');
+
+        return Page::make('grid')->content(Schema::make()->rootHeadingLevel(3)->components([
+            Form::make('profile')->columns(static fn (Get $get): int => $get('address.mode') === 'wide' ? 3 : 1)->schema([
+                SchemaGroup::make([
+                    TextInput::make('mode')->default('wide')->live()->partiallyRenderComponentsAfterStateUpdated(['fields']),
+                    Grid::make()->key('fields')
+                        ->gridContainer(static fn (Get $get): bool => $get('mode') === 'wide')
+                        ->columns(['@md' => 2, '!@md' => 2])
+                        ->columns(static fn (Get $get): int => $get('mode') === 'wide' ? 4 : 1)
+                        ->gap(static fn (Get $get): bool => $get('mode') === 'wide')->dense()
+                        ->schema([
+                            TextInput::make('city')->default('York')
+                                ->columnSpan(['sm' => 1])->columnSpan(Expression::when($wide, then: 2, otherwise: ['default' => 'full']))
+                                ->columnStart(static fn (Get $get): int => $get('mode') === 'wide' ? 2 : 1)
+                                ->columnOrder(['@md' => -1, '!@md' => 0]),
+                            app(ConformanceNode::class, ['type' => 'custom'])->key('summary')
+                                ->columnSpan(static fn (Get $get): int => $get('mode') === 'wide' ? 1 : 2)
+                                ->columnOrder(static fn (Get $get): int => $get('mode') === 'wide' ? 0 : -1)
+                                ->columns(Expression::when($wide, then: ['@lg' => 2], otherwise: 1))
+                                ->schema([Section::make('Address')->headingLevel(HeadingLevel::H2)]),
+                        ]),
+                ])->key('contact')->statePath('address')->extraAttributes(['data-group' => 'contact']),
+                Grid::make()->schema([Section::make('Notes')]),
+            ]),
         ]));
     }
 

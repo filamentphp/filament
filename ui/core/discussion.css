@@ -15,6 +15,45 @@
     @apply ms-auto;
 }
 
+.fi-discussion-recipient {
+    @apply rounded-fi inline-flex max-w-full flex-wrap gap-1 p-1;
+
+    background-color: var(--fi-track-fill);
+
+    & [data-slot='segmented-control-item'] {
+        @apply text-fi-label text-fi-caption inline-flex cursor-pointer items-center gap-1 border-0 bg-transparent px-3 py-0 font-medium;
+
+        min-height: var(--fi-inset-button-size);
+        border-radius: var(--fi-inset-button-radius);
+
+        &:hover:not([data-disabled]) {
+            background-color: var(--fi-hover-fill);
+        }
+
+        &[data-checked] {
+            @apply text-fi-text font-semibold;
+
+            background-color: var(--fi-raised-bg);
+            box-shadow: var(--fi-raised-shadow);
+            outline: var(--fi-border-width) solid var(--fi-surface-ring-color);
+
+            @media (forced-colors: active) {
+                outline-color: Highlight;
+            }
+        }
+
+        &:focus-visible {
+            outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
+        }
+
+        &[data-disabled] {
+            @apply cursor-default;
+
+            opacity: var(--fi-opacity-disabled);
+        }
+    }
+}
+
 .fi-discussion-message-body {
     @apply m-0 whitespace-pre-wrap;
 
@@ -26,5 +65,5 @@
 }
 
 .fi-discussion-author {
-    @apply text-fi-text text-fi-tight font-medium;
+    @apply text-fi-text text-fi-tight inline-flex items-center gap-1 font-medium;
 }

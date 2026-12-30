@@ -1,11 +1,14 @@
 package filament_test
 
 import (
+	"slices"
+
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/actions"
 	"github.com/filamentphp/filament-laravel-go/filters"
 	"github.com/filamentphp/filament-laravel-go/forms"
 	"github.com/filamentphp/filament-laravel-go/infolists"
+	"github.com/filamentphp/filament-laravel-go/schemas"
 	"github.com/filamentphp/filament-laravel-go/tables"
 	"go.laravel.com/pagination"
 	"go.laravel.com/validation"
@@ -79,6 +82,44 @@ func approvalConformancePage() *filament.Page {
 	))
 }
 
+func tableHeaderConformancePage() *filament.Page {
+	create := actions.NewAction("create").Schema([]filament.Component{forms.NewTextInput("name").Required(true)}).
+		Action(filament.NewWriteMethod(func(ctx *filament.Context, data map[string]string) (string, error) {
+			if ctx.TableFilters() != nil {
+				return "Unexpected filters", nil
+			}
+
+			return data["name"], nil
+		}))
+	refresh := actions.NewAction("refresh").AccessTableFilters(true).
+		Action(filament.NewWriteMethod(func(ctx *filament.Context, _ struct{}) (any, error) {
+			if status := ctx.TableFilters()["status"]; status != nil {
+				return status, nil
+			}
+
+			return "all", nil
+		}))
+
+	return filament.NewPage("table-header").Content(filament.NewSchema(
+		tables.NewTable().Key("tasks").Heading("Open tasks").HeadingLevel(filament.HeadingLevelH3).
+			Description(func(*filament.Context) (string, error) { return "Tasks awaiting review.", nil }).
+			Columns(tables.NewTextColumn("name"), tables.NewTextColumn("status")).
+			Records(func(*filament.Context, filament.ListOptions) ([]filament.Record, error) {
+				return []filament.Record{{Key: "t7", Attributes: map[string]any{"name": "Oak", "status": "open"}}}, nil
+			}).
+			Filters([]filament.ListFilter{filters.NewSelectFilter("status").Options([][2]string{{"open", "Open"}, {"closed", "Closed"}})}).
+			HeaderActions(create).HeaderActionsPosition(filament.HeaderActionsPositionBottom).
+			ToolbarActions(actions.NewActionGroup("tools").Actions([]filament.Component{refresh})).
+			Header(func(*filament.Context) ([]filament.Component, error) {
+				return []filament.Component{
+					tables.NewToolbar(tables.NewHeading(), tables.NewHeaderActions()).AlignBetween(),
+					schemas.NewText("Review queue"),
+				}, nil
+			}).
+			Footer(filament.NewSchema(tables.NewToolbar(tables.NewToolbarActions(), tables.NewPagination()))),
+	))
+}
+
 func recordActionsConformancePage() *filament.Page {
 	locked := func(ctx *filament.Context) (bool, error) {
 		record, err := ctx.Subject[filament.Record]()
@@ -124,6 +165,51 @@ func recordActionsConformancePage() *filament.Page {
 	))
 }
 
+func tableLayoutConformancePage() *filament.Page {
+	return filament.NewPage("table-layout").Content(filament.NewSchema(
+		tables.NewTable().Key("projects").ColumnManager(true).Columns(
+			tables.NewSplit(
+				tables.NewStack(
+					tables.NewTextColumn("name").Sortable(true),
+					tables.NewTextColumn("owner").VisibleFrom(filament.BreakpointSm).Toggleable(true).ToggledHiddenByDefault(true),
+				).Space(1).AlignEnd(),
+				tables.NewTextColumn("status").Grow(false),
+			).From(filament.BreakpointMd),
+			tables.NewPanel(
+				tables.NewGrid(filament.Columns{"md": 3}).Schema(
+					tables.NewTextColumn("notes").ColumnSpan(filament.ColumnSpans{"md": {Count: 2}}),
+					tables.NewTextColumn("tasks"),
+				).HiddenFrom(filament.BreakpointXl),
+			).Collapsed(func(_ *filament.Context, record filament.Record) (bool, error) {
+				return record.Key == "p7", nil
+			}).Hidden(func(_ *filament.Context, record *filament.Record) (bool, error) {
+				return record != nil && record.Key == "p9", nil
+			}),
+			tables.NewStack(tables.NewTextColumn("secret").Sortable(true).Searchable(true).SearchableIsIndividual(true)).Hidden(true),
+		).Records(func(*filament.Context, filament.ListOptions) ([]filament.Record, error) {
+			return []filament.Record{
+				{Key: "p7", Attributes: map[string]any{"name": "Oak", "owner": "Ada", "status": "Open", "notes": "Call", "tasks": 3}},
+				{Key: "p8", Attributes: map[string]any{"name": "Pine", "owner": "Grace", "status": "Open", "notes": "Email", "tasks": 2}},
+				{Key: "p9", Attributes: map[string]any{"name": "Yew", "owner": "Lin", "status": "Closed", "notes": "Private", "tasks": 1}},
+			}, nil
+		}).RecordURL(func(_ *filament.Context, record filament.Record) (string, error) {
+			return "/projects/" + record.Key.(string), nil
+		}),
+		tables.NewTable().Key("mobile").StackedOnMobile(true).Columns(
+			tables.NewTextColumn("name").HiddenFrom(filament.BreakpointLg),
+			tables.NewTextColumn("owner").VisibleFrom(func(_ *filament.Context, record *filament.Record) (filament.Breakpoint, error) {
+				if record == nil {
+					return filament.BreakpointMd, nil
+				}
+
+				return "", nil
+			}),
+		).Records(func(*filament.Context, filament.ListOptions) ([]filament.Record, error) {
+			return []filament.Record{{Key: "p7", Attributes: map[string]any{"name": "Oak", "owner": "Ada"}}}, nil
+		}),
+	))
+}
+
 func tablesConformancePage() *filament.Page {
 	return filament.NewPage("tables").Content(filament.NewSchema(
 		tables.NewTable().Key("recent").
@@ -138,6 +224,43 @@ func tablesConformancePage() *filament.Page {
 			}).
 			RecordURL(func(_ *filament.Context, record filament.Record) (string, error) {
 				return "/projects/" + record.Key.(string), nil
+			}),
+	))
+}
+
+func tableFiltersConformancePage() *filament.Page {
+	return filament.NewPage("table-filters").Content(filament.NewSchema(
+		tables.NewTable().Key("orders").
+			Columns(tables.NewTextColumn("status"), tables.NewTextColumn("channel")).
+			Filters([]filament.ListFilter{
+				filters.NewSelectFilter("status").Options([][2]string{{"open", "Open"}, {"closed", "Closed"}}).Default("open"),
+				filters.NewSelectFilter("channel").Options([][2]string{{"online", "Online"}, {"store", "Store"}}),
+			}).FiltersLayout(filament.FiltersLayoutAboveContent).
+			FiltersFormColumns(filament.Columns{"md": 2, "xl": 3}).DeferFilters(false).HiddenFilterIndicators(true).
+			FiltersTriggerAction(func(action *filament.Action) {
+				action.Button().Label("Refine").Modal(schemas.NewModal().SlideOver(true))
+			}).
+			Header(filament.NewSchema(
+				tables.NewFilters("status"),
+				tables.NewToolbar(
+					tables.NewFilters().Modal().Columns(2).TriggerAction(func(action *filament.Action) {
+						action.Label("Channels")
+					}),
+				),
+			)).
+			Records(func(_ *filament.Context, options filament.ListOptions) ([]filament.Record, error) {
+				var records []filament.Record
+				status, channel := options.Filters["status"], options.Filters["channel"]
+				for _, order := range []filament.Record{
+					{Key: "a", Attributes: map[string]any{"status": "closed", "channel": "store"}},
+					{Key: "b", Attributes: map[string]any{"status": "open", "channel": "online"}},
+				} {
+					if (status == nil || status == order.Attributes["status"]) && (channel == nil || channel == order.Attributes["channel"]) {
+						records = append(records, order)
+					}
+				}
+
+				return records, nil
 			}),
 	))
 }
@@ -190,6 +313,8 @@ func enumPresentationConformancePage() *filament.Page {
 
 	return filament.NewPage("enum-presentation").Content(filament.NewSchema(
 		tables.NewTable().Key("orders").
+			List(filament.NewRecordList().Groups([]*filament.Group{filament.NewGroup("status").Collapsible(true)})).
+			CollapsedGroupsByDefault(true).
 			Columns(
 				tables.NewTextColumn("status").Badge(true).Toggleable(true).Sortable(true),
 				tables.NewTextColumn("history"),
@@ -203,6 +328,9 @@ func enumPresentationConformancePage() *filament.Page {
 					if selected := options.Filters["status"]; selected == nil || selected == statuses[index] {
 						records = append(records, filament.Record{Key: key, Attributes: map[string]any{"status": statuses[index], "history": statuses[:index+1]}})
 					}
+				}
+				if options.Grouping != nil && *options.Grouping == "status" && options.GroupingDirection == "desc" {
+					slices.Reverse(records)
 				}
 
 				return records, nil

@@ -89,21 +89,50 @@ registerTenantMenu('admin', WorkspaceMenu)
 
 `searchable` enables local filtering of the tenant list. `before` is a schema of URL actions above the list, and `groups` contains one schema per group below it. These actions have the same restrictions as panel actions.
 
-### Placing the database notifications trigger
+### Placing global search
 
-The panel layout shows the notification bell in the topbar. In a custom layout, render `DatabaseNotifications` where you want the trigger, using the current panel and page:
+The panel layout shows global search in the topbar with either sidebar or top navigation. In a custom layout, pass the panel's shortcuts and debounce delay to `GlobalSearch` with the current page's method URL:
 
 ```tsx
-import { DatabaseNotifications, type Panel, type Page } from '@filament-hq/ui/react'
+import { GlobalSearch, type Panel, type Page } from '@filament-hq/ui/react'
 
-export function NotificationBell({ panel, page }: { panel: Panel; page: Page }) {
-    if (!panel.databaseNotifications) return null
+export function Search({ panel, page }: { panel: Panel; page: Page }) {
+    if (!panel.globalSearch) return null
 
     return (
-        <DatabaseNotifications
-            {...panel.databaseNotifications}
+        <GlobalSearch
+            key={page.methodsUrl}
+            {...panel.globalSearch}
             methodsUrl={page.methodsUrl}
         />
+    )
+}
+```
+
+### Placing the database notifications trigger
+
+The panel layout shows the notification bell in the topbar. In a custom layout, wrap the page in `Notifications` to receive [live pop-ups](12-notifications.md#receiving-broadcast-notifications), and place `DatabaseNotifications` where you want the bell:
+
+```tsx
+import { DatabaseNotifications, Notifications, type Panel, type Page } from '@filament-hq/ui/react'
+import type { ReactNode } from 'react'
+
+export function Workspace({ panel, page, children }: { panel: Panel; page: Page; children: ReactNode }) {
+    return (
+        <Notifications
+            {...panel.notifications}
+            scope={panel.databaseNotifications?.scope}
+            broadcastNotifications={panel.broadcastNotifications}
+            methodsUrl={page.methodsUrl}
+        >
+            {panel.databaseNotifications && (
+                <DatabaseNotifications
+                    {...panel.databaseNotifications}
+                    methodsUrl={page.methodsUrl}
+                />
+            )}
+            {children}
+        </Notifications>
     )
 }
 ```
@@ -128,9 +157,15 @@ export function Workspace({ panel, page, children }: { panel: Panel; page: Page;
 
 ### Rendering page headers
 
-Filament renders `page.headerActions` beside the heading, or below it on narrow screens. Server actions call the page's `methodsUrl` with keys such as `headerActions.export`.
+Filament renders `page.breadcrumbs` above the heading. Each item has a `label` and an optional `url`. The last item identifies the current page.
 
-The `page.header` schema and its optional `page.headerLayout` replace the visible heading, subheading and header actions. Filament keeps `page.heading` as a visually hidden level-one heading. Components in this schema use keys such as `header.export`.
+Use `page.headingSchema` and `page.subheadingSchema` to replace either line with components. `page.headerActions` appears beside the heading, or below it on narrow screens. Set `headingLayout`, `subheadingLayout` and `headerActionsLayout` independently.
+
+The `page.header` schema and its optional `page.headerLayout` replace the entire header, including breadcrumbs. When either the heading or the whole header is a schema, Filament keeps `page.heading` as a visually hidden level-one heading. Supply a plain `page.title` for the browser tab and navigation announcements.
+
+Use `page.footer` and `page.footerLayout` below the main schema. All areas share the page's `methodsUrl`, actions and forms.
+
+For example, a button with the key `headerActions.save` and `submit: 'address'` submits the form keyed `address` in `page.schema`. A custom component can use [`openAction('footer.orders')`](actions-and-modals#opening-an-action-by-its-key) to open the `orders` action's dialog in the page footer.
 
 ### Rendering list page tabs
 
@@ -177,6 +212,8 @@ After verification, the component follows a same-origin `redirectUrl` or reloads
 ### Rendering a form's submit action
 
 A form renders its `header` and `footer` slots outside the body grid, inside the same form. The footer's `schemaLayout` arranges its components and the submit button together, with the submit button last.
+
+On a full form update or submission, `schemaLayout` beside `schema` or `submitted` replaces the body layout. `gridPlacement` sets the form's position and query container in its parent grid. For either setting, `null` restores the defaults and omission keeps the current value. Partial updates replace only the requested nodes.
 
 A form renders a customized submit button from its `submitAction` slot through the registered `button` renderer. If the slot is absent, `submitActionLabel` supplies the default button's text or `null` removes it.
 
@@ -333,6 +370,14 @@ For sources that can change records or permissions between pages, set `props.sco
 
 The timeline sorts entries by `occurredAt` (newest first), then source key and entry ID. To link to an entry on a page, use a URL fragment such as `#timeline=timeline&source=projects&entry=opened` with the absolute component key, source key and entry ID. The mounted timeline requests the entry from its source and focuses it only if the server returns it.
 
+### Asking an agent in a discussion
+
+For a `discussion` source, set `props.agent` to an opaque key only when the viewer can ask the agent. **Colleagues** calls `post` as usual. **Assistant** calls the source's `askAgent` method with `{ scope, agent, body, replyTo }`, omitting `replyTo` for a new question.
+
+Verify the discussion and agent on the server. Send only the shared question and optional parent message, without tools or private history. Check access again before posting the answer with `data.agent` set to `true`, `author` set to `null` and `replyTo` set to the question's ID.
+
+Return `true` when both messages were posted or `false` when only the question was posted. Either result refreshes the timeline. Switching back to **Colleagues** leaves the request running.
+
 ### Restoring previous values
 
 The `history` renderer shows the source, requester, actor, group, reason and changed fields. When the server omits both `before` and `after`, the renderer shows only that the field changed. A single omitted side is unavailable, while `null` and an empty string are distinct values.
@@ -391,11 +436,53 @@ export function Content({ page }: { page: Page }) {
 }
 ```
 
-`SchemaLayout` has `columns`, `gap` and `alignment`. `columns` is a `Responsive` map of column counts, such as `{ default: 1, md: 2 }`. `gap` is `compact` when the backend calls `dense()` (`dense(true)` in Laravel Rust, `Dense(true)` in Laravel Go), and `none` when it calls `gap(false)` (`Gap(false)` in Laravel Go). Omit it for normal spacing.
+Use `schemaLayout.columns` to arrange a schema's immediate children, for example `{ default: 1, md: 2 }`. Both `group` and `grid` render an unstyled child schema. Set `gap` to `compact` for half spacing or `none` for no gap. Omit it for normal spacing.
 
 `alignment` positions components in a row using `start`, `center`, `end` or `between`. To center a child schema on both axes, use the `center` component.
 
-Each child node may set `columnSpan`, such as `{ default: 'full', xl: 2 }`. `Responsive` maps take the breakpoints `default`, `sm` (40rem), `md` (48rem), `lg` (64rem), `xl` (80rem) and `2xl` (96rem). Each value applies until the next breakpoint you set.
+Each child node may set `columnSpan`, such as `{ default: 'full', xl: 2 }`, `columnStart` (from one) and `columnOrder` (lower numbers first). Keep the nodes in reading and keyboard order. Custom components get the same placement automatically.
+
+`Responsive` maps take the breakpoints `default`, `sm` (40rem), `md` (48rem), `lg` (64rem), `xl` (80rem) and `2xl` (96rem). Each value applies until the next breakpoint you set. Set `gridContainer: true` on a node to size descendants against its width using `@3xs` through `@7xl`, such as `{ '@md': 2 }` for two columns from 28rem.
+
+For columns and placement that follow form state, pass an array of maps and expressions that return maps. Later entries replace earlier values for the same breakpoint:
+
+```tsx
+import type { GridPlacement } from '@filament-hq/ui/react'
+
+export const email: GridPlacement = {
+    columnSpan: [
+        {
+            if: [
+                { state: 'email_only' },
+                { value: { default: 'full' } },
+                { value: { default: 1 } },
+            ],
+        },
+    ],
+}
+```
+
+### Nesting headings in a custom layout
+
+`schemaLayout.rootHeadingLevel` starts at 2. A titled section advances the level for its children, while a group or grid passes it through. In a custom layout, use `useHeading()` to select the heading tag and provide the next level to child schemas. Beyond `h6`, `Heading` renders a paragraph:
+
+```tsx
+import type { ReactNode } from 'react'
+import { RootHeadingLevel, useHeading } from '@filament-hq/ui/react'
+
+export function ContactDetails({ children }: { children: ReactNode }) {
+    const { Heading, level } = useHeading()
+
+    return (
+        <section>
+            <Heading>Contact details</Heading>
+            <RootHeadingLevel.Provider value={level + 1}>
+                {children}
+            </RootHeadingLevel.Provider>
+        </section>
+    )
+}
+```
 
 ### Embedding an interactive schema
 
@@ -455,6 +542,8 @@ export function ProjectBrowser({
 ```
 
 For a table bound to a searchable list, set `searchable: true` and `searchPlaceholder: 'Search projects'` in its props. Set `individuallySearchable: true` on each column with its own search. Use `searchDebounce` in milliseconds or `searchOnBlur: true` to control when the table sends `search` and `columnSearches` to the data source.
+
+For a list with numbered or simple pagination, add the source's [grouping choices](custom-columns#grouping-rows) to `groups`. `dataMethods()` uses the source's default grouping and direction unless you set `grouping` and `groupingDirection`. Set `grouping: ''` to start ungrouped.
 
 Place selects in a `form` and give them their absolute key, such as `assignment.project` inside the form keyed `assignment`. A `table` shows each value as text. Use `readData()` for any other read, such as one record for an infolist. It throws a `MethodError` with the status when the source rejects the request:
 

@@ -8,7 +8,7 @@ type EmptyState struct {
 
 	heading      any // Prop[string] or Prop[HTMLString]
 	description  any
-	headingLevel Prop[HeadingLevel]
+	headingLevel *Prop[HeadingLevel]
 	icon         Prop[string]
 	iconColor    Prop[Color]
 	iconSize     Prop[IconSize]
@@ -19,9 +19,8 @@ type EmptyState struct {
 // NewEmptyState returns an empty state with the given [EmptyState.Heading].
 func NewEmptyState[V TextContent](heading V) *EmptyState {
 	state := &EmptyState{
-		heading:      TextContentProp(heading),
-		headingLevel: NewProp[HeadingLevel](HeadingLevelH2),
-		contained:    NewProp[bool](true),
+		heading:   TextContentProp(heading),
+		contained: NewProp[bool](true),
 	}
 	state.ComponentBase = NewLeafComponentBase(state, "empty-state", "footer")
 
@@ -46,10 +45,9 @@ func (e *EmptyState) Description[V TextContent](description V) *EmptyState {
 	return e
 }
 
-// HeadingLevel sets the semantic heading level without changing its appearance.
-// Defaults to HeadingLevelH2.
+// HeadingLevel overrides the inherited heading level without changing its appearance.
 func (e *EmptyState) HeadingLevel[V HeadingLevel | func(ctx *Context) (HeadingLevel, error) | Expression[HeadingLevel]](level V) *EmptyState {
-	e.headingLevel = NewProp[HeadingLevel](level)
+	e.headingLevel = new(NewProp[HeadingLevel](level))
 
 	return e
 }
@@ -111,8 +109,8 @@ func (e *EmptyState) Node() Node {
 func (e *EmptyState) Render(ctx *Context) (Node, error) {
 	props := map[string]any{"heading": e.heading, "description": e.description}
 
-	if level, isFixed := e.headingLevel.Value(); !isFixed || level != HeadingLevelH2 {
-		prop, err := HeadingLevelProp(ctx, e.headingLevel, "empty state")
+	if e.headingLevel != nil {
+		prop, err := HeadingLevelProp(ctx, *e.headingLevel, "empty state")
 		if err != nil {
 			return Node{}, err
 		}

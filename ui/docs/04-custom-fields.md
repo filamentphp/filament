@@ -84,6 +84,8 @@ const components = { rating }
 
 `FieldWrapper` renders the label, required mark, helper text and error around your control. Pass it the field's props, the renderer's [slots](custom-components#rendering-named-slots) and the result of `useField()`. Give `field.id` to the control that should receive autofocus.
 
+If you load the control after its wrapper mounts, call `useFieldAutofocus(props.autofocus, field.id)` from `@filament-hq/ui/react` inside the lazy component. It leaves focus alone if the user has already moved to another control.
+
 For a group of controls, such as these radios, pass `group`. The wrapper becomes a `fieldset` named by the label. Put `aria-invalid` and `aria-describedby` on each control, so screen readers announce the error and the form can focus the first invalid field after a failed submit.
 
 Groups announce the required mark by default. For a single control that can't expose its own required state, pass `announceRequired` to `FieldWrapper`.
@@ -169,6 +171,21 @@ export function CopyReference({ reference }: { reference: string }) {
 
 Copying needs HTTPS. Only copy text the user can already see.
 
+## Reusing a date or time picker
+
+If your field sends `DateTimePickerFieldProps` or `DateRangePickerFieldProps`, [reuse the built-in renderer](custom-components#reusing-a-built-in-renderer):
+
+```tsx
+import { builtInRenderers } from '@filament-hq/ui/react'
+
+export const appointment = builtInRenderers['date-time-picker']
+export const reportingPeriod = builtInRenderers['date-range-picker']
+```
+
+Use `null` for an empty field. A date uses `2026-10-14`, a time uses `09:30` or `09:30:00`, and a date-time joins them with `T`. If a stored date-time falls in the second occurrence of a repeated hour, append its offset, as in `2026-11-01T01:30-05:00`. A range uses `{ start: '2026-10-26', end: '2026-11-03' }`.
+
+For the JavaScript picker, send the current value as `displayValue` and its formatted label as `displayText`. Provide a `format` method that takes `{ value }` and returns the new label after an edit. Validate the value on submission, including both endpoints and any disabled days between them.
+
 ## Reusing a select
 
 If your custom field sends `SelectFieldProps`, [reuse the select renderer](custom-components#reusing-a-built-in-renderer). It binds the selection to the form, calls the field's `search` or `optionsPage` method for remote options and displays its create and edit actions:
@@ -249,9 +266,39 @@ export const plans: ComponentRenderer<RadioFieldProps> = (props, context) => (
 
 The [conflict review modal](#reviewing-concurrent-edits) uses the registered `radio` renderer too. If you replace it, keep each option's description visible and bind the choice with `useField()`. The review stores choices separately from the draft.
 
+## Previewing builder blocks
+
+When you enable block previews, [register a component](custom-components#introduction) under the name you give the block's `preview()` method. For example, `preview('heading')` passes the block's field values as props to the `heading` renderer:
+
+```tsx
+import { registerComponents } from '@filament-hq/ui/react'
+
+registerComponents({
+    heading: ({ text }: { text: string | null }) => (
+        <h2>{text || 'Untitled'}</h2>
+    ),
+})
+```
+
+React escapes the text in this example. Sanitize untrusted HTML before rendering it as markup.
+
+Clicking a preview opens the block's Edit action. Enable interactive previews on the builder to let users follow links or press buttons inside the preview instead. Blocks without a preview show their fields inline.
+
+### Reusing the builder renderer
+
+Use `builtInRenderers.builder` with `BuilderFieldProps` and `builder-item` children with `BuilderItemProps`. Set `itemIdentity: 'type'` on the field. Filament reserves `type` for block types, which can repeat. Choose a different selector for record identities.
+
+Each block has its own key, even when several blocks share a `type`. For example, the `text` prop above comes from `body.first.data.text`, and `body.first.type` holds the block type. Nested field paths stay relative to `data`, with dots between segments.
+
+The `blocks` prop lists the types available to add. The picker passes the selected name as `block` to the `addButton` or `addBetweenButton` action. Actions targeting an existing item send its type as `identity`. When inserting between items, `identity` identifies the type of the preceding block and `block` names the new type.
+
+An existing block with `visible: false` stays in the form state. Check permissions and validate block types and data on the server.
+
 ## Reusing the rule builder
 
-Use `builtInRenderers['rule-builder']` for a table filter that sends `RuleBuilderProps`. Each constraint offers operators with a `schema` and `defaults` for their settings. Custom fields in an operator's schema bind to the local setting name with `useField()`, such as `text`, not the path of the rule. Edits stay local until the user applies the filters.
+Use `builtInRenderers['rule-builder']` for a table filter that sends `RuleBuilderProps`. Each constraint offers operators with a `schema` and `defaults` for their settings. Custom fields in an operator's schema bind to the local setting name with `useField()`, such as `text`, not the path of the rule.
+
+By default, edits stay local until the user applies the filters. With `deferredFilters: false`, Filament applies choices immediately and waits for a pause in typing before submitting text. The results change only when the filters pass validation.
 
 The field holds `null` when empty. Otherwise its value is a group with `boolean` set to `and` or `or` and a `rules` array. Each item is another group or a rule with a `constraint` name, an `operator` name and any `settings`. An inverse operator uses the `.inverse` suffix, such as `contains.inverse`.
 
@@ -292,6 +339,14 @@ An action with `refreshForm` or a form with `realtime` uses the same queue as th
 
 `filament:refreshForm` sends the draft, pending paths and `editBaseline` without running pending update hooks. A successful refresh returns `state`, `schema` and a new `editBaseline`.
 
+### Saving part of a form
+
+Set `action.savesFormComponent` to `true` on a writing action that saves part of a form so it waits for pending uploads. Return `validatedPaths` with the field paths whose previous errors should be replaced, even when validation succeeds.
+
+On success, return `savedPaths` with only the submitted field paths, using the repeater's path for all its rows. Return any corrected values in `state` and an updated `editBaseline` for a protected form.
+
+Filament marks only those values as saved and keeps newer edits queued. Don't return `submitted`, which reloads the entire form.
+
 ### Returning feedback after a form submission
 
 To use the saved record in a redirect, return `actionSuccess` alongside `submitted` and, for a dialog, `completion`. Return a notification about the saved record in `notifications`; the action then skips its own `successNotification` and `successNotificationTitle`. Keep the application's `result` separate:
@@ -311,7 +366,7 @@ When a submit action sets `resetFormAfterSubmit`, you may return `actionSuccess.
 
 ### Reviewing concurrent edits
 
-Give each field a descriptive `label`. When the backend supplies `FormProps.editBaseline`, Filament sends this opaque value with every queued form write and draft refresh, including inside a modal. Only form submissions include `resolutions`.
+Give each field a descriptive `label`. When the backend supplies `FormProps.editBaseline`, Filament sends this opaque value with every queued form write and draft refresh, including inside a modal. Form submissions and retries of the action that reported a conflict can include `resolutions`.
 
 When a hook reveals a new field, the server can return an extended `MethodResponse.editBaseline` alongside the field's initial value in `state`. Filament uses the extension on the next write without replacing the original values of existing fields or clearing unrelated choices. If the response omits the extension, Filament keeps the current baseline.
 

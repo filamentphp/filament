@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value};
 
 use super::item_actions::{
     ADD, ButtonLabel, CLONE, DELETE, HasItemActions, ItemActions, ItemPermissions, REORDER,
@@ -13,7 +13,7 @@ use crate::actions::Action;
 use crate::expression::Expression;
 use crate::props::{Prop, Props};
 use crate::schemas::{
-    Component, ComponentSchema, CustomComponent, Inner, Method, Responsive, TableColumn,
+    Component, ComponentSchema, GridSetting, Inner, Method, Responsive, TableColumn,
 };
 use crate::{Alignment, Attributes, Context, Schema};
 
@@ -52,7 +52,8 @@ impl IntoRepeaterLabel<String> for Expression<&str> {
 pub struct Repeater {
     pub(super) field: FieldBase,
     pub(crate) schema: Prop<Schema>,
-    item_actions: ItemActions,
+    pub(super) item_actions: ItemActions,
+    pub(super) action_label: fn(RepeaterAction) -> &'static str,
     extra_item_actions: Prop<Vec<Action>>,
     table: Prop<Vec<TableColumn>>,
     /// Whether [`Repeater::table_from_schema`] builds the columns from the item schema.
@@ -93,6 +94,7 @@ impl Repeater {
             field: FieldBase::new("repeater", name),
             schema: Prop::fixed(Schema::default()),
             item_actions: ItemActions::default(),
+            action_label: RepeaterAction::label,
             extra_item_actions: Prop::fixed(Vec::new()),
             table: Prop::fixed(Vec::new()),
             table_from_schema: false,
@@ -199,16 +201,13 @@ impl Repeater {
     ///
     /// Panics for a zero count or an empty array.
     #[must_use]
-    pub fn columns(mut self, columns: impl Into<Responsive<usize>>) -> Self {
-        self.field
-            .item_columns
-            .get_or_insert_default()
-            .merge_columns(columns.into());
+    pub fn columns(mut self, columns: impl Into<GridSetting<usize>>) -> Self {
+        self.field.item_layout.columns.merge(columns.into());
         self
     }
 
-    /// Places the items in a grid with this many columns, accepting the same values as
-    /// [`Schema::columns`]. The items stack until it's set.
+    /// Places the items in a grid with a fixed count or breakpoint pairs.
+    /// The items stack until it's set.
     ///
     /// # Panics
     ///
@@ -219,21 +218,7 @@ impl Repeater {
         self
     }
 
-    /// Overrides whether components inside each item, not the items, have space between
-    /// them: `false` removes it.
-    #[must_use]
-    pub fn gap(mut self, gap: bool) -> Self {
-        self.field.item_spacing.gap = Some(gap);
-        self
-    }
-
-    /// Overrides whether the space between components inside each item, not between items,
-    /// is halved.
-    #[must_use]
-    pub fn dense(mut self, dense: bool) -> Self {
-        self.field.item_spacing.dense = Some(dense);
-        self
-    }
+    crate::component_builders!(@spacing self, self.field.item_layout);
 
     /// Displays the items in a table with one column per immediate child, including
     /// hidden components. A nonempty list or callback replaces [`Self::simple`].
@@ -624,13 +609,13 @@ impl Field for Repeater {
         let fallback = if self.field.label.is_expression() {
             String::new()
         } else {
-            add_label(field.label())
+            add_label((self.action_label)(RepeaterAction::Add), field.label())
         };
         let add_action_label = self.add_action_label.clone().or_if_blank(fallback);
         let add_between_action_label = self
             .add_between_action_label
             .clone()
-            .or_translated_if_blank(RepeaterAction::AddBetween.label());
+            .or_translated_if_blank((self.action_label)(RepeaterAction::AddBetween));
         Box::pin(async move {
             let mut props = Props::new();
             let headers = if self.table_from_schema {
@@ -740,30 +725,7 @@ impl Field for Repeater {
     }
 
     fn slots(&self, context: &Context, item: Option<(&str, usize, usize)>) -> Vec<Component> {
-        let mut slots = self.action_slots(context, item);
-        if item.is_some() && !self.extra_item_actions.value().is_some_and(Vec::is_empty) {
-            let scope = context.scope();
-            let actions = self.extra_item_actions.clone();
-            slots.push(
-                CustomComponent::new("slot", json!({"slot":"extraItemActions"}))
-                    .key("@extraItemActions")
-                    .with_item_context()
-                    .schema(move |context: Context| {
-                        let field = scope(&context);
-                        let actions = actions.clone();
-                        async move {
-                            Ok(actions
-                                .resolve(&field)
-                                .await?
-                                .into_iter()
-                                .map(|action| action.link().into())
-                                .collect::<Vec<Component>>())
-                        }
-                    })
-                    .into(),
-            );
-        }
-        slots
+        self.action_slots(context, item)
     }
 
     fn item_kind(&self) -> &'static str {
@@ -817,9 +779,9 @@ impl Field for Repeater {
 }
 
 /// The add button's default label for the repeater's `label`, in sentence case.
-fn add_label(label: &str) -> String {
+fn add_label(key: &str, label: &str) -> String {
     crate::localization::replace(
-        "filament-forms::components.repeater.actions.add.label",
+        key,
         &[("label", ResolvedField::lcfirst_preserving_acronyms(label))],
     )
 }
@@ -827,6 +789,19 @@ fn add_label(label: &str) -> String {
 impl HasItemActions for Repeater {
     fn item_actions(&self) -> &ItemActions {
         &self.item_actions
+    }
+
+    fn extra_actions(&self, context: &Context) -> Option<Prop<Vec<Action>>> {
+        if self.extra_item_actions.value().is_some_and(Vec::is_empty) {
+            return None;
+        }
+        let scope = context.scope();
+        let actions = self.extra_item_actions.clone();
+        Some(Prop::from(move |context: Context| {
+            let field = scope(&context);
+            let actions = actions.clone();
+            async move { actions.resolve(&field).await }
+        }))
     }
 
     fn item_permissions(&self) -> ItemPermissions {
@@ -837,6 +812,7 @@ impl HasItemActions for Repeater {
     }
 
     fn button_label(&self, operation: RepeaterAction) -> ButtonLabel {
+        let key = (self.action_label)(operation);
         let label = self.field.label.clone();
         let add = self.add_action_label.clone();
         let between = self.add_between_action_label.clone();
@@ -845,16 +821,13 @@ impl HasItemActions for Repeater {
             Box::pin(async move {
                 match operation {
                     RepeaterAction::Add => {
-                        let label = add_label(&label.resolve(&field).await?);
+                        let label = add_label(key, &label.resolve(&field).await?);
                         add.or_if_blank(label).scoped(&field).await
                     }
                     RepeaterAction::AddBetween => {
-                        between
-                            .or_translated_if_blank(operation.label())
-                            .scoped(&field)
-                            .await
+                        between.or_translated_if_blank(key).scoped(&field).await
                     }
-                    _ => Ok(Prop::translated(operation.label())),
+                    _ => Ok(Prop::translated(key)),
                 }
             })
         })

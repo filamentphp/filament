@@ -13,6 +13,8 @@ mod data_source;
 mod display;
 pub mod filters;
 #[cfg(feature = "database")]
+pub(crate) mod global_search;
+#[cfg(feature = "database")]
 mod inspection;
 #[cfg(feature = "database")]
 pub mod pages;
@@ -75,7 +77,7 @@ use crate::schemas::presence::Participants;
 use crate::subject::Instance;
 #[cfg(feature = "database")]
 use crate::tables::{Caller, ResolveAccess, Table};
-use crate::tables::{Direction, PaginationMode};
+use crate::tables::{Direction, PaginationMode, RecordGroup};
 #[cfg(feature = "database")]
 use crate::{Context, Page, Schema};
 #[cfg(feature = "database")]
@@ -102,7 +104,8 @@ pub(crate) use pagination::{CursorScope, Pagination};
 pub(crate) use reads::DefaultList;
 #[cfg(feature = "database")]
 pub use record_list::Paginate;
-pub use record_list::{IntoDefaultSort, RecordList};
+pub(crate) use record_list::{Grouping, GroupingRequest};
+pub use record_list::{IntoDefaultGroup, IntoDefaultSort, IntoGroups, RecordList};
 pub(crate) use record_list::{ListLayers, ResolvedList, Sort};
 #[cfg(feature = "database")]
 pub(crate) use record_list::{ListQuery, ListSource};
@@ -185,6 +188,19 @@ impl<A> From<bool> for Rule<A, bool> {
     }
 }
 
+impl<A> From<String> for Rule<A, String> {
+    fn from(value: String) -> Self {
+        let fixed = value.clone();
+        Self(Box::new(move |_| value.clone()), Some(fixed))
+    }
+}
+
+impl<A> From<&str> for Rule<A, String> {
+    fn from(value: &str) -> Self {
+        value.to_owned().into()
+    }
+}
+
 impl<A> From<u64> for Rule<A, u64> {
     fn from(value: u64) -> Self {
         Self(Box::new(move |_| value), Some(value))
@@ -261,6 +277,7 @@ pub struct Resource<M: Model, A> {
     form: Schema,
     infolist: Schema,
     create: Option<AuthorizeResource<A>>,
+    reorder: Option<AuthorizeResource<A>>,
     placements: BTreeMap<String, Placement<Self>>,
     view_any: Option<AuthorizeResource<A>>,
     view: Option<AuthorizeRecord<M, A>>,
@@ -269,6 +286,7 @@ pub struct Resource<M: Model, A> {
     participants: BTreeMap<Option<String>, Arc<dyn Participants>>,
     attributes: Option<Attributes<A>>,
     relationships: Option<Rule<A, display::Relationships<M>>>,
+    queryable_relationships: Option<Rule<A, display::Relationships<M>>>,
     table: Option<(Arc<Table<A>>, ConfigureTable<A>)>,
     embedded_table: Option<EmbeddedTable<M, A>>,
     table_access: Option<ResolveAccess<A>>,
@@ -278,6 +296,7 @@ pub struct Resource<M: Model, A> {
     version: Option<Version<M, A>>,
     api: Option<api::Exposure<M, A>>,
     record_title_attribute: Option<AttributeName>,
+    global_search: global_search::Settings<A, M::Key>,
     data_source: Option<data_source::Exposure<M, A>>,
 }
 
@@ -301,6 +320,7 @@ impl<M: Model, A> Resource<M, A> {
             form: Schema::default(),
             infolist: Schema::default(),
             create: None,
+            reorder: None,
             placements: BTreeMap::new(),
             view_any: None,
             view: None,
@@ -309,6 +329,7 @@ impl<M: Model, A> Resource<M, A> {
             participants: BTreeMap::new(),
             attributes: None,
             relationships: None,
+            queryable_relationships: None,
             table: None,
             embedded_table: None,
             table_access: None,
@@ -318,6 +339,7 @@ impl<M: Model, A> Resource<M, A> {
             version: None,
             api: None,
             record_title_attribute: None,
+            global_search: global_search::Settings::default(),
             data_source: None,
         }
     }
@@ -447,6 +469,47 @@ impl<M: Model, A> Resource<M, A> {
     /// Returns the original denial or policy error.
     pub async fn authorize_create(&self, access: &A) -> laravel::Result<()> {
         self.create_authorization_response(access)
+            .await?
+            .authorize()
+    }
+
+    /// Checks a policy method before offering or saving a change of order.
+    #[must_use]
+    pub fn authorize_reorder_using<Marker: 'static>(
+        mut self,
+        authorize: impl Ability<A, (), Marker> + 'static,
+    ) -> Self {
+        self.reorder = Some(Box::new(move |access| {
+            Box::pin(authorize.check(Some(access), ()))
+        }));
+        self
+    }
+
+    /// Returns the reorder decision, allowing reordering if no policy was configured.
+    ///
+    /// # Errors
+    /// Returns the policy error if it could not decide.
+    pub async fn reorder_authorization_response(&self, access: &A) -> laravel::Result<Access> {
+        match &self.reorder {
+            Some(authorize) => authorize(access).await,
+            None => Ok(Access::allow()),
+        }
+    }
+
+    /// Whether this caller may reorder records.
+    ///
+    /// # Errors
+    /// Returns the policy error if it could not decide.
+    pub async fn can_reorder(&self, access: &A) -> laravel::Result<bool> {
+        Ok(self.reorder_authorization_response(access).await?.allowed())
+    }
+
+    /// Enforces the reorder policy.
+    ///
+    /// # Errors
+    /// Returns the original denial or policy error.
+    pub async fn authorize_reorder(&self, access: &A) -> laravel::Result<()> {
+        self.reorder_authorization_response(access)
             .await?
             .authorize()
     }
@@ -708,7 +771,7 @@ impl<M: Model, A> Resource<M, A> {
     /// receives a table without columns.
     ///
     /// # Panics
-    /// Panics when the table supplies its own records.
+    /// Panics when the table supplies its own records or list.
     #[must_use]
     pub fn table(mut self, configure: impl Fn(Table<A>) -> Table<A> + Send + Sync + 'static) -> Self
     where
@@ -818,6 +881,7 @@ impl<M: Model, A> Resource<M, A> {
             Some((_, configure)) => configure(Table::default()),
             None => Table::default(),
         };
+        table.validate_definition();
         table.component.key.get_or_insert_with(|| match list {
             Some(name) => format!("{}:{name}", self.slug),
             None => self.slug.clone(),
@@ -1352,6 +1416,7 @@ pub(crate) struct Registration {
     pub(crate) register_list: fn(&Realtime, &Settings, &str),
     pub(crate) pages: Vec<Arc<Page>>,
     pub(crate) panels: pages::Panels,
+    pub(crate) global_search: Option<global_search::Search>,
     pub(crate) definition: Arc<dyn api::Definition>,
     pub(crate) is_scoped_to_tenant: bool,
     pub(crate) tenant_scope: Option<(TypeId, Instance)>,
@@ -1392,6 +1457,7 @@ impl<T> RegisteredResource<T> {
                 },
                 pages: resource.register_pages(),
                 panels: Arc::clone(&resource.pages.panels),
+                global_search: resource.global_search.search,
                 is_scoped_to_tenant: resource.is_scoped_to_tenant,
                 tenant_scope: scope.map(|scope| (TypeId::of::<M>(), scope)),
                 definition: resource,
@@ -1505,6 +1571,9 @@ pub struct Record<K> {
     /// The scoped record revision, when configured.
     #[serde(skip_serializing_if = "Option::is_none", rename = "readIdentifier")]
     pub read_identifier: Option<String>,
+    /// The active grouping's identity and heading on a grouped list.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub group: Option<RecordGroup>,
 }
 
 impl<K> Record<K> {
@@ -1518,6 +1587,7 @@ impl<K> Record<K> {
                 .map(|(name, value)| (name.into(), value))
                 .collect(),
             read_identifier: None,
+            group: None,
         }
     }
 }
@@ -1546,6 +1616,7 @@ fn project<M: Model + Serialize>(
         key,
         attributes,
         read_identifier: None,
+        group: None,
     })
 }
 

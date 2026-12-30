@@ -496,6 +496,31 @@ test('selection and bulk actions use applied searches even after a failed edit',
     })
 })
 
+test('a hidden ordinary action cannot keep an empty mixed toolbar visible', async (context) => {
+    const hidden = {
+        type: 'button',
+        key: 'projects.toolbarActions.create',
+        hidden: true,
+        props: {},
+    }
+    const example = fixture({ actions: [hidden, archive] })
+    example.node.props.filters = []
+    const page = await schemaPage(context, [example.node], (request) => {
+        const response = example.respond(request)
+        response.result.filters = []
+        return response
+    })
+    const header = page.locator('.fi-ta-header-ctn')
+    await expect(page.getByRole('table')).toBeVisible()
+    await expect(header).toHaveCount(0)
+    await page.getByRole('checkbox', { name: 'Select record oak/2' }).click()
+    await expect(
+        header.getByRole('button', { name: 'Bulk actions' }),
+    ).toBeVisible()
+    await page.getByRole('button', { name: 'Clear selection' }).click()
+    await expect(header).toHaveCount(0)
+})
+
 test('only visible bulk actions enable selection and empty bulk groups disappear without hiding ordinary actions', async (context) => {
     const ordinary = button(
         'projects.toolbarActions.create',
@@ -1666,7 +1691,15 @@ test('a maximum of one lets the server replace the selected row and checkboxes s
 
 test('shift selection spans only selectable current-page rows and pending mutations do not become the action snapshot', async (context) => {
     const example = fixture()
-    const page = await schemaPage(context, [example.node], example.respond)
+    const live = { filtersLayout: 'above_content', deferredFilters: false }
+    Object.assign(example.node.props, live)
+    const page = await schemaPage(context, [example.node], (request) => {
+        const response = example.respond(request)
+        if (request.method === 'getRecords')
+            Object.assign(response.result, live)
+        return response
+    })
+    const filter = page.getByRole('textbox', { name: 'Project name' })
     await page
         .getByRole('checkbox', {
             name: `Select record ${keys[0]}`,
@@ -1696,10 +1729,12 @@ test('shift selection spans only selectable current-page rows and pending mutati
     await expect(
         page.getByRole('button', { name: 'Bulk actions' }),
     ).toBeDisabled()
+    await expect(filter).toBeDisabled()
     await route.fallback()
     await expect(page.locator('.fi-ta-selection-indicator')).toContainText(
         '3 records selected',
     )
+    await expect(filter).toBeEditable()
     await page.getByRole('button', { name: 'Bulk actions' }).click()
     await page.getByRole('menuitem', { name: 'Archive selected' }).click()
     await expect(page.locator('.fi-ta-bulk-results li')).toHaveCount(3)

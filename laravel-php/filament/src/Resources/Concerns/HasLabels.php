@@ -10,7 +10,21 @@ trait HasLabels
 
     protected ?string $pluralModelLabel = null;
 
+    protected ?string $breadcrumb = null;
+
     protected bool $hasTitleCaseModelLabel = true;
+
+    public function breadcrumb(?string $label): static
+    {
+        $this->breadcrumb = $label;
+
+        return $this;
+    }
+
+    public function getBreadcrumb(): string
+    {
+        return $this->breadcrumb ?? $this->getTitleCasePluralModelLabel();
+    }
 
     public function modelLabel(?string $label): static
     {

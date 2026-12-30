@@ -1,5 +1,9 @@
 .fi-modal,
 .fi-sc-center-content,
+.fi-ta-filters-dropdown,
+.fi-ta-filters-before-content-ctn,
+.fi-ta-filters-after-content-ctn,
+.fi-fo-builder-block-picker,
 .fi-action-group-menu {
     &.fi-width-3xs {
         width: var(--container-3xs, 16rem);
