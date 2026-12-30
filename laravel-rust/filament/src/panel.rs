@@ -173,6 +173,7 @@ impl Panel {
                 #[cfg(feature = "database")]
                 tenant_routes: tenancy::TenantRoutes::default(),
                 top_navigation: false.into(),
+                unsaved_changes_alerts: false.into(),
                 sidebar_collapsible_on_desktop: false.into(),
                 sidebar_fully_collapsible_on_desktop: false.into(),
                 collapsible_navigation_groups: true.into(),
@@ -545,6 +546,17 @@ impl<User, Tenant> Panel<User, Tenant> {
         self
     }
 
+    /// Asks before navigation discards unsaved edits on create and edit pages, and in open
+    /// modals that don't choose for themselves. Disabled by default.
+    ///
+    /// # Panics
+    /// Panics for a form expression. Use a fixed flag or a context callback.
+    #[must_use]
+    pub fn unsaved_changes_alerts(mut self, condition: impl Into<Prop<bool>>) -> Self {
+        self.settings.unsaved_changes_alerts = setting(condition);
+        self
+    }
+
     /// Lets users collapse the sidebar to icons on desktop.
     ///
     /// # Panics
@@ -635,6 +647,7 @@ pub(crate) struct Settings {
     #[cfg(feature = "database")]
     tenant_routes: tenancy::TenantRoutes,
     top_navigation: Prop<bool>,
+    pub(crate) unsaved_changes_alerts: Prop<bool>,
     sidebar_collapsible_on_desktop: Prop<bool>,
     sidebar_fully_collapsible_on_desktop: Prop<bool>,
     collapsible_navigation_groups: Prop<bool>,
@@ -870,6 +883,8 @@ impl Settings {
                     .sidebar_fully_collapsible_on_desktop
                     .resolve(context)
                     .await?,
+            unsaved_changes_alerts: current.is_some()
+                && self.unsaved_changes_alerts.resolve(context).await?,
             actions: (!actions.is_empty()).then_some(actions),
             #[cfg(feature = "database")]
             tenant_menu: match &self.tenancy {
@@ -1745,6 +1760,10 @@ fn require_method_request(request: &Request) -> laravel::Result<()> {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag is an independent wire setting the browser reads"
+)]
 struct PanelProps {
     id: String,
     path: String,
@@ -1769,6 +1788,8 @@ struct PanelProps {
     sidebar_collapsible_on_desktop: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     sidebar_fully_collapsible_on_desktop: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    unsaved_changes_alerts: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     actions: Option<Vec<Node>>,
     #[cfg(feature = "database")]

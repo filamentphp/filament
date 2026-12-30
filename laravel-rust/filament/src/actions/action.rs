@@ -2298,7 +2298,7 @@ impl Action {
             return Err("configure the read-only schema on the view action, not the modal");
         }
         modal.surface.lazy = Some(true);
-        modal.surface.discard = false;
+        modal.surface.discard = None;
         modal.with_default_extra_footer_action(edit);
         modal.surface.schema = view.body(self.schema.take(), self.fill.take())?;
         Ok(())

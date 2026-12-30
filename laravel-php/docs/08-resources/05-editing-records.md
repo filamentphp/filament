@@ -72,6 +72,17 @@ EditRecord::route('/{record}/edit')
     ]);
 ```
 
+## Warning about unsaved changes
+
+When the panel enables [unsaved changes alerts](../panels/overview#warning-about-unsaved-changes), leaving the page with unsaved edits asks the user to confirm first. To turn this off for the page, use `unsavedDataChangesAlert(false)`:
+
+```php
+use Filament\Resources\Pages\EditRecord;
+
+EditRecord::route('/{record}/edit')
+    ->unsavedDataChangesAlert(false);
+```
+
 ## Customizing the page content
 
 Extend `EditRecord` and register `EditProject::route('/{record}/edit')` to place other components alongside the form:

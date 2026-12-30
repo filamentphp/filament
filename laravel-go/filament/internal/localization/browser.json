@@ -598,6 +598,7 @@
     "filament-panels::layout.tenant_menu.switch",
     "filament-panels::layout.topbar.label",
     "filament-panels::resources/pages/edit-record.form.actions.save.label",
+    "filament-panels::unsaved-changes-alert.body",
     "filament-query-builder::query-builder.actions.add_rule.label",
     "filament-query-builder::query-builder.actions.add_rule_group.label",
     "filament-query-builder::query-builder.actions.clone.label",

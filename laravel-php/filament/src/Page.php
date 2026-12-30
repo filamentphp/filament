@@ -11,6 +11,7 @@ use Filament\Forms\Components\Form;
 use Filament\Forms\FormState;
 use Filament\Http\UploadRequest;
 use Filament\Pages\Concerns\HasErrorNotifications;
+use Filament\Pages\Concerns\HasUnsavedDataChangesAlert;
 use Filament\Resources\Concerns\EvaluatesResourceCallbacks;
 use Filament\Resources\Pages\Page as ResourcePage;
 use Filament\Schemas\Components\Component;
@@ -28,6 +29,7 @@ class Page
     use EvaluatesResourceCallbacks;
     use HasAgent;
     use HasErrorNotifications;
+    use HasUnsavedDataChangesAlert;
 
     /** @var Response | (Closure(mixed ...): Response) | null */
     protected Response | Closure | null $accessAuthorization = null;
@@ -629,6 +631,7 @@ class Page
         return [
             'title' => $this->getTitle(),
             ...($this->isSimple() ? ['simple' => true] : []),
+            ...($this->hasUnsavedDataChangesAlert() ? ['unsavedDataChangesAlert' => true] : []),
             'heading' => is_string($heading) && filled($heading) ? $heading : $this->getTitle(),
             ...(is_string($subheading) ? ['subheading' => $subheading] : []),
             ...$props,

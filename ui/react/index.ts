@@ -6,6 +6,7 @@ export { TranslationProvider, useTranslations } from './translations'
 export { RootHeadingLevel, useHeading } from './heading'
 export { Agent, AgentScope } from './agent'
 export { registerAgentViews } from './agent-view'
+export { UnsavedChangesAlerts } from './unsaved-changes'
 export { AgentWorkspaceContext } from './agent-context'
 export type {
     Localization,

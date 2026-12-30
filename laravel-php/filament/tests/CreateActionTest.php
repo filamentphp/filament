@@ -155,6 +155,36 @@ it('redirects to the edit page only when the new record is editable and within t
     $this->getJson('/studio/projects/4/edit')->assertForbidden();
 });
 
+it('asks before leaving create and edit pages with unsaved changes when the panel enables it', function (): void {
+    DB::table('projects')->insert(['id' => 1, 'name' => 'Atlas']);
+    $this->projects->actions([CreateAction::make(), EditAction::make()])->pages([
+        'index' => ListRecords::route('/')->content(['Projects']),
+        'create' => CreateRecord::route('/new'),
+        'edit' => EditRecord::route('/{record}/edit'),
+        'rename' => EditRecord::route('/{record}/rename')->unsavedDataChangesAlert(false),
+    ]);
+    Panel::make('studio')->unsavedChangesAlerts(static fn (): bool => request()->hasHeader('X-Alerts'))->resources([$this->projects])
+        ->pages([Page::make('notes')->unsavedDataChangesAlert()])->register();
+
+    foreach ([true, false] as $enabled) {
+        $alerts = [];
+
+        foreach (['/studio/projects', '/studio/projects/new', '/studio/projects/1/edit', '/studio/projects/1/rename', '/studio/notes'] as $url) {
+            $props = $this->get($url, ['X-Inertia' => 'true', ...($enabled ? ['X-Alerts' => '1'] : [])])->assertOk()->json('props');
+            expect($props['panel']['unsavedChangesAlerts'] ?? false)->toBe($enabled);
+            $alerts[$url] = $props['page']['unsavedDataChangesAlert'] ?? false;
+        }
+
+        expect($alerts)->toBe([
+            '/studio/projects' => false,
+            '/studio/projects/new' => $enabled,
+            '/studio/projects/1/edit' => $enabled,
+            '/studio/projects/1/rename' => false,
+            '/studio/notes' => true,
+        ]);
+    }
+});
+
 it('rejects `submitDirectly()` on the create page form', function (): void {
     $page = new class extends CreateRecord
     {

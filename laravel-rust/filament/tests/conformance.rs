@@ -6151,6 +6151,27 @@ fn navigation() -> Panel {
         ])
 }
 
+fn drafts() -> Panel {
+    #[laravel::query]
+    struct Drafts {
+        alerts: Option<String>,
+    }
+
+    Panel::new("drafts")
+        .brand_name("Drafts")
+        .error_notifications(false)
+        .unsaved_changes_alerts(|context: Context| async move {
+            Ok(context.request().query::<Drafts>().await?.alerts.is_some())
+        })
+        .pages([
+            Page::new("notes").unsaved_data_changes_alert(true),
+            Page::new("reports").content([
+                Action::new("share").modal(Modal::new()),
+                Action::new("archive").modal(Modal::new().unsaved_changes_alert(false)),
+            ]),
+        ])
+}
+
 fn sidebar() -> Panel {
     #[laravel::query]
     struct Sidebar {
@@ -6391,7 +6412,16 @@ async fn every_conformance_case_passes() {
             .brand_name("Support")
             .error_notifications(false)
             .top_navigation(true);
-        let builder = user::configure(vec![panel, navigation(), sidebar(), top, shop(), plugins()])
+        let panels = vec![
+            panel,
+            navigation(),
+            sidebar(),
+            top,
+            drafts(),
+            shop(),
+            plugins(),
+        ];
+        let builder = user::configure(panels)
             .with_routing(|routing, _| {
                 routing.web(|route| directory().register(route));
             })

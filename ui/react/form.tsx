@@ -89,6 +89,10 @@ import {
 import { unknownOutcome } from './method-error'
 import { closeNotification, sendNotification } from './notification-queue'
 import { useTranslations } from './translations'
+import {
+    guardUnsavedChanges,
+    UnsavedChangesAlertsContext,
+} from './unsaved-changes'
 import { SurfaceOwner } from './use-surface'
 import {
     MethodTransportContext,
@@ -566,6 +570,23 @@ function FormContent({
     )
 }
 
+// Values of an item added since loading are discarded along with the item.
+function withoutAddedItems(baseline: Record<string, FormValue>) {
+    // A repeater's list holds its item keys. Multiple values have no paths beneath them.
+    const lists = Object.entries(baseline).filter(
+        (entry): entry is [string, FormValue[]] => Array.isArray(entry[1]),
+    )
+    return Object.fromEntries(
+        Object.entries(baseline).filter(([path]) =>
+            lists.every(
+                ([list, items]) =>
+                    !path.startsWith(`${list}.`) ||
+                    items.includes(path.slice(list.length + 1).split('.')[0]),
+            ),
+        ),
+    )
+}
+
 /**
  * A form from a page's schema, addressed by its absolute key `componentKey`: it
  * holds its fields' values by state path, sends their changes to the server
@@ -881,19 +902,35 @@ export function Form({
     // update can't apply to a form that's gone.
     const updates = useRef<FormUpdates | null>(null)
 
+    const dirty = useCallback(
+        () =>
+            !sameValue(
+                latestValues.current,
+                withoutAddedItems(baseline.current),
+            ),
+        [],
+    )
     useEffect(() => {
         if (unavailable) {
             activity?.unavailable()
             return
         }
-        activity?.dirty(
-            baseline,
-            () => !sameValue(latestValues.current, baseline.current),
-        )
+        activity?.dirty(baseline, dirty)
         return () => {
             activity?.dirty(baseline, null)
         }
-    }, [activity, componentKey, unavailable])
+    }, [activity, componentKey, dirty, unavailable])
+
+    const alerts = useContext(UnsavedChangesAlertsContext)
+    const guarded = alerts.page && !activity && !detached
+    useEffect(() => {
+        if (!guarded) return
+        return guardUnsavedChanges(dirty, () =>
+            latestTranslate.current(
+                'filament-panels::unsaved-changes-alert.body',
+            ),
+        )
+    }, [dirty, guarded])
 
     const busy = reviewing || status === 'saving'
     useLayoutEffect(() => {
@@ -985,11 +1022,7 @@ export function Form({
                             setResetVersion((version) => version + 1)
                             setSubscription(response.submitted.realtime)
                             setStale(undefined)
-                        } else if (
-                            response?.editBaseline !== undefined &&
-                            !response.savedPaths &&
-                            response.state
-                        )
+                        } else if (!response?.savedPaths && response?.state)
                             // Only newly revealed paths get an original value.
                             baseline.current = {
                                 ...response.state,

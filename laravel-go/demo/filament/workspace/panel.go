@@ -89,6 +89,7 @@ func Panel() *filament.Panel {
 	return filament.NewPanel("workspace").
 		BrandName("Workspace").
 		TopNavigation(true).
+		UnsavedChangesAlerts(true).
 		Login[models.User]().
 		CanAccessPanel(true).
 		MultiFactorAuthentication(filament.NewAppAuthentication[models.User]().Recoverable(true)).

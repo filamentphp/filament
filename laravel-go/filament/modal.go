@@ -27,26 +27,26 @@ type ModalBase[Self, Button any] struct {
 }
 
 type modalSettings struct {
-	options                                  actionOptions
-	alignment                                *Prop[Alignment]
-	key                                      string
-	schema                                   Prop[*Schema]
-	hasActionForm                            bool
-	persistsForm                             bool
-	saveAction                               *Action
-	viewDetails                              func(*Context, *Schema) (*Schema, error)
-	actionSubject                            *Subject
-	fillUsing                                func(*Context) (any, error)
-	fillFromArgument                         string
-	footer                                   *Schema
-	extraFooterActions                       []ActionGroupItem
-	submitButton, cancelButton               func(label string) ActionGroupItem
-	fill                                     map[string]map[string]any
-	lazy                                     *bool
-	operation, unsavedChangesAlert, keepOpen bool
-	applyForm                                string
-	apply                                    func(*Context, *FormState, any) (any, error)
-	defaultSubmitActionLabel                 string
+	options                    actionOptions
+	alignment                  *Prop[Alignment]
+	key                        string
+	schema                     Prop[*Schema]
+	hasActionForm              bool
+	persistsForm               bool
+	saveAction                 *Action
+	viewDetails                func(*Context, *Schema) (*Schema, error)
+	actionSubject              *Subject
+	fillUsing                  func(*Context) (any, error)
+	fillFromArgument           string
+	footer                     *Schema
+	extraFooterActions         []ActionGroupItem
+	submitButton, cancelButton func(label string) ActionGroupItem
+	fill                       map[string]map[string]any
+	lazy, unsavedChangesAlert  *bool
+	operation, keepOpen        bool
+	applyForm                  string
+	apply                      func(*Context, *FormState, any) (any, error)
+	defaultSubmitActionLabel   string
 	// Text settings are nil until set, so the defaults apply.
 	heading, description, submitActionLabel, cancelActionLabel anyProp
 }
@@ -159,9 +159,11 @@ func (m *ModalBase[Self, Button]) CloseAfterSubmit(close bool) Self {
 	return m.self
 }
 
-// UnsavedChangesAlert asks before discarding dirty drafts, including nested edits.
+// UnsavedChangesAlert asks before discarding dirty drafts, including nested
+// edits. Until it is called, the modal follows the panel's
+// [Panel.UnsavedChangesAlerts] when navigating away.
 func (m *ModalBase[Self, Button]) UnsavedChangesAlert(confirm bool) Self {
-	m.unsavedChangesAlert = confirm
+	m.unsavedChangesAlert = &confirm
 	return m.self
 }
 
@@ -307,7 +309,7 @@ type modalDefinition struct {
 	Props               map[string]any             `json:"props"`
 	Expressions         map[string]*expressionNode `json:"expressions"`
 	ApplyForm           any                        `json:"applyForm"`
-	UnsavedChangesAlert bool                       `json:"unsavedChangesAlert"`
+	UnsavedChangesAlert *bool                      `json:"unsavedChangesAlert,omitempty"`
 	Action              bool                       `json:"action"`
 	DefaultFooter       bool                       `json:"defaultFooter"`
 	CloseAfterSubmit    bool                       `json:"closeAfterSubmit"`

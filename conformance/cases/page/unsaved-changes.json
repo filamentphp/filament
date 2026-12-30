@@ -1,0 +1,88 @@
+{
+    "description": "A panel turns on unsaved changes alerts per request. A custom page opts its forms in on its own. A modal that doesn't choose follows the panel, and one that opts out sends `false`.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/drafts/notes",
+                "headers": { "X-Inertia": "true" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "panel": {
+                            "id": "drafts",
+                            "path": "/drafts",
+                            "brandName": "Drafts",
+                            "navigation": "$any"
+                        },
+                        "page": {
+                            "$etc": true,
+                            "title": "Notes",
+                            "unsavedDataChangesAlert": true
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "GET",
+                "path": "/drafts/reports?alerts=1",
+                "headers": { "X-Inertia": "true" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "panel": {
+                            "id": "drafts",
+                            "path": "/drafts",
+                            "brandName": "Drafts",
+                            "unsavedChangesAlerts": true,
+                            "navigation": "$any"
+                        },
+                        "page": {
+                            "title": "Reports",
+                            "heading": "Reports",
+                            "methodsUrl": "$any",
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "key": "share",
+                                    "surfaces": {
+                                        "modal": {
+                                            "key": "modal",
+                                            "applyForm": null,
+                                            "props": "$any",
+                                            "expressions": "$any",
+                                            "content": "$any",
+                                            "action": "$any",
+                                            "defaultFooter": "$any",
+                                            "closeAfterSubmit": "$any"
+                                        }
+                                    }
+                                },
+                                {
+                                    "$etc": true,
+                                    "key": "archive",
+                                    "surfaces": {
+                                        "modal": {
+                                            "$etc": true,
+                                            "unsavedChangesAlert": false
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        }
+    ]
+}

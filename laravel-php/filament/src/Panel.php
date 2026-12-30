@@ -33,6 +33,7 @@ use Filament\Panel\Concerns\HasSidebar;
 use Filament\Panel\Concerns\HasTenancy;
 use Filament\Panel\Concerns\HasTenantMenu;
 use Filament\Panel\Concerns\HasTopNavigation;
+use Filament\Panel\Concerns\HasUnsavedChangesAlerts;
 use Filament\Resources\Pages\CreateRecord;
 use Filament\Resources\Pages\EditRecord;
 use Filament\Resources\Pages\Page as ResourcePage;
@@ -69,6 +70,7 @@ class Panel
     use HasTenancy;
     use HasTenantMenu;
     use HasTopNavigation;
+    use HasUnsavedChangesAlerts;
 
     protected string $path;
 
@@ -969,6 +971,7 @@ class Panel
             ...($showNavigation && $this->hasTopNavigation() ? ['topNavigation' => true] : []),
             ...($showNavigation && $this->isSidebarCollapsibleOnDesktop() ? ['sidebarCollapsibleOnDesktop' => true] : []),
             ...($showNavigation && $this->isSidebarFullyCollapsibleOnDesktop() ? ['sidebarFullyCollapsibleOnDesktop' => true] : []),
+            ...($current !== null && $this->hasUnsavedChangesAlerts() ? ['unsavedChangesAlerts' => true] : []),
             'navigation' => $navigation,
         ];
     }

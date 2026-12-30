@@ -3848,6 +3848,17 @@ func TestEveryConformanceCasePasses(t *testing.T) {
 					filament.NewSimplePage("welcome"),
 				)
 			top := filament.NewPanel("top").BrandName("Support").ErrorNotifications(false).TopNavigation(true)
+			drafts := filament.NewPanel("drafts").BrandName("Drafts").ErrorNotifications(false).
+				UnsavedChangesAlerts(func(ctx *filament.Context) (bool, error) {
+					return ctx.Request().URL.Query().Has("alerts"), nil
+				}).
+				Pages(
+					filament.NewPage("notes").UnsavedDataChangesAlert(true),
+					filament.NewPage("reports").Content(filament.NewSchema(
+						actions.NewAction("share").Modal(schemas.NewModal()),
+						actions.NewAction("archive").Modal(schemas.NewModal().UnsavedChangesAlert(false)),
+					)),
+				)
 			updates := realtime.New().ScopeUsing(func(*filament.Context) (string, error) { return "reader", nil })
 			changes := history.New()
 			plugins := filament.NewPanel("plugins").Plugin(newConformancePlugin().Currency("GBP")).Pages(filament.NewPage("overview"))
@@ -3858,7 +3869,7 @@ func TestEveryConformanceCasePasses(t *testing.T) {
 			} else {
 				updates.Observe[persistedArticle]()
 			}
-			client := newApp(t, true, panel, navigationConformancePanel(), sidebar, top, shopConformancePanel(), staff, secure, projects, plugins, updates, changes, conformanceRoutes{}).WithoutRedirects()
+			client := newApp(t, true, panel, navigationConformancePanel(), sidebar, top, drafts, shopConformancePanel(), staff, secure, projects, plugins, updates, changes, conformanceRoutes{}).WithoutRedirects()
 			if isHistory {
 				if err := seedHistory(client.Context()); err != nil {
 					t.Fatal(err)

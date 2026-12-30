@@ -32,7 +32,7 @@ abstract class Surface
 
     protected bool $shouldCloseAfterSubmit = true;
 
-    protected bool $hasUnsavedChangesAlert = false;
+    protected ?bool $hasUnsavedChangesAlert = null;
 
     protected ?string $applyForm = null;
 
@@ -107,7 +107,7 @@ abstract class Surface
         return $this;
     }
 
-    public function unsavedChangesAlert(bool $condition = true): static
+    public function unsavedChangesAlert(?bool $condition = true): static
     {
         $this->hasUnsavedChangesAlert = $condition;
 
@@ -239,7 +239,7 @@ abstract class Surface
     /** @return array{props: array<string, mixed>, expressions: object} */
     abstract protected function presentation(Context $context): array;
 
-    /** @return array{props: array<string, mixed>, expressions: object, key: string, applyForm: ?string, unsavedChangesAlert: bool, content?: array<string, mixed>} */
+    /** @return array{props: array<string, mixed>, expressions: object, key: string, applyForm: ?string, unsavedChangesAlert?: bool, content?: array<string, mixed>} */
     public function definition(Context $context, string $name, Component $owner): array
     {
         $isLazy = $this->isLazy ?? ($this->schema instanceof Closure || Schema::from($this->schema)->getComponents() !== []);
@@ -248,7 +248,7 @@ abstract class Surface
             ...$this->presentation($context),
             'key' => $this->key ?? $name,
             'applyForm' => $this->applyForm,
-            'unsavedChangesAlert' => $this->hasUnsavedChangesAlert,
+            ...($this->hasUnsavedChangesAlert === null ? [] : ['unsavedChangesAlert' => $this->hasUnsavedChangesAlert]),
             ...($isLazy ? [] : ['content' => $this->prepare($context, null, $owner, $name)]),
         ];
     }

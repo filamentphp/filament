@@ -89,6 +89,17 @@ CreateAction::<Project>::new()
 
 You may also [customize or disable the button](../actions/create#creating-another-record).
 
+## Warning about unsaved changes
+
+When the panel enables [unsaved changes alerts](../panels/overview#warning-about-unsaved-changes), leaving the page with unsaved edits asks the user to confirm first. To turn this off for the page, use `unsaved_data_changes_alert(false)`:
+
+```rust
+use filament::resources::pages::CreateRecord;
+
+CreateRecord::route("/create")
+    .unsaved_data_changes_alert(false)
+```
+
 ## Customizing the page content
 
 Use `get_create_form_content_component()` to place the create form alongside other components in `content()`. The form requires a request ID, so it doesn't support `submit_directly()`:

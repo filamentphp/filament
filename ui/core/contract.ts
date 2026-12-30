@@ -141,6 +141,8 @@ export interface Panel {
     topNavigation?: boolean
     sidebarCollapsibleOnDesktop?: boolean
     sidebarFullyCollapsibleOnDesktop?: boolean
+    /** Open dialogs that don't choose ask before navigation discards their edits. */
+    unsavedChangesAlerts?: boolean
     /** Ungrouped pages first, then each group in the order of its first page. */
     navigation: NavigationGroup[]
 }
@@ -299,6 +301,8 @@ export interface Page {
     title: string
     /** The schema fills the page without the panel's navigation and header. */
     simple?: boolean
+    /** The page's forms ask before navigation discards their edits. */
+    unsavedDataChangesAlert?: boolean
     heading: string
     headingSchema?: SchemaComponent[]
     headingLayout?: SchemaLayout
@@ -1119,7 +1123,8 @@ export interface SurfaceResponse extends MethodResponse<unknown> {
 export interface ModalSurfaceDefinition extends PreparedProps<ModalProps> {
     key: string
     applyForm: string | null
-    unsavedChangesAlert: boolean
+    /** Ask before closing or navigation discards edits. Absent follows the panel, for navigation only. */
+    unsavedChangesAlert?: boolean
     /** The opening button has an operation to run on agreement. */
     action?: boolean
     defaultFooter?: boolean

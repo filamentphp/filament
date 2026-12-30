@@ -5,11 +5,17 @@ namespace Filament\Resources\Pages;
 use Filament\Actions\CreateAction;
 use Filament\Forms\Components\Form;
 use Filament\Localization;
+use Filament\Panel;
 use Filament\Schema;
 use LogicException;
 
 class CreateRecord extends Page
 {
+    public function hasUnsavedDataChangesAlert(): bool
+    {
+        return $this->hasUnsavedDataChangesAlert ?? Panel::fromRequest(request())->hasUnsavedChangesAlerts();
+    }
+
     public function getBreadcrumb(): string
     {
         return $this->breadcrumb ?? Localization::get('filament-panels::resources/pages/create-record.breadcrumb');

@@ -2183,6 +2183,57 @@ async fn create_and_edit_pages_hide_cancel_when_the_list_is_denied() -> laravel:
 }
 
 #[laravel::test]
+async fn create_and_edit_pages_ask_before_leaving_with_unsaved_changes_when_the_panel_enables_it()
+-> laravel::Result<()> {
+    let projects = Resource::<_, User>::new(Project::query)
+        .form([TextInput::new(Project::name)])
+        .actions([&CreateAction::new(), &EditAction::new()])
+        .pages([
+            (
+                "index",
+                ListRecords::route("/").content([Text::new("Projects")]),
+            ),
+            ("create", CreateRecord::route("/new")),
+            ("edit", EditRecord::route("/{record}/edit")),
+            (
+                "rename",
+                EditRecord::route("/{record}/rename").unsaved_data_changes_alert(false),
+            ),
+        ]);
+    let app = app([panel()
+        .unsaved_changes_alerts(|context: Context| async move {
+            Ok(context.request().header("X-Alerts").is_some())
+        })
+        .resources([projects])
+        .pages([Page::new("notes").unsaved_data_changes_alert(true)])]);
+    app.scope(seed_projects).await?;
+    for enabled in [true, false] {
+        let mut alerts = Vec::new();
+        for path in [
+            "/app/north/projects",
+            "/app/north/projects/new",
+            "/app/north/projects/11/edit",
+            "/app/north/projects/11/rename",
+            "/app/north/notes",
+        ] {
+            let mut request = app.get(path).acting_as(&member());
+            if enabled {
+                request = request.header("X-Alerts", "1");
+            }
+            let page = request.await.assert_ok().assert_inertia();
+            assert_eq!(
+                page.prop("panel.unsavedChangesAlerts"),
+                enabled.then_some(&Value::Bool(true)),
+                "{path}"
+            );
+            alerts.push(page.prop("page.unsavedDataChangesAlert") == Some(&Value::Bool(true)));
+        }
+        assert_eq!(alerts, [false, enabled, enabled, false, true]);
+    }
+    Ok(())
+}
+
+#[laravel::test]
 async fn a_create_page_only_redirects_to_an_accessible_edit_page() -> laravel::Result<()> {
     let edit = EditAction::new().authorize(|context: Context| async move {
         let project = context.subject::<Project>()?.or_abort(404)?;

@@ -739,6 +739,10 @@
                 "sidebarFullyCollapsibleOnDesktop": {
                     "type": "boolean"
                 },
+                "unsavedChangesAlerts": {
+                    "type": "boolean",
+                    "description": "Open dialogs that don't choose ask before navigation discards their edits."
+                },
                 "navigation": {
                     "type": "array",
                     "items": {
@@ -7017,7 +7021,8 @@
                     ]
                 },
                 "unsavedChangesAlert": {
-                    "type": "boolean"
+                    "type": "boolean",
+                    "description": "Ask before closing or navigation discards edits. Absent follows the panel, for navigation only."
                 },
                 "action": {
                     "type": "boolean",
@@ -7036,8 +7041,7 @@
             "required": [
                 "applyForm",
                 "key",
-                "props",
-                "unsavedChangesAlert"
+                "props"
             ],
             "additionalProperties": false
         },
@@ -17920,6 +17924,10 @@
                 "simple": {
                     "type": "boolean",
                     "description": "The schema fills the page without the panel's navigation and header."
+                },
+                "unsavedDataChangesAlert": {
+                    "type": "boolean",
+                    "description": "The page's forms ask before navigation discards their edits."
                 },
                 "heading": {
                     "type": "string"

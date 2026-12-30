@@ -201,6 +201,7 @@ class FilamentServiceProvider extends ServiceProvider
 
         $workspace->brandName('Workspace')
             ->topNavigation()
+            ->unsavedChangesAlerts()
             ->login(Login::class)
             ->multiFactorAuthentication(AppAuthentication::make()->recoverable())
             ->canAccessPanel(true)

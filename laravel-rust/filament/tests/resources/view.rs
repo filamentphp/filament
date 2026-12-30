@@ -827,7 +827,7 @@ async fn a_view_reloads_its_subject_disables_the_entire_form_and_never_submits()
         page.equals("page.schema.0.props.color", "gray");
         let modal = page.prop("page.schema.0.surfaces.modal").unwrap();
         assert_eq!(modal["props"]["heading"], fixture["heading"]);
-        assert_eq!(modal["unsavedChangesAlert"], false);
+        assert!(modal.get("unsavedChangesAlert").is_none());
         assert_eq!(modal["action"], false);
         assert!(modal["applyForm"].is_null());
         assert!(modal.get("content").is_none());

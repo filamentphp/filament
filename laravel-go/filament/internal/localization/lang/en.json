@@ -1034,6 +1034,7 @@
     "filament-panels::resources/validation.invalid_selection": "Invalid selection.",
     "filament-panels::resources/validation.invalid_sort": "Invalid sort.",
     "filament-panels::resources/validation.tenant_required": "A verified tenant is required for this resource.",
+    "filament-panels::unsaved-changes-alert.body": "You have unsaved changes. Are you sure you want to leave this page?",
     "filament-query-builder::query-builder.actions.add_rule.label": "Add rule",
     "filament-query-builder::query-builder.actions.add_rule_group.label": "Add group",
     "filament-query-builder::query-builder.actions.clone.label": "Clone :label",

@@ -4,7 +4,15 @@ import { type ComponentProps, useState } from 'react'
 import { within } from 'storybook/test'
 
 import { textControls } from './support/layout'
-import { form, SchemaStory, select, textInput, options } from './support/schema'
+import {
+    button,
+    form,
+    options,
+    SchemaStory,
+    select,
+    slot,
+    textInput,
+} from './support/schema'
 import { delay } from './support/server'
 
 type ModalStoryProps = Omit<
@@ -182,5 +190,68 @@ export const FailedConfirmation: Story = {
             canvasElement.ownerDocument.body,
         ).findByRole('button', { name: 'Archive' })
         await userEvent.click(confirm)
+    },
+}
+
+/**
+ * `unsavedChangesAlert()` asks before closing or leaving the page discards
+ * the draft. Leaving the page uses the browser's own dialog.
+ */
+export const UnsavedChanges: Story = {
+    render: () => (
+        <SchemaStory
+            schema={[
+                button(
+                    'Open',
+                    { actionName: 'rename', surface: 'modal' },
+                    {
+                        key: 'actions.rename',
+                        surfaces: {
+                            modal: {
+                                key: 'modal',
+                                applyForm: 'editor',
+                                unsavedChangesAlert: true,
+                                props: {
+                                    heading: 'Rename project',
+                                    description: null,
+                                    submitActionLabel: 'Save',
+                                    cancelActionLabel: 'Cancel',
+                                },
+                                content: {
+                                    schema: [
+                                        form(
+                                            [textInput('name', 'Project name')],
+                                            { name: 'Atlas' },
+                                            {
+                                                key: 'editor',
+                                                submitActionLabel: null,
+                                            },
+                                        ),
+                                        slot('footer', [
+                                            button('Save', {
+                                                submit: 'editor',
+                                            }),
+                                            button('Cancel', {
+                                                close: true,
+                                                color: 'gray',
+                                            }),
+                                        ]),
+                                    ],
+                                },
+                            },
+                        },
+                    },
+                ),
+            ]}
+        />
+    ),
+    play: async (context) => {
+        await openModal(context)
+        const { userEvent, canvasElement } = context
+        const body = within(canvasElement.ownerDocument.body)
+        const name = await body.findByRole('textbox', { name: 'Project name' })
+        await userEvent.clear(name)
+        await userEvent.type(name, 'Atlas v2')
+        await userEvent.click(body.getByRole('button', { name: 'Cancel' }))
     },
 }

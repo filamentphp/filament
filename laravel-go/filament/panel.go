@@ -97,6 +97,7 @@ type Panel struct {
 	sidebarCollapsibleOnDesktop      Prop[bool]
 	sidebarFullyCollapsibleOnDesktop Prop[bool]
 	collapsibleNavigationGroups      Prop[bool]
+	unsavedChangesAlerts             Prop[bool]
 }
 
 // NewPanel returns a panel served at /{id}, with the app's name as its brand
@@ -222,6 +223,15 @@ func (p *Panel) WithoutModifyOpenAPIUsing() *Panel {
 // TopNavigation displays navigation in the topbar instead of the sidebar on desktop.
 func (p *Panel) TopNavigation[V bool | func(*Context) (bool, error)](condition V) *Panel {
 	p.topNavigation = NewProp[bool](condition)
+
+	return p
+}
+
+// UnsavedChangesAlerts asks before navigation discards unsaved edits on
+// create and edit pages, and in modals that don't set
+// UnsavedChangesAlert themselves.
+func (p *Panel) UnsavedChangesAlerts[V bool | func(*Context) (bool, error)](condition V) *Panel {
+	p.unsavedChangesAlerts = NewProp[bool](condition)
 
 	return p
 }
@@ -683,6 +693,7 @@ type panelProps struct {
 	TopNavigation                    bool              `json:"topNavigation,omitzero"`
 	SidebarCollapsibleOnDesktop      bool              `json:"sidebarCollapsibleOnDesktop,omitzero"`
 	SidebarFullyCollapsibleOnDesktop bool              `json:"sidebarFullyCollapsibleOnDesktop,omitzero"`
+	UnsavedChangesAlerts             bool              `json:"unsavedChangesAlerts,omitzero"`
 	Navigation                       []navigationGroup `json:"navigation"`
 }
 
@@ -699,6 +710,10 @@ func (p *Panel) renderPage(r *web.Request, page *Page, view pageView) *web.Respo
 		return web.Fail(err)
 	}
 	props.ErrorNotifications, err = errorNotificationProps(ctx, &p.errorNotifications, &page.errorNotifications)
+	if err != nil {
+		return web.Fail(err)
+	}
+	props.UnsavedDataChangesAlert, err = page.hasUnsavedDataChangesAlert(ctx, p)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -734,6 +749,10 @@ func (p *Panel) renderPage(r *web.Request, page *Page, view pageView) *web.Respo
 			if err != nil {
 				return web.Fail(err)
 			}
+		}
+		panel.UnsavedChangesAlerts, err = p.unsavedChangesAlerts.resolve(ctx, nil)
+		if err != nil {
+			return web.Fail(err)
 		}
 		if tenant, ok := ctx.Value(tenantKey{}).(*identifiedTenant); ok && tenant.panel == p {
 			panel.TenantMenu, err = p.tenancy.menuProps(newContext(ctx, nil), view.current, tenant)

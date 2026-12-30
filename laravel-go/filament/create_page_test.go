@@ -89,6 +89,53 @@ func TestCreatePageRedirectsOnlyToTheNewRecordsAccessibleEditPage(t *testing.T) 
 	}
 }
 
+func TestCreateAndEditPagesAskBeforeLeavingWithUnsavedChangesWhenThePanelEnablesIt(t *testing.T) {
+	projects := filament.NewResource[project]().Slug("projects").
+		Form(filament.NewSchema(forms.NewTextInput("name"))).Actions(actions.NewCreateAction(), actions.NewEditAction()).
+		Pages(map[string]*filament.Page{
+			"index":  filament.NewListRecords("/").Content([]string{"Projects"}),
+			"create": filament.NewCreateRecord("/new"),
+			"edit":   filament.NewEditRecord("/{record}/edit"),
+			"rename": filament.NewEditRecord("/{record}/rename").UnsavedDataChangesAlert(false),
+		})
+	panel := filament.NewPanel("studio").
+		UnsavedChangesAlerts(func(ctx *filament.Context) (bool, error) {
+			return ctx.Request().Header.Get("X-Alerts") != "", nil
+		}).
+		Resources(projects).
+		Pages(filament.NewPage("notes").UnsavedDataChangesAlert(true))
+	client := newClient(t, panel).ActingAs(&projectUser{ID: 7})
+	if err := model.Create(client.Context(), &project{ID: 1, Name: "Atlas"}); err != nil {
+		t.Fatal(err)
+	}
+	assertFlag := func(page *webtest.Response, path string, want bool) {
+		t.Helper()
+		if want {
+			page.AssertProp(path, true)
+		} else {
+			page.AssertPropMissing(path)
+		}
+	}
+
+	for _, enabled := range []bool{true, false} {
+		requests := client
+		if enabled {
+			requests = client.WithHeader("X-Alerts", "1")
+		}
+		for path, want := range map[string]bool{
+			"/studio/projects":          false,
+			"/studio/projects/new":      enabled,
+			"/studio/projects/1/edit":   enabled,
+			"/studio/projects/1/rename": false,
+			"/studio/notes":             true,
+		} {
+			page := requests.Get(path).AssertOK()
+			assertFlag(page, "panel.unsavedChangesAlerts", enabled)
+			assertFlag(page, "page.unsavedDataChangesAlert", want)
+		}
+	}
+}
+
 func TestCreatePageCreatesOncePerSubmissionForEachTenantAndRechecksAccess(t *testing.T) {
 	data, err := os.ReadFile("../../conformance/create-page.json")
 	if err != nil {

@@ -81,6 +81,17 @@ filament.NewEditRecord("/{record}/edit").
 	)
 ```
 
+## Warning about unsaved changes
+
+When the panel enables [unsaved changes alerts](../panels/overview#warning-about-unsaved-changes), leaving the page with unsaved edits asks the user to confirm first. To turn this off for the page, use `UnsavedDataChangesAlert(false)`:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filament.NewEditRecord("/{record}/edit").
+	UnsavedDataChangesAlert(false)
+```
+
 ## Customizing the page content
 
 Use `GetEditFormContentComponent()` to place the edit form alongside other components in `Content()`:

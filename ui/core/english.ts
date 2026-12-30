@@ -599,6 +599,7 @@ export const english: Record<string, string> = {
     "filament-panels::layout.tenant_menu.switch": "Switch tenant",
     "filament-panels::layout.topbar.label": "Topbar",
     "filament-panels::resources/pages/edit-record.form.actions.save.label": "Save changes",
+    "filament-panels::unsaved-changes-alert.body": "You have unsaved changes. Are you sure you want to leave this page?",
     "filament-query-builder::query-builder.actions.add_rule.label": "Add rule",
     "filament-query-builder::query-builder.actions.add_rule_group.label": "Add group",
     "filament-query-builder::query-builder.actions.clone.label": "Clone :label",

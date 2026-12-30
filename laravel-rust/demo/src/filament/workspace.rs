@@ -40,6 +40,7 @@ pub fn panel() -> Panel<User, Organization> {
     let panel = Panel::new("workspace")
         .brand_name("Workspace")
         .top_navigation(true)
+        .unsaved_changes_alerts(true)
         .login::<User>()
         .login_page(|page| {
             page.form(|fields| {

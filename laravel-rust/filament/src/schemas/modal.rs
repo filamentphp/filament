@@ -245,10 +245,12 @@ impl Modal {
         self
     }
 
-    /// Asks before discarding unsaved edits.
+    /// Whether to ask before closing or navigation discards unsaved edits. Until set, the modal
+    /// follows [`Panel::unsaved_changes_alerts`](crate::Panel::unsaved_changes_alerts) for
+    /// navigation only.
     #[must_use]
     pub fn unsaved_changes_alert(mut self, confirm: bool) -> Self {
-        self.surface.discard = confirm;
+        self.surface.discard = Some(confirm);
         self
     }
 
@@ -434,8 +436,11 @@ impl Modal {
         let mut definition = json!({
             "props":props.values, "expressions":props.expressions,
             "key":surface.key.as_deref().unwrap_or(name), "applyForm":surface.apply.as_ref().map(|(key,_)| key),
-            "unsavedChangesAlert":surface.discard, "action":self.operation, "defaultFooter":surface.footer.is_none(), "closeAfterSubmit":surface.close
+            "action":self.operation, "defaultFooter":surface.footer.is_none(), "closeAfterSubmit":surface.close
         });
+        if let Some(discard) = surface.discard {
+            definition["unsavedChangesAlert"] = discard.into();
+        }
         if !surface.lazy.unwrap_or_else(|| surface.has_body()) {
             definition["content"] = surface
                 .prepare(

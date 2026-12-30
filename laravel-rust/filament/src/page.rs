@@ -142,6 +142,7 @@ pub struct Page {
     pub(crate) breadcrumb: Option<String>,
     breadcrumbs: Option<Prop<Vec<Breadcrumb>>>,
     pub(crate) is_simple: bool,
+    unsaved_data_changes_alert: Option<bool>,
     pub(crate) is_login: bool,
     #[cfg(feature = "agents")]
     pub(crate) agent: Registration,
@@ -186,6 +187,7 @@ impl Page {
             breadcrumb: None,
             breadcrumbs: None,
             is_simple: false,
+            unsaved_data_changes_alert: None,
             is_login: false,
             #[cfg(feature = "agents")]
             agent: Registration::Inherit,
@@ -550,6 +552,16 @@ impl Page {
         self
     }
 
+    /// Whether the page's forms ask before navigation discards their unsaved edits. Resource
+    /// create and edit pages follow
+    /// [`Panel::unsaved_changes_alerts`](crate::Panel::unsaved_changes_alerts) by default, and
+    /// other pages don't ask.
+    #[must_use]
+    pub fn unsaved_data_changes_alert(mut self, condition: bool) -> Self {
+        self.unsaved_data_changes_alert = Some(condition);
+        self
+    }
+
     /// Sets the components that make up the page's content. Components of different types go in a
     /// tuple.
     #[must_use]
@@ -813,8 +825,21 @@ impl Page {
                 layouts.insert(format!("{key}Layout"), node.schema_layout);
             }
         }
+        let unsaved_data_changes_alert = match self.unsaved_data_changes_alert {
+            Some(condition) => condition,
+            #[cfg(feature = "database")]
+            None if matches!(self.route_kind, Some(Kind::Create | Kind::Edit)) => {
+                context
+                    .panel
+                    .unsaved_changes_alerts
+                    .resolve(context)
+                    .await?
+            }
+            None => false,
+        };
         Ok(PageProps {
             simple: self.is_simple,
+            unsaved_data_changes_alert,
             heading: self.heading.clone().unwrap_or_else(|| title.clone()),
             title,
             subheading: self.subheading.clone(),
@@ -1276,6 +1301,8 @@ pub(crate) struct PageProps {
     title: String,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     simple: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    unsaved_data_changes_alert: bool,
     heading: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     subheading: Option<String>,

@@ -15,36 +15,37 @@ import (
 type Page struct {
 	pageNavigation
 	listTabs
-	authorizeAccess      func(*Context) error
-	fixedAccess          *error
-	registerNavigation   Prop[bool]
-	navigationParentItem Prop[string]
-	navigationBadge      navigationBadge
-	slug                 string
-	resource             ResourceReader
-	resourcePage         bool
-	resourceBreadcrumb   string
-	resourceIndex        *Page
-	name                 string
-	listRecords          bool
-	createRecord         bool
-	editRecord           bool
-	viewRecord           *viewRecord
-	recordTitle          func(*Context) (string, error)
-	breadcrumb           string
-	breadcrumbs          *Prop[[]Breadcrumb]
-	header               *Schema
-	headerActions        *Schema
-	footer               *Schema
-	title                string
-	titleKey             string
-	titleReplacements    []any
-	simple               bool
-	isLogin              bool
-	heading              pageHeading
-	subheading           pageHeading
-	content              *Schema
-	embedded             bool
+	authorizeAccess         func(*Context) error
+	fixedAccess             *error
+	registerNavigation      Prop[bool]
+	navigationParentItem    Prop[string]
+	navigationBadge         navigationBadge
+	slug                    string
+	resource                ResourceReader
+	resourcePage            bool
+	resourceBreadcrumb      string
+	resourceIndex           *Page
+	name                    string
+	listRecords             bool
+	createRecord            bool
+	editRecord              bool
+	viewRecord              *viewRecord
+	recordTitle             func(*Context) (string, error)
+	breadcrumb              string
+	breadcrumbs             *Prop[[]Breadcrumb]
+	header                  *Schema
+	headerActions           *Schema
+	footer                  *Schema
+	title                   string
+	titleKey                string
+	titleReplacements       []any
+	simple                  bool
+	unsavedDataChangesAlert *bool
+	isLogin                 bool
+	heading                 pageHeading
+	subheading              pageHeading
+	content                 *Schema
+	embedded                bool
 
 	errorNotifications errorNotifications
 	protectsEditors    bool
@@ -312,6 +313,26 @@ func (p *Page) Content[V fixedSchemaContent](components V) *Page {
 	return p
 }
 
+// UnsavedDataChangesAlert sets whether the page's forms ask before navigation
+// discards their edits. Create and edit record pages follow the panel's
+// [Panel.UnsavedChangesAlerts] until this is called; other pages don't ask.
+func (p *Page) UnsavedDataChangesAlert(condition bool) *Page {
+	p.unsavedDataChangesAlert = &condition
+
+	return p
+}
+
+func (p *Page) hasUnsavedDataChangesAlert(ctx context.Context, panel *Panel) (bool, error) {
+	if p.unsavedDataChangesAlert != nil {
+		return *p.unsavedDataChangesAlert, nil
+	}
+	if !p.createRecord && !p.editRecord {
+		return false, nil
+	}
+
+	return panel.unsavedChangesAlerts.resolve(ctx, nil)
+}
+
 func (p *Page) authorize(ctx context.Context) error {
 	if p.resource != nil {
 		if err := p.authorizeResource(ctx); err != nil {
@@ -352,24 +373,25 @@ func (p *Page) localizedTitle(ctx context.Context) string {
 }
 
 type pageProps struct {
-	Title               string       `json:"title"`
-	Simple              bool         `json:"simple,omitzero"`
-	Breadcrumbs         []Breadcrumb `json:"breadcrumbs,omitempty"`
-	Heading             string       `json:"heading"`
-	HeadingSchema       []wireNode   `json:"headingSchema,omitempty"`
-	HeadingLayout       schemaLayout `json:"headingLayout,omitzero"`
-	Subheading          string       `json:"subheading,omitempty"`
-	SubheadingSchema    []wireNode   `json:"subheadingSchema,omitempty"`
-	SubheadingLayout    schemaLayout `json:"subheadingLayout,omitzero"`
-	Header              []wireNode   `json:"header,omitempty"`
-	HeaderLayout        schemaLayout `json:"headerLayout,omitzero"`
-	HeaderActions       []wireNode   `json:"headerActions,omitempty"`
-	HeaderActionsLayout schemaLayout `json:"headerActionsLayout,omitzero"`
-	MethodsURL          string       `json:"methodsUrl"`
-	Schema              []wireNode   `json:"schema"`
-	SchemaLayout        schemaLayout `json:"schemaLayout,omitzero"`
-	Footer              []wireNode   `json:"footer,omitempty"`
-	FooterLayout        schemaLayout `json:"footerLayout,omitzero"`
+	Title                   string       `json:"title"`
+	Simple                  bool         `json:"simple,omitzero"`
+	UnsavedDataChangesAlert bool         `json:"unsavedDataChangesAlert,omitzero"`
+	Breadcrumbs             []Breadcrumb `json:"breadcrumbs,omitempty"`
+	Heading                 string       `json:"heading"`
+	HeadingSchema           []wireNode   `json:"headingSchema,omitempty"`
+	HeadingLayout           schemaLayout `json:"headingLayout,omitzero"`
+	Subheading              string       `json:"subheading,omitempty"`
+	SubheadingSchema        []wireNode   `json:"subheadingSchema,omitempty"`
+	SubheadingLayout        schemaLayout `json:"subheadingLayout,omitzero"`
+	Header                  []wireNode   `json:"header,omitempty"`
+	HeaderLayout            schemaLayout `json:"headerLayout,omitzero"`
+	HeaderActions           []wireNode   `json:"headerActions,omitempty"`
+	HeaderActionsLayout     schemaLayout `json:"headerActionsLayout,omitzero"`
+	MethodsURL              string       `json:"methodsUrl"`
+	Schema                  []wireNode   `json:"schema"`
+	SchemaLayout            schemaLayout `json:"schemaLayout,omitzero"`
+	Footer                  []wireNode   `json:"footer,omitempty"`
+	FooterLayout            schemaLayout `json:"footerLayout,omitzero"`
 
 	ErrorNotifications map[string]errorNotification `json:"errorNotifications,omitempty"`
 }

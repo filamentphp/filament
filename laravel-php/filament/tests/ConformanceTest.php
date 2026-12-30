@@ -274,6 +274,16 @@ it('passes the shared HTTP contract', function (string $name): void {
         ])
         ->register();
     Panel::make('top')->brandName('Support')->errorNotifications(false)->topNavigation()->register();
+    Panel::make('drafts')->brandName('Drafts')->errorNotifications(false)
+        ->unsavedChangesAlerts(static fn (Context $context): bool => $context->request->query->has('alerts'))
+        ->pages([
+            Page::make('notes')->unsavedDataChangesAlert(),
+            Page::make('reports')->content([
+                Action::make('share')->modal(Modal::make()),
+                Action::make('archive')->modal(Modal::make()->unsavedChangesAlert(false)),
+            ]),
+        ])
+        ->register();
     Panel::make('shop')->errorNotifications(false)->pages([
         Page::make('archive')->registerNavigation(false),
         Page::make('orders')->navigationGroup('Sales')->navigationParentItem('manage')->navigationBadge(static fn (): int => 0)->navigationBadgeColor('warning')->navigationBadgeTooltip('Outstanding orders'),

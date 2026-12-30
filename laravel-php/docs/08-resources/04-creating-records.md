@@ -69,6 +69,17 @@ CreateAction::make()
 
 You may also [customize or disable the button](../actions/create#creating-another-record).
 
+## Warning about unsaved changes
+
+When the panel enables [unsaved changes alerts](../panels/overview#warning-about-unsaved-changes), leaving the page with unsaved edits asks the user to confirm first. To turn this off for the page, use `unsavedDataChangesAlert(false)`:
+
+```php
+use Filament\Resources\Pages\CreateRecord;
+
+CreateRecord::route('/create')
+    ->unsavedDataChangesAlert(false);
+```
+
 ## Customizing the page content
 
 Extend `CreateRecord` and register `CreateProject::route('/create')` to place the form alongside other components. The form requires a request ID, so it doesn't support `submitDirectly()`:

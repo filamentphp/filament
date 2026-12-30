@@ -74,6 +74,11 @@ class EditRecord extends Page
         return parent::call($this->recordContext($context), $request, $readOnly);
     }
 
+    public function hasUnsavedDataChangesAlert(): bool
+    {
+        return $this->hasUnsavedDataChangesAlert ?? Panel::fromRequest(request())->hasUnsavedChangesAlerts();
+    }
+
     public function getBreadcrumb(): string
     {
         return $this->breadcrumb ?? Localization::get('filament-panels::resources/pages/edit-record.breadcrumb');

@@ -84,6 +84,17 @@ EditRecord::route("/{record}/edit")
     ])
 ```
 
+## Warning about unsaved changes
+
+When the panel enables [unsaved changes alerts](../panels/overview#warning-about-unsaved-changes), leaving the page with unsaved edits asks the user to confirm first. To turn this off for the page, use `unsaved_data_changes_alert(false)`:
+
+```rust
+use filament::resources::pages::EditRecord;
+
+EditRecord::route("/{record}/edit")
+    .unsaved_data_changes_alert(false)
+```
+
 ## Customizing the page content
 
 Use `get_edit_form_content_component()` to place the edit form alongside other components in `content()`:

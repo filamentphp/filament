@@ -184,7 +184,24 @@ Use `CloseAfterSubmit(false)` to keep the modal open after submission. If you se
 
 With model persistence, Filament reloads the saved record and its relationships. Otherwise, it keeps the submitted draft without running `FillUsing()` again.
 
-Use `UnsavedChangesAlert(true)` to ask before discarding edits. Closing the modal discards its draft, and changing the modal's `Key()` replaces open instances.
+Closing the modal discards its draft, and changing the modal's `Key()` replaces open instances.
+
+### Asking before discarding edits
+
+Use `UnsavedChangesAlert(true)` to ask before closing the modal or leaving the page discards its edits:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+actions.NewAction("edit-title").
+	Modal(schemas.NewModal().
+		UnsavedChangesAlert(true))
+```
+
+Without it, an open modal asks only before the user leaves the page, and only when [the panel enables unsaved changes alerts](../panels/overview#warning-about-unsaved-changes). Use `UnsavedChangesAlert(false)` to never ask for this modal.
 
 ### Initializing from the current owner draft
 

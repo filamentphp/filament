@@ -157,6 +157,25 @@ export function Workspace({ panel, page, children }: { panel: Panel; page: Page;
 }
 ```
 
+### Asking before leaving with unsaved changes
+
+When `page.unsavedDataChangesAlert` is set, the page's forms ask the user to confirm before an Inertia visit or a page load discards their edits. `panel.unsavedChangesAlerts` does the same for open modals that don't set their own `unsavedChangesAlert`. In a custom layout, wrap the page content in `UnsavedChangesAlerts`:
+
+```tsx
+import { UnsavedChangesAlerts, type Panel, type Page } from '@filament-hq/ui/react'
+import type { ReactNode } from 'react'
+
+export function Workspace({ panel, page, children }: { panel: Panel; page: Page; children: ReactNode }) {
+    return (
+        <UnsavedChangesAlerts panel={panel} page={page}>
+            {children}
+        </UnsavedChangesAlerts>
+    )
+}
+```
+
+A form counts as unchanged when its values match those it loaded, refreshed or last saved. Back and Forward ask too. Partial reloads, prefetches, submissions to the current page and state-preserving visits to the current URL don't ask, and nor does a redirect after a save or an action.
+
 ### Rendering page headers
 
 Filament renders `page.breadcrumbs` above the heading. Each item has a `label` and an optional `url`. The last item identifies the current page.
