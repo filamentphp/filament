@@ -8,6 +8,6 @@
         "schema:check": "node contract-schema.mjs --check"
     },
     "devDependencies": {
-        "ts-json-schema-generator": "2.10.0"
+        "ts-json-schema-generator": "3.0.0"
     }
 }
