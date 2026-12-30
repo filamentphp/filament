@@ -1937,6 +1937,10 @@ export type UploadFileSize = number
 
 /** The `props` of a `file-upload` component. Only references and optional display names enter form state. */
 export interface FileUploadFieldProps extends FieldProps {
+    /** Absolute key of the page action that accepts uploads without the modal's form state. */
+    uploadTarget?: string
+    /** Downloadable CSV text, including its byte order mark. */
+    exampleCsv?: string
     direct: boolean
     acceptedFileTypes: string[]
     mimeTypeMap: Record<string, string>

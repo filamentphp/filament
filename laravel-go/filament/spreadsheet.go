@@ -43,7 +43,7 @@ type spreadsheetCell struct {
 
 type spreadsheetRows func(write func([]spreadsheetCell) error) error
 
-func writeSpreadsheet(format ExportFormat, delimiter string, rows spreadsheetRows) (*os.File, error) {
+func writeSpreadsheet(format ExportFormat, delimiter string, headerOffset int, rows spreadsheetRows) (*os.File, error) {
 	file, err := os.CreateTemp("", "filament-*")
 	if err != nil {
 		return nil, err
@@ -64,6 +64,12 @@ func writeSpreadsheet(format ExportFormat, delimiter string, rows spreadsheetRow
 		}
 		writer := csv.NewWriter(file)
 		writer.Comma = rune(delimiter[0])
+		// A blank line wouldn't count as a record when the CSV is imported again.
+		for range headerOffset {
+			if err := writer.Write([]string{"-"}); err != nil {
+				return nil, err
+			}
+		}
 		if err := rows(func(row []spreadsheetCell) error {
 			cells := make([]string, len(row))
 			for index, cell := range row {

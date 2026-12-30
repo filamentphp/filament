@@ -1269,6 +1269,12 @@ impl Action {
     }
 
     #[cfg(feature = "database")]
+    pub(super) fn with_upload(mut self, upload: crate::Upload) -> Self {
+        self.component = self.component.upload(upload);
+        self
+    }
+
+    #[cfg(feature = "database")]
     pub(super) fn bind_bulk(mut self, method: Method, deselect: Prop<bool>) -> Self {
         // The conversion to a component consumes the settings inspection reports.
         let placement = Arc::new(self.clone());

@@ -8,9 +8,11 @@ class FileResult
     public function __construct(
         public readonly string $disk,
         public readonly string $name,
-        public readonly string $path,
+        public readonly ?string $path,
         public readonly int $rows,
         public readonly string $title,
         public readonly string $body,
+        public readonly int $failed = 0,
+        public readonly int $skipped = 0,
     ) {}
 }

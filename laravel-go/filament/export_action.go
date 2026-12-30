@@ -35,14 +35,13 @@ type (
 )
 
 type exportSettings struct {
-	exporter                  Exporter
-	bulk                      bool
-	mapping, visibleOnly      Prop[bool]
-	columns                   Prop[int]
-	formats                   *Prop[[]ExportFormat]
-	disk, fileName, delimiter *Prop[string]
-	options                   Prop[map[string]any]
-	modify                    any
+	exporter             Exporter
+	bulk                 bool
+	mapping, visibleOnly Prop[bool]
+	columns              Prop[int]
+	formats              *Prop[[]ExportFormat]
+	disk, fileName       *Prop[string]
+	modify               any
 	fileRows
 }
 
@@ -145,18 +144,18 @@ func (a *Action) WithoutFileName() *Action { a.exportSettings().fileName = nil; 
 
 // CSVDelimiter sets the single-byte separator between CSV fields.
 func (a *Action) CSVDelimiter[V aggregateName](delimiter V) *Action {
-	a.exportSettings().delimiter = new(NewProp[string](delimiter))
+	a.fileSettings().delimiter = new(NewProp[string](delimiter))
 	return a
 }
 
-// WithoutCSVDelimiter restores the exporter's delimiter or a comma.
-func (a *Action) WithoutCSVDelimiter() *Action { a.exportSettings().delimiter = nil; return a }
+// WithoutCSVDelimiter restores delimiter detection on import or the exporter's default.
+func (a *Action) WithoutCSVDelimiter() *Action { a.fileSettings().delimiter = nil; return a }
 
-// Options overrides submitted export options with the given values.
+// Options overrides submitted file action options with the given values.
 func (a *Action) Options[V map[string]any | func(*Context) (map[string]any, error)](options V) *Action {
 	setting := NewProp[map[string]any](options)
 	setting.value = maps.Clone(setting.value)
-	a.exportSettings().options = setting
+	a.fileSettings().options = setting
 
 	return a
 }
@@ -176,18 +175,26 @@ func (a *Action) WithoutModifyQueryUsing() *Action { a.exportSettings().modify =
 
 // ChunkSize sets how many records the worker reads at a time. Defaults to 100.
 func (a *Action) ChunkSize[V int | func(*Context) (int, error)](size V) *Action {
-	a.exportSettings().chunk = NewProp[int](size)
+	a.fileSettings().chunk = NewProp[int](size)
 	return a
 }
 
-// MaxRows caps the record count both before queuing and while writing the export.
+// MaxRows caps the record count before queuing a file action.
 func (a *Action) MaxRows[V int | func(*Context) (int, error)](maximum V) *Action {
-	a.exportSettings().maximum = new(NewProp[int](maximum))
+	a.fileSettings().maximum = new(NewProp[int](maximum))
 	return a
 }
 
-// WithoutMaxRows removes the export's record limit.
-func (a *Action) WithoutMaxRows() *Action { a.exportSettings().maximum = nil; return a }
+// WithoutMaxRows removes the record limit.
+func (a *Action) WithoutMaxRows() *Action { a.fileSettings().maximum = nil; return a }
+
+func (a *Action) fileSettings() *fileRows {
+	if a.imports != nil {
+		return &a.importSettings().fileRows
+	}
+
+	return &a.exportSettings().fileRows
+}
 
 func (a *Action) exportSettings() *exportSettings {
 	if a.export == nil || a.registered {
@@ -263,13 +270,7 @@ func (r *Resource[T]) bindExport(template *Action) registeredAction {
 
 // A mistyped optional hook would otherwise be silently skipped, even when it restricts the query.
 func checkExporterHooks[T any](exporter Exporter) {
-	registered := reflect.TypeOf(exporter)
-	receiver := registered
-	if registered.Kind() != reflect.Pointer {
-		receiver = reflect.PointerTo(registered)
-	}
-
-	for _, hook := range []reflect.Type{
+	checkFileHooks("exporter", exporter,
 		reflect.TypeFor[exporterQuery[T]](),
 		reflect.TypeFor[exporterFormats](),
 		reflect.TypeFor[exporterOptions](),
@@ -278,17 +279,27 @@ func checkExporterHooks[T any](exporter Exporter) {
 		reflect.TypeFor[exporterCSVDelimiter](),
 		reflect.TypeFor[exporterNotificationTitle](),
 		reflect.TypeFor[exporterNotificationBody](),
-	} {
+	)
+}
+
+func checkFileHooks(kind string, definition any, hooks ...reflect.Type) {
+	registered := reflect.TypeOf(definition)
+	receiver := registered
+	if registered.Kind() != reflect.Pointer {
+		receiver = reflect.PointerTo(registered)
+	}
+
+	for _, hook := range hooks {
 		if registered.Implements(hook) {
 			continue
 		}
 
 		method := hook.Method(0)
 		if receiver != registered && receiver.Implements(hook) {
-			panic(fmt.Sprintf("filament: exporter %s has a pointer receiver for %s, register a %s instead", registered, method.Name, receiver))
+			panic(fmt.Sprintf("filament: %s %s has a pointer receiver for %s, register a %s instead", kind, registered, method.Name, receiver))
 		}
 		if _, exists := receiver.MethodByName(method.Name); exists {
-			panic(fmt.Sprintf("filament: exporter %s must declare %s%s", registered, method.Name, strings.TrimPrefix(method.Type.String(), "func")))
+			panic(fmt.Sprintf("filament: %s %s must declare %s%s", kind, registered, method.Name, strings.TrimPrefix(method.Type.String(), "func")))
 		}
 	}
 }

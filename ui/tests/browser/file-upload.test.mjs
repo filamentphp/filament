@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFile as readDownload } from 'node:fs/promises'
 import { test } from 'node:test'
 import { expect } from 'playwright/test'
 
@@ -106,6 +107,147 @@ async function accept(route, reference) {
     })
     return file
 }
+
+test('a modal `FileUpload` sends only the file to its explicit page action and commits locally', async (context) => {
+    const action = modalButton('actions.import', { label: 'Import' })
+    const state = {
+        file: { reference: 'tmp:old', name: 'old.csv' },
+        cover: null,
+        'columnMap.name': 'Product',
+    }
+    action.surfaces.modal.content = surfaceContent(state, [
+        {
+            ...cover,
+            key: 'editor.file',
+            props: {
+                ...cover.props,
+                name: 'file',
+                label: 'CSV file',
+                acceptedFileTypes: ['text/csv'],
+                withFileNames: true,
+                uploadTarget: action.key,
+            },
+        },
+        { ...cover, key: 'editor.cover' },
+    ])
+    const requests = []
+    const uploads = []
+    const page = await schemaPage(
+        context,
+        [action],
+        (request) => {
+            requests.push(request)
+            return {
+                result: {
+                    result: null,
+                    submitted: {
+                        state: request.arguments.request.state,
+                        schema: [],
+                    },
+                    completion: { close: true },
+                },
+            }
+        },
+        (page) =>
+            page.route('http://filament.test/', (route) => {
+                uploads.push(route)
+            }),
+    )
+    await page.getByRole('button', { name: 'Import' }).click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog.getByRole('button', { name: /Cover/ })).toBeDisabled()
+    await expect.poll(() => uploads.length).toBe(1)
+    assert.deepEqual(uploads[0].request().postDataJSON(), {
+        component: action.key,
+        reference: 'tmp:old',
+    })
+    await uploads[0].fulfill({
+        json: { reference: 'tmp:old', size: 8, mimeType: 'text/csv' },
+    })
+
+    const chooser = page.waitForEvent('filechooser')
+    await dialog.getByRole('button', { name: /CSV file/ }).click()
+    await (
+        await chooser
+    ).setFiles({
+        name: 'products.csv',
+        mimeType: 'text/csv',
+        buffer: Buffer.from('Product\r\nChair'),
+    })
+    await expect.poll(() => uploads.length).toBe(2)
+    const request = uploads[1].request()
+    const data = await new Response(request.postDataBuffer(), {
+        headers: request.headers(),
+    }).formData()
+    assert.equal(data.get('component'), action.key)
+    assert.equal(data.has('form'), false)
+    assert.equal(data.has('state'), false)
+    await dialog.locator('form').evaluate((form) => form.requestSubmit())
+    const progress = dialog.getByRole('progressbar', { name: 'products.csv' })
+    await expect(progress).toBeVisible()
+    assert.equal(requests.length, 0)
+    await accept(uploads[1], 'tmp:products')
+    await expect(progress).toHaveCount(0)
+    await dialog.getByRole('button', { name: 'Apply' }).click()
+    await expect(dialog).toHaveCount(0)
+    assert.equal(requests.length, 1)
+    assert.equal(requests[0].method, 'applySurface')
+    assert.deepEqual(requests[0].arguments.request.state, {
+        ...state,
+        file: { reference: 'tmp:products', name: 'products.csv' },
+    })
+})
+
+test('`exampleCsv` downloads the exact server text with a localized label and file name', async (context) => {
+    const exampleCsv = '\uFEFFProduct,Price\r\n"Table, oak",125\r\n'
+    const action = modalButton('actions.import', { label: 'Import' })
+    action.surfaces.modal.content = surfaceContent({ cover: null }, [
+        {
+            ...cover,
+            key: 'editor.cover',
+            props: { ...cover.props, uploadTarget: action.key, exampleCsv },
+        },
+    ])
+    const page = await schemaPage(context, [action], undefined, (page) =>
+        page.addInitScript(() => {
+            window.exampleLocalization = {
+                locale: 'ar',
+                direction: 'rtl',
+                translations: {
+                    'filament-actions::import.modal.actions.download_example.label':
+                        'تنزيل نموذج CSV',
+                    'filament-actions::import.example_csv.file_name':
+                        'نموذج.csv',
+                },
+            }
+        }),
+    )
+    await page.getByRole('button', { name: 'Import' }).click()
+    const link = page.getByRole('link', { name: 'تنزيل نموذج CSV' })
+    await expect(link).toHaveAttribute('href', /^blob:/)
+    const url = await link.getAttribute('href')
+    const download = page.waitForEvent('download', { timeout: 5000 })
+    await link.press('Enter')
+    const file = await download
+    assert.equal(file.suggestedFilename(), 'نموذج.csv')
+    assert.equal(await readDownload(await file.path(), 'utf8'), exampleCsv)
+    await checkAccessibility(page)
+
+    await page.getByRole('button', { name: 'Cancel' }).click()
+    await expect(link).toHaveCount(0)
+    await expect
+        .poll(() =>
+            page.evaluate(
+                (url) =>
+                    fetch(url).then(
+                        () => true,
+                        () => false,
+                    ),
+                url,
+            ),
+        )
+        .toBe(false)
+})
 
 test('`FileUpload` retains the authorized file and other edits on denial, cancellation and retry', async (context) => {
     const { page, pick, next, save, submit } = await render(

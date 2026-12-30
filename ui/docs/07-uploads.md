@@ -22,6 +22,8 @@ export const components = { gallery: Object.assign(gallery, upload) }
 
 The queue belongs to the picker. `useUpload()` doesn't expose that queue or the image editor. For your own renderer, `canCloneFiles` disables repeater cloning while the field holds a temporary upload, since that upload belongs to its original item.
 
+When wrapping the picker in an import modal, keep the `uploadTarget` and `exampleCsv` props from the server. The picker sends uploads to the page action named by `uploadTarget` without sending the modal's form state. It offers `exampleCsv` as a download without changing the CSV text. A modal picker without an explicit upload target stays disabled.
+
 ## Uploading from your own control
 
 `useUpload()` sends one file at a time to the component's upload policy, configured in [Laravel PHP](../../laravel-php/docs/04-forms/11-upload-policies.md#enabling-uploads-on-a-custom-field), [Laravel Rust](../../laravel-rust/docs/04-forms/11-upload-policies.md#enabling-uploads-on-a-custom-field) or [Laravel Go](../../laravel-go/docs/04-forms/11-upload-policies.md#enabling-uploads-on-a-custom-field). Pass it the renderer's `key`, and commit the returned `reference` to the field in `onUploaded`:

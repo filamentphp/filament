@@ -3,6 +3,8 @@ mod multipart;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
+use std::future::ready;
+use std::io::Read;
 use std::slice;
 use std::sync::Arc;
 use std::time::Duration;
@@ -15,7 +17,7 @@ use laravel::http::{
 use laravel::storage::{self, ByteStream, Bytes, ReadFile};
 use laravel::stream::{self, StreamExt, TryStreamExt};
 use laravel::time::Timestamp;
-use laravel::validation::Validate;
+use laravel::validation::{Rule, Rules, Validate, ValidatesRequest};
 use laravel::{OrAbort, crypt, str};
 use laravel_http::http::identity::Identify;
 use serde::de::DeserializeOwned;
@@ -85,6 +87,7 @@ pub struct Upload {
     pub(crate) max_size: u64,
     chunk_size: Option<u64>,
     pub(crate) accepted_file_types: Vec<String>,
+    pub(crate) csv_rules: Option<Vec<Prop<Vec<Rule>>>>,
     accept: Option<Accept>,
     temporary_disk: String,
     direct: bool,
@@ -113,6 +116,7 @@ impl Upload {
             max_size: 12 * 1024,
             chunk_size: None,
             accepted_file_types: vec!["image/jpeg".to_owned(), "image/png".to_owned()],
+            csv_rules: None,
             accept: None,
             temporary_disk: "local".to_owned(),
             direct: false,
@@ -409,11 +413,12 @@ impl Upload {
         } else if self.direct && self.max_bytes() > MAX_PUT_BYTES {
             problems.push("direct() uploads above 5 GiB require chunk_size()");
         }
-        if self.accepted_file_types.is_empty()
-            || !self
-                .accepted_file_types
-                .iter()
-                .all(|mime| infer::is_mime_supported(mime))
+        if self.csv_rules.is_none()
+            && (self.accepted_file_types.is_empty()
+                || !self
+                    .accepted_file_types
+                    .iter()
+                    .all(|mime| infer::is_mime_supported(mime)))
         {
             problems.push("set accepted_file_types() to explicit, detectable MIME types");
         }
@@ -544,11 +549,8 @@ pub(crate) struct UploadThrottle {
     pub(crate) page: Arc<Page>,
 }
 
-impl Middleware for UploadThrottle {
-    async fn handle(&self, mut request: Request, next: Next) -> laravel::Result<Response> {
-        if !request.headers().contains_key("x-filament-upload") {
-            return Ok(next.run(request).await);
-        }
+impl UploadThrottle {
+    fn action(request: &Request) -> laravel::Result<String> {
         if request.header("x-inertia").is_some() {
             return Err(laravel::abort(400));
         }
@@ -577,7 +579,16 @@ impl Middleware for UploadThrottle {
         if media_type != expected {
             return Err(laravel::abort(415));
         }
+        Ok(action)
+    }
+}
 
+impl Middleware for UploadThrottle {
+    async fn handle(&self, mut request: Request, next: Next) -> laravel::Result<Response> {
+        if !request.headers().contains_key("x-filament-upload") {
+            return Ok(next.run(request).await);
+        }
+        let action = Self::action(&request)?;
         request.load_input().await.map_err(|error| {
             if error.status() == 400 && !matches!(action.as_str(), "metadata" | "upload") {
                 laravel::abort(422)
@@ -642,6 +653,17 @@ impl Middleware for UploadThrottle {
             self.panel.id, upload.name
         ));
         let mut request = Request::from_http(loaded.map(Into::into));
+        if matches!(operation, Operation::Receive(_))
+            && let Some(rules) = &upload.csv_rules
+            && !rules.is_empty()
+        {
+            let mut resolved = Vec::new();
+            for settings in rules {
+                resolved.extend(settings.resolve(&context).await?);
+            }
+            request.extensions_mut().insert(FileRules(resolved));
+            request.validate::<Multipart>().await?;
+        }
         request.extensions_mut().insert(Arc::new(PendingUpload {
             context,
             operation,
@@ -1051,7 +1073,7 @@ impl<'a> UploadRequest<'a> {
         format!("{TEMPORARY_DIRECTORY}/{}/{}", self.upload.name, file.key)
     }
 
-    async fn open(
+    pub(crate) async fn open(
         &self,
         reference: &str,
         temporary_only: bool,
@@ -1236,7 +1258,17 @@ impl<'a> UploadRequest<'a> {
 
     fn signature(&self, bytes: &[u8], rejection: u16) -> laravel::Result<&'static str> {
         // Use the same signature window as Laravel's `UploadedFile`, never the disk's extension.
-        infer::get(&bytes[..bytes.len().min(SIGNATURE_BYTES)])
+        let prefix = &bytes[..bytes.len().min(SIGNATURE_BYTES)];
+        if self.upload.csv_rules.is_some() {
+            // CSV has no magic number. The importer checks every UTF-8 record before dispatch.
+            let text = std::str::from_utf8(prefix)
+                .err()
+                .is_none_or(|error| error.error_len().is_none());
+            return (text && !prefix.contains(&0) && infer::get(prefix).is_none())
+                .then_some("text/csv")
+                .or_abort(rejection);
+        }
+        infer::get(prefix)
             .map(|kind| kind.mime_type())
             .filter(|mime| self.accepts(mime))
             .or_abort(rejection)
@@ -1272,10 +1304,17 @@ impl<'a> UploadRequest<'a> {
         if file.size() < self.upload.min_bytes() || file.size() > self.upload.max_bytes() {
             return Err(laravel::abort(422));
         }
-        let mime_type = file
-            .content_type()
-            .filter(|mime| self.accepts(mime))
-            .or_abort(422)?;
+        let mime_type = if self.upload.csv_rules.is_some() {
+            let mut prefix = Vec::new();
+            std::fs::File::open(file.path())?
+                .take(SIGNATURE_BYTES as u64)
+                .read_to_end(&mut prefix)?;
+            self.signature(&prefix, 422)?
+        } else {
+            file.content_type()
+                .filter(|mime| self.accepts(mime))
+                .or_abort(422)?
+        };
         if let Some(accept) = &self.upload.accept {
             let bytes = file.bytes().await.map_err(|_| laravel::abort(500))?;
             if !accept(
@@ -1487,12 +1526,31 @@ impl UploadFile {
 
 #[derive(Deserialize, Validate)]
 #[serde(deny_unknown_fields)]
-#[validate(anyone)]
 struct Multipart {
     file: UploadedFile,
     component: String,
     form: Option<String>,
     state: Option<String>,
+}
+
+#[derive(Clone)]
+struct FileRules(Vec<Rule>);
+
+impl ValidatesRequest for Multipart {
+    fn authorize(_: &Request) -> impl Future<Output = laravel::Result<bool>> + Send {
+        ready(Ok(true))
+    }
+
+    fn rules(
+        &self,
+        request: &Request,
+        rules: Rules,
+    ) -> impl Future<Output = laravel::Result<Rules>> + Send {
+        ready(Ok(match request.extension::<FileRules>() {
+            Some(extra) => rules.field("file", extra.0.clone()),
+            None => rules,
+        }))
+    }
 }
 
 #[derive(Deserialize, Serialize)]

@@ -8,11 +8,15 @@ import (
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/actions"
 	"github.com/filamentphp/filament-laravel-go/actions/exports"
+	"github.com/filamentphp/filament-laravel-go/actions/imports"
 	"github.com/filamentphp/filament-laravel-go/filters"
 	"github.com/filamentphp/filament-laravel-go/forms"
 	"github.com/filamentphp/filament-laravel-go/tables"
 	"go.laravel.com/auth"
+	"go.laravel.com/db"
 	"go.laravel.com/model"
+	"go.laravel.com/validation"
+	"go.laravel.com/validation/rule"
 
 	"app/models"
 )
@@ -30,6 +34,47 @@ func (a ProductAttribute) Attribute() *filament.Attribute {
 	}
 
 	return filament.NewAttribute(string(a))
+}
+
+type ProductImporter struct{}
+
+var _ imports.Importer[models.Product] = ProductImporter{}
+
+func (ProductImporter) Model() models.Product { return models.Product{} }
+
+func (ProductImporter) Columns() []*imports.ImportColumn {
+	return []*imports.ImportColumn{
+		imports.NewImportColumn("name").
+			Guesses([]string{"Product"}).
+			RequiredMapping(true).
+			Rules([]validation.Rule{rule.Required, rule.Max(255)}).
+			Example("Desk lamp"),
+		imports.NewImportColumnFromAttribute(ProductPrice).
+			Guesses([]string{"Price (£)"}).
+			RequiredMapping(true).
+			Numeric(true).
+			NumericDecimalPlaces(2).
+			Rules([]validation.Rule{rule.Required, rule.Numeric, rule.Min(0.01)}).
+			Example("29.95"),
+		imports.NewImportColumnFromAttribute(ProductStock).
+			RequiredMapping(true).
+			Integer(true).
+			Rules([]validation.Rule{rule.Required, rule.Integer, rule.Min(0)}).
+			Example(12),
+	}
+}
+
+func (ProductImporter) ResolveRecord(ctx *filament.Context, query *model.Builder[models.Product]) (imports.Resolution[models.Product], error) {
+	name := ctx.ImportData()["name"]
+	if name == nil {
+		return imports.Create[models.Product](), nil
+	}
+	product, err := query.WhereEq("name", name).First(ctx)
+	if db.IsNotFound(err) {
+		return imports.Create[models.Product](), nil
+	}
+
+	return imports.Update(product), err
 }
 
 type ProductExporter struct{}
@@ -112,5 +157,12 @@ func products() *filament.Resource[models.Product] {
 				return query.Where("stock", ">", 0)
 			}),
 		})).
-		Actions(actions.NewExportAction().Exporter(ProductExporter{}), actions.NewExportBulkAction().Exporter(ProductExporter{}), correct)
+		Actions(
+			actions.NewImportAction().Importer(ProductImporter{}).AuthorizeUsing(func(ctx *filament.Context) error {
+				return auth.Allow(models.CurrentUser(ctx).ManagesPrices)
+			}),
+			actions.NewExportAction().Exporter(ProductExporter{}),
+			actions.NewExportBulkAction().Exporter(ProductExporter{}),
+			correct,
+		)
 }

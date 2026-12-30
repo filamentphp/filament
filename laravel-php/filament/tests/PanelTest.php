@@ -340,6 +340,12 @@ it('requires an access decision for built-in login and rejects conflicting page 
         ->toThrow(LogicException::class, 'login()');
     expect(static fn () => Panel::make('staff')->login()->canAccessPanel(true)->pages([Page::make('login')])->register())
         ->toThrow(LogicException::class, 'login');
+
+    foreach (['_files/download', '/_files/download'] as $slug) {
+        expect(static fn () => Panel::make('staff')->pages([Page::make($slug)])->register())
+            ->toThrow(LogicException::class, '_files/');
+    }
+
     expect(static fn () => Panel::make('staff')->login()->canAccessPanel(true)
         ->logoutAction(static fn (Action $action): Action => $action->action(static fn () => null))->register())
         ->toThrow(LogicException::class, 'logoutAction()');

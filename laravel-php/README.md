@@ -34,6 +34,7 @@ Follow the [installation guide](docs/01-introduction/02-installation.md) to add 
 - [Actions](docs/06-actions/01-overview.md), [modals](docs/06-actions/02-modals.md), [action groups](docs/06-actions/03-grouping-actions.md), and prebuilt [create](docs/06-actions/04-create.md), [edit](docs/06-actions/05-edit.md), [view](docs/06-actions/06-view.md), [delete, restore and force delete](docs/06-actions/07-delete.md) actions
 - [Shared actions](docs/06-actions/01-overview.md#sharing-an-action-across-interfaces) on panels and resources, callable from a schema or without a page
 - [Bulk actions](docs/06-actions/01-overview.md#running-an-action-on-selected-records) for selected resource records with a separate transaction and result for each key
+- [CSV imports](docs/06-actions/11-import.md) with column matching, background validation and private failed-row downloads
 - [Exports](docs/06-actions/12-export.md) of filtered or selected records to private CSV and XLSX files
 - [Approvals](docs/06-actions/09-approvals.md) that bind a reviewer's decision to one execution of a shared action, including bulk actions, actions without a record, changes the reviewer edits and applies, and standalone decisions
 - [Resources](docs/08-resources/01-overview.md) with [list pages](docs/08-resources/03-listing-records.md), [create pages](docs/08-resources/04-creating-records.md), [edit pages](docs/08-resources/05-editing-records.md), [view pages](docs/08-resources/05-viewing-records.md), scoped lookups, readable attributes, named lists, search, filters, sorting and pagination

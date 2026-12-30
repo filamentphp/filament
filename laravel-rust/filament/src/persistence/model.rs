@@ -35,9 +35,9 @@ use crate::schemas::{Component, Inner};
 use crate::subject::Instance;
 use crate::tree::{self, Children, Mode, Tree};
 use crate::{Context, Schema, Subject};
-pub(crate) use linked::LinkedSubject;
 use linked::{Choice, Descriptor, Linked};
 pub use linked::{LayoutRelationship, RelationshipPersistence};
+pub(crate) use linked::{LinkValues, LinkedSubject};
 
 type Authorize = Arc<dyn Fn(Context, Operation) -> CallbackFuture<()> + Send + Sync>;
 type ReadCheck = dyn Fn(Context) -> CallbackFuture<()> + Send + Sync;
@@ -1159,6 +1159,24 @@ impl<M: Model> ModelPersistence<M> {
         }
         self.attributes.push(attribute);
         Ok(())
+    }
+
+    /// Builds native assignments for already authorized attributes alongside relationship setters.
+    pub(crate) fn fill_attributes(
+        &self,
+        mut create: CreateBuilder<M>,
+        values: &Map<String, Value>,
+    ) -> laravel::Result<CreateBuilder<M>> {
+        for attribute in &self.attributes {
+            let path = attribute.path().expect("bound attribute");
+            let Write::Create(filled) =
+                attribute.apply(Write::Create(create), values[path].clone())?
+            else {
+                unreachable!("a create cannot become an update")
+            };
+            create = filled;
+        }
+        Ok(create)
     }
 
     /// The resource action already authorized the operation on the locked record or collection.

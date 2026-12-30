@@ -203,6 +203,7 @@ type receiptScope struct {
 type receiptIdentity struct {
 	Scope            receiptScope
 	Resource, Action string
+	Page             string `json:",omitempty"`
 	Target           *string
 	Approval         string `json:",omitempty"`
 }
@@ -238,11 +239,16 @@ func (b receiptBinding[Input, Result]) identity(ctx context.Context) (receiptIde
 
 func registeredReceiptIdentity(ctx context.Context, resource ResourceReader, template *Action) (receiptIdentity, error) {
 	var identity receiptIdentity
-	if err := checkAction(ctx, resource, template); err != nil {
-		return identity, err
-	}
-	if _, err := resource.verifiedTenant(ctx); err != nil {
-		return identity, err
+	if resource != nil {
+		if err := checkAction(ctx, resource, template); err != nil {
+			return identity, err
+		}
+		if _, err := resource.verifiedTenant(ctx); err != nil {
+			return identity, err
+		}
+		identity.Resource = resource.resourceSlug()
+	} else if !template.standaloneImport() {
+		return identity, auth.DenyAsNotFound()
 	}
 	scope := receiptScope{Requester: auth.ID(ctx)}
 	if strings.TrimSpace(scope.Requester) == "" {
@@ -268,8 +274,14 @@ func registeredReceiptIdentity(ctx context.Context, resource ResourceReader, tem
 		scope.Tenant = key
 		scope.TenantType = receiptModelTable(tenant.record)
 	}
+	if resource == nil {
+		if panel == nil || panel.auth == nil || memo == nil || memo.page == nil {
+			return identity, auth.DenyAsNotFound()
+		}
+		identity.Page = memo.page.slug
+	}
 	if panel != nil {
-		if panels := resource.resourcePanels(); len(panels) > 0 && !slices.Contains(panels, panel) {
+		if resource != nil && len(resource.resourcePanels()) > 0 && !slices.Contains(resource.resourcePanels(), panel) {
 			return identity, auth.DenyAsNotFound()
 		}
 		if panel.HasTenancy() && scope.Tenant == "" {
@@ -285,7 +297,9 @@ func registeredReceiptIdentity(ctx context.Context, resource ResourceReader, tem
 		}
 	}
 
-	return receiptIdentity{Scope: scope, Resource: resource.resourceSlug(), Action: template.GetKey()}, nil
+	identity.Scope, identity.Action = scope, template.GetKey()
+
+	return identity, nil
 }
 
 func (b receiptBinding[Input, Result]) result(ctx context.Context, id string) (ActionReceipt, error) {
@@ -325,7 +339,7 @@ func (b receiptBinding[Input, Result]) visibleReceipt(ctx context.Context, ident
 	if err := json.Unmarshal([]byte(row.Identity), &stored); err != nil {
 		return ActionReceipt{}, err
 	}
-	if stored.Scope != identity.Scope || stored.Action != identity.Action || stored.Resource != identity.Resource {
+	if stored.Scope != identity.Scope || stored.Action != identity.Action || stored.Resource != identity.Resource || stored.Page != identity.Page {
 		return ActionReceipt{}, web.Errorf(http.StatusNotFound, "%s", localization.Get(ctx, "filament::errors.not_found"))
 	}
 	if b.row != nil && (stored.Target == nil || *stored.Target != b.row.key) {

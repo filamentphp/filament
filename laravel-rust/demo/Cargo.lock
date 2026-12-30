@@ -1620,6 +1620,7 @@ dependencies = [
  "laravel-rust-database",
  "laravel-rust-http",
  "percent-encoding",
+ "regex",
  "rust_xlsxwriter",
  "serde",
  "serde_json",

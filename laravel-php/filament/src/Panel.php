@@ -357,19 +357,21 @@ class Panel
 
         $this->validateResourceApiPaths($slugs);
 
-        if ($this->resources !== [] || $this->embeddableSchemas !== []) {
-            foreach (array_keys($slugs) as $slug) {
-                if (str_starts_with((string) $slug, '_schemas/')) {
-                    throw new LogicException('The `_schemas/` prefix is reserved for embedded schemas.');
-                }
+        foreach (array_keys($slugs) as $slug) {
+            if (str_starts_with(ltrim((string) $slug, '/'), '_files/')) {
+                throw new LogicException('The `_files/` prefix is reserved for file downloads.');
+            }
 
-                if (str_starts_with((string) $slug, '_data/')) {
-                    throw new LogicException('The `_data/` prefix is reserved for data requests.');
-                }
+            if ($this->resources === [] && $this->embeddableSchemas === []) {
+                continue;
+            }
 
-                if ($this->resources !== [] && str_starts_with((string) $slug, '_files/')) {
-                    throw new LogicException('The `_files/` prefix is reserved for file downloads.');
-                }
+            if (str_starts_with((string) $slug, '_schemas/')) {
+                throw new LogicException('The `_schemas/` prefix is reserved for embedded schemas.');
+            }
+
+            if (str_starts_with((string) $slug, '_data/')) {
+                throw new LogicException('The `_data/` prefix is reserved for data requests.');
             }
         }
 
@@ -427,11 +429,9 @@ class Panel
 
             $this->registerDataSourceRoutes();
 
-            if ($this->resources !== []) {
-                Route::get('_files/download', DownloadFile::class)
-                    ->defaults('filamentPanel', $this->id)
-                    ->name('.files.download');
-            }
+            Route::get('_files/download', DownloadFile::class)
+                ->defaults('filamentPanel', $this->id)
+                ->name('.files.download');
 
             if ($this->getHomeUrl() === null) {
                 return;

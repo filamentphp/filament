@@ -23,6 +23,7 @@ type Action struct {
 	lookup                *actionLookup
 	mutateRecordDataUsing func(*Context, map[string]any) (map[string]any, error)
 	export                *exportSettings
+	imports               *importSettings
 }
 
 type actionLookup struct {
@@ -167,6 +168,10 @@ func NewActionBase[Self actionBuilder[Self]](self Self, key string, newAction fu
 
 // Validate rejects layout and state settings inherited from ComponentBase.
 func (a *ActionBase[Self]) Validate() error {
+	if action, ok := any(a.self).(*Action); ok && action.imports != nil && (a.resourceAction == nil || a.retryable || a.resourceAction.using != nil) {
+		return errors.New("filament: an import action requires Importer and cannot use Retryable or Using")
+	}
+
 	return a.validateActionSettings()
 }
 
@@ -892,7 +897,7 @@ func (a *ActionBase[Self]) configuredSurfaces() (surfaceSet, error) {
 	if a.save != nil && a.resourceAction == nil {
 		return nil, errors.New("filament: use Using to customize how the action saves the record")
 	}
-	if a.resourceAction != nil && a.isRegistered == nil {
+	if a.resourceAction != nil && a.isRegistered == nil && !a.resourceAction.standalone {
 		return nil, errors.New("filament: register the resource action and place it with actions.Lookup")
 	}
 	if a.key == "" {

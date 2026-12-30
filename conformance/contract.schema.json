@@ -15392,6 +15392,14 @@
                     "type": "boolean",
                     "description": "Renders the field's validation messages as HTML, which the browser sanitizes."
                 },
+                "uploadTarget": {
+                    "type": "string",
+                    "description": "Absolute key of the page action that accepts uploads without the modal's form state."
+                },
+                "exampleCsv": {
+                    "type": "string",
+                    "description": "Downloadable CSV text, including its byte order mark."
+                },
                 "direct": {
                     "type": "boolean"
                 },

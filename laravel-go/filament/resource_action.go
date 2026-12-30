@@ -28,6 +28,7 @@ type resourceAction struct {
 	viewModal   func(*Action, *modalSettings) error
 	heading     anyProp
 	failure     string
+	standalone  bool
 	picker      *fields.RecordSelect
 	// builtIn names the constructor of the built-in operation, for inspection.
 	builtIn string

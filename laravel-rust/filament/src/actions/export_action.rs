@@ -337,7 +337,7 @@ impl<M: Model + Serialize, const BULK: bool> Export<M, BULK> {
         defaults.primary_submit_for_gray_trigger = true;
         action.prebuilt = Some(Box::new(defaults));
         let name = self.action.name().to_owned();
-        let receipts = BoundReceipts::file(resolve.clone(), name.clone());
+        let receipts = BoundReceipts::file(resolve.clone(), name.clone(), false);
         let worker = self.clone();
         let owner = resolve.clone();
         let file = FileAction {

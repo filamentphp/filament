@@ -1070,6 +1070,31 @@ impl<M: Model, A> Resource<M, A> {
         Ok(columns)
     }
 
+    pub(crate) async fn import_binding(
+        &self,
+        access: &A,
+        context: &Context,
+        field: &str,
+    ) -> laravel::Result<Option<crate::persistence::model::ColumnBinding>> {
+        let mut binding = None;
+        let mut cases = Vec::new();
+        Attributes::visit_declared::<M>(self.attributes.as_ref(), access, |attribute, name, _| {
+            if name.eq_ignore_ascii_case(field) {
+                if let Some(case) = &attribute.case {
+                    cases.push(case.clone());
+                }
+                if attribute.binding.is_some() {
+                    binding.clone_from(&attribute.binding);
+                }
+            }
+            Ok(())
+        })?;
+        for case in cases {
+            case.update_access(context).await?.authorize()?;
+        }
+        Ok(binding)
+    }
+
     pub(crate) async fn get_record_title(&self, access: &A, model: &M) -> laravel::Result<String>
     where
         M: Serialize,

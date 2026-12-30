@@ -1343,7 +1343,7 @@ class Action extends ActionTrigger
 
         $accepted = null;
         $target = $record instanceof Record ? $record->key : $record?->getKey();
-        $this->acceptWork = $this->isBulk ? static fn (): never => throw new LogicException('Bulk actions can\'t accept background work.') : function () use ($receipt, $target, $record, &$accepted): ActionReceipt {
+        $this->acceptWork = $this->isBulk ? static fn (): never => throw new LogicException('Bulk actions can\'t accept background work.') : function () use ($receipt, $target, $record, $context, &$accepted): ActionReceipt {
             $receipts = app(ActionReceipts::class);
 
             if ($receipt !== null) {
@@ -1358,8 +1358,7 @@ class Action extends ActionTrigger
                 throw new LogicException('Use `attempt()` to accept retryable work.');
             }
 
-            $resource = $this->receiptResource();
-            $identity = $this->receiptIdentity($resource);
+            $identity = $this->receiptIdentity($this->isStandaloneImport() ? null : $this->receiptResource(), $context);
 
             if ($this->approvalId !== null) {
                 $identity['approval'] = $this->approvalId;
@@ -1510,6 +1509,10 @@ class Action extends ActionTrigger
             ...($this->authorizeResultUsing !== null ? ['actionResult' => Method::make(function (Context $context, array $arguments): ActionReceipt {
                 if (! is_string($arguments['requestId'] ?? null)) {
                     abort(422);
+                }
+
+                if ($this->isStandaloneImport()) {
+                    return $this->standaloneImportResult($context, $arguments['requestId']);
                 }
 
                 if ($context->getResolvedComponent()?->isRecordAction()) {

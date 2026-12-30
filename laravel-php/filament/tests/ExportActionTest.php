@@ -36,6 +36,7 @@ use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Storage;
 use LogicException;
 use OpenSpout\Reader\CSV\Reader as CsvReader;
+use OpenSpout\Reader\XLSX\Options as XlsxOptions;
 use OpenSpout\Reader\XLSX\Reader as XlsxReader;
 
 class Customer extends User
@@ -159,11 +160,17 @@ beforeEach(function (): void {
     ]];
 });
 
-it('exports the filtered table in chunks through a tracked action', function (string $format): void {
+it('exports the filtered table in chunks through a tracked action', function (string $format, string $expected): void {
     ($this->register)();
     $this->postJson('/staff/reports', ['component' => 'orders.toolbarActions.export', 'method' => 'prepareSurface', 'table' => $this->cases['table'], 'arguments' => ['surface' => 'modal']])
         ->assertOk()->assertSee('Order status')->assertDontSee('secret');
     $this->requestBody['arguments']['request']['state']['format'] = $format;
+
+    if ($expected === 'notesOnly') {
+        foreach (['number', 'status', 'items_count', 'reference'] as $column) {
+            $this->requestBody['arguments']['request']['state']["columnMap.{$column}.isEnabled"] = false;
+        }
+    }
     $response = $this->postJson('/staff/reports', $this->requestBody)->assertOk()->assertJsonPath('result.outcome', 'accepted');
     expect(DB::table('notifications')->count())->toBe(0)->and($this->disk->allFiles())->toBe([]);
     Queue::pop()->fire();
@@ -172,7 +179,7 @@ it('exports the filtered table in chunks through a tracked action', function (st
     expect(DB::table('notifications')->count())->toBe(1);
     $path = $this->disk->allFiles()[0];
     expect($path)->toEndWith("/orders.{$format}");
-    $reader = $format === 'csv' ? new CsvReader : new XlsxReader;
+    $reader = $format === 'csv' ? new CsvReader : new XlsxReader(new XlsxOptions(SHOULD_PRESERVE_EMPTY_ROWS: true));
     $reader->open($this->disk->path($path));
     $rows = [];
 
@@ -182,8 +189,8 @@ it('exports the filtered table in chunks through a tracked action', function (st
         }
     }
     $reader->close();
-    expect($rows)->toBe($this->cases[$format]);
-})->with(['csv', 'xlsx']);
+    expect($rows)->toBe($this->cases[$expected]);
+})->with([['csv', 'csv'], ['xlsx', 'xlsx'], ['xlsx', 'notesOnly']]);
 
 it('only disables CSV protection for opted-out data cells, keeping renamed headings protected', function (): void {
     $this->action->exporter(MachineOrderExporter::class);

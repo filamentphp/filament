@@ -42,5 +42,6 @@
         ["Order", "Status", "@Notes", "Items", "Order"],
         ["a-01", "Shipped", "=1+1", "2", "#4"],
         ["b-03", "Shipped", "", "0", "#1"]
-    ]
+    ],
+    "notesOnly": [["@Notes"], ["=1+1"], [""]]
 }

@@ -234,6 +234,16 @@ pub(super) fn key_string(value: Value) -> Option<String> {
     }
 }
 
+pub(super) fn tenant_identity(
+    tenant: Option<&str>,
+) -> laravel::Result<(Option<String>, Option<String>)> {
+    let Some(tenant) = tenant else {
+        return Ok((None, None));
+    };
+    let (table, key): (String, Value) = serde_json::from_str(tenant)?;
+    Ok((Some(table), key_string(key)))
+}
+
 #[derive(Deserialize)]
 struct StoredIdentity {
     #[serde(flatten)]
@@ -339,13 +349,7 @@ impl ActionReceipts {
             return Ok(None);
         };
         let StoredIdentity { identity, scope } = serde_json::from_str(&stored)?;
-        let (tenant_type, tenant_id) = match scope.tenant.as_deref() {
-            Some(tenant) => {
-                let (table, key): (String, Value) = serde_json::from_str(tenant)?;
-                (Some(table), key_string(key))
-            }
-            None => (None, None),
-        };
+        let (tenant_type, tenant_id) = tenant_identity(scope.tenant.as_deref())?;
         Ok(Some(ActionReceiptIdentity {
             requester_type: scope.requester.0,
             requester_id: key_string(scope.requester.1).unwrap_or_default(),
@@ -417,6 +421,15 @@ impl ActionReceipts {
     #[doc(hidden)]
     pub async fn settle_accepted(id: &str, outcome: &str, data: &Data) -> laravel::Result<bool> {
         settle(id, "accepted", outcome, data, None).await
+    }
+
+    // The write also serializes competing deliveries on SQLite, where FOR UPDATE is a no-op.
+    pub(super) async fn lock_accepted(id: &str) -> laravel::Result<bool> {
+        Ok(table()
+            .filter(col("id").eq(id) & col("outcome").eq("accepted"))
+            .update(values! {updated_at: jiff::Timestamp::now()})
+            .await?
+            == 1)
     }
 }
 
@@ -1625,6 +1638,7 @@ impl BoundReceipts {
     pub(super) fn file<A: Authenticatable + Model, M: Model + Serialize>(
         resolve: impl Fn(&Context) -> laravel::Result<Arc<Resource<M, A>>> + Send + Sync + 'static,
         name: String,
+        import: bool,
     ) -> Self {
         let resolve = Arc::new(resolve);
         let reader = Arc::clone(&resolve);
@@ -1633,6 +1647,11 @@ impl BoundReceipts {
             let resource = reader(&context);
             let action = action.clone();
             async move {
+                let action = if import {
+                    super::files::import_identity(&context, &action)?
+                } else {
+                    action
+                };
                 let resource = resource?;
                 let user = context.request().user::<A>().await?.or_abort(401)?;
                 let id = arguments
@@ -1657,6 +1676,11 @@ impl BoundReceipts {
             let resource = resolve(context);
             let name = name.clone();
             Box::pin(async move {
+                let name = if import {
+                    super::files::import_identity(context, &name)?
+                } else {
+                    name
+                };
                 let resource = resource?;
                 let user = context.request().user::<A>().await?.or_abort(401)?;
                 resource.tenant_ownership()?;

@@ -451,7 +451,7 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 		route, path := p.tenantRoutes(route, p.redirectToFirstPage)
 		p.schemaRoutes(route, path, routes)
 		p.dataRoutes(route, path, routes)
-		if p.hasFileActions() {
+		if p.auth != nil {
 			route.Get(strings.TrimSuffix(path, "/")+"/filament-files/download", p.downloadFile).Name(name + ".files.download")
 		}
 		if screen := p.tenancy.profile; screen != nil {

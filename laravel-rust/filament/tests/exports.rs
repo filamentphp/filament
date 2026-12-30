@@ -297,11 +297,16 @@ async fn link() -> laravel::Result<String> {
 #[laravel::test]
 async fn filtered_exports_follow_the_shared_cases_and_only_the_requester_can_download()
 -> laravel::Result<()> {
-    for format in ["csv", "xlsx"] {
+    for (format, case) in [("csv", "csv"), ("xlsx", "xlsx"), ("xlsx", "notesOnly")] {
         let app = app()?;
         app.scope(async || {
             let (mut fixture, user) = seed().await?;
             fixture["state"]["format"] = json!(format);
+            if case == "notesOnly" {
+                for column in ["number", "status", "items_count", "reference"] {
+                    fixture["state"][format!("columnMap.{column}.isEnabled")] = json!(false);
+                }
+            }
             let modal = app
                 .post(PAGE)
                 .acting_as(&user)
@@ -352,7 +357,7 @@ async fn filtered_exports_follow_the_shared_cases_and_only_the_requester_can_dow
                     .from_reader(response.bytes().as_ref())
                     .deserialize::<Vec<String>>()
                     .collect::<Result<Vec<_>, _>>()?;
-                assert_eq!(json!(rows), fixture[format]);
+                assert_eq!(json!(rows), fixture[case]);
             } else {
                 let mut archive = ZipArchive::new(Cursor::new(response.bytes()))?;
                 let mut xml = String::new();
@@ -361,7 +366,7 @@ async fn filtered_exports_follow_the_shared_cases_and_only_the_requester_can_dow
                     .read_to_string(&mut xml)?;
                 assert!(!xml.contains("<f>"));
                 let mut rows = xml.split("<row ").skip(1);
-                for (index, expected) in fixture[format].as_array().unwrap().iter().enumerate() {
+                for (index, expected) in fixture[case].as_array().unwrap().iter().enumerate() {
                     let (row, _) = rows.next().unwrap().split_once("</row>").unwrap();
                     for (column, value) in expected.as_array().unwrap().iter().enumerate() {
                         let address = format!(

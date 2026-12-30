@@ -6,6 +6,7 @@ use Closure;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
+use OpenSpout\Common\Entity\Cell\StringCell;
 use OpenSpout\Common\Entity\Row;
 use OpenSpout\Writer\CSV\Options as CsvOptions;
 use OpenSpout\Writer\CSV\Writer as CsvWriter;
@@ -69,7 +70,9 @@ class Spreadsheet
                         $isHeading = false;
                     }
 
-                    $writer->addRow(Row::fromValues($row, detectFormulas: false));
+                    $record = Row::fromValues($row, detectFormulas: false);
+                    // OpenSpout omits empty rows, leaving no following row to mark a trailing gap.
+                    $writer->addRow($format === 'xlsx' && $record->isEmpty() ? new Row([new StringCell('')]) : $record);
                 }
             } finally {
                 $writer->close();

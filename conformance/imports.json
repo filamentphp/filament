@@ -1,0 +1,11 @@
+{
+    "csv": "Item Code,error,Units,Secret,=note\r\nA,old,7,private1,update\r\nB,old,-1,private2,=1+2\r\nC,old,8,private3,create\r\nD,old,9,private4,skip\r\nE,old,10,private5,after save\r\nF,old,11,private6,database\r\nG,old,\"£\u00a01,234.50\",private7,create\r\nH,old,SKU 123,private8,invalid\r\nI,old,12-34,private9,invalid\r\nJ,old,12abc34,private10,invalid\r\n",
+    "mapping": { "sku": "Item Code", "stock": "Units", "secret": "Secret", "description": null },
+    "chunkSize": 2,
+    "maxRows": 10,
+    "outcome": "partialSuccess",
+    "counts": { "rows": 3, "failed": 6, "skipped": 1 },
+    "stock": { "A": 7, "C": 8, "G": 1235 },
+    "failed": ["B", "E", "F", "H", "I", "J"],
+    "invalid": ["Item Code,Item Code\nA,1\n", "Item Code,Units\n", "Item Code,Units\nA,1,extra\n", "Item Code,Units\nA,\"1\n"]
+}

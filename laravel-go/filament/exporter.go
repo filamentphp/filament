@@ -428,7 +428,7 @@ func (e *resolvedExport[T]) write(ctx *Context) (*fileResult, error) {
 		return nil, err
 	}
 	result := &fileResult{disk: disk, name: name}
-	result.file, err = writeSpreadsheet(e.input.Format, delimiter, func(write func([]spreadsheetCell) error) error {
+	result.file, err = writeSpreadsheet(e.input.Format, delimiter, 0, func(write func([]spreadsheetCell) error) error {
 		return e.rows(ctx, query, func(row []spreadsheetCell) error {
 			if err := e.input.Limits.check(ctx, result.rows, "format"); err != nil {
 				return err

@@ -204,6 +204,10 @@ abstract class ResourceAction extends Action
 
     public function isAuthorized(Context $context): bool
     {
+        if ($this->isStandaloneImport()) {
+            return Context::currentUser() !== null && parent::isAuthorized($context);
+        }
+
         $resource = $this->resource();
 
         if (! Context::currentUser() || ! $resource->canViewAny()) {
@@ -270,7 +274,7 @@ abstract class ResourceAction extends Action
     protected function invokeHandler(int | string | null $key, mixed $data, ?Context $context, ?ActionReceipt $receipt = null, bool &$started = false): mixed
     {
         $user = Context::currentUser() ?? throw new AuthenticationException;
-        $resource = $this->resource();
+        $resource = $this->isStandaloneImport() && $context !== null ? null : $this->resource();
         $record = $this->checkedRecord;
 
         if ($this->handler === null || ($this->requiresRecordLock !== ($record !== null)) || ($record === null && $key !== null)) {
@@ -280,9 +284,9 @@ abstract class ResourceAction extends Action
         $isPage = $context !== null;
         $context ??= app(Context::class, ['request' => request()]);
 
-        if ($resource->getSource() !== null && $record === null && $this->apiWriteContext === null) {
+        if ($resource?->getSource() !== null && $record === null && $this->apiWriteContext === null) {
             $this->authorizeWrite($context, null);
-        } else {
+        } elseif ($resource !== null) {
             $this->authorizeRun($record);
         }
 

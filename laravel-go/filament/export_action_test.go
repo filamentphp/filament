@@ -103,6 +103,7 @@ type exportFixture struct {
 	Orders                []exportOrder
 	Table, State          map[string]any
 	CSV, MachineCSV, XLSX [][]string
+	NotesOnly             [][]string
 	client                *laraveltest.Client
 	jobs                  *queuetest.Fake
 }
@@ -325,6 +326,34 @@ func TestExportActionUsesTheSharedFilteredTableAndSpreadsheetCases(t *testing.T)
 				}
 			}
 		})
+	}
+}
+
+func TestExportActionPreservesATrailingEmptySpreadsheetRow(t *testing.T) {
+	fixture := newExportFixture(t, actions.NewExportAction())
+	for _, key := range []string{"number", "status", "items_count", "reference"} {
+		fixture.State["columnMap."+key+".isEnabled"] = false
+	}
+	fixture.State["format"] = "xlsx"
+	fixture.start(t, "export")
+	fixture.process(t)
+	book, err := excelize.OpenReader(strings.NewReader(fixture.download(t, "xlsx")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := book.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	for index, row := range fixture.NotesOnly {
+		cell := fmt.Sprintf("A%d", index+1)
+		if kind, err := book.GetCellType("Sheet1", cell); err != nil || kind != excelize.CellTypeInlineString {
+			t.Fatalf("cell %s: got %v, %v, want inline text", cell, kind, err)
+		}
+		if value, err := book.GetCellValue("Sheet1", cell); err != nil || value != row[0] {
+			t.Fatalf("cell %s: got %q, %v, want %q", cell, value, err, row[0])
+		}
 	}
 }
 
