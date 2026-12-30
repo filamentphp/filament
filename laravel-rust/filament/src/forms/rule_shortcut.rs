@@ -1191,8 +1191,6 @@ macro_rules! __rule_shortcut_builders {
             ipv4,
             /// Requires an IPv6 address, with Laravel's `ipv6` rule.
             ipv6,
-            /// Requires text that holds valid JSON, with Laravel's `json` rule.
-            json,
             /// Requires a MAC address, with Laravel's `mac_address` rule.
             mac_address,
             /// Requires the field to be empty, with Laravel's `prohibited` rule.

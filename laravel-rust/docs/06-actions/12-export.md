@@ -271,7 +271,22 @@ ExportAction::<Order>::new()
 
 Only the user who requested the file may download it through Filament. Keep the disk private and set a retention policy for completed files.
 
-Filament prefixes formula-like CSV headings and values with an apostrophe and writes XLSX cells as text.
+## Preserving exact values in CSV files
+
+Filament prefixes formula-like CSV headings and values with an apostrophe. For machine imports, you may disable this protection for a column's values:
+
+```rust
+use filament::actions::exports::ExportColumn;
+
+ExportColumn::new("phone")
+    .prevent_formula_injection(false)
+```
+
+Never open unprotected, untrusted CSV values in a spreadsheet. Headings stay protected, and XLSX always stores literal text.
+
+<DynamicSetting language="rust" methods="prevent_formula_injection()" expressions="none" />
+
+In a callback, use `context.subject::<Order>()?` to read the current record. Pass `true` to restore protection.
 
 ## Limiting the number of rows
 

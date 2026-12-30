@@ -1,15 +1,16 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
+use std::sync::Arc;
 
 use laravel::OrAbort;
 use laravel::str::Str;
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
-use super::{Discuss, Member, RegisteredAgent, Registration, SendPrompt};
+use super::{Discuss, Member, RegisteredAgent, Registration, SendPrompt, View};
 use crate::collaboration::audience::Participant;
 use crate::forms::{BoxFuture, Form};
 use crate::panel::auth::digest;
-use crate::panel::origin::PageLocation;
+use crate::panel::origin::{EditViewer, PageLocation};
 use crate::schemas::Inner;
 use crate::{Context, Page};
 
@@ -56,6 +57,7 @@ pub(crate) struct Source {
     pub(super) title: String,
     pub(super) location: PageLocation,
     pub(super) choices: Vec<Choice>,
+    pub(super) views: Arc<[View]>,
     pub(crate) participants: BTreeMap<String, Member>,
 }
 
@@ -171,6 +173,11 @@ impl Source {
             title.push_str(" #");
             title.push_str(record);
         }
+        let views = agent.views.resolve(&context).await?;
+        let mut names = HashSet::new();
+        if views.iter().any(|view| !names.insert(&view.name)) {
+            return Err(laravel::Error::msg("each agent view needs a unique name"));
+        }
         let (tools, prompt) = (agent.bind)(context.clone()).await?;
         let mut source = Self {
             prompt,
@@ -178,6 +185,7 @@ impl Source {
             title,
             location,
             choices: Vec::new(),
+            views: views.into(),
             participants,
         };
         for name in tools {
@@ -197,7 +205,11 @@ impl Source {
         if let Some(resource) = &page.resource {
             (resource.agent_source.populate)(&context, page, &mut source).await?;
         }
-        source.components(&context, page).await?;
+        let viewer = context
+            .request()
+            .extension::<EditViewer>()
+            .map_or(&context, |viewer| viewer.0.as_ref());
+        source.components(viewer, page).await?;
         Ok(Some(source))
     }
 

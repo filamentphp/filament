@@ -1,0 +1,337 @@
+.fi-prose :where(.fi-in-text-html, .tiptap) {
+    & :is(h1, h2, h3, h4, h5, h6, p, ul, ol, pre, blockquote) {
+        @apply m-0;
+    }
+
+    & :is(p, h1, h2, h3, h4, h5, h6) {
+        unicode-bidi: plaintext;
+    }
+
+    & :is(h1, h2, h3, h4, h5, h6) {
+        @apply font-semibold;
+    }
+
+    & ul {
+        @apply list-disc ps-5;
+    }
+
+    & ol {
+        @apply list-decimal ps-5;
+    }
+
+    & pre {
+        @apply text-left;
+
+        direction: ltr;
+        unicode-bidi: isolate;
+    }
+
+    & code {
+        @apply font-mono;
+    }
+}
+
+.fi-fo-rich-editor-content .tiptap,
+.fi-in-text[data-rich-content] .fi-in-text-html {
+    & img[src] {
+        @apply inline-block h-auto max-w-full align-middle;
+    }
+
+    & a {
+        @apply underline underline-offset-4;
+
+        color: var(--fi-selected-indicator-color);
+    }
+
+    & :is(span, a)[data-type='mention'] {
+        @apply inline-block max-w-full font-semibold wrap-anywhere;
+    }
+
+    & blockquote {
+        @apply ps-3 italic;
+
+        border-inline-start: calc(var(--fi-border-width) * 3) solid
+            var(--fi-divider-color);
+    }
+
+    & pre {
+        @apply rounded-fi overflow-auto p-3;
+
+        background-color: var(--fi-track-fill);
+    }
+
+    & hr {
+        @apply m-0 border-0;
+
+        border-top: var(--fi-border-width) solid var(--fi-divider-color);
+    }
+
+    & h1 {
+        @apply text-fi-heading;
+
+        letter-spacing: var(--fi-letter-spacing-heading);
+    }
+
+    & h2 {
+        font-size: var(--fi-font-size-xl);
+        line-height: var(--fi-line-height-xl);
+    }
+
+    & h3 {
+        font-size: var(--fi-font-size-lg);
+        line-height: var(--fi-line-height-lg);
+    }
+
+    & h4,
+    & .lead {
+        @apply text-fi-title;
+    }
+
+    & h5 {
+        @apply text-fi-body;
+    }
+
+    & h6,
+    & small {
+        @apply text-fi-caption;
+    }
+
+    & kbd {
+        @apply rounded-fi-small text-fi-caption px-1 font-mono;
+
+        border: var(--fi-border-width) solid var(--fi-control-ring-color);
+        background-color: var(--fi-track-fill);
+    }
+
+    & mark {
+        @apply rounded-fi-small;
+
+        color: inherit;
+        background-color: var(--warning-200);
+
+        .dark & {
+            background-color: var(--warning-900);
+        }
+    }
+
+    & span.color[data-color] {
+        color: var(--color, inherit);
+
+        .dark & {
+            color: var(--dark-color, inherit);
+        }
+    }
+
+    &
+        :is(.lead, .grid-layout-col, [data-type='detailsContent'], td, th)
+        > *
+        + :not(.column-resize-handle) {
+        @apply mt-3;
+    }
+
+    & .grid-layout {
+        @apply grid grid-cols-1 gap-4;
+
+        & > .grid-layout-col {
+            @apply min-w-0;
+        }
+
+        &[data-from-breakpoint='default'] {
+            @apply grid-cols-(--cols);
+
+            & > .grid-layout-col {
+                @apply col-(--col-span);
+            }
+        }
+
+        &[data-from-breakpoint='sm'] {
+            @apply sm:grid-cols-(--cols);
+
+            & > .grid-layout-col {
+                @apply sm:col-(--col-span);
+            }
+        }
+
+        &[data-from-breakpoint='md'] {
+            @apply md:grid-cols-(--cols);
+
+            & > .grid-layout-col {
+                @apply md:col-(--col-span);
+            }
+        }
+
+        &[data-from-breakpoint='lg'] {
+            @apply lg:grid-cols-(--cols);
+
+            & > .grid-layout-col {
+                @apply lg:col-(--col-span);
+            }
+        }
+
+        &[data-from-breakpoint='xl'] {
+            @apply xl:grid-cols-(--cols);
+
+            & > .grid-layout-col {
+                @apply xl:col-(--col-span);
+            }
+        }
+
+        &[data-from-breakpoint='2xl'] {
+            @apply 2xl:grid-cols-(--cols);
+
+            & > .grid-layout-col {
+                @apply 2xl:col-(--col-span);
+            }
+        }
+    }
+
+    & :is(details, [data-type='details']) {
+        @apply rounded-fi p-3;
+
+        border: var(--fi-border-width) solid var(--fi-control-ring-color);
+    }
+
+    & summary {
+        @apply font-medium;
+    }
+
+    & details > summary {
+        @apply list-item cursor-pointer;
+
+        & + * {
+            @apply mt-3;
+        }
+
+        &:focus-visible {
+            outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
+            outline-offset: var(--fi-focus-width);
+        }
+    }
+
+    & .tableWrapper {
+        @apply min-w-0 overflow-x-auto;
+    }
+
+    & table {
+        @apply w-full table-fixed border-collapse;
+
+        & :is(th, td) {
+            @apply relative p-2 text-start align-top;
+
+            border: var(--fi-border-width) solid var(--fi-divider-color);
+            overflow-wrap: anywhere;
+        }
+
+        & th {
+            @apply font-semibold;
+
+            background-color: var(--fi-track-fill);
+        }
+    }
+}
+
+.fi-fo-rich-editor-content .tiptap {
+    @apply relative;
+
+    & .ProseMirror-gapcursor {
+        @apply pointer-events-none absolute m-0 hidden w-5;
+
+        border-top: var(--fi-border-width) solid currentColor;
+    }
+
+    &.ProseMirror-focused .ProseMirror-gapcursor {
+        @apply block;
+    }
+
+    & .grid-layout > .grid-layout-col {
+        @apply rounded-fi p-3;
+
+        border: var(--fi-border-width) solid var(--fi-control-ring-color);
+    }
+
+    & [data-type='details'] {
+        @apply flex gap-2;
+
+        & > div {
+            @apply min-w-0 flex-1;
+        }
+
+        & summary {
+            @apply list-none;
+        }
+
+        & [data-type='detailsContent'] {
+            @apply mt-3;
+        }
+
+        & > button {
+            @apply rounded-fi inline-flex size-6 shrink-0 cursor-pointer items-center justify-center border-0 bg-transparent p-0;
+
+            color: inherit;
+
+            &::before {
+                @apply size-2 -rotate-45;
+
+                content: '';
+                border-inline-end: 2px solid;
+                border-bottom: 2px solid;
+            }
+
+            &:dir(rtl)::before {
+                @apply rotate-45;
+            }
+
+            &[aria-expanded='true']::before {
+                @apply rotate-45;
+            }
+
+            &[aria-expanded='true']:dir(rtl)::before {
+                @apply -rotate-45;
+            }
+
+            &:hover {
+                @apply bg-fi-hover;
+            }
+
+            &:focus-visible {
+                outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
+            }
+        }
+    }
+
+    & .selectedCell::after {
+        @apply pointer-events-none absolute inset-0;
+
+        content: '';
+        background-color: color-mix(
+            in oklab,
+            var(--fi-selected-indicator-color) 18%,
+            transparent
+        );
+    }
+
+    &.ProseMirror-hideselection * {
+        caret-color: transparent;
+
+        &::selection {
+            background-color: transparent;
+        }
+    }
+
+    & .column-resize-handle {
+        @apply pointer-events-none absolute inset-y-0 end-0 m-0 w-1;
+
+        background-color: var(--fi-selected-indicator-color);
+    }
+
+    &.resize-cursor {
+        @apply cursor-col-resize;
+    }
+}
+
+.fi-in-text[data-rich-content] .fi-in-text-html {
+    @apply min-w-0 overflow-x-auto;
+
+    grid-template-columns: minmax(0, 1fr);
+    overflow-wrap: anywhere;
+}

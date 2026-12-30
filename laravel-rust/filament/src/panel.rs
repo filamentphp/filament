@@ -34,8 +34,6 @@ use laravel::http::{
     IntoMiddleware, IntoResponse, Json, MiddlewareGroup, Redirect, Request, Response,
 };
 use laravel::inertia::{self, props};
-#[cfg(feature = "database")]
-use laravel::model::Model;
 use laravel::routing::Router;
 use laravel::validation::InvalidInput;
 #[cfg(feature = "database")]
@@ -71,7 +69,11 @@ use crate::props::Prop;
 use crate::realtime::Realtime;
 use crate::realtime::Subscription;
 #[cfg(feature = "database")]
-use crate::resources::{RegisteredResource, Registration, Resource, open_api, valid_segment};
+use crate::resources::pages::Kind;
+#[cfg(feature = "database")]
+use crate::resources::{
+    RegisteredResource, Registration, Resource, ResourceRecord, open_api, valid_segment,
+};
 use crate::schemas::{Dispatch, Node};
 use crate::tree::{self, Mode};
 use crate::upload::{FORM_OVERHEAD, PendingUpload, UploadThrottle};
@@ -171,6 +173,7 @@ impl Panel {
                 #[cfg(feature = "database")]
                 tenant_routes: tenancy::TenantRoutes::default(),
                 top_navigation: false.into(),
+                unsaved_changes_alerts: false.into(),
                 sidebar_collapsible_on_desktop: false.into(),
                 sidebar_fully_collapsible_on_desktop: false.into(),
                 collapsible_navigation_groups: true.into(),
@@ -526,7 +529,10 @@ impl<User, Tenant> Panel<User, Tenant> {
     ///
     /// Returns an error if the slug isn't registered or either type differs.
     #[cfg(feature = "database")]
-    pub fn resource<M: Model, A: 'static>(&self, slug: &str) -> laravel::Result<&Resource<M, A>> {
+    pub fn resource<M: ResourceRecord, A: 'static>(
+        &self,
+        slug: &str,
+    ) -> laravel::Result<&Resource<M, A>> {
         self.settings.resource(slug)
     }
 
@@ -537,6 +543,17 @@ impl<User, Tenant> Panel<User, Tenant> {
     #[must_use]
     pub fn top_navigation(mut self, condition: impl Into<Prop<bool>>) -> Self {
         self.settings.top_navigation = setting(condition);
+        self
+    }
+
+    /// Asks before navigation discards unsaved edits on create and edit pages, and in open
+    /// modals that don't choose for themselves. Disabled by default.
+    ///
+    /// # Panics
+    /// Panics for a form expression. Use a fixed flag or a context callback.
+    #[must_use]
+    pub fn unsaved_changes_alerts(mut self, condition: impl Into<Prop<bool>>) -> Self {
+        self.settings.unsaved_changes_alerts = setting(condition);
         self
     }
 
@@ -630,6 +647,7 @@ pub(crate) struct Settings {
     #[cfg(feature = "database")]
     tenant_routes: tenancy::TenantRoutes,
     top_navigation: Prop<bool>,
+    pub(crate) unsaved_changes_alerts: Prop<bool>,
     sidebar_collapsible_on_desktop: Prop<bool>,
     sidebar_fully_collapsible_on_desktop: Prop<bool>,
     collapsible_navigation_groups: Prop<bool>,
@@ -645,7 +663,7 @@ pub(crate) struct Settings {
 
 impl Settings {
     #[cfg(feature = "database")]
-    pub(crate) fn resource<M: Model, A: 'static>(
+    pub(crate) fn resource<M: ResourceRecord, A: 'static>(
         &self,
         slug: &str,
     ) -> laravel::Result<&Resource<M, A>> {
@@ -659,6 +677,17 @@ impl Settings {
                     self.id
                 ))
             })
+    }
+
+    pub(crate) fn resource_page(&self, slug: &str, name: &str) -> Option<&Page> {
+        self.pages
+            .iter()
+            .find(|page| {
+                page.resource
+                    .as_ref()
+                    .is_some_and(|resource| resource.slug == slug && resource.name == name)
+            })
+            .map(AsRef::as_ref)
     }
 
     #[cfg_attr(
@@ -854,6 +883,8 @@ impl Settings {
                     .sidebar_fully_collapsible_on_desktop
                     .resolve(context)
                     .await?,
+            unsaved_changes_alerts: current.is_some()
+                && self.unsaved_changes_alerts.resolve(context).await?,
             actions: (!actions.is_empty()).then_some(actions),
             #[cfg(feature = "database")]
             tenant_menu: match &self.tenancy {
@@ -1203,23 +1234,31 @@ impl Context {
         page: &Page,
     ) -> laravel::Result<Self> {
         let context = Self::page_context(request, panel, page);
-        page.access_authorization_response(&context)
-            .await?
-            .authorize()?;
+        let (context, access) = page.bind(context).await?;
+        access.authorize()?;
         Ok(context)
     }
 
     fn page_context(mut request: Request, panel: Arc<Settings>, page: &Page) -> Self {
         #[cfg(feature = "database")]
-        if (request.extension::<Participant>().is_some()
-            || panel
-                .resources
-                .iter()
-                .any(|resource| resource.global_search.is_some()))
-            && panel
-                .pages
-                .iter()
-                .any(|registered| std::ptr::eq(registered.as_ref(), page))
+        if page.bind_record.is_some()
+            || page
+                .resource
+                .as_ref()
+                .is_some_and(|resource| resource.creating)
+            || ((request.extension::<Participant>().is_some()
+                || panel
+                    .resources
+                    .iter()
+                    .any(|resource| resource.global_search.is_some())
+                || panel
+                    .pages
+                    .iter()
+                    .any(|page| matches!(page.route_kind, Some(Kind::View(_)))))
+                && panel
+                    .pages
+                    .iter()
+                    .any(|registered| std::ptr::eq(registered.as_ref(), page)))
         {
             origin::remember(&mut request, page);
         }
@@ -1721,6 +1760,10 @@ fn require_method_request(request: &Request) -> laravel::Result<()> {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag is an independent wire setting the browser reads"
+)]
 struct PanelProps {
     id: String,
     path: String,
@@ -1745,6 +1788,8 @@ struct PanelProps {
     sidebar_collapsible_on_desktop: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     sidebar_fully_collapsible_on_desktop: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    unsaved_changes_alerts: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     actions: Option<Vec<Node>>,
     #[cfg(feature = "database")]

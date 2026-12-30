@@ -100,6 +100,22 @@ For a fallback, use `self.note.clone().or_if_blank("No note")`, which applies it
 
 When `props()` already worked out a value from a setting, such as options it loaded, add it with `Props::resolved(name, value, &setting, context)`. The browser then still follows the setting's expression.
 
+### Providing default modals
+
+In `Field::configure()`, call `self.field.default_actions([("help", Modal::new().heading("Rating scale"))])` to offer a [modal](../actions/modals) by name. An explicit `surface("help", modal)` on the field takes precedence.
+
+For modals that depend on form state, pass a callback that takes `Context` and returns a `BTreeMap<String, Modal>`. Filament resolves it when rendering the field and on each modal request.
+
+To embed a writing [action](../actions/overview), call `action.action_form_modal(&context).await?` inside that callback. Match the `filament::actions::ActionFormModal` it returns:
+
+- `Dialog { name, modal }`: register the dialog with `defaults.insert(name, *modal)`.
+- `Unavailable`: the action is unauthorized, hidden or disabled. Don't offer it to the user.
+- `Immediate`: the field can proceed without a dialog.
+
+For a `Dialog`, `action.has_action_schema()` distinguishes a form from a confirmation. It returns `true` for a declared `schema()`, even an empty one, and `false` for `requires_confirmation(true)` without a schema. For example, the [rich editor](rich-editor#configuring-the-block-form-and-preview) offers an edit button only for blocks with a form.
+
+An embedded action can't use `validate_parent_form(true)` because the field owns the dialog.
+
 ### Building the field from an attribute
 
 To build the field from a [record attribute](../resources/attributes), add a `from_attribute()` constructor that passes your `new()` to `filament::forms::from_attribute()`. The field gets the attribute's label and rules, and `base().attribute_case()` returns the attribute:
@@ -146,11 +162,25 @@ Use `field.validation_message()` with a key named after the Laravel rule it mirr
 
 Custom fields inherit [`strip_characters()` and `trim()`](text-input#stripping-characters). They apply to strings before `validate_state()`, including defaults and values set in code. The form runs the field's `rules()` after `validate_state()` passes.
 
+In `validate_state()`, `field.initial_value()` returns a future you can await to read the server fill or default, not opening arguments or previous browser edits. It returns `None` in a Builder dialog that edits a draft, so defer that comparison until the parent form validates the field.
+
+In new repeater items and action dialogs, a default counts only if both the value and the schema are fixed. In a dialog, load authorized values with `fill_form()`. Filament ignores field transformations for this comparison because they can read the user's opening arguments.
+
 Use `self.base().has_state_cleanup()` in `props()` to tell your control when to defer length checks or number conversion to the server. It returns `true` for a configured callback without running it.
 
 A hidden or disabled field that opts into submission skips validation of its protected server value. To validate it too, such as for [file uploads](file-upload) whose authorization can change, return `true` from `validates_protected_state()`.
 
 To receive files or look up file metadata, return a reference to your [upload policy](upload-policies#enabling-uploads-on-a-custom-field) from `upload_policy(&self) -> Option<&filament::Upload>`. During validation, use `context.current_upload()?` to check references for this field.
+
+### Saving images embedded in a field
+
+If your field stores image IDs inside a document, like the [rich editor](rich-editor#attaching-images), use `policy.for_attachments()` to restrict the policy to image types. Return a reference to that policy from `upload_policy()`. Override `Field::can_upload()` to control new uploads independently of access to saved images.
+
+In `props()`, use `context.current_upload()?.definition()` to read the filtered policy. Send `file_types()`, `size_minimum()`, `size_limit()`, `is_direct()` and `chunk_size_kilobytes()` to your control. Sizes are in kilobytes.
+
+In `validate_state()`, check each ID with `context.current_upload()?.inspect(id).await`. Filament checks temporary references and calls `resolve_existing_using()` for every permanent ID, including IDs in a document the server filled. Modals allow existing images but reject temporary references. Never accept a path or preview URL from the document.
+
+Override `save_file_attachments(&self, context: &Context, value: Value) -> BoxFuture<Value>` to store each distinct temporary upload once and return the value with permanent IDs. Filament calls it after validation and `submit_value()`, before the field's `submit_using()` callback, only when the page form submits to a handler or saves through persistence. Validating a parent form for an action leaves its temporary uploads available for a later save.
 
 ### Converting the value
 
@@ -159,6 +189,8 @@ The `Field` trait's other methods have defaults that suit a field holding one va
 - `default_state()` returns the value the field starts with when the form fills none, in its browser representation. `null` by default.
 - `filled_state()` converts a loaded value or default after `fill_using()`. It calls `browser_state()` by default. Override it for conversions that should run only on fill, such as changing a stored time to the user's time zone.
 - `browser_state()` converts values written by hooks or methods and a hook's old value to the type the React component sends back, such as a number to the text a text input holds.
+- `browser_state_format(&self) -> Option<&'static str>` names a distinct browser state format. Fields sharing a state path must return the same format. The default is `None`.
+- `validate_browser_state(&self, path: &str, value: &Value) -> laravel::Result<()>` can reject malformed browser input with `InvalidInput` before conversion. This also checks the previous value before passing it to an update hook.
 - `submitted_state()` converts the cleaned value after `validate_state()` and before additional validation rules, such as empty text to `null`.
 - `submit_value(&self, context: &Context, value: Value) -> BoxFuture<Value>` converts a scalar field's value after validation and before `submit_using()`. For example, a [boolean radio group](radio#setting-boolean-options) validates `"0"` and `"1"` and submits `false` and `true`, and a [select](select#using-typed-values) submits its chosen option's typed value.
 
@@ -211,6 +243,8 @@ Use the same association in your field's callbacks to load authorized choices:
 
 - `association.options_page(&context, search, page).await?` returns a `SelectOptionPage`, starting at page `1`. Pass `None` to browse or `Some(search)` to search.
 - `association.option_labels(&context, &["1", "2"]).await?` looks up selected options together as a `Vec<SelectOption>`.
+
+For a `BelongsToMany` relationship, keep `null` distinct from `[]`. Filament disables the field and sends `null` when the user can manage more than 100 links. It checks the limit again before syncing and leaves the links and pivot data untouched if they're still over the limit.
 
 ## Building collection fields
 

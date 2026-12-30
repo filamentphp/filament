@@ -16,7 +16,7 @@ name = "filament"
 
 [features]
 agents = ["database", "laravel/ai", "tokio/macros", "tokio/sync"]
-database = ["laravel/database", "dep:csv", "dep:laravel-database", "dep:rust_xlsxwriter", "dep:tempfile", "dep:tower", "dep:tokio", "dep:tokio-util", "dep:ulid"]
+database = ["laravel/database", "dep:csv", "dep:laravel-database", "dep:regex", "dep:rust_xlsxwriter", "dep:tempfile", "dep:tower", "dep:tokio", "dep:tokio-util", "dep:ulid"]
 s3 = ["laravel/s3"]
 
 [[test]]
@@ -35,6 +35,10 @@ required-features = ["database"]
 name = "resources"
 required-features = ["database"]
 
+[[test]]
+name = "source"
+required-features = ["database"]
+
 [lints.rust]
 missing_debug_implementations = "warn"
 missing_docs = "warn"
@@ -50,7 +54,9 @@ pedantic = { level = "warn", priority = -1 }
 [dependencies]
 bigdecimal = "0.4"
 csv = { version = "1.4", optional = true }
+ego-tree = "0.11"
 fixed_decimal = "0.7"
+html5ever = "0.40.1"
 html5gum = "0.9"
 icu_casemap = "2.4"
 # The date name provider API can change between ICU4X minor releases.
@@ -69,9 +75,10 @@ laravel-database = { version = "=0.7.0", package = "laravel-rust-database", defa
 # Type-erased identities, signed URL helpers and configured error status mappings aren't re-exported by `laravel`.
 laravel-http = { version = "=0.7.0", package = "laravel-rust-http", default-features = false }
 percent-encoding = "2"
+regex = { version = "1", optional = true }
 rust_xlsxwriter = { version = "0.107", features = ["constant_memory"], optional = true }
 serde = { version = "1", features = ["derive"] }
-serde_json = { version = "1", features = ["preserve_order"] }
+serde_json = { version = "1", features = ["preserve_order", "unbounded_depth"] }
 sha2 = "0.11"
 tempfile = { version = "3", optional = true }
 tokio = { version = "1", features = ["fs", "rt"], optional = true }

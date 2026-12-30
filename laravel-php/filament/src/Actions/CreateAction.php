@@ -13,7 +13,11 @@ use Filament\Forms\FormState;
 use Filament\Heroicon;
 use Filament\Inspection;
 use Filament\Localization;
+use Filament\Panel;
+use Filament\Resources\DataSource;
 use Filament\Resources\Pages\CreateRecord;
+use Filament\Resources\Pages\EditRecord;
+use Filament\Resources\Record;
 use Filament\Resources\Resource;
 use Filament\Schema;
 use Filament\Schemas\Tree;
@@ -24,6 +28,8 @@ use LogicException;
 class CreateAction extends ResourceAction
 {
     use SavesRecords;
+
+    protected const string SOURCE_OPERATION = 'create';
 
     protected const string SUCCESS_TITLE_KEY = 'filament-actions::create.single.notifications.created.title';
 
@@ -51,7 +57,12 @@ class CreateAction extends ResourceAction
         return $this->resource?->inspectAuthorization($inspection, 'create');
     }
 
-    protected function resourceAuthorizationResponse(Resource $resource, ?Model $record): Response
+    protected function writeSource(DataSource $source, ?Record $record, mixed $data, ?Model $tenant): Record
+    {
+        return $source->create($this->formData($data), $tenant);
+    }
+
+    protected function resourceAuthorizationResponse(Resource $resource, Model | Record | null $record): Response
     {
         return $resource->getCreateAuthorizationResponse();
     }
@@ -140,21 +151,7 @@ class CreateAction extends ResourceAction
             return $this->fillForm;
         }
 
-        $values = $bindings = [];
-
-        foreach ($this->fillForm as $path => $value) {
-            if ($value instanceof Operand) {
-                $expression = $value->toArray();
-
-                if (! array_key_exists('value', $expression)) {
-                    $bindings[$path] = $value;
-
-                    continue;
-                }
-                $value = $expression['value'];
-            }
-            $values[$path] = $value;
-        }
+        [$values, $bindings] = $this->splitFormFill($this->fillForm);
         $form->fillUsing(static fn (): array => $values);
 
         return $bindings;
@@ -203,17 +200,37 @@ class CreateAction extends ResourceAction
 
         $resource = $this->resource();
         $action = clone $this;
-        $action->isRetryable = true;
+        $action->isRetryable = $resource->getSource() === null;
         $action->authorizeResultUsing ??= $resource->getCreateAuthorizationResponse(...);
+        $action->redirect ??= static function (Context $context, Model | Record $record) use ($resource): ?string {
+            $panel = Panel::fromRequest(request());
+
+            if ($record instanceof Model && $resource->hasPage('edit')) {
+                $page = $panel->getResourcePage($resource, 'edit');
+
+                if ($page instanceof EditRecord && ($fresh = $page->resolveAccessibleRecord($context, $record)) !== null) {
+                    return $resource->getUrl('edit', ['record' => $fresh]);
+                }
+            }
+
+            return $resource->getAccessibleIndexUrl($context);
+        };
         $cancel = null;
 
         if ($resource->hasPage('index')) {
             $index = static fn (): string => $resource->getUrl();
-            $action->redirect ??= $index;
-            $cancel = Action::make('cancel')->label(static fn (): string => Localization::get('filament-panels::resources/pages/create-record.form.actions.cancel.label'))->color('gray')->url($index);
+            $cancel = Action::make('cancel')->label(static fn (): string => Localization::get('filament-panels::resources/pages/create-record.form.actions.cancel.label'))->color('gray')
+                ->visible(static fn (Context $context): bool => $resource->getAccessibleIndexUrl($context) !== null)
+                ->url($index);
         }
 
-        return $action->inlineForm('filament-panels::resources/pages/create-record.form.actions.create.label', $cancel)->claimSubmissionUsing(static function (array $input, array $arguments) use ($action): ?ActionReceipt {
+        $form = $action->inlineForm('filament-panels::resources/pages/create-record.form.actions.create.label', $cancel);
+
+        if (! $action->isRetryable()) {
+            return $form;
+        }
+
+        return $form->claimSubmissionUsing(static function (array $input, array $arguments) use ($action): ?ActionReceipt {
             abort_if(array_key_exists('approvalId', $arguments), 409);
 
             return $action->claimPageReceipt(null, ['state' => $input, 'arguments' => $arguments], $arguments['requestId'] ?? null);

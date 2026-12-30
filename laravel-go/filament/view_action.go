@@ -68,15 +68,9 @@ func (r *Resource[T]) bindView(template *Action) registeredAction {
 		panic("filament: a view action has no operation to replace or approve")
 	}
 	template.resourceAction.heading = NewProp[string](func(ctx *Context) (string, error) {
-		label := r.titleCaseSingularLabel()
-		if r.titleAttribute != "" {
-			values, err := r.viewData(ctx, ctx.subjectInstance().(*T), []string{r.titleAttribute})
-			if err != nil {
-				return "", err
-			}
-			if title := strings.TrimSpace(dataLabel(values, r.titleAttribute, "")); title != "" {
-				label = title
-			}
+		label, err := r.recordTitle(ctx)
+		if err != nil {
+			return "", err
 		}
 
 		return localization.Get(ctx, "filament-actions::view.single.modal.heading", "label", label), nil
@@ -84,6 +78,46 @@ func (r *Resource[T]) bindView(template *Action) registeredAction {
 	template.resourceAction.viewModal = r.viewModal
 
 	return r.bindResourceAction(template, r.AuthorizeView, Method{})
+}
+
+func (r *Resource[T]) viewSubject(record *T) *Subject {
+	subject := NewSubject[T]().ResolveUsing(func(*Context) (*T, error) { return record, nil })
+	display := newDisplaySubject()
+	display.load = func(ctx *Context, paths []string) (map[string]any, error) {
+		return r.viewData(ctx, record, paths)
+	}
+	display.relationship = func(ctx *Context, name string) (*viewRelationship, error) {
+		if ctx.subjectInstance() != record {
+			return nil, nil
+		}
+
+		return r.viewRelationship(ctx, record, name)
+	}
+	subject.view = display
+
+	return subject
+}
+
+func (r *Resource[T]) mutateViewData(ctx *Context, display *displaySubject, mutate func(*Context, map[string]any) (map[string]any, error), replace bool) error {
+	values, err := display.load(ctx, nil)
+	if err != nil {
+		return err
+	}
+	changed, err := mutate(ctx.Clone(), maps.Clone(values))
+	if err != nil {
+		return err
+	}
+	for name, value := range changed {
+		if _, readable := values[name]; readable || r.attributes == nil && computedViewKey[T](name) {
+			display.values[name] = value
+		}
+	}
+	// Inferred record data has no relationship columns. Load only the
+	// related paths requested by the schema, never the original root values.
+	display.relatedOnly = r.attributes == nil && !replace
+	display.complete = !display.relatedOnly
+
+	return nil
 }
 
 func (r *Resource[T]) viewModal(action *Action, modal *modalSettings) error {
@@ -110,39 +144,13 @@ func (r *Resource[T]) viewModal(action *Action, modal *modalSettings) error {
 
 			return schema, nil
 		}
-		record := ctx.subjectInstance().(*T)
-		display := newDisplaySubject()
-		display.load = func(ctx *Context, paths []string) (map[string]any, error) {
-			return r.viewData(ctx, record, paths)
-		}
-		display.relationship = func(ctx *Context, name string) (*viewRelationship, error) {
-			if ctx.subjectInstance() != record {
-				return nil, nil
-			}
-
-			return r.viewRelationship(ctx, record, name)
-		}
-		if action.fillUsing != nil || action.fill != nil || action.mutateRecordDataUsing != nil {
-			values, err := display.load(ctx, nil)
-			if err != nil {
+		subject := r.viewSubject(ctx.subjectInstance().(*T))
+		replace := action.fillUsing != nil || action.fill != nil
+		if replace || action.mutateRecordDataUsing != nil {
+			if err := r.mutateViewData(ctx, subject.view, action.viewValues, replace); err != nil {
 				return nil, err
 			}
-			changed, err := action.viewValues(ctx, values)
-			if err != nil {
-				return nil, err
-			}
-			for name, value := range changed {
-				if _, readable := values[name]; readable || r.attributes == nil && computedViewKey[T](name) {
-					display.values[name] = value
-				}
-			}
-			// Inferred record data has no relationship columns. Load only the
-			// related paths requested by the schema, never the original root values.
-			display.relatedOnly = r.attributes == nil && action.fill == nil && action.fillUsing == nil
-			display.complete = !display.relatedOnly
 		}
-		subject := NewSubject[T]().ResolveUsing(func(*Context) (*T, error) { return record, nil })
-		subject.view = display
 		if useForm {
 			return viewFormSchema(schema, subject), nil
 		}
@@ -165,8 +173,16 @@ func (r *Resource[T]) viewModal(action *Action, modal *modalSettings) error {
 	return nil
 }
 
-func viewFormSchema(schema *Schema, subject *Subject) *Schema {
+func newViewForm(schema *Schema) *Form {
 	form := NewForm("form").Schema(schema).Disabled(true).SubmitAction(false)
+	// The copied root inherits the authorized form subject. Nested bindings stay local.
+	form.schema.subject = subjectSetting{}
+
+	return form
+}
+
+func viewFormSchema(schema *Schema, subject *Subject) *Schema {
+	form := newViewForm(schema)
 	body := NewSchema(form)
 	if subject != nil {
 		form.Subject(subject)
@@ -214,7 +230,7 @@ func computedViewKey[T any](name string) bool {
 
 func (a *Action) viewValues(ctx *Context, values map[string]any) (map[string]any, error) {
 	if a.fillUsing != nil {
-		filled, err := a.fillUsing(ctx.Clone())
+		filled, err := a.fillUsing(ctx)
 		if err != nil {
 			return nil, err
 		}
@@ -236,7 +252,7 @@ func (a *Action) viewValues(ctx *Context, values map[string]any) (map[string]any
 		return filled, nil
 	}
 
-	return a.mutateRecordDataUsing(ctx.Clone(), maps.Clone(values))
+	return a.mutateRecordDataUsing(ctx, values)
 }
 
 type viewRelationship struct {

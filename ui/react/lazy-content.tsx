@@ -433,6 +433,7 @@ export function LazyContent({
             tabIndex={-1}
             aria-busy={!failed}
             data-fi-deferred-error={deferredError}
+            data-fi-type={definition.type}
         >
             {failed ? (
                 <div className="fi-sc-loading-error">

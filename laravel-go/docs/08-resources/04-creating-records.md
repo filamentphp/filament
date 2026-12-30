@@ -54,7 +54,7 @@ Create pages don't support actions that require [approval](../actions/approvals)
 
 ## Redirecting after creation
 
-By default, **Create** and **Cancel** return to the list page if one is registered. Use `SuccessRedirectURL()` on the registered action to open the new project in your application instead:
+By default, **Create** opens the new record's [edit page](editing-records) if it's registered as `edit` and the user can access it. Otherwise, **Create** returns to the list, as does **Cancel**, if the user can access the list page. Use `SuccessRedirectURL()` on the registered action to choose another destination:
 
 ```go
 import (
@@ -92,9 +92,20 @@ actions.NewCreateAction().
 
 You may also [customize or disable the button](../actions/create#creating-another-record).
 
+## Warning about unsaved changes
+
+When the panel enables [unsaved changes alerts](../panels/overview#warning-about-unsaved-changes), leaving the page with unsaved edits asks the user to confirm first. To turn this off for the page, use `UnsavedDataChangesAlert(false)`:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filament.NewCreateRecord("/create").
+	UnsavedDataChangesAlert(false)
+```
+
 ## Customizing the page content
 
-Use `GetFormContentComponent()` to place the create form alongside other components in `Content()`. The form requires a request ID, so it doesn't support `SubmitDirectly()`:
+Use `GetCreateFormContentComponent()` to place the create form alongside other components in `Content()`. The form requires a request ID, so it doesn't support `SubmitDirectly()`:
 
 ```go
 import (
@@ -104,7 +115,7 @@ import (
 )
 
 func CreateProject(projects *filament.Resource[models.Project]) (*filament.Page, error) {
-	form, err := projects.GetFormContentComponent()
+	form, err := projects.GetCreateFormContentComponent()
 	if err != nil {
 		return nil, err
 	}

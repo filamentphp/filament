@@ -104,6 +104,7 @@ type agentSource struct {
 	values       map[string]any
 	targets      map[string]func() (map[string]agentTarget, error)
 	tools        map[string]ai.Tool
+	views        map[string]*AgentView
 	participants []*agentMember
 }
 
@@ -230,7 +231,7 @@ func resolveAgentRegistration(ctx context.Context, panel *Panel, page *Page) (*r
 	var record *agentRecord
 	if resource != nil && strings.Contains(page.slug, "{record}") {
 		var err error
-		record, err = resource.agentRecord(here, request.PathValue("record"))
+		record, err = resource.agentRecord(here, page)
 		if err != nil || record == nil {
 			return nil, err
 		}
@@ -279,6 +280,9 @@ func resolveAgentSource(ctx context.Context, panel *Panel, page *Page) (*agentSo
 	source.title = page.localizedTitle(ctx)
 	if record != nil {
 		source.title += " #" + source.location.Record
+	}
+	if source.views, err = agent.agentViews(here); err != nil {
+		return nil, err
 	}
 	tools, err := agent.agentTools(here)
 	if err != nil {

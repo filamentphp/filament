@@ -219,8 +219,8 @@ trait HasAuth
         $this->validateMultiFactorAuthentication();
 
         if (! isset($this->authPages['login'])) {
-            if (array_diff(array_keys($this->authPages), ['setup', 'challenge']) !== [] || $this->modifyLogoutActionUsing !== null) {
-                throw new LogicException("Panel [{$this->id}] needs `login()` to use the built-in account pages.");
+            if (array_diff(array_keys($this->authPages), ['verifyEmail', 'setup', 'challenge']) !== [] || $this->modifyLogoutActionUsing !== null) {
+                throw new LogicException("Panel [{$this->id}] needs `login()` to use `registration()`, `passwordReset()` or `logoutAction()`.");
             }
 
             if ($this->authPages === [] && $this->isMultiFactorAuthenticationRequired === false) {
@@ -229,7 +229,7 @@ trait HasAuth
         }
 
         if ($this->canAccessPanel === null) {
-            throw new LogicException("Panel [{$this->id}] needs an explicit `canAccessPanel()` decision when using `login()` or multi-factor authentication.");
+            throw new LogicException("Panel [{$this->id}] needs an explicit `canAccessPanel()` decision when using `login()`, `emailVerification()` or multi-factor authentication.");
         }
 
         $guard = Auth::getDefaultDriver();
@@ -291,6 +291,17 @@ trait HasAuth
                 ->name($screen . '.submit');
         }
 
+        if ($this->hasEmailVerification()) {
+            Route::get('email-verification/verify/{id}/{hash}', static function (EmailVerificationRequest $request): RedirectResponse {
+                $request->fulfill();
+
+                return Panel::fromRequest($request)->redirectAfterLogin($request);
+            })
+                ->middleware(['signed', AuthenticatePanel::class])
+                ->defaults('filamentPanel', $this->id)
+                ->name('verify');
+        }
+
         if (! isset($this->authPages['login'])) {
             return;
         }
@@ -306,17 +317,6 @@ trait HasAuth
         })
             ->defaults('filamentPanel', $this->id)
             ->name('logout');
-
-        if ($this->hasEmailVerification()) {
-            Route::get('email-verification/verify/{id}/{hash}', static function (EmailVerificationRequest $request): RedirectResponse {
-                $request->fulfill();
-
-                return Panel::fromRequest($request)->redirectAfterLogin($request);
-            })
-                ->middleware(['signed', AuthenticatePanel::class])
-                ->defaults('filamentPanel', $this->id)
-                ->name('verify');
-        }
     }
 
     /** @internal */

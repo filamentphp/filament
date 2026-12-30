@@ -21,6 +21,8 @@ mod display;
 mod edit;
 #[path = "resources/global_search.rs"]
 mod global_search;
+#[path = "resources/pages.rs"]
+mod pages;
 #[path = "resources/receipts.rs"]
 mod receipts;
 #[path = "resources/view.rs"]

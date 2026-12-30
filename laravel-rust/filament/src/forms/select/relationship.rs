@@ -18,9 +18,11 @@ use super::{
     CallbackFuture, Context, MAX_LABELS, OptionDisabling, Prop, SearchFn, Select, SelectOption,
     SelectOptionLabel, SelectOptionPage, SelectSearch,
 };
+use crate::context::PersistenceMode;
 use crate::persistence::{ModelPersistence, model::ActionForm};
 use crate::props::default_label;
 use crate::resources::{AttributeName, attribute_value};
+use crate::tree::lock;
 pub(crate) use record_select::RecordSelect;
 
 impl From<&str> for Prop<AttributeName<String>> {
@@ -94,6 +96,7 @@ struct Binding {
     title: Option<Prop<AttributeName<String>>>,
     same_connection: bool,
     foreign: Option<&'static str>,
+    owner_key: fn(&Context) -> laravel::Result<Value>,
     fetch: Fetch,
     manage: Manage,
     sync: Option<SyncPivot>,
@@ -169,6 +172,10 @@ impl Select {
             foreign,
             sync,
             same_connection: M::META.connection == N::META.connection,
+            owner_key: |context| {
+                let record = context.subject::<M>()?.expect("existing pivot owner");
+                Ok(serde_json::to_value(M::META.key.get(&record))?)
+            },
             fetch: Arc::new(move |options, context, request| {
                 Box::pin(fetch::<M, N, R>(options, context, relation, request))
             }),
@@ -328,6 +335,15 @@ impl Select {
 /// A field's link to authorized records. Assign [`Select::association()`] to a custom field's base.
 #[derive(Clone)]
 pub struct Association(Arc<Options>);
+
+#[derive(Eq, Hash, PartialEq)]
+pub(crate) struct SelectionKey {
+    form: Option<Arc<str>>,
+    owner: TypeId,
+    key: Value,
+    relationship: &'static str,
+    field: String,
+}
 
 struct Options {
     binding: Binding,
@@ -500,11 +516,52 @@ impl Association {
         Ok(())
     }
 
+    /// A missing selection isn't an existing pivot. A null selection exceeds the editable
+    /// limit and must never be treated as a partial list of links.
+    pub(crate) async fn persisted_selection(
+        &self,
+        context: &Context,
+    ) -> laravel::Result<Option<Arc<Value>>> {
+        if self.0.binding.sync.is_none()
+            || context.persistence == PersistenceMode::None
+            || !context.has_subject()
+        {
+            return Ok(None);
+        }
+        let key = SelectionKey {
+            form: context.form_key.clone(),
+            owner: context.subject_type().expect("existing pivot owner"),
+            key: (self.0.binding.owner_key)(context)?,
+            relationship: self.0.binding.name,
+            field: self.0.name.clone(),
+        };
+        let selections = &context.memo().selections;
+        if let Some(value) = lock(selections).get(&key) {
+            return Ok(Some(Arc::clone(value)));
+        }
+
+        let value = Arc::new(self.linked_value(context).await?);
+        lock(selections).insert(key, Arc::clone(&value));
+        Ok(Some(value))
+    }
+
     pub(crate) async fn read(&self, context: &Context) -> laravel::Result<Option<Value>> {
         if context.subject_instance().is_none() {
             return Ok(None);
         }
+        if let Some(selection) = self.persisted_selection(context).await? {
+            return Ok(Some((*selection).clone()));
+        }
         self.linked_value(context).await.map(Some)
+    }
+
+    /// Preserve the null marker for conflict detection, but pass a list to fill callbacks.
+    pub(crate) fn fill_value(&self, value: Value) -> Value {
+        if self.foreign().is_none() && value.is_null() {
+            Value::Array(Vec::new())
+        } else {
+            value
+        }
     }
 
     pub(crate) async fn linked_value(&self, context: &Context) -> laravel::Result<Value> {
@@ -512,6 +569,8 @@ impl Association {
         let mut keys = options.into_iter().map(|option| option.key);
         Ok(if self.foreign().is_some() {
             keys.next().unwrap_or_default()
+        } else if keys.len() > MAX_LABELS {
+            Value::Null
         } else {
             Value::Array(keys.collect())
         })
@@ -576,13 +635,11 @@ impl Association {
         path: &str,
         value: &Value,
     ) -> laravel::Result<()> {
+        // The parent save can add links. Never reuse the draft's selection for this write.
+        let Value::Array(linked) = self.linked_value(context).await? else {
+            return Ok(());
+        };
         let selected = self.authorized(context, path, value).await?;
-        let linked = self
-            .fetch(context, Request::Linked)
-            .await?
-            .into_iter()
-            .map(|option| option.key)
-            .collect();
         let data = match &self.0.settings.pivot {
             Some(data) => data.resolve(context).await?,
             None => Value::Object(Map::new()),
@@ -694,48 +751,27 @@ fn selected_keys<N: Model>(values: Vec<String>) -> Vec<N::Key> {
         .collect()
 }
 
-async fn fetch<M: Model, N: Model, R>(
-    association: Association,
-    context: Context,
-    relation: R,
-    request: Request,
-) -> laravel::Result<Vec<SelectOption>>
-where
-    R: Relation<M, Related = N>,
-{
+pub(super) async fn choices_query<M: Model, N: Model>(
+    association: &Association,
+    context: &Context,
+    native: &'static dyn AnyRelation<M, N>,
+    search: Option<String>,
+) -> laravel::Result<(Builder<N>, &'static str)> {
     let options = &association.0;
     let settings = &options.settings;
-    if let Some(problem) = association.problems().first() {
-        return Err(laravel::Error::msg(problem.clone()));
-    }
-    if let Some(change) = &settings.change {
-        return change
-            .options(&association, &context, relation.__relation(), request)
-            .await;
-    }
     if context.subject_type() != Some(TypeId::of::<M>())
-        || options.multiple.resolve(&context).await? != options.binding.sync.is_some()
+        || options.multiple.resolve(context).await? != options.binding.sync.is_some()
     {
         return Err(laravel::Error::msg(
             "the relationship does not match the model subject or multiple setting",
         ));
     }
-    let parent = context.subject::<M>()?;
     let title = match &options.binding.title {
-        Some(title) => column::<N>(&title.resolve(&context).await?)?,
+        Some(title) => column::<N>(&title.resolve(context).await?)?,
         None => N::META.key.name(),
     };
-    let native = relation.__relation();
     let key = N::META.key;
     let mut query = context.new_query::<N>()?;
-    let (search, skip, limit) = match &request {
-        Request::Page {
-            search,
-            skip,
-            limit,
-        } => (search.clone(), *skip, Some(*limit)),
-        _ => (None, 0, None),
-    };
     if let Some(condition) = native.condition() {
         query = query.filter(condition);
     }
@@ -747,7 +783,7 @@ where
             .connection
             .map_or_else(|| db::manager().default_connection_name(), str::to_owned);
         query = context.scope_query(
-            modify(context.clone(), query, search.clone())
+            modify(context.clone(), query, search)
                 .await?
                 .connection(connection),
         )?;
@@ -757,13 +793,48 @@ where
     }
     if settings.ignore
         && TypeId::of::<M>() == TypeId::of::<N>()
-        && let Some(record) = &parent
+        && let Some(record) = context.subject::<M>()?
     {
-        query = query.filter(key.expr().ne(M::META.key.get(record).clone()));
+        query = query.filter(key.expr().ne(M::META.key.get(&record).clone()));
     }
     query = query
         .order_by(col(format!("{}.{title}", N::META.table)).asc())
         .order_by(key.expr().asc());
+    Ok((query, title))
+}
+
+async fn fetch<M: Model, N: Model, R>(
+    association: Association,
+    context: Context,
+    relation: R,
+    request: Request,
+) -> laravel::Result<Vec<SelectOption>>
+where
+    R: Relation<M, Related = N>,
+{
+    let settings = &association.0.settings;
+    if let Some(problem) = association.problems().first() {
+        return Err(laravel::Error::msg(problem.clone()));
+    }
+    if let Some(change) = &settings.change {
+        return change
+            .options(&association, &context, relation.__relation(), request)
+            .await;
+    }
+    let (search, skip, limit) = match &request {
+        Request::Page {
+            search,
+            skip,
+            limit,
+        } => (search.clone(), *skip, Some(*limit)),
+        Request::Linked if association.0.binding.sync.is_some() => {
+            (None, 0, Some(MAX_LABELS as u64 + 1))
+        }
+        _ => (None, 0, None),
+    };
+    let native = relation.__relation();
+    let key = N::META.key;
+    let (mut query, title) = choices_query(&association, &context, native, search.clone()).await?;
     if settings.modify.is_some() && !matches!(request, Request::Page { search: None, .. }) {
         query = within_choices(query);
     }
@@ -777,7 +848,7 @@ where
             query = query.filter(key.expr().is_in(keys));
         }
         Request::Linked => {
-            let Some(parent) = parent else {
+            let Some(parent) = context.subject::<M>()? else {
                 return Ok(Vec::new());
             };
             #[expect(

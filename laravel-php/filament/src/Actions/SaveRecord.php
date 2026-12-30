@@ -8,6 +8,7 @@ use Filament\Forms\FormState;
 use Filament\History\Change;
 use Filament\Persistence\ModelPersistence;
 use Filament\Persistence\SaveRejectedException;
+use Filament\Resources\Record;
 use Filament\Resources\Resource;
 use Filament\Schema;
 use Filament\Schemas\Tree;
@@ -18,22 +19,22 @@ use LogicException;
 /** @internal */
 class SaveRecord
 {
-    public Model $record;
+    public Model | Record $record;
 
     public bool $committed = false;
 
     /** @param array<string, bool> $submitted */
     public function __construct(
         private readonly FormState $source,
-        private readonly Tree $tree,
+        public readonly Tree $tree,
         private readonly array $submitted,
     ) {}
 
     /** @param array<string, mixed> $data */
-    public function __invoke(Resource $resource, Context $context, Schema $schema, array $data, ?Model $record, ?Closure $using): Model
+    public function __invoke(Resource $resource, Context $context, ?Schema $schema, array $data, ?Model $record, ?Closure $using): Model
     {
         $model = $resource->getModel();
-        $mapping = ModelPersistence::make()->withModel($model)->withSchema($schema);
+        $mapping = ModelPersistence::make()->withModel($model)->withSchema($schema ?? Schema::make());
 
         if ($record === null) {
             $mapping->authorizeUsing($resource->getCreateAuthorizationResponse(...));
@@ -57,7 +58,7 @@ class SaveRecord
                 return $saved;
             });
         } else {
-            foreach (array_diff_key($data, $context->state->all()) as $column => $value) {
+            foreach ($schema === null ? $data : array_diff_key($data, $context->state->all()) as $column => $value) {
                 $mapping->value($column, $value);
             }
         }
@@ -68,8 +69,7 @@ class SaveRecord
         if ($record === null) {
             $writing = $writing->at(new FormState($data));
         }
-        // The signed-in user submitted the action form, like any panel form save.
-        $mapping->save($writing, $this->source, $this->tree, $this->submitted, Change::make('panel')->performedBy(Context::currentUser()));
+        $mapping->save($writing, $this->source, $this->tree, $this->submitted, Change::make($schema === null ? 'api' : 'panel')->performedBy(Context::currentUser()));
         $record = $writing->getSubject($model);
 
         if (! $record instanceof Model) {

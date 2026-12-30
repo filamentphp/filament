@@ -309,7 +309,9 @@ let projects = Resource::new(Project::query)
         .toolbar_actions([BulkAction::new(&archive)]));
 ```
 
-The action appears when the user selects records. Filament calls the handler once per record and shows each result, including records it couldn't process. Authorize the operation in the handler.
+The action appears when the user selects records. By default, Filament calls the handler once per record and shows each result, including records it couldn't process. Authorize the operation in the handler.
+
+To process the selection in one transaction, register a [whole-selection handler](../actions/overview#running-one-handler-for-the-whole-selection) on the resource instead. Use [`max_selectable_records()`](#limiting-the-number-of-selectable-records) to limit the table selection to 250 records or fewer.
 
 Configure the confirmation and form on the bulk action itself. The user's input applies to every selected record.
 

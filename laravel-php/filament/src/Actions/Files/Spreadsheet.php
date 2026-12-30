@@ -2,9 +2,11 @@
 
 namespace Filament\Actions\Files;
 
+use Closure;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
+use OpenSpout\Common\Entity\Cell\StringCell;
 use OpenSpout\Common\Entity\Row;
 use OpenSpout\Writer\CSV\Options as CsvOptions;
 use OpenSpout\Writer\CSV\Writer as CsvWriter;
@@ -20,8 +22,9 @@ class Spreadsheet
      * The caller owns the completed file. The first row contains the headers.
      *
      * @param  iterable<list<string | null>>  $rows
+     * @param  (Closure(int): bool) | null  $protectColumn
      */
-    public static function write(string $format, iterable $rows, string $delimiter = ','): string
+    public static function write(string $format, iterable $rows, string $delimiter = ',', ?Closure $protectColumn = null): string
     {
         if (! in_array($format, ['csv', 'xlsx'], true)) {
             throw new InvalidArgumentException('Expected a CSV or XLSX spreadsheet.');
@@ -55,12 +58,21 @@ class Spreadsheet
             $writer->openToFile($path);
 
             try {
+                $isHeading = true;
+
                 foreach ($rows as $row) {
                     if ($format === 'csv') {
-                        $row = array_map(self::protectCsvCell(...), $row);
+                        foreach ($row as $index => $value) {
+                            if ($value !== null && ($isHeading || $protectColumn === null || $protectColumn($index))) {
+                                $row[$index] = self::protectCsvCell($value);
+                            }
+                        }
+                        $isHeading = false;
                     }
 
-                    $writer->addRow(Row::fromValues($row, detectFormulas: false));
+                    $record = Row::fromValues($row, detectFormulas: false);
+                    // OpenSpout omits empty rows, leaving no following row to mark a trailing gap.
+                    $writer->addRow($format === 'xlsx' && $record->isEmpty() ? new Row([new StringCell('')]) : $record);
                 }
             } finally {
                 $writer->close();
@@ -78,9 +90,9 @@ class Spreadsheet
         }
     }
 
-    private static function protectCsvCell(?string $value): ?string
+    private static function protectCsvCell(string $value): string
     {
-        if ($value === null || $value === '' || (in_array($value[0], ['+', '-'], true) && is_numeric($value))) {
+        if ($value === '' || (in_array($value[0], ['+', '-'], true) && is_numeric($value))) {
             return $value;
         }
 

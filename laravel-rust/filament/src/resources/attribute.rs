@@ -1,9 +1,9 @@
-use std::any::TypeId;
+use std::any::{Any, TypeId};
 use std::collections::BTreeSet;
 use std::fmt;
 use std::sync::Arc;
 
-use laravel::model::{Field, Model};
+use laravel::model::{Column, Field, Model};
 use laravel::numeric::Decimal;
 use laravel::str::{Ulid, Uuid};
 use laravel::time::civil::{Date, DateTime, Time};
@@ -11,12 +11,14 @@ use laravel::time::{Timestamp, ZonedDateTime};
 use serde_json::{Map, Value};
 
 use super::{AttributeName, Rule};
+use crate::persistence::model::ColumnBinding;
 use crate::tables::Table;
 
 /// A model field offered by a resource.
 #[derive(Debug)]
 pub struct Attribute<A> {
-    pub(super) field: AttributeName,
+    pub(crate) field: AttributeName,
+    pub(super) binding: Option<ColumnBinding>,
     pub(super) readable: Rule<A, bool>,
     pub(crate) sortable: Option<Arc<Rule<A, bool>>>,
     pub(super) searchable: Option<Arc<Rule<A, bool>>>,
@@ -27,14 +29,8 @@ pub struct Attribute<A> {
 impl<A> Attribute<A> {
     /// Accepts a Rust field name or a model column, such as `Project::name`.
     #[must_use]
-    pub fn new(name: impl Into<AttributeName>) -> Self {
-        Self {
-            field: name.into(),
-            readable: true.into(),
-            sortable: None,
-            searchable: None,
-            case: None,
-        }
+    pub fn new(name: impl Into<Self>) -> Self {
+        name.into()
     }
 
     /// Uses the variant's model field, view decision, sorting, search and schema settings.
@@ -42,6 +38,7 @@ impl<A> Attribute<A> {
     pub fn from_attribute(case: impl crate::Attributes) -> Self {
         let definition = case.attribute();
         let mut attribute = Self::new(definition.column_name());
+        attribute.binding = definition.field_name().attribute;
         attribute.case = Some(Arc::new(definition));
         attribute
     }
@@ -66,6 +63,72 @@ impl<A> Attribute<A> {
         self.searchable = Some(Arc::new(condition.into()));
         self
     }
+}
+
+impl<A> From<AttributeName> for Attribute<A> {
+    fn from(field: AttributeName) -> Self {
+        Self {
+            field,
+            binding: None,
+            readable: true.into(),
+            sortable: None,
+            searchable: None,
+            case: None,
+        }
+    }
+}
+
+impl<A> From<&'static str> for Attribute<A> {
+    fn from(name: &'static str) -> Self {
+        Self::from(AttributeName::from(name))
+    }
+}
+
+impl<A, M: Model, T: 'static> From<Column<M, T>> for Attribute<A> {
+    fn from(column: Column<M, T>) -> Self {
+        let mut attribute = Self::from(AttributeName::from(column));
+        attribute.binding = scalar_binding::<M>(&column);
+        attribute
+    }
+}
+
+// Read-only model columns need not implement `Deserialize`. An attribute enum supplies its
+// own binding for custom types; plain columns can infer one for the native scalar types.
+fn scalar_binding<M: Model>(column: &dyn Any) -> Option<ColumnBinding> {
+    macro_rules! bind {
+        ($($value:ty),*) => {$(
+            if let Some(column) = column.downcast_ref::<Column<M, $value>>() {
+                return Some(ColumnBinding::new(*column));
+            }
+            if let Some(column) = column.downcast_ref::<Column<M, Option<$value>>>() {
+                return Some(ColumnBinding::new(*column));
+            }
+        )*};
+    }
+    bind!(
+        String,
+        bool,
+        i8,
+        i16,
+        i32,
+        i64,
+        u8,
+        u16,
+        u32,
+        u64,
+        usize,
+        f32,
+        f64,
+        Decimal,
+        Uuid,
+        Ulid,
+        Date,
+        DateTime,
+        Time,
+        Timestamp,
+        ZonedDateTime
+    );
+    None
 }
 
 /// Attributes sharing a read rule, returned at the same level as other attributes.
@@ -248,7 +311,7 @@ impl<A> Attributes<A> {
     }
 
     // Visits every declared attribute with whether its group is readable.
-    fn visit_declared<M: Model>(
+    pub(super) fn visit_declared<M: 'static>(
         attributes: Option<&Self>,
         access: &A,
         mut visit: impl FnMut(&Attribute<A>, &str, bool) -> laravel::Result<()>,

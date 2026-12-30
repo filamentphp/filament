@@ -284,9 +284,9 @@ TextEntry::make('reference')
     ->formatStateUsing(static fn (string $state): HtmlString => new HtmlString('<strong>' . e($state) . '</strong>'));
 ```
 
-Escape values you insert into the markup. Filament sanitizes any `Htmlable` result, including an `HtmlString` or a Laravel view, without parsing it as Markdown.
+Filament sanitizes `HtmlString` and Laravel views without parsing them as Markdown. They can include CSS classes and images, so escape interpolated values and check image URLs. Use ordinary strings for user content.
 
-For rich editor content, render the document to HTML in your application first. Filament removes images and inline styles.
+For [rich editor content](../forms/rich-editor#rendering-rich-content), pass the editor's `RichContent` configuration to `richContent()` to display HTML or a TipTap document with its colors, alignment, grids and tables. Ordinary `html()` removes inline styles.
 
 Links inside the content become plain text when the entry has a URL, an action or copying enabled.
 

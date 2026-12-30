@@ -94,13 +94,39 @@ class Rating extends Field
 
 A setting resolved with `evaluate()` alone, rather than `prop()`, follows the form only when the form renders again.
 
+### Providing default modals
+
+Implement `Filament\Schemas\Contracts\HasDefaultActions` and return [modals](../actions/modals) by name from `getDefaultActions(?Context $context = null): array`. An explicit `->surface('help', $modal)` on the field takes precedence over a default named `help`.
+
+Return only fixed definitions when `$context` is `null` during configuration. Filament resolves the modals again with the current form state when rendering the field and handling a modal request.
+
+To embed a writing [action](../actions/overview) in a field, pass the same `$context` to `$action->getActionFormModal($context)`. Return the resulting `Modal` under the action's key. With a request context, `false` means the action is hidden, disabled or unauthorized. `null` means the action needs no dialog.
+
+An embedded action can use `schema()` or `requiresConfirmation()`. Use `$action->hasActionSchema()` to distinguish a form from a confirmation dialog. You can't use `validateParentForm()` because the field owns the dialog.
+
 ### Validating the value
+
+If your field uses a distinct browser state format, return its name from `getBrowserStateFormat(): ?string`. Fields sharing a state path must return the same format. The default is `null`.
+
+If a field must reject malformed browser input before conversion, override `validateBrowserState(string $path, mixed $value): void` and throw `ValidationException::withMessages()` at `$path`. This also checks the previous value before passing it to an update hook.
 
 Return the rules for the browser's value from `getTypeRules()`, as in the [first example](#building-a-custom-field). Check the type as well as the range, since the browser can send anything. Applications can replace their messages with [`validationMessages()`](validation#validation-messages).
 
 To also validate submitted server-protected values, such as a file reference, return rules from `getSubmissionRules(Context $context, mixed $wireValue): array`. Validate the rule's value, not `$wireValue`, which is `null` unless the browser input is unchanged.
 
+In `getSubmissionRules()`, use `$context->getInitialValue()` to compare the submitted value with the field's server fill or default. If `$context->canResolveInitialValue()` is `false` in a Builder dialog that edits a draft, defer the comparison until the parent form validates the field.
+
+In new repeater items and action dialogs, a default counts only if both the value and the schema are fixed. In a dialog, load authorized values with `fillForm()`. Filament ignores field transformations for this comparison because they can read the user's opening arguments.
+
 To let a field receive files, pass an [upload policy](upload-policies) to `upload()`. Your renderer uses the absolute component key, not a separate upload URL.
+
+### Saving images embedded in a field
+
+If your field stores image IDs inside a document, like the [rich editor](rich-editor#attaching-images), pass `$policy->forAttachments($canAttach)` to `upload()`. This restricts a copy of the policy to image types. The callback receives a `Context` and returns whether the user can upload new images. Modals allow existing images but reject temporary references.
+
+In `getSubmissionRules()`, check each ID with `$context->upload()->validateFile($id)`. Filament checks temporary references and calls `resolveExistingUsing()` for every permanent ID, including IDs in a document the server filled. An inaccessible image raises an HTTP exception. Never accept a path or preview URL from the document.
+
+Override `protected function saveFileAttachments(Context $context, mixed $value): mixed` to store each distinct temporary upload once and return the value with permanent IDs. Filament calls this method after validation, before the field's `submitUsing()` callback, only when the form submits to a handler or saves through persistence. Validating a parent form for an action leaves its temporary uploads available for a later save.
 
 ### Converting the value
 
@@ -146,6 +172,8 @@ Your field inherits `fromAttribute()`, so `Rating::fromAttribute()` builds it fr
 ## Linking existing records
 
 Extend `Select` to reuse its [relationship options](select#integrating-with-an-eloquent-relationship), search and authorization. For a different field, override `getAssociation(): ?\Filament\Persistence\Association` and return a configured relationship select or your own implementation. Filament loads and saves the links using the custom field's state path.
+
+For a `BelongsToMany` relationship, return the keys the user may manage from `getLinkedOptionKeys()`. Return `null` instead of a partial list if the field cannot edit all those links. Filament checks again before syncing and leaves the links and pivot data untouched if the method returns `null`.
 
 `getAuthorizedOptionKeys()` runs inside the save transaction. Look up the submitted keys again, reject missing or unauthorized choices, and return the related records' own keys. Filament writes the links.
 

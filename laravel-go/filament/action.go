@@ -17,17 +17,20 @@ import (
 type Action struct {
 	ActionBase[*Action]
 	registered            bool
+	bulkHandler           string
 	sort                  Prop[int]
 	tenantPage            func(*Panel) *tenantScreen
 	lookup                *actionLookup
 	mutateRecordDataUsing func(*Context, map[string]any) (map[string]any, error)
 	export                *exportSettings
+	imports               *importSettings
 }
 
 type actionLookup struct {
-	source   ActionSource
-	name     string
-	template *Action
+	source     ActionSource
+	name       string
+	template   *Action
+	standalone bool
 }
 
 // Retryable enables durable attempts for a registered handler with result authorization.
@@ -149,6 +152,7 @@ type ActionBase[Self any] struct {
 	create                                          *createSettings
 	fill                                            map[string]any
 	fillUsing                                       func(*Context) (any, error)
+	fillFromArgument                                *string
 }
 
 // NewActionBase binds an action to its key and the builder for its modal controls.
@@ -164,6 +168,10 @@ func NewActionBase[Self actionBuilder[Self]](self Self, key string, newAction fu
 
 // Validate rejects layout and state settings inherited from ComponentBase.
 func (a *ActionBase[Self]) Validate() error {
+	if action, ok := any(a.self).(*Action); ok && action.imports != nil && (a.resourceAction == nil || a.retryable || a.resourceAction.using != nil) {
+		return errors.New("filament: an import action requires Importer and cannot use Retryable or Using")
+	}
+
 	return a.validateActionSettings()
 }
 
@@ -561,11 +569,87 @@ func (a *ActionBase[Self]) FillForm[V map[string]any | func(ctx *Context) (any, 
 	return a.self
 }
 
-// WithoutFillForm clears browser bindings or a fill callback without changing the schema.
-func (a *ActionBase[Self]) WithoutFillForm() Self {
-	a.fill, a.fillUsing = nil, nil
+// FillFormFromArgument opens the action form with untrusted submitted values
+// from a named mount argument. Only editable fields accept these values.
+func (a *ActionBase[Self]) FillFormFromArgument(name string) Self {
+	if a.save != nil || a.isView() {
+		panic("filament: create, edit and view actions load their own record forms and cannot use FillFormFromArgument")
+	}
+	a.WithoutFillForm()
+	a.fillFromArgument = &name
 
 	return a.self
+}
+
+// WithoutFillForm clears the fill source without changing the schema.
+func (a *ActionBase[Self]) WithoutFillForm() Self {
+	a.fill, a.fillUsing, a.fillFromArgument = nil, nil, nil
+
+	return a.self
+}
+
+// HasActionSchema distinguishes an explicit form, even an empty one, from a
+// confirmation dialog that has no settings to edit.
+func (a *Action) HasActionSchema() bool { return a.actionSchema != nil }
+
+// GetActionFormModal resolves a field's embedded action. The boolean reports
+// availability; a nil modal on an available action means it needs no dialog.
+// Startup checks pass nil for ctx to resolve only fixed declarations.
+func (a *Action) GetActionFormModal(ctx *Context) (*Modal, bool, error) {
+	if a.validateParent {
+		return nil, false, errors.New("filament: an embedded action cannot use ValidateParentForm")
+	}
+	if ctx != nil {
+		if authorize := a.authorizer(); authorize != nil {
+			err := authorize(ctx.Clone())
+			if _, denied := errors.AsType[*auth.Denial](err); denied {
+				return nil, false, nil
+			}
+			if err != nil {
+				return nil, false, err
+			}
+		}
+		for _, setting := range []Prop[bool]{a.hidden, a.disabled} {
+			unavailable, err := setting.Resolve(ctx)
+			if err != nil || unavailable {
+				return nil, false, err
+			}
+		}
+	}
+	if !a.HasActionSchema() {
+		if a.requiresConfirmation == nil {
+			return nil, true, nil
+		}
+		required, fixed := a.requiresConfirmation.Value()
+		if !fixed && ctx != nil {
+			var err error
+			required, err = a.requiresConfirmation.Resolve(ctx)
+			if err != nil {
+				return nil, false, err
+			}
+		}
+		if !required {
+			return nil, true, nil
+		}
+		// Use the same submit path without changing the shared action.
+		a = new(*a)
+		a.actionSchema = new(schemaSetting(NewSchema()))
+	}
+	if !a.handler.writes {
+		return nil, false, errors.New("filament: an embedded action form requires a writing action")
+	}
+	surfaces, err := a.configuredSurfaces()
+	if err != nil {
+		return nil, false, err
+	}
+	settings := surfaces["modal"]
+	if settings == nil || !settings.hasActionForm {
+		return nil, false, errors.New("filament: an embedded action form requires a modal action")
+	}
+	modal := &Modal{}
+	modal.ModalBase = actionModalBase(modal, *settings, a.newFooter)
+
+	return modal, true, nil
 }
 
 // Node selects the shared button renderer.
@@ -813,7 +897,7 @@ func (a *ActionBase[Self]) configuredSurfaces() (surfaceSet, error) {
 	if a.save != nil && a.resourceAction == nil {
 		return nil, errors.New("filament: use Using to customize how the action saves the record")
 	}
-	if a.resourceAction != nil && a.isRegistered == nil {
+	if a.resourceAction != nil && a.isRegistered == nil && !a.resourceAction.standalone {
 		return nil, errors.New("filament: register the resource action and place it with actions.Lookup")
 	}
 	if a.key == "" {
@@ -845,6 +929,9 @@ func (a *ActionBase[Self]) configuredSurfaces() (surfaceSet, error) {
 	if !a.isView() && (a.fill != nil || a.fillUsing != nil) && (a.actionSchema == nil || !a.handler.writes) {
 		return nil, errors.New("filament: FillForm requires an action schema and a writing action")
 	}
+	if a.fillFromArgument != nil && (strings.TrimSpace(*a.fillFromArgument) == "" || a.actionSchema == nil || !a.handler.writes || a.approvals != nil && a.approvals.form != nil) {
+		return nil, errors.New("filament: FillFormFromArgument requires an argument name, an action schema and a writing action")
+	}
 	if !a.opensModal() {
 		return a.surfaces, nil
 	}
@@ -869,6 +956,10 @@ func (a *ActionBase[Self]) configuredSurfaces() (surfaceSet, error) {
 			modal.hasActionForm = true
 			modal.persistsForm = a.handler.persistsForm
 			modal.fillUsing = a.fillUsing
+			if a.fillFromArgument != nil {
+				modal.lazy = new(true)
+				modal.fillFromArgument = *a.fillFromArgument
+			}
 			modal.applyForm = "form"
 			if a.approvals != nil && a.approvals.form != nil {
 				modal.hasActionForm = false

@@ -57,12 +57,40 @@ func surfacesOf(component Component) (surfaceSet, error) {
 	case formComponent:
 		return owner.formBase().surfaces, nil
 	case Field:
+		if provider, ok := owner.(HasDefaultActions); ok {
+			return fieldSurfaces(nil, provider)
+		}
 		return owner.base().surfaces, nil
 	case baseComponent:
 		return withProvidedSurfaces(component, owner.componentBase().surfaces)
 	}
 
 	return nil, nil
+}
+
+// HasDefaultActions supplies default modals based on the current form state.
+// A nil context requests only fixed definitions for startup checks.
+type HasDefaultActions interface {
+	Field
+	DefaultActions(*Context) (map[string]Surface, error)
+}
+
+func fieldSurfaces(ctx *Context, field HasDefaultActions) (surfaceSet, error) {
+	if ctx != nil {
+		ctx = ctx.Clone()
+	}
+	provided, err := field.DefaultActions(ctx)
+	if err != nil || len(provided) == 0 {
+		return field.base().surfaces, err
+	}
+	merged := maps.Clone(field.base().surfaces)
+	for name, modal := range provided {
+		if merged[name] == nil {
+			merged.set(name, modal)
+		}
+	}
+
+	return merged, nil
 }
 
 // A component such as a timeline may add surfaces its parts provide, under names of their own.
@@ -105,10 +133,11 @@ func (s surfaceSet) render(ctx *Context) (map[string]modalDefinition, error) {
 }
 
 type surfaceContent struct {
-	Heading      *string                               `json:"heading,omitempty"`
-	Schema       []wireNode                            `json:"schema"`
-	SchemaLayout schemaLayout                          `json:"schemaLayout,omitzero"`
-	Fill         map[string]map[string]*expressionNode `json:"fill,omitempty"`
+	Heading           *string                               `json:"heading,omitempty"`
+	SubmitActionLabel *string                               `json:"submitActionLabel,omitempty"`
+	Schema            []wireNode                            `json:"schema"`
+	SchemaLayout      schemaLayout                          `json:"schemaLayout,omitzero"`
+	Fill              map[string]map[string]*expressionNode `json:"fill,omitempty"`
 }
 
 type footerActionReference struct {
@@ -151,6 +180,7 @@ func (m *modalSettings) resolve(schema *Schema, owner *Context, mode resolveMode
 				form.Subject(&subject)
 			}
 		}
+		form.openingArgument = m.fillFromArgument
 		body = NewSchema(form.SubmitAction(false))
 	}
 
@@ -261,6 +291,11 @@ func (m *modalSettings) mount(ctx *Context, name string, mount map[string]any) (
 	memo.panel = memoOf(ctx).panel
 	memo.owner = ctx
 	memo.surfacePath = append(slices.Clip(memoOf(ctx).surfacePath), ctx.where.surfaceOwnerKey(), name)
+	// A callback can build the whole dialog or its owner, leaving only literal defaults at validation.
+	memo.dynamicSurfaceSchema = m.schema.dynamic() || memoOf(ctx).dynamicSurfaceSchema
+	if index := ctx.where.tree.indexOf(ctx.where.key); index >= 0 && ctx.where.tree.entries[index].fromDynamicSchema {
+		memo.dynamicSurfaceSchema = true
+	}
 	local.mount = mount
 	targets := memoOf(ctx).formTargets
 	resolved, err := m.resolve(schema, &owner, resolveMode{live: true, protectsEditors: targets != nil && targets.protectsEditors, ctx: local, state: local.State})
@@ -276,7 +311,7 @@ func (m *modalSettings) mount(ctx *Context, name string, mount map[string]any) (
 	if m.viewDetails != nil {
 		for index := range resolved.entries {
 			if form := resolved.entries[index].form(); form != nil {
-				if form.subject.value == nil || form.subject.value.view == nil {
+				if !form.isViewForm() {
 					return nil, nil, nil, errors.New("filament: a view action cannot contain a separate form")
 				}
 
@@ -301,16 +336,25 @@ func (m *modalSettings) prepare(ctx *Context, name string, mount map[string]any)
 		return nil, err
 	}
 	content := &surfaceContent{SchemaLayout: layout, Fill: map[string]map[string]*expressionNode{}}
-	// An eager definition already resolved its heading. A later mount needs
-	// the latest callback value, without overriding browser expressions.
-	if heading, ok := m.heading.(Prop[string]); mount != nil && ok && heading.hasCallback() && heading.expr == nil {
+	// Only refresh callbacks on mount, without overriding browser expressions.
+	if mount != nil {
 		owner := *ctx
 		owner.mount = mount
-		value, err := heading.Resolve(&owner)
-		if err != nil {
+		label := func(setting anyProp) (*string, error) {
+			prop, ok := setting.(Prop[string])
+			if !ok || !prop.hasCallback() || prop.expr != nil {
+				return nil, nil
+			}
+			value, err := prop.Resolve(&owner)
+
+			return &value, err
+		}
+		if content.Heading, err = label(m.heading); err != nil {
 			return nil, err
 		}
-		content.Heading = &value
+		if content.SubmitActionLabel, err = label(m.submitActionLabel); err != nil {
+			return nil, err
+		}
 	}
 	for _, key := range slices.Sorted(maps.Keys(m.fill)) {
 		index := resolved.indexOf(key)
@@ -385,6 +429,10 @@ func (s surfaceSet) method(method string) (Method, bool) {
 	if len(s) == 0 {
 		return Method{}, false
 	}
+	return surfaceMethod(method, func(*Context) (surfaceSet, error) { return s, nil })
+}
+
+func surfaceMethod(method string, resolve func(*Context) (surfaceSet, error)) (Method, bool) {
 	switch method {
 	case "prepareSurface", "readSurface", "surface", "applySurface":
 	default:
@@ -392,8 +440,12 @@ func (s surfaceSet) method(method string) (Method, bool) {
 	}
 
 	return Method{writes: method == "applySurface", isolated: method == "surface", call: func(ctx *Context, arguments map[string]any) (any, error) {
+		surfaces, err := resolve(ctx)
+		if err != nil {
+			return nil, err
+		}
 		name, _ := arguments["surface"].(string)
-		modal := s[name]
+		modal := surfaces[name]
 		if modal == nil {
 			return nil, web.Errorf(http.StatusNotFound, "%s", localization.Get(ctx, "filament::errors.http.404"))
 		}

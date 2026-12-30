@@ -2,10 +2,8 @@ use std::fmt;
 use std::sync::Arc;
 
 use laravel::OrAbort;
-use laravel::auth::Authenticatable;
-use laravel::db::DatabaseError;
+use laravel::auth::{Ability, Authenticatable};
 use laravel::model::{self, Model};
-use laravel_core::error::ErrorInternals;
 use serde::de::IgnoredAny;
 use serde_json::Map;
 
@@ -15,11 +13,12 @@ use super::approval::{
     find_on_record, parse_key, replace_runner, request_on_record, run_on_record, set_approval,
 };
 use super::handle::UiHandler;
+use super::receipts::{Pending, ResultContext, ResultGuard};
 use super::resource_action::{self, Prebuilt};
 use super::{Action, ActionFailed, Approval, RegisteredAction};
 use crate::forms::BoxFuture;
 use crate::props::Prop;
-use crate::resources::Resource;
+use crate::resources::{Resource, ResourceRecord};
 use crate::schemas::{Method, Modal};
 use crate::{Color, Context, Heroicon};
 
@@ -30,17 +29,17 @@ const BUILT_IN: HandlerKind =
 const FAILURE: &str = "filament-actions::delete.single.failure";
 
 /// A registered action that deletes one scoped model after checking its resource policies.
-#[derive(Clone)]
-pub struct DeleteAction<M: Model, A> {
-    action: Arc<Action>,
-    before: Option<Callback<M, A>>,
+pub struct DeleteAction<M: ResourceRecord, A> {
+    pub(super) action: Arc<Action>,
+    pub(super) source: Option<Arc<crate::resources::DataSource>>,
+    pub(super) before: Option<Callback<M, A>>,
     using: Option<Callback<M, A>>,
-    after: Option<Callback<M, A>>,
+    pub(super) after: Option<Callback<M, A>>,
     // Rebuilds the approval's timeline runner when a hook changes.
     refresh_approval: Option<fn(&mut Self)>,
 }
 
-impl<M: Model, A: 'static> DeleteAction<M, A> {
+impl<M: ResourceRecord, A: 'static> DeleteAction<M, A> {
     /// Creates the `delete` action with a confirmation dialog.
     #[must_use]
     pub fn new() -> Self {
@@ -63,6 +62,7 @@ impl<M: Model, A: 'static> DeleteAction<M, A> {
         let action = action.with_handler_kind(BUILT_IN);
         Self {
             action: Arc::new(action),
+            source: None,
             before: None,
             using: None,
             after: None,
@@ -80,7 +80,9 @@ impl<M: Model, A: 'static> DeleteAction<M, A> {
         self.before = Some(callback(hook));
         self.refresh_approval_runner()
     }
+}
 
+impl<M: Model, A: 'static> DeleteAction<M, A> {
     /// Replaces the model's normal delete operation.
     #[must_use]
     pub fn using(
@@ -100,7 +102,9 @@ impl<M: Model, A: 'static> DeleteAction<M, A> {
         self.using = None;
         self.refresh_approval_runner()
     }
+}
 
+impl<M: ResourceRecord, A: 'static> DeleteAction<M, A> {
     /// Runs after successful deletion, before commit.
     #[must_use]
     pub fn after(
@@ -125,7 +129,9 @@ impl<M: Model, A: 'static> DeleteAction<M, A> {
         Arc::make_mut(&mut self.action).requires_read_identifier = required;
         self
     }
+}
 
+impl<M: Model, A: 'static> DeleteAction<M, A> {
     /// Deletes the record by key, with the same hooks and policies as the page action.
     ///
     /// # Errors
@@ -163,33 +169,50 @@ impl<M: Model, A: 'static> DeleteAction<M, A> {
         resource.actions.require(&self.action)?;
         resource
             .with_action_record(access, key, &self.action, identifier, async |model| {
-                if let Some(required) = self.action.approval::<A, M>()? {
-                    required
-                        .direct_record(&self.action, resource, access, &model, &Map::new())
-                        .await?;
-                    return approved(&self.action, self.delete(resource, access, model)).await;
-                }
-                self.delete(resource, access, model).await
+                self.execute_locked(resource, access, model, false, |_| Ok(()))
+                    .await
             })
             .await
     }
 
-    async fn delete(&self, resource: &Resource<M, A>, access: &A, model: M) -> laravel::Result<()> {
-        Self::authorize(resource, access, &model).await?;
-        self.process(access, model).await
+    pub(super) async fn execute_locked(
+        &self,
+        resource: &Resource<M, A>,
+        access: &A,
+        model: M,
+        api: bool,
+        check_read: impl FnOnce(&M) -> laravel::Result<()>,
+    ) -> laravel::Result<()> {
+        let delete = async |model| {
+            Self::authorize_model(resource, access, &model).await?;
+            check_read(&model)?;
+            self.process(access, model, api).await
+        };
+        if let Some(required) = self.action.approval::<A, M>()? {
+            required
+                .direct_record(&self.action, resource, access, &model, Some(&Map::new()))
+                .await?;
+            return approved(&self.action, delete(model)).await;
+        }
+        delete(model).await
     }
 
-    async fn authorize(resource: &Resource<M, A>, access: &A, model: &M) -> laravel::Result<()> {
+    pub(super) async fn authorize_model(
+        resource: &Resource<M, A>,
+        access: &A,
+        model: &M,
+    ) -> laravel::Result<()> {
         resource.authorize_view_any(access).await?;
         resource.authorize_delete(access, model).await
     }
 
-    async fn process(&self, access: &A, model: M) -> laravel::Result<()> {
+    pub(super) async fn process(&self, access: &A, model: M, api: bool) -> laravel::Result<()> {
         ensure_approved(&self.action)?;
         if let Some(before) = &self.before {
             before(access, model.clone()).await?;
         }
         let snapshot = self.after.as_ref().map(|_| model.clone());
+        Pending::start_write();
         match &self.using {
             Some(handler) => handler(access, model).await?,
             #[expect(
@@ -197,17 +220,8 @@ impl<M: Model, A: 'static> DeleteAction<M, A> {
                 reason = "the resource query scoped and locked this model for the verified tenant before delete authorization"
             )]
             None => model::__delete(model).await.map_err(|error| {
-                // Only a database refusal of the built-in delete confirms failure. Hook and
-                // commit errors may leave an approved run's outcome unknown.
-                if self.action.approval.is_some()
-                    && let Some(DatabaseError::Database(server)) = error.downcast_ref()
-                    && !server.is_lost_connection()
-                    && !error.status().is_client_error()
-                {
-                    laravel::report(error);
-                    return laravel::Error::wrap(ActionFailed, crate::localization::get(FAILURE));
-                }
-                error
+                let failure = (api || self.action.approval.is_some()).then_some(FAILURE);
+                ActionFailed::database_refusal(error, failure)
             })?,
         }
         if let Some((after, snapshot)) = self.after.as_ref().zip(snapshot) {
@@ -231,7 +245,7 @@ impl<M: Model, A: 'static> DeleteAction<M, A> {
                 let user = context.request().user::<A>().await?.or_abort(401)?;
                 context.replacement = None;
                 let model = context.subject::<M>()?.or_abort(404)?;
-                handler.process(&user, (*model).clone()).await
+                handler.process(&user, (*model).clone(), false).await
             }
         });
         let (mut action, mut defaults) = Prebuilt::bind(
@@ -294,6 +308,24 @@ impl<M: Model, A: 'static> DeleteAction<M, A> {
 }
 
 impl<M: Model, A: Authenticatable + model::Model> DeleteAction<M, A> {
+    /// Requires a request ID and stores a receipt for API deletions.
+    #[must_use]
+    pub fn retryable(mut self, enabled: bool) -> Self {
+        Arc::make_mut(&mut self.action).retryable = enabled;
+        self
+    }
+
+    /// Authorizes each retryable API deletion and result lookup, even after deletion.
+    #[must_use]
+    pub fn authorize_result_using<Marker: 'static>(
+        mut self,
+        authorize: impl for<'a> Ability<A, ResultContext<'a, M>, Marker> + 'static,
+    ) -> Self {
+        Arc::make_mut(&mut self.action).result_guard =
+            Some(Arc::new(ResultGuard::<A, M>::new(authorize)));
+        self
+    }
+
     /// Requires an approved request before each deletion. The reviewer's decision doesn't delete.
     ///
     /// # Panics
@@ -324,6 +356,7 @@ impl<M: Model, A: Authenticatable + model::Model> DeleteAction<M, A> {
             let (before, using, after) = hooks.clone();
             let delete = Self {
                 action: Arc::clone(action),
+                source: None,
                 before,
                 using,
                 after,
@@ -380,16 +413,29 @@ impl<M: Model, A: Authenticatable> DeleteAction<M, A> {
             Map::new(),
             approval,
             // A policy refusal happens before the deletion starts, so the approval stays unused.
-            async |model| Self::authorize(resource, access, model).await,
-            async |model| self.process(access, model).await,
+            async |model| Self::authorize_model(resource, access, model).await,
+            async |model| self.process(access, model, false).await,
         );
         Box::pin(run).await
     }
 }
 
-impl<M: Model, A: 'static> Default for DeleteAction<M, A> {
+impl<M: ResourceRecord, A: 'static> Default for DeleteAction<M, A> {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+impl<M: ResourceRecord, A> Clone for DeleteAction<M, A> {
+    fn clone(&self) -> Self {
+        Self {
+            action: Arc::clone(&self.action),
+            source: self.source.clone(),
+            before: self.before.clone(),
+            using: self.using.clone(),
+            after: self.after.clone(),
+            refresh_approval: self.refresh_approval,
+        }
     }
 }
 
@@ -397,9 +443,13 @@ impl<M: Model, A> RegisteredAction<Resource<M, A>> for DeleteAction<M, A> {
     fn definition(&self) -> Arc<Action> {
         Arc::clone(&self.action)
     }
+
+    fn register_write(&self, resource: &mut Resource<M, A>) {
+        resource.delete_write = Some(Arc::new(self.clone()));
+    }
 }
 
-impl<M: Model, A> fmt::Debug for DeleteAction<M, A> {
+impl<M: ResourceRecord, A> fmt::Debug for DeleteAction<M, A> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
             .debug_struct("DeleteAction")
@@ -415,7 +465,7 @@ pub(super) fn heading(model_label: &str) -> String {
     )
 }
 
-fn callback<M: Model, A: 'static>(
+fn callback<M: ResourceRecord, A: 'static>(
     handler: impl for<'a> UiHandler<'a, A, (M,), (), IgnoredAny, ()> + Send + Sync + 'static,
 ) -> Callback<M, A> {
     Arc::new(move |access, model| Box::pin(handler.invoke(access, (model,), IgnoredAny)))

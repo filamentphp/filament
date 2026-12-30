@@ -259,7 +259,20 @@ ExportAction::make()
 
 Only the user who requested the file may download it through Filament. Keep the disk private and set a retention policy for completed files.
 
-Filament prefixes formula-like CSV headings and values with an apostrophe and writes XLSX cells as text.
+## Preserving exact values in CSV files
+
+Filament prefixes formula-like CSV headings and values with an apostrophe. For machine imports, you may disable this protection for a column's values:
+
+```php
+use Filament\Actions\Exports\ExportColumn;
+
+ExportColumn::make('phone')
+    ->preventFormulaInjection(false);
+```
+
+Never open unprotected, untrusted CSV values in a spreadsheet. Headings stay protected, and XLSX always stores literal text.
+
+You may also pass a callback that receives the current `$record`. Pass `null` to restore protection.
 
 ## Limiting the number of rows
 

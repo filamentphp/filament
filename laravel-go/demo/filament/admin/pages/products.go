@@ -16,6 +16,10 @@ func Products(products *filament.Resource[models.Product]) *filament.Page {
 	if err != nil {
 		panic(err)
 	}
+	importProducts, err := actions.Lookup(products, "import")
+	if err != nil {
+		panic(err)
+	}
 	export, err := actions.Lookup(products, "export")
 	if err != nil {
 		panic(err)
@@ -43,7 +47,7 @@ func Products(products *filament.Resource[models.Product]) *filament.Page {
 		products.GetTable().
 			Heading("Product inventory").
 			Description("Review prices and stock levels.").
-			HeaderActions(export).
+			HeaderActions(importProducts, export).
 			ToolbarActions(exportSelected),
 		schemas.NewSection(func(ctx *filament.Context) (string, error) {
 			record, err := ctx.Subject[models.Product]()

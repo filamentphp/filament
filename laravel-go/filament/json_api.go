@@ -31,6 +31,10 @@ func isJSONAPIAttribute(name string) bool {
 }
 
 func jsonAPIResponse(r *web.Request, next web.Next) *web.Response {
+	return serveJSONAPI(r, next, false)
+}
+
+func serveJSONAPI(r *web.Request, next web.Next, write bool) *web.Response {
 	var response *web.Response
 	switch {
 	case !supportsJSONAPIContentType(r.Header.Values("Content-Type")):
@@ -41,10 +45,10 @@ func jsonAPIResponse(r *web.Request, next web.Next) *web.Response {
 		response = next(r)
 	}
 
-	return apiResponse(r.Context(), response, jsonAPIMediaType)
+	return apiResponse(r.Context(), response, jsonAPIMediaType, write)
 }
 
-func apiResponse(ctx context.Context, response *web.Response, mediaType string) *web.Response {
+func apiResponse(ctx context.Context, response *web.Response, mediaType string, write bool) *web.Response {
 	// Laravel has already rendered and reported failures, including panics.
 	// Keep the original cause, status and headers unrelated to the rendered body.
 	if status := response.Status; status >= 400 {
@@ -59,7 +63,11 @@ func apiResponse(ctx context.Context, response *web.Response, mediaType string) 
 				problem["detail"] = message
 			}
 		}
-		response.Body = web.JSON(map[string]any{"errors": []map[string]any{problem}}).Body
+		document := map[string]any{"errors": []map[string]any{problem}}
+		if write {
+			document["meta"] = map[string]string{"outcome": "rejected"}
+		}
+		response.Body = web.JSON(document).Body
 		response.Header.Del("Content-Encoding")
 		response.Header.Del("Content-Length")
 		response.Header.Del("ETag")

@@ -64,7 +64,7 @@ FileUpload::new("attachments")
 
 ## Controlling file names
 
-By default, a random file name is generated for each stored file, with an extension based on its detected type.
+By default, Filament generates a random name and adds an extension for detected JPEG, PNG, GIF, WebP, AVIF, BMP, ICO and PDF files. Other accepted types are stored without an extension.
 
 ### Generating custom file names
 
@@ -483,7 +483,7 @@ As well as all rules listed on the [forms](overview) page, there are additional 
 
 ### File type validation
 
-You may restrict the types of files that may be uploaded using the `accepted_file_types()` method, and passing an array of exact MIME types. Filament detects each type from the file's contents, not its name, using the `infer` crate, which doesn't recognize plain text:
+You may restrict the types of files that may be uploaded using the `accepted_file_types()` method, and passing an array of exact MIME types. Filament detects each type from the file's contents, not its name, using the `infer` crate, which doesn't recognize plain text or JSON:
 
 ```rust
 use filament::forms::FileUpload;

@@ -42,7 +42,7 @@ export interface UploadTarget {
     methodsUrl: string | null
     component: string
     form?: string
-    state: () => Record<string, FormValue>
+    state: () => Record<string, FormValue> | undefined
 }
 
 /** Requests fresh metadata for a temporary or existing reference. */
@@ -164,7 +164,7 @@ function readFile(response: XMLHttpRequest, input: File | string) {
 
 interface MultipartSession {
     ticket: string
-    initialState: Record<string, FormValue>
+    initialState: ReturnType<UploadTarget['state']>
     expires: number
     completed: Set<number>
 }
@@ -379,7 +379,8 @@ async function post(
         const data = new FormData()
         data.append('component', component)
         if (form) data.append('form', form)
-        data.append('state', JSON.stringify(state()))
+        const values = state()
+        if (values) data.append('state', JSON.stringify(values))
         data.append('file', body)
         return send('POST', endpoint.href, headers, data, signal, progress)
     }

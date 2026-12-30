@@ -29,7 +29,7 @@ import (
 schemas.NewText(filament.HTMLString(`<strong>Warning:</strong> Read the <a href="/terms">terms</a>.`))
 ```
 
-The browser sanitizes every `filament.HTMLString`. It keeps `strong`, `b`, `em`, `i`, `br`, `code` and `a` with an HTTP, HTTPS or relative `href`. Only `href` on links survives. Badges and copy buttons keep link text without making it interactive.
+The browser sanitizes every `filament.HTMLString`. It keeps inline formatting, CSS classes and relative, HTTP(S), `mailto:` and `tel:` links. Badges and copy buttons keep link text without making it interactive.
 
 Only send content the user may see. Escape interpolated values and check link destinations before including them in HTML:
 

@@ -20,6 +20,8 @@ mod persistence;
 mod section_slots;
 #[path = "conformance/select_defaults.rs"]
 mod select_defaults;
+#[path = "conformance/stats.rs"]
+mod stats;
 #[path = "conformance/subjects.rs"]
 mod subjects;
 #[path = "conformance/tables.rs"]
@@ -49,9 +51,10 @@ use filament::expression::{all, any, case, state, switch, value, when};
 use filament::forms::builder::Block;
 use filament::forms::{
     BoxFuture, Builder, Checkbox, DatePicker, DateRangePicker, DateRangePreset, DateTimePicker,
-    Field, FieldBase, FileUpload, FileUploadPanelLayout, Form, Hidden, InputType, KeyValue, Radio,
-    Repeater, ResolvedField, Select, SelectOption, SelectOptionPage, SelectOptions, TextInput,
-    Textarea, TimePicker, Toggle,
+    Field, FieldBase, FileUpload, FileUploadPanelLayout, Form, Hidden, InputType, KeyValue,
+    MentionProvider, Radio, Repeater, ResolvedField, RichContent, RichContentCustomBlock,
+    RichEditor, RichEditorTool, Select, SelectOption, SelectOptionPage, SelectOptions, TextColor,
+    TextInput, Textarea, TimePicker, Toggle, ToolbarButtonGroup,
 };
 use filament::infolists::{RepeatableEntry, TextEntry};
 use filament::navigation::{NavigationGroup, NavigationItem};
@@ -75,6 +78,7 @@ use laravel::storage;
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 use laravel::validation::{Field as RuleField, InvalidInput, Rule, RuleError, ValidationRule};
+use laravel_core::html::escape;
 use serde::de::IgnoredAny;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -218,7 +222,9 @@ fn fixture() -> Panel {
         .accepted_file_types(["image/png"])
         .scope_using(|_| async { Ok(None) });
 
-    Panel::new("admin").pages(vec![
+    let countries = tables::countries();
+    let source_table = Page::new("source-table").content([countries.get_table()]);
+    Panel::new("admin").resources([countries]).pages(vec![
         Page::new("conformance").title("Conformance").content(
             [
                 Component::from(Text::new("Fill in the form.")),
@@ -240,6 +246,7 @@ fn fixture() -> Panel {
         section_slots::labels(),
         section_slots::save(),
         charts::page(),
+        stats::page(),
         fieldsets::page(),
         tabs::page(),
         wizard::page(),
@@ -469,6 +476,7 @@ fn fixture() -> Panel {
         .realtime(true)]),
         tables::live_tasks(),
         tables::enum_presentation(),
+        source_table,
         tables::page(),
         tables::header(),
         tables::layout(),
@@ -515,6 +523,31 @@ fn fixture() -> Panel {
         repeater_counts(),
         option_predicates(),
         text_inputs(),
+        Page::new("rich-editor").content([recording(
+            "post",
+            vec![
+                RichEditor::new("body")
+                    .rich_content(RichContent::new().json(true))
+                    .json(false)
+                    .required(true)
+                    .max_length(12)
+                    .placeholder("Write a post…")
+                    .after_state_updated(|context: Context| async move {
+                        context.set("summary", context.old().clone());
+                        Ok(())
+                    })
+                    .into(),
+                RichEditor::new("summary")
+                    .default("<p>Draft</p>")
+                    .rich_content(RichContent::new().json(true).link_protocols(["https"]))
+                    .min_length(2)
+                    .into(),
+            ],
+        )]),
+        rich_editor_formatting(),
+        rich_editor_attachments(),
+        rich_editor_blocks(),
+        rich_editor_mentions(),
         field_bases(),
         field_slots(),
         field_wrapper(),
@@ -581,6 +614,7 @@ fn fixture() -> Panel {
         fill_callbacks::error_page(),
         expression_basics(),
         Page::new("lock-resolution").content([lock_resolution()]),
+        derived(),
         Page::new("validation").content([validation()]),
         Page::new("validation-shortcuts").content([validation_shortcuts()]),
         expression_reads(),
@@ -1402,6 +1436,39 @@ fn repeater_counts() -> Page {
             repeater("capped").max_items(1).max_items_for_processing(2),
         ),
     )])
+}
+
+fn derived() -> Page {
+    let received: Arc<Mutex<Option<Value>>> = Arc::default();
+    let filled = Arc::clone(&received);
+    Page::new("derived").content([recording_into(
+        "form",
+        vec![
+            TextInput::new("title")
+                .live(true)
+                .after_state_updated(|context| async move {
+                    context.set("slug", "hook");
+                    Ok(())
+                })
+                .into(),
+            TextInput::new("slug")
+                .disabled(true)
+                .submitted_when_disabled(true)
+                .derive_using(|context| async move {
+                    Ok(context
+                        .get_string("title")
+                        .unwrap_or_default()
+                        .to_lowercase())
+                })
+                .required(true)
+                .into(),
+        ],
+        received,
+    )
+    .fill_using(move |_| {
+        let values = filled.lock().expect("lock").clone();
+        async move { Ok(values.unwrap_or_else(|| json!({"title": "First", "slug": "stored"}))) }
+    })])
 }
 
 /// Checkboxes that fill from loose values, validate as accepted or declined, and fix a
@@ -2285,6 +2352,152 @@ fn textarea_form() -> Form {
                 .into(),
         ],
     )
+}
+
+fn rich_editor_attachments() -> Page {
+    let content = RichContent::new().upload(
+        Upload::new("photos")
+            .scope_using(|_| async { Ok(Some("member".to_owned())) })
+            .accepted_file_types(["image/png"])
+            .max_size(1)
+            .resolve_existing_using(|_, _| async { Ok(None) })
+            .preview_url_using(|_, _| async { Ok(Some("/preview".to_owned())) }),
+    );
+    Page::new("rich-editor-attachments").content((
+        Form::new("post")
+            .schema([RichEditor::new("body")
+                .rich_content(&content)
+                .resizable_images(true)
+                .save_uploaded_file_attachment_using(|_, _| async { Ok("7".to_owned()) })])
+            .submit_using(|_, _: Value| async { Ok(()) }),
+        TextEntry::new("preview")
+            .rich_content(content)
+            .state(r#"<img data-id="7" src="/fake" alt="Forest">"#),
+    ))
+}
+
+struct HeroBlock;
+
+impl RichContentCustomBlock for HeroBlock {
+    fn id(&self) -> &str {
+        "hero"
+    }
+
+    fn icon(&self) -> Option<String> {
+        Heroicon::OutlinedPhoto.into()
+    }
+
+    fn configure_editor_action(&self, action: Action) -> Action {
+        action.schema([
+            TextInput::new("heading").required(true),
+            TextInput::new("owner")
+                .default("staff")
+                .disabled(true)
+                .submitted_when_disabled(true),
+        ])
+    }
+
+    fn to_preview_html(&self, config: &Value) -> Option<String> {
+        self.to_html(config, &json!({}))
+    }
+
+    fn to_html(&self, config: &Value, _: &Value) -> Option<String> {
+        let heading = escape(config["heading"].as_str().unwrap_or_default());
+        Some(format!(r#"<h2 class="hero">{heading}</h2>"#))
+    }
+}
+
+struct DividerBlock;
+
+impl RichContentCustomBlock for DividerBlock {
+    fn id(&self) -> &str {
+        "divider"
+    }
+
+    fn configure_editor_action(&self, action: Action) -> Action {
+        action.requires_confirmation(true)
+    }
+}
+
+fn rich_editor_blocks() -> Page {
+    let content = RichContent::new()
+        .json(true)
+        .custom_blocks([HeroBlock.group("Layout"), DividerBlock.group("Layout")]);
+    Page::new("rich-editor-blocks").content((
+        recording("post", vec![RichEditor::new("body")
+            .rich_content(&content)
+            .custom_blocks_grid(true)
+            .searchable_custom_blocks(true)
+            .active_panel("customBlocks").into()]),
+        TextEntry::new("preview")
+            .rich_content(content)
+            .state(r#"<div data-type="customBlock" data-id="hero" data-config="{&quot;heading&quot;:&quot;Sale&quot;}">Forged</div>"#),
+    ))
+}
+
+fn rich_editor_mentions() -> Page {
+    let people = [("01", "Ada"), ("0", "Lin")];
+    let content = RichContent::new()
+        .json(true)
+        .merge_tags([("name", || "A & B")])
+        .merge_tag_labels([("name", "Customer")])
+        .mentions([
+            MentionProvider::new("@")
+                .get_search_results_using(move |_, search| async move {
+                    Ok(people
+                        .into_iter()
+                        .filter(move |(_, name)| name.contains(&search)))
+                })
+                .get_labels_using(move |_, ids| async move {
+                    Ok(people
+                        .into_iter()
+                        .filter(move |(id, _)| ids.iter().any(|value| value == id)))
+                })
+                .url(|_, id, _| async move { Ok(format!("/people/{id}")) }),
+            MentionProvider::new("#").items([("0", "News")]),
+        ]);
+    Page::new("rich-editor-mentions").content((
+        recording("post", vec![RichEditor::new("body")
+            .rich_content(&content)
+            .active_panel("mergeTags").into()]),
+        TextEntry::new("preview")
+            .rich_content(content)
+            .state(r#"<p><span data-type="mergeTag" data-id="name">Fake</span> <a data-type="mention" data-id="01" data-char="@" href="/fake">Fake</a></p>"#),
+    ))
+}
+
+fn rich_editor_formatting() -> Page {
+    let content = RichContent::new()
+        .text_colors([(
+            "brand",
+            TextColor::new("Brand", "#123456").dark_color("#abcdef"),
+        )])
+        .custom_text_colors(true);
+    let editor = RichEditor::new("body")
+        .rich_content(&content)
+        .toolbar_buttons(|_| async {
+            let style = ToolbarButtonGroup::new("Style")
+                .buttons(["paragraph", "h2", "h3"])
+                .textual_buttons(true);
+            Ok(vec![[style].into(), ["bold", "textColor", "grid"].into()])
+        })
+        .disable_toolbar_buttons(["h3", "bold"])
+        .enable_toolbar_buttons(["citation"])
+        .tools([RichEditorTool::new("citation")
+            .label("Cite")
+            .toggle(true)
+            .active_key("blockquote")])
+        .floating_toolbars([("paragraph", ["bold", "link"])])
+        .min_height("12rem")
+        .max_height("28rem")
+        .sticky_toolbar(true);
+    let preview = r#"<p style="text-align: end"><span class="color" data-color="brand" style="display:none">News</span></p>"#;
+    Page::new("rich-editor-formatting").content((
+        Form::new("post").schema([editor]),
+        TextEntry::new("preview")
+            .rich_content(content)
+            .state(preview),
+    ))
 }
 
 /// The page for the `text-input` and `textarea` cases. The models' datalist follows the
@@ -5942,6 +6155,27 @@ fn navigation() -> Panel {
         ])
 }
 
+fn drafts() -> Panel {
+    #[laravel::query]
+    struct Drafts {
+        alerts: Option<String>,
+    }
+
+    Panel::new("drafts")
+        .brand_name("Drafts")
+        .error_notifications(false)
+        .unsaved_changes_alerts(|context: Context| async move {
+            Ok(context.request().query::<Drafts>().await?.alerts.is_some())
+        })
+        .pages([
+            Page::new("notes").unsaved_data_changes_alert(true),
+            Page::new("reports").content([
+                Action::new("share").modal(Modal::new()),
+                Action::new("archive").modal(Modal::new().unsaved_changes_alert(false)),
+            ]),
+        ])
+}
+
 fn sidebar() -> Panel {
     #[laravel::query]
     struct Sidebar {
@@ -6182,7 +6416,16 @@ async fn every_conformance_case_passes() {
             .brand_name("Support")
             .error_notifications(false)
             .top_navigation(true);
-        let builder = user::configure(vec![panel, navigation(), sidebar(), top, shop(), plugins()])
+        let panels = vec![
+            panel,
+            navigation(),
+            sidebar(),
+            top,
+            drafts(),
+            shop(),
+            plugins(),
+        ];
+        let builder = user::configure(panels)
             .with_routing(|routing, _| {
                 routing.web(|route| directory().register(route));
             })

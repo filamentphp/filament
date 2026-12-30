@@ -376,7 +376,7 @@ Action::make('chooseVisibility')
 
 ### Filling the form on the server
 
-Pass a callback to `fillForm()` to apply the form's normal fill transformations instead of [copying browser values](modals#initializing-from-the-current-owner-draft):
+Pass a callback to `fillForm()` to supply trusted initial values. Filament applies the form's normal fill transformations:
 
 ```php
 use Filament\Forms\Components\TextInput;
@@ -384,11 +384,11 @@ use Filament\Forms\Get;
 use Filament\Forms\Set;
 use Filament\Actions\Action;
 
-Action::make('editTitle')
-    ->fillForm(static fn (Get $get): array => ['title' => trim((string) $get('title'))])
+Action::make('suggestTitle')
+    ->fillForm(static fn (): array => ['title' => 'Annual report ' . now()->year])
     ->schema(static fn (Get $get): array => [
         TextInput::make('title')
-            ->label($get('type') === 'book' ? 'Book title' : 'Title')
+            ->label($get('type') === 'report' ? 'Report title' : 'Title')
             ->required(),
     ])
     ->action(static function (array $data, Set $set): void {
@@ -398,9 +398,33 @@ Action::make('editTitle')
 
 Keep the callback read-only since it may run again on later requests. Authorize access before loading records.
 
+Don't return opening arguments or values from the surrounding draft in this callback. Use [a state expression](#collecting-input-before-running-an-action) to copy a draft value or [`fillFormFromArgument()`](#filling-a-form-from-an-argument) for browser input.
+
 If the handler adds repeater items, check the parent's item limit **before writing to the database**. Filament checks the limit after the transaction ends, so retrying a rejected edit could repeat the write.
 
 Without an operation, `schema()` displays [read-only content](modals#showing-read-only-content). For multiple forms or persistence, [define the forms on the modal](modals#editing-an-isolated-draft-in-a-modal) instead of combining the two schemas.
+
+### Filling a form from an argument
+
+Use `fillFormFromArgument()` when the browser supplies an object of initial values, such as a [custom block's settings](../forms/rich-editor#using-custom-blocks). It requires an action with its own `schema()` and a writing handler. You can't use it on create, edit or view record forms.
+
+Pass the argument name, not its value:
+
+```php
+use Filament\Actions\Action;
+use Filament\Forms\Components\TextInput;
+
+Action::make('editBanner')
+    ->fillFormFromArgument('config')
+    ->schema([
+        TextInput::make('heading')->required(),
+    ])
+    ->action(static fn (array $data): array => $data);
+```
+
+Filament treats the values as edits, including nested repeater rows. Server-hidden and disabled fields keep their server values. The form validates the edits on submit.
+
+`fillFormFromArgument()` and `fillForm()` replace each other. Pass `null` to clear the prefill.
 
 ## Sharing an action across interfaces
 
@@ -590,6 +614,54 @@ Each result contains a string `key` and a `status`:
 Outside `runBulk()`, an uncaught `ActionFailed` causes a server error on a page or in the API. Use `$action->failure()` for page feedback without rolling back.
 
 Stopping leaves earlier commits intact. A database rollback can't undo external effects. Check an unknown outcome before retrying.
+
+#### Running one handler for the whole selection
+
+Use `bulkHandler()` on a custom resource action to process up to 250 selected records in one database transaction. Filament passes the locked models to the handler once, as an Eloquent collection named `$records`:
+
+```php
+namespace App\Actions;
+
+use App\Models\Order;
+use Filament\Actions\Action;
+use Filament\Actions\ActionFailed;
+use Filament\Resources\Resource;
+use Illuminate\Database\Eloquent\Collection;
+
+class SettleOrders
+{
+    /** @param Collection<int, Order> $records */
+    public function __invoke(Collection $records): void
+    {
+        foreach ($records as $order) {
+            if ($order->getAttribute('status') !== 'paid') {
+                throw new ActionFailed;
+            }
+
+            $order->setAttribute('status', 'settled');
+
+            if (! $order->saveOrFail()) {
+                throw new ActionFailed;
+            }
+        }
+    }
+}
+
+$orders = Resource::make(Order::class)
+    ->actions([
+        Action::make('settle')
+            ->authorize('settle')
+            ->bulkHandler(SettleOrders::class),
+    ]);
+
+$results = $orders->getAction('settle')->runBulk($orders->selectRecords([1, 8]));
+```
+
+For every record, Filament checks the registered action's `authorize()` permission, record access, selection rules and any configured freshness or [approval](approvals#approving-an-action-on-selected-records) requirements. If one record fails a check, every key is `rejected` and the handler doesn't run.
+
+The handler may also receive `$data`, `$user` and `$action`. Throw `ActionFailed` to roll back the whole selection and mark every key `failed`. An uncertain outcome is `unknown` for every key.
+
+Call `runBulk()` outside a transaction, without `continueUsing`. If you also set `action()`, it handles single records. Use `bulkHandler(null)` before registration to restore per-record bulk processing.
 
 ### Retrying an action safely
 

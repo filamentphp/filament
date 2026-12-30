@@ -3,6 +3,8 @@
 namespace Filament\Http;
 
 use Filament\Actions\Action;
+use Filament\Actions\ActionFailed;
+use Filament\Actions\ActionInterrupted;
 use Filament\Actions\ActionReceipt;
 use Filament\Actions\ActionReceipts;
 use Filament\Actions\ApprovalConflict;
@@ -11,7 +13,9 @@ use Filament\Context;
 use Filament\Localization;
 use Filament\Panel;
 use Filament\Resources\Api;
+use Filament\Resources\Record;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -28,32 +32,75 @@ class ActionController
         $panel = Panel::fromRequest($request);
         /** @var string $slug */
         $slug = $request->route('filamentResource');
-        /** @var string $name */
-        $name = $request->route('filamentAction');
-        $action = $panel->getApiAction($slug, $name);
-        $api = $action->getApi() ?? abort(404);
+        /** @var string | null $operation */
+        $operation = $request->route('filamentWrite');
+
+        if ($operation === null) {
+            /** @var string $name */
+            $name = $request->route('filamentAction');
+            $action = $panel->getApiAction($slug, $name);
+        } else {
+            $action = $panel->getApiWriteAction($slug, $operation);
+        }
+
+        $api = $panel->getResourceApi($slug);
         abort_if($request->getQueryString() !== null, 400);
         $requestId = $request->route('requestId');
 
         if (is_string($requestId)) {
             abort_unless(ActionReceipts::isValidRequestId($requestId), 400);
 
-            return $this->receiptResponse($action, $requestId, $panel->getResourceApi($slug));
+            return $this->receiptResponse($action, $requestId, $api);
         }
 
-        /** @var string $key */
+        /** @var string | null $key */
         $key = $request->route('key');
-        $recordKey = ResourceController::recordKey($panel->getResource($slug), $key);
-        abort_unless(strtolower(trim(explode(';', $request->headers->get('Content-Type') ?? '')[0])) === JsonApi::MEDIA_TYPE, 415);
-        $document = json_decode($request->getContent());
+        $resource = $panel->getResource($slug);
+        $recordKey = $key === null ? null : ResourceController::recordKey($resource, $key);
+        $emptyDelete = $operation === 'delete' && $request->getContent() === '';
+        abort_unless($emptyDelete || strtolower(trim(explode(';', $request->headers->get('Content-Type') ?? '')[0])) === JsonApi::MEDIA_TYPE, 415);
+        $document = $emptyDelete ? new stdClass : json_decode($request->getContent());
 
-        if (! ($document instanceof stdClass) || ! (($document->meta ?? null) instanceof stdClass) || array_diff_key((array) $document, ['meta' => true]) !== []) {
+        if (! $document instanceof stdClass) {
             abort(400);
         }
 
-        $meta = $document->meta;
+        $meta = property_exists($document, 'meta') ? $document->meta : new stdClass;
 
-        if (! (($meta->input ?? null) instanceof stdClass) || array_diff_key((array) $meta, ['input' => true, 'readIdentifier' => true, 'requestId' => true, 'approvalId' => true]) !== []) {
+        if (! $meta instanceof stdClass) {
+            abort(400);
+        }
+
+        $fields = new stdClass;
+
+        if ($operation === null) {
+            if (! ($meta->input ?? null) instanceof stdClass) {
+                abort(400);
+            }
+
+            $fields = $meta->input;
+            unset($meta->input);
+        } elseif ($operation !== 'delete') {
+            $data = $document->data ?? null;
+
+            if (! $data instanceof stdClass || ! is_string($data->type ?? null) || ! ($data->attributes ?? null) instanceof stdClass) {
+                abort(400);
+            }
+
+            abort_unless($data->type === $slug, 409);
+
+            if ($operation === 'update') {
+                abort_unless(is_string($data->id ?? null), 400);
+                abort_unless($data->id === $key, 409);
+                unset($data->id);
+            }
+
+            abort_if(array_diff_key((array) $data, ['type' => true, 'attributes' => true]) !== [], 400);
+            $fields = $data->attributes;
+            unset($document->data);
+        }
+
+        if (array_diff_key((array) $document, ['meta' => true]) !== [] || array_diff_key((array) $meta, ['readIdentifier' => true, 'requestId' => true, 'approvalId' => true]) !== []) {
             abort(400);
         }
 
@@ -89,7 +136,7 @@ class ActionController
 
         $input = [];
 
-        foreach (get_object_vars($meta->input) as $field => $value) {
+        foreach (get_object_vars($fields) as $field => $value) {
             if (! is_string($field) || is_numeric($field) || blank($field)) {
                 abort(400);
             }
@@ -101,22 +148,30 @@ class ActionController
         $started = false;
 
         try {
-            $result = $action->runForApi($context, $recordKey, $input, $identifier, $requestId, $approvalId, $started);
+            $result = $action->runForApi($context, $recordKey, $input, $identifier, $requestId, $approvalId, $started, $operation === null ? null : $api);
         } catch (StaleRecord $exception) {
             return $this->response(['meta' => ['outcome' => 'rejected'], 'errors' => [['status' => '409', 'code' => 'stale', 'detail' => $exception->getMessage()]]], 409);
+        } catch (ActionFailed | ActionInterrupted $exception) {
+            if ($operation === null || ($exception instanceof ActionInterrupted && ($started || $exception->outcome === 'unknown'))) {
+                return $this->unknown($exception);
+            }
+
+            return $this->response(['meta' => ['outcome' => 'rejected'], 'errors' => [['status' => '422', 'detail' => $exception->getMessage() ?: Localization::get('filament-actions::action.errors.failure')]]], 422);
         } catch (ValidationException $exception) {
             $errors = [];
 
-            $messages = $exception->validator->errors();
+            foreach ($exception->validator->errors()->messages() as $field => $messages) {
+                $name = match ($operation) {
+                    null => $action->getApi()?->inputName((string) $field),
+                    'delete' => null,
+                    default => $field === '' ? null : (string) $field,
+                };
 
-            foreach ($messages->keys() as $field) {
-                $name = $api->inputName((string) $field);
-
-                foreach ($messages->get($field) as $message) {
+                foreach ($messages as $message) {
                     $error = ['status' => '422', 'detail' => $message];
 
                     if ($name !== null) {
-                        $error['source'] = ['pointer' => '/meta/input/' . strtr($name, ['~' => '~0', '/' => '~1'])];
+                        $error['source'] = ['pointer' => ($operation === null ? '/meta/input/' : '/data/attributes/') . strtr($name, ['~' => '~0', '/' => '~1'])];
                     }
 
                     $errors[] = $error;
@@ -142,12 +197,35 @@ class ActionController
             $requestId = $result->id;
         }
 
-        if ($requestId !== null) {
-            return $this->receiptResponse($action, $requestId, $panel->getResourceApi($slug), submitted: true);
+        if ($requestId !== null && ($operation === null || $result === null || $result instanceof ActionReceipt)) {
+            return $this->receiptResponse($action, $requestId, $api, submitted: true);
         }
 
         // Even a validation exception from a result mapper may follow a committed write.
         try {
+            if ($operation !== null) {
+                if ($approvalId !== null) {
+                    $action->getApproval()->rounds()->finish($approvalId, 'success');
+                }
+
+                $saved = null;
+
+                if ($operation !== 'delete' && $result instanceof Record) {
+                    $saved = $resource->projectSourceRecord($result, $api);
+                } elseif ($operation !== 'delete' && $result instanceof Model) {
+                    $savedKey = $result->getKey();
+
+                    if (is_int($savedKey) || is_string($savedKey)) {
+                        $saved = $result->getConnection()->usingWritePdo(static fn (): ?Record => $resource->findForApi($api, $savedKey));
+                    }
+                }
+
+                return $this->response([
+                    'meta' => ['outcome' => 'success'],
+                    ...($saved === null ? [] : ['data' => ResourceController::record($saved, $slug)]),
+                ], $operation === 'create' ? 201 : 200);
+            }
+
             return $this->response(['meta' => $action->apiResult($context, $result, $approvalId)]);
         } catch (Throwable $exception) {
             return $this->unknown($exception);

@@ -597,6 +597,29 @@ func TestUploadsExposeTransferSettingsWithoutSharingMutableConfiguration(t *test
 	}
 }
 
+func TestUploadsKeepAttachmentsImageOnlyInEitherSetterOrder(t *testing.T) {
+	allow := func(*filament.Context) (bool, error) { return true, nil }
+	original := documents().AcceptedFileTypes("text/plain", "image/png")
+	before := original.ForAttachments(allow)
+	after := documents().ForAttachments(allow).AcceptedFileTypes("text/plain", "image/png")
+	client := newPage(t,
+		forms.NewForm("original").Schema([]filament.Component{receipt(original)}),
+		forms.NewForm("before").Schema([]filament.Component{receipt(before)}),
+		forms.NewForm("after").Schema([]filament.Component{receipt(after)}),
+	)
+	text := webtest.File{Field: "file", Name: "photo.png", Content: []byte("Not an image")}
+	uploadFile(client, methodsURL, "original.reference", text).AssertCreated()
+	assertJSONEqual(t, original.TransferSettings().AcceptedFileTypes, []string{"text/plain", "image/png"})
+	for _, test := range []struct {
+		key    string
+		policy *filament.Upload
+	}{{"before.reference", before}, {"after.reference", after}} {
+		uploadFile(client, methodsURL, test.key, webtest.FakeImage("file", "photo.png", 8, 8)).AssertCreated()
+		uploadFile(client, methodsURL, test.key, text).AssertUnprocessable()
+		assertJSONEqual(t, test.policy.TransferSettings().AcceptedFileTypes, []string{"image/png"})
+	}
+}
+
 func TestUploadsRequireOptInForNativePartsAndRejectUnknownOperations(t *testing.T) {
 	client := s3UploadClient(t, uploadPanel("admin", documents().TemporaryDisk("s3").Direct(true)),
 		uploadPanel("staff", multipartDocuments().RateLimit(2)))
@@ -1339,7 +1362,8 @@ func TestUploadsNamePermanentFilesFromDetectedTypesOnly(t *testing.T) {
 		return "", nil
 	}
 	upload := documents().Disk(replaced).Disk("local").Directory(replaced).Directory("receipts").
-		AcceptedFileTypes("image/png", "image/jpeg", "image/gif", "image/webp", "application/pdf", "text/plain", "application/json")
+		AcceptedFileTypes("image/png", "image/jpeg", "image/gif", "image/webp", "application/pdf", "text/plain", "application/json",
+			"image/bmp", "image/avif", "image/x-icon", "text/html", "application/octet-stream")
 	var stored string
 	client := uploadStoreClient(t, upload, &stored)
 	for _, test := range []struct {
@@ -1351,7 +1375,12 @@ func TestUploadsNamePermanentFilesFromDetectedTypesOnly(t *testing.T) {
 		{"RIFF\x00\x00\x00\x00WEBPVP8 ", "image/webp", ".webp"},
 		{"%PDF-1.7\n", "application/pdf", ".pdf"},
 		{"receipt", "text/plain", ".txt"},
-		{`{"receipt":42}`, "application/json", ""},
+		{`{"receipt":42}`, "application/json", ".json"},
+		{"BM" + strings.Repeat("\x00", 12) + "\x28\x00\x00\x00", "image/bmp", ".bmp"},
+		{"\x00\x00\x00\x18ftypavif\x00\x00\x00\x00avifmif1", "image/avif", ".avif"},
+		{"\x00\x00\x01\x00\x01\x00\x10\x10", "image/x-icon", ".ico"},
+		{"<html><title>Receipt</title></html>", "text/html", ""},
+		{"\x00\xff\x00\xff", "application/octet-stream", ""},
 	} {
 		image := webtest.File{Field: "file", Name: "original.php", Content: []byte(test.contents)}
 		file := uploadFile(client, methodsURL, "form.reference", image).AssertCreated().JSON[filament.UploadFile]()

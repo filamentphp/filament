@@ -1,0 +1,137 @@
+/* Stats in a row share its height. */
+.fi-sc-item:has(
+    > :is(
+            .fi-wi-stats-overview-stat,
+            .fi-sc-loading[data-fi-type='stat']
+        ):only-child
+) {
+    @apply content-stretch;
+}
+
+/* A stat that hasn't loaded yet keeps the card's place and size. */
+.fi-sc-loading[data-fi-type='stat'] {
+    @apply rounded-fi-surface bg-fi-surface p-fi-section h-full min-h-36;
+
+    outline: var(--fi-border-width) solid var(--fi-surface-ring-color);
+    box-shadow: var(--fi-surface-shadow);
+}
+
+.fi-wi-stats-overview-stat {
+    container-type: inline-size;
+
+    @apply rounded-fi-surface bg-fi-surface p-fi-section relative flex h-full min-w-0 flex-col;
+
+    outline: var(--fi-border-width) solid var(--fi-surface-ring-color);
+    box-shadow: var(--fi-surface-shadow);
+
+    & .fi-icon {
+        @apply text-fi-muted shrink-0;
+    }
+
+    &:has(> .fi-wi-stats-overview-stat-link:focus-visible) {
+        outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
+        outline-offset: var(--fi-focus-offset);
+    }
+
+    /* Room for the chart along the bottom edge. */
+    &.fi-wi-stats-overview-stat-has-chart:not(
+            :has(> .fi-wi-stats-overview-stat-chart > .fi-sc-loading-error)
+        ) {
+        padding-block-end: calc(var(--fi-section-padding) + 1rem);
+    }
+
+    & .fi-sr-only {
+        @apply sr-only;
+    }
+}
+
+.fi-wi-stats-overview-stat-content {
+    @apply grid gap-y-2;
+}
+
+.fi-wi-stats-overview-stat-label-ctn {
+    @apply flex items-center gap-x-2;
+}
+
+.fi-wi-stats-overview-stat-label {
+    @apply text-fi-body text-fi-muted;
+
+    font-weight: var(--font-weight-medium, 500);
+}
+
+.fi-wi-stats-overview-stat-value,
+.fi-wi-stats-overview-stat-placeholder {
+    @apply text-3xl/9 tracking-tight;
+
+    overflow-wrap: anywhere;
+
+    @container (width < 12rem) {
+        @apply text-2xl/8;
+    }
+}
+
+.fi-wi-stats-overview-stat-value {
+    @apply text-fi-text tabular-nums;
+
+    font-weight: var(--font-weight-semibold, 600);
+}
+
+.fi-wi-stats-overview-stat-placeholder {
+    @apply text-fi-muted;
+
+    font-weight: var(--font-weight-medium, 500);
+}
+
+.fi-wi-stats-overview-stat-description {
+    @apply text-fi-body flex items-start gap-x-1;
+
+    color: var(--fi-sc-text-color);
+
+    /* Center the icon on the first line when the description wraps. */
+    & > .fi-icon {
+        block-size: 1lh;
+        color: inherit;
+    }
+}
+
+.fi-wi-stats-overview-stat-chart {
+    @apply absolute inset-x-0 bottom-0 h-6 overflow-hidden;
+
+    border-end-start-radius: var(--fi-surface-radius);
+    border-end-end-radius: var(--fi-surface-radius);
+
+    --chart-border-width: var(--stat-chart-border-width, 1.5);
+    --chart-line-tension: var(--stat-chart-line-tension, 0.4);
+    --chart-fill: var(--stat-chart-fill, start);
+
+    & > .fi-wi-chart-frame {
+        @apply h-full;
+
+        aspect-ratio: auto;
+    }
+
+    /* The sparkline repeats the value and trend described in text. */
+    & > .fi-sc-loading-indicator {
+        @apply hidden;
+    }
+
+    /* When the chart can't draw, its error takes the chart's place in the card. */
+    &:has(> .fi-sc-loading-error) {
+        @apply static h-auto overflow-visible;
+
+        & > .fi-wi-chart-frame {
+            @apply hidden;
+        }
+    }
+
+    /* Above the stat's link, so Retry stays clickable. */
+    & > .fi-sc-loading-error {
+        @apply text-fi-caption text-fi-muted relative z-10 mt-3 flex flex-wrap items-center justify-start gap-2;
+    }
+}
+
+.fi-wi-stats-overview-stat-link {
+    @apply rounded-fi-surface absolute inset-0;
+
+    outline: none;
+}

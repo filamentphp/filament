@@ -38,7 +38,7 @@ macro_rules! list_builders {
             /// Splits text state into a list at this separator. Empty text removes it.
             #[must_use]
             pub fn separator(mut self, separator: impl Into<Prop<String>>) -> Self {
-                self.component.$settings().separator = super::unless_empty(separator.into());
+                self.component.$settings().separator = crate::props::unless_empty(separator.into());
                 self
             }
         }
@@ -95,10 +95,6 @@ macro_rules! list_builders {
     };
 }
 use list_builders;
-
-fn unless_empty(text: Prop<String>) -> Option<Prop<String>> {
-    (text.value().is_none_or(|text| !text.is_empty())).then_some(text)
-}
 
 macro_rules! copy_builders {
     ($owner:ty, $settings:ident) => {

@@ -6,6 +6,8 @@ title: Overview
 
 A resource defines which records and attributes a user can read. You can find a record by primary key or retrieve a page of records without building a page or table.
 
+For records supplied by a service or an in-memory collection, use [a data source instead of a model](data-sources#using-a-source-as-a-resource).
+
 ## Defining a resource
 
 Pass your model type to `NewResource()` and use `Attributes()` to choose which values to return alongside the primary key:
@@ -61,6 +63,43 @@ Each call to `Resources()` adds to the panel. Slugs must be unique within it and
 To add a navigation item and display the resource's table, [register a list page](listing-records). To expose records and shared actions over HTTP, [enable the resource API](api).
 
 Signed-in users with access to the panel and resource can [embed the default table](../schemas/embedding) even without a list page or API. To opt out, call `Embeddable(false)` on the table.
+
+## Reusing fields when creating, editing and viewing
+
+To vary the same fields between operations, return them from a function that takes the operation. Pass `"edit"` for the resource form, `"view"` for the infolist and `"create"` for the create action's schema. Here, a project's name can only be set when creating it, and viewing a project leaves out its status:
+
+```go
+import (
+	"app/models"
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/forms"
+)
+
+func fields(operation string) *filament.Schema {
+	return filament.NewSchema(
+		forms.NewTextInput("name").
+			Disabled(operation != "create"),
+		forms.NewTextInput("status").
+			Hidden(operation == "view"),
+	)
+}
+
+func Projects() *filament.Resource[models.Project] {
+	return filament.NewResource[models.Project]().
+		Form(fields("edit")).
+		Infolist(fields("view")).
+		Actions(
+			actions.NewCreateAction().
+				Schema(fields("create")),
+			actions.NewEditAction(),
+		)
+}
+```
+
+The [create](creating-records), [edit](editing-records) and [view](viewing-records) pages and dialogs use these schemas, and viewing disables every field. Without an infolist, viewing uses the resource form with its `"edit"` fields.
+
+Hiding or disabling a field for an operation only changes these forms. To keep users from reading or changing an attribute, [restrict it](attributes#restricting-access-to-an-attribute).
 
 ## Configuring error notifications
 

@@ -16,6 +16,8 @@ import (
 // ErrActionFailed reports a confirmed failure, not an uncertain external result.
 var ErrActionFailed = errors.New("filament: action failed")
 
+const maxBulkRecords = 250
+
 // BulkActionResult reports one frozen key, including keys not attempted after a stop.
 type BulkActionResult struct {
 	Key    string `json:"key"`
@@ -42,7 +44,65 @@ func (o ListOptions) applyBulk(options *bulkOptions) { options.list = o }
 
 func (r *ApprovalRequest) applyBulk(options *bulkOptions) { options.approval = r }
 
-// RunBulk invokes the registered handler once per selected record in key order.
+// BulkHandler runs once for all locked records in a selection.
+func (a *Action) BulkHandler[T any](call func(context.Context, []*T) error) *recordOnlyHandler[T, struct{}] {
+	handler := &recordOnlyHandler[T, struct{}]{&recordHandler[T, struct{}, struct{}]{template: a.snapshot()}}
+
+	return handler.BulkHandler(call)
+}
+
+// BulkHandlerWithInput runs once for all locked records with shared input.
+func (a *Action) BulkHandlerWithInput[T, Input any](call func(context.Context, []*T, Input) error) *recordHandler[T, Input, struct{}] {
+	handler := &recordHandler[T, Input, struct{}]{template: a.snapshot()}
+
+	return handler.BulkHandler(call)
+}
+
+// BulkHandler replaces per-record processing in RunBulk, without changing Run.
+func (h *recordHandler[T, Input, Result]) BulkHandler(call func(context.Context, []*T, Input) error) *recordHandler[T, Input, Result] {
+	if call == nil {
+		panic("filament: use WithoutBulkHandler to remove the bulk handler")
+	}
+	h.template.checkBulkSettings()
+	h.bulk = call
+	h.template.bulkHandler = functionName(call)
+
+	return h
+}
+
+// WithoutBulkHandler restores per-record processing in RunBulk.
+func (h *recordHandler[T, Input, Result]) WithoutBulkHandler() *recordHandler[T, Input, Result] {
+	h.template.checkBulkSettings()
+	h.bulk = nil
+	h.template.bulkHandler = ""
+
+	return h
+}
+
+func (h *recordOnlyHandler[T, Result]) BulkHandler(call func(context.Context, []*T) error) *recordOnlyHandler[T, Result] {
+	if call == nil {
+		panic("filament: use WithoutBulkHandler to remove the bulk handler")
+	}
+	h.template.checkBulkSettings()
+	h.bulk = func(ctx context.Context, records []*T, _ struct{}) error { return call(ctx, records) }
+	h.template.bulkHandler = functionName(call)
+
+	return h
+}
+
+func (h *recordOnlyHandler[T, Result]) WithoutBulkHandler() *recordOnlyHandler[T, Result] {
+	h.recordHandler.WithoutBulkHandler()
+
+	return h
+}
+
+func (a *Action) checkBulkSettings() {
+	if a.registered || a.isRegistered != nil || a.resourceAction != nil || a.handler.call != nil || a.export != nil {
+		panic("filament: configure BulkHandler on a custom action before registering it on the resource")
+	}
+}
+
+// RunBulk processes selected records in key order, individually unless BulkHandler is set.
 func (h *recordHandler[T, Input, Result]) RunBulk(ctx context.Context, resource *Resource[T], selection *RecordSelection[T], input Input, options ...BulkActionOption) ([]BulkActionResult, error) {
 	if err := checkAction(ctx, resource, h.template); err != nil {
 		return nil, err
@@ -60,6 +120,14 @@ func (h *recordHandler[T, Input, Result]) RunBulk(ctx context.Context, resource 
 	for _, option := range options {
 		option.applyBulk(&settings)
 	}
+	if h.bulk != nil {
+		if settings.continueUsing != nil {
+			return nil, errors.New("filament: ContinueUsing requires a per-record handler")
+		}
+		if len(selection.targets) > maxBulkRecords {
+			return nil, selectionLimitError(ctx, maxBulkRecords)
+		}
+	}
 	if _, err := selection.validate(ctx, resource, settings.list); err != nil {
 		return nil, err
 	}
@@ -68,9 +136,76 @@ func (h *recordHandler[T, Input, Result]) RunBulk(ctx context.Context, resource 
 		return nil, err
 	}
 
-	results := make([]BulkActionResult, 0, len(selection.targets))
+	keys := slices.Sorted(maps.Keys(selection.targets))
+	var results []BulkActionResult
+	if h.bulk == nil {
+		results = h.runIndividually(ctx, resource, selection, keys, input, approved, settings.continueUsing)
+	} else if len(keys) == 0 {
+		results = []BulkActionResult{}
+	} else {
+		_, err := runActionTransaction(ctx, func(ctx context.Context) (struct{}, error) {
+			return struct{}{}, h.runSelection(ctx, resource, selection, keys, input, approved)
+		})
+		status := bulkStatus(err)
+		if status == "unknown" {
+			laravel.Report(ctx, err)
+		}
+		results = make([]BulkActionResult, len(keys))
+		for index, key := range keys {
+			results[index] = BulkActionResult{Key: key, Status: status}
+		}
+	}
+	if approved != nil {
+		if err := approved.settle(ctx, bulkApprovalOutcome(results)); err != nil {
+			return results, err
+		}
+	}
+
+	return results, nil
+}
+
+func (h *recordHandler[T, Input, Result]) runSelection(ctx context.Context, resource *Resource[T], selection *RecordSelection[T], keys []string, input Input, approved *approvedRun) error {
+	records := make([]*T, 0, len(keys))
+	for _, key := range keys {
+		if err := checkAction(ctx, resource, h.template); err != nil {
+			return err
+		}
+		record, err := selection.currentRecord(ctx, resource, key, resource.version != nil || selection.targets[key] != "" || h.template.requiresReadIdentifier)
+		if err != nil {
+			return err
+		}
+		if approved != nil {
+			if err := approved.checkKey(ctx, &record, key, input); err != nil {
+				return err
+			}
+		}
+		if authorize := h.template.authorize; authorize != nil {
+			here := recordContext(newContext(ctx, nil), &record)
+			here.subject.resource = resource
+			if err := authorize(here); err != nil {
+				return err
+			}
+		}
+		records = append(records, &record)
+	}
+	if approved != nil {
+		attributed, end, err := checkApprovedRun(approved.mark(ctx), h.template)
+		if err != nil {
+			return err
+		}
+		defer end()
+		ctx = attributed
+		approved.started = true
+	}
+	ctx = context.WithValue(ctx, receiptIDKey{}, "")
+
+	return h.bulk(context.WithValue(ctx, acceptanceKey{}, &actionAcceptance{bulk: true}), records, input)
+}
+
+func (h *recordHandler[T, Input, Result]) runIndividually(ctx context.Context, resource *Resource[T], selection *RecordSelection[T], keys []string, input Input, approved *approvedRun, continueUsing ContinueUsing) []BulkActionResult {
+	results := make([]BulkActionResult, 0, len(keys))
 	proceed := true
-	for _, key := range slices.Sorted(maps.Keys(selection.targets)) {
+	for _, key := range keys {
 		result := BulkActionResult{Key: key, Status: "unattempted"}
 		if proceed {
 			_, err := runActionTransaction(ctx, func(ctx context.Context) (Result, error) {
@@ -101,19 +236,14 @@ func (h *recordHandler[T, Input, Result]) RunBulk(ctx context.Context, resource 
 				laravel.Report(ctx, err)
 			}
 			proceed = result.Status == "completed" || result.Status == "rejected"
-			if settings.continueUsing != nil {
-				proceed = settings.continueUsing(result)
+			if continueUsing != nil {
+				proceed = continueUsing(result)
 			}
 		}
 		results = append(results, result)
 	}
-	if approved != nil {
-		if err := approved.settle(ctx, bulkApprovalOutcome(results)); err != nil {
-			return results, err
-		}
-	}
 
-	return results, nil
+	return results
 }
 
 func (h *recordHandler[T, Input, Result]) bulkApproval(ctx context.Context, resource *Resource[T], selection *RecordSelection[T], input Input, request *ApprovalRequest) (*approvedRun, error) {
@@ -224,7 +354,7 @@ func bulkStatus(err error) string {
 	_, denied := errors.AsType[*auth.Denial](err)
 	_, outOfScope := errors.AsType[InvalidSelection](err)
 	switch {
-	case denied, outOfScope, db.IsNotFound(err), errors.Is(err, ErrStaleRecord), errors.Is(err, ErrCancel), errors.Is(err, ErrHalt):
+	case denied, outOfScope, db.IsNotFound(err), errors.Is(err, errApprovalConflict), errors.Is(err, ErrStaleRecord), errors.Is(err, ErrCancel), errors.Is(err, ErrHalt):
 		return "rejected"
 	case errors.Is(err, ErrActionFailed):
 		return "failed"

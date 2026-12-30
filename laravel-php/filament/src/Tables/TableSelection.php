@@ -79,7 +79,7 @@ class TableSelection
         return self::canonical($captured) === self::canonical(self::searchTargets($list, $captured));
     }
 
-    public static function scope(Context $context, Resource $resource, ?string $name, ?string $activeTab, Model $model): string
+    public static function scope(Context $context, ?Resource $resource, ?string $name, ?string $activeTab, ?Model $model): string
     {
         $user = Context::currentUser() ?? throw new AuthenticationException;
 
@@ -87,7 +87,7 @@ class TableSelection
             $user::class, $user->getAuthIdentifier() ?? throw new AuthenticationException,
             $context->request->route('filamentPanel'), $context->getTenantIdentity(), $context->request->path(),
             $activeTab, $context->getComponentDefinitionPath(), $context->getContainer(),
-            $resource->getSlug(), $model::class, $model->getConnection()->getName(), $model->getTable(), $name,
+            $resource?->getSlug(), $model ? $model::class : null, $model?->getConnection()->getName(), $model?->getTable(), $name,
         ])) . ':';
     }
 

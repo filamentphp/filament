@@ -61,6 +61,10 @@ import {
     SurfaceActivityContext,
 } from './surface-context'
 import { type Translate, useTranslations } from './translations'
+import {
+    guardUnsavedChanges,
+    UnsavedChangesAlertsContext,
+} from './unsaved-changes'
 
 type OpeningAction = Pick<
     ActionProps,
@@ -99,6 +103,7 @@ interface Invocation extends OpeningAction {
     succeeded?: (
         skipRedirect: boolean,
         success?: SurfaceResponse['actionSuccess'],
+        result?: SurfaceResponse['result'],
     ) => void
     failed?: () => void
     /** What a reported failure without its own message shows. */
@@ -720,6 +725,7 @@ function MountedSurface({
                     invocation.succeeded?.(
                         repeat || !!response.replacement,
                         response.actionSuccess,
+                        response.result,
                     )
                     if (
                         repeat ||
@@ -754,31 +760,16 @@ function MountedSurface({
         }
     }, [])
 
+    const alerts = useContext(UnsavedChangesAlertsContext)
+    const guarded = definition.unsavedChangesAlert ?? alerts.panel
     useEffect(() => {
-        if (!open || !definition.unsavedChangesAlert) return
-        const dirty = () => [...dirties.values()].some((check) => check())
-        const unload = (event: BeforeUnloadEvent) => {
-            if (!dirty()) return
-            event.preventDefault()
-            event.returnValue = true
-        }
-        const before = (event: Event) => {
-            if (
-                !event.defaultPrevented &&
-                dirty() &&
-                !window.confirm(
-                    t('filament-actions::modal.discard.confirmation'),
-                )
-            )
-                event.preventDefault()
-        }
-        window.addEventListener('beforeunload', unload)
-        document.addEventListener('inertia:before', before)
-        return () => {
-            window.removeEventListener('beforeunload', unload)
-            document.removeEventListener('inertia:before', before)
-        }
-    }, [open, definition.unsavedChangesAlert, dirties, t])
+        if (!open || !guarded) return
+        return guardUnsavedChanges(
+            () => [...dirties.values()].some((check) => check()),
+            () =>
+                latest.current.t('filament-panels::unsaved-changes-alert.body'),
+        )
+    }, [open, guarded, dirties])
 
     useEffect(() => {
         if (invocation.content) return
@@ -901,6 +892,7 @@ function MountedSurface({
                                             invocation.succeeded?.(
                                                 repeat || !!applied.replacement,
                                                 applied.actionSuccess,
+                                                applied.result,
                                             )
                                             if (
                                                 !repeat &&

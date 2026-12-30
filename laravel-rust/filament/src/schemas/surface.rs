@@ -16,10 +16,63 @@ use crate::props::Prop;
 use crate::tree::{self, Mode, Tree};
 use crate::{Context, Page};
 
+impl From<BTreeMap<String, Modal>> for Prop<BTreeMap<String, Modal>> {
+    fn from(modals: BTreeMap<String, Modal>) -> Self {
+        Self::fixed(modals)
+    }
+}
+
+impl<K: Into<String>, const N: usize> From<[(K, Modal); N]> for Prop<BTreeMap<String, Modal>> {
+    fn from(modals: [(K, Modal); N]) -> Self {
+        Self::fixed(
+            modals
+                .into_iter()
+                .map(|(name, modal)| (name.into(), modal))
+                .collect(),
+        )
+    }
+}
+
 #[derive(Clone, Debug, Default)]
-pub(crate) struct Surfaces(Arc<BTreeMap<String, Modal>>);
+pub(crate) struct Surfaces(
+    Arc<BTreeMap<String, Modal>>,
+    Option<Prop<BTreeMap<String, Modal>>>,
+);
 
 impl Surfaces {
+    pub(crate) fn defaults(&mut self, defaults: Prop<BTreeMap<String, Modal>>) {
+        self.1 = Some(defaults);
+    }
+
+    // Merge only the final declaration, before startup validation walks fixed schemas.
+    pub(crate) fn apply_fixed_defaults(&mut self) {
+        if let Some(defaults) = self.1.as_ref().and_then(Prop::value) {
+            let surfaces = Arc::make_mut(&mut self.0);
+            for (name, modal) in defaults {
+                surfaces
+                    .entry(name.clone())
+                    .or_insert_with(|| modal.clone());
+            }
+            self.1 = None;
+        }
+    }
+
+    async fn resolved(&self, context: &Context) -> laravel::Result<Arc<BTreeMap<String, Modal>>> {
+        let Some(defaults) = &self.1 else {
+            return Ok(Arc::clone(&self.0));
+        };
+        let mut surfaces = defaults.resolve(context).await?;
+        surfaces.extend(
+            self.0
+                .iter()
+                .map(|(name, modal)| (name.clone(), modal.clone())),
+        );
+        for (name, modal) in &surfaces {
+            validate_surface(name, modal)?;
+        }
+        Ok(Arc::new(surfaces))
+    }
+
     pub(crate) fn set(&mut self, name: String, modal: Option<Modal>) {
         let surfaces = Arc::make_mut(&mut self.0);
         if let Some(modal) = modal {
@@ -53,7 +106,7 @@ impl Surfaces {
     }
 
     pub(crate) fn is_empty(&self) -> bool {
-        self.0.is_empty()
+        self.0.is_empty() && self.1.is_none()
     }
 
     #[cfg(feature = "database")]
@@ -79,17 +132,7 @@ impl Surfaces {
             ));
         }
         for (name, modal) in self.0.iter() {
-            if !name.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
-                || !name.bytes().all(|character| {
-                    character.is_ascii_alphanumeric() || matches!(character, b'-' | b'_')
-                })
-            {
-                return Err(laravel::Error::msg("invalid surface name"));
-            }
-            if modal.surface.key.as_deref() == Some("") {
-                return Err(laravel::Error::msg("a surface key cannot be empty"));
-            }
-            modal.validate_footer()?;
+            validate_surface(name, modal)?;
             if let Mode::Static(_) = mode {
                 let tree = Box::pin(modal.surface.tree(
                     modal.surface.schema.value().cloned().unwrap_or_default(),
@@ -111,7 +154,7 @@ impl Surfaces {
 
     pub(crate) async fn render(&self, context: &Context) -> laravel::Result<Map<String, Value>> {
         let mut definitions = Map::new();
-        for (name, modal) in self.0.iter() {
+        for (name, modal) in self.resolved(context).await?.iter() {
             definitions.insert(name.clone(), modal.definition(name, context).await?);
         }
         Ok(definitions)
@@ -128,12 +171,12 @@ impl Surfaces {
             _ => return None,
         };
         let prepare = name == "prepareSurface";
-        let surfaces = Arc::clone(&self.0);
+        let surfaces = self.clone();
         Some(Method {
             mode,
             settle_pending: false,
             validate_parent: mode == MethodMode::Apply
-                && surfaces.values().any(|modal| {
+                && surfaces.0.values().any(|modal| {
                     modal
                         .surface
                         .apply
@@ -141,13 +184,14 @@ impl Surfaces {
                         .is_some_and(|(_, method)| method.validate_parent)
                 }),
             function: Arc::new(move |context, mut arguments| {
-                let surfaces = Arc::clone(&surfaces);
+                let surfaces = surfaces.clone();
                 Box::pin(async move {
+                    let resolved = surfaces.resolved(&context).await?;
                     let name = arguments
                         .remove("surface")
                         .ok_or_else(|| laravel::abort(404))?;
                     let name = name.as_str().ok_or_else(|| laravel::abort(404))?;
-                    let modal = surfaces.get(name).ok_or_else(|| laravel::abort(404))?;
+                    let modal = resolved.get(name).ok_or_else(|| laravel::abort(404))?;
                     let surface = &modal.surface;
                     let key = arguments.remove("key");
                     if !prepare
@@ -177,10 +221,15 @@ impl Surfaces {
                     if prepare {
                         let mut content =
                             surface.prepare(&owner, name, modal.footer_schema()).await?;
-                        if let Some(heading) = &modal.heading
-                            && !heading.is_local()
-                        {
-                            content["heading"] = heading.resolve(&owner).await?.into();
+                        for (key, setting) in [
+                            ("heading", &modal.heading),
+                            ("submitActionLabel", &modal.submit_action_label),
+                        ] {
+                            if let Some(setting) = setting
+                                && !setting.is_local()
+                            {
+                                content[key] = setting.resolve(&owner).await?.into();
+                            }
                         }
                         return Ok(content.into());
                     }
@@ -193,6 +242,9 @@ impl Surfaces {
                     let mut request = MethodRequest::from(request);
                     request.require()?;
                     let mut mounted = owner.mounted(name);
+                    // Resolving an action schema turns argument-dependent defaults into literals.
+                    mounted.from_dynamic_schema |=
+                        !surfaces.contains(name) || surface.schema.value().is_none();
                     mounted.record_action = request.take_record_action()?;
                     let (tree, _) = surface
                         .resolve(&owner, &mut mounted, modal.footer_schema())
@@ -212,6 +264,20 @@ impl Surfaces {
     }
 }
 
+fn validate_surface(name: &str, modal: &Modal) -> laravel::Result<()> {
+    if !name.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
+        || !name
+            .bytes()
+            .all(|character| character.is_ascii_alphanumeric() || matches!(character, b'-' | b'_'))
+    {
+        return Err(laravel::Error::msg("invalid surface name"));
+    }
+    if modal.surface.key.as_deref() == Some("") {
+        return Err(laravel::Error::msg("a surface key cannot be empty"));
+    }
+    modal.validate_footer()
+}
+
 #[derive(Clone, Debug)]
 pub(crate) struct Surface {
     pub(crate) schema: Prop<Schema>,
@@ -219,7 +285,7 @@ pub(crate) struct Surface {
     pub(crate) key: Option<String>,
     pub(crate) lazy: Option<bool>,
     pub(crate) close: bool,
-    pub(crate) discard: bool,
+    pub(crate) discard: Option<bool>,
     pub(crate) submit_another: bool,
     pub(crate) apply: Option<(String, Method)>,
     pub(crate) fill: BTreeMap<String, BTreeMap<String, Operand>>,
@@ -471,7 +537,7 @@ impl Default for Surface {
             key: None,
             lazy: None,
             close: true,
-            discard: false,
+            discard: None,
             submit_another: false,
             apply: None,
             fill: BTreeMap::new(),

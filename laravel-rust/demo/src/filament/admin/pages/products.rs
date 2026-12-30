@@ -1,8 +1,9 @@
 use std::sync::Arc;
 
 use filament::actions::exports::{ExportColumn, Exporter};
+use filament::actions::imports::{ImportColumn, ImportRecord, ImportRow, Importer};
 use filament::actions::{
-    Action, Approval, ApprovalContext, Approvals, ExportAction, ExportBulkAction,
+    Action, Approval, ApprovalContext, Approvals, ExportAction, ExportBulkAction, ImportAction,
 };
 use filament::forms::TextInput;
 use filament::infolists::TextEntry;
@@ -13,6 +14,7 @@ use filament::tables::TextColumn;
 use filament::{Attribute, Attributes, Context, Page, Subject};
 use laravel::db::Builder;
 use laravel::numeric::Decimal;
+use laravel::validation::Rule;
 use laravel::{Enum, OrAbort};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -38,6 +40,49 @@ impl Attributes for ProductAttribute {
             Self::Price => Attribute::new(Product::price),
             Self::Stock => Attribute::new(Product::stock).label("In stock"),
         }
+    }
+}
+
+struct ProductImporter;
+
+impl Importer<Product> for ProductImporter {
+    type User = User;
+
+    fn columns(&self) -> Vec<ImportColumn> {
+        vec![
+            ImportColumn::new(Product::name)
+                .guesses(["Product"])
+                .required_mapping(true)
+                .rules([Rule::required()])
+                .example("Desk lamp"),
+            ImportColumn::from_attribute(ProductAttribute::Price)
+                .guesses(["Price (£)"])
+                .required_mapping(true)
+                .numeric(true)
+                .numeric_decimal_places(2)
+                .rules([Rule::required(), Rule::min_value(0.01)])
+                .example("29.95"),
+            ImportColumn::from_attribute(ProductAttribute::Stock)
+                .required_mapping(true)
+                .integer(true)
+                .rules([Rule::required(), Rule::min_value(0)])
+                .example(12),
+        ]
+    }
+
+    async fn resolve_record(
+        &self,
+        row: &ImportRow<Product>,
+    ) -> laravel::Result<ImportRecord<Product>> {
+        let Some(name) = row.data["name"].as_str() else {
+            return Ok(ImportRecord::Create);
+        };
+        Ok(row
+            .query()
+            .filter(Product::name.eq(name))
+            .first()
+            .await?
+            .map_or(ImportRecord::Create, ImportRecord::Update))
     }
 }
 
@@ -110,6 +155,16 @@ pub fn resource_and_page() -> (Arc<Resource<Product, User>>, Page) {
                     user.manages_prices
                 }),
         );
+    let import =
+        ImportAction::new()
+            .importer(ProductImporter)
+            .authorize(|context: Context| async move {
+                Ok(context
+                    .request()
+                    .user::<User>()
+                    .await?
+                    .is_some_and(|user| user.manages_prices))
+            });
     let export = ExportAction::new().exporter(ProductExporter);
     let selected = ExportBulkAction::new().exporter(ProductExporter);
     let products = Arc::new(
@@ -122,7 +177,7 @@ pub fn resource_and_page() -> (Arc<Resource<Product, User>>, Page) {
             .global_search_result_url(|_: &User, record: &Record<u64>| {
                 Some(format!("/admin/products?product={}", record.key))
             })
-            .actions([&correct, &export, &selected])
+            .actions([&correct, &import, &export, &selected])
             .table(|table| {
                 table
                     .heading("Product inventory")
@@ -145,7 +200,10 @@ pub fn resource_and_page() -> (Arc<Resource<Product, User>>, Page) {
 
     let table = products
         .get_table()
-        .header_actions([products.action("export").expect("registered export action")])
+        .header_actions([
+            products.action("import").expect("registered import action"),
+            products.action("export").expect("registered export action"),
+        ])
         .toolbar_actions([products
             .action("exportSelected")
             .expect("registered selected export action")]);

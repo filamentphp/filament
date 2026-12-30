@@ -15,33 +15,39 @@ import (
 type Page struct {
 	pageNavigation
 	listTabs
-	authorizeAccess      func(*Context) error
-	fixedAccess          *error
-	registerNavigation   Prop[bool]
-	navigationParentItem Prop[string]
-	navigationBadge      navigationBadge
-	slug                 string
-	resource             ResourceReader
-	resourcePage         bool
-	resourceBreadcrumb   string
-	resourceIndex        *Page
-	name                 string
-	listRecords          bool
-	createRecord         bool
-	breadcrumb           string
-	breadcrumbs          *Prop[[]Breadcrumb]
-	header               *Schema
-	headerActions        *Schema
-	footer               *Schema
-	title                string
-	titleKey             string
-	titleReplacements    []any
-	simple               bool
-	isLogin              bool
-	heading              pageHeading
-	subheading           pageHeading
-	content              *Schema
-	embedded             bool
+	authorizeAccess         func(*Context) error
+	fixedAccess             *error
+	registerNavigation      Prop[bool]
+	navigationParentItem    Prop[string]
+	navigationBadge         navigationBadge
+	slug                    string
+	resource                ResourceReader
+	resourcePage            bool
+	resourceBreadcrumb      string
+	resourceIndex           *Page
+	name                    string
+	listRecords             bool
+	createRecord            bool
+	recordPage              bool
+	editRecord              bool
+	form                    *Schema
+	viewRecord              *viewRecord
+	recordTitle             func(*Context) (string, error)
+	breadcrumb              string
+	breadcrumbs             *Prop[[]Breadcrumb]
+	header                  *Schema
+	headerActions           *Schema
+	footer                  *Schema
+	title                   string
+	titleKey                string
+	titleReplacements       []any
+	simple                  bool
+	unsavedDataChangesAlert *bool
+	isLogin                 bool
+	heading                 pageHeading
+	subheading              pageHeading
+	content                 *Schema
+	embedded                bool
 
 	errorNotifications errorNotifications
 	protectsEditors    bool
@@ -309,11 +315,35 @@ func (p *Page) Content[V fixedSchemaContent](components V) *Page {
 	return p
 }
 
+// UnsavedDataChangesAlert sets whether the page's forms ask before navigation
+// discards their edits. Create and edit record pages follow the panel's
+// [Panel.UnsavedChangesAlerts] until this is called; other pages don't ask.
+func (p *Page) UnsavedDataChangesAlert(condition bool) *Page {
+	p.unsavedDataChangesAlert = &condition
+
+	return p
+}
+
+func (p *Page) hasUnsavedDataChangesAlert(ctx context.Context, panel *Panel) (bool, error) {
+	if p.unsavedDataChangesAlert != nil {
+		return *p.unsavedDataChangesAlert, nil
+	}
+	if !p.createRecord && !p.editRecord {
+		return false, nil
+	}
+
+	return panel.unsavedChangesAlerts.resolve(ctx, nil)
+}
+
 func (p *Page) authorize(ctx context.Context) error {
 	if p.resource != nil {
 		if err := p.authorizeResource(ctx); err != nil {
 			return err
 		}
+	}
+	if p.recordPage {
+		// The page's own check receives the record, so it runs once the record is bound.
+		return nil
 	}
 
 	return p.AccessAuthorization(ctx)
@@ -349,24 +379,25 @@ func (p *Page) localizedTitle(ctx context.Context) string {
 }
 
 type pageProps struct {
-	Title               string       `json:"title"`
-	Simple              bool         `json:"simple,omitzero"`
-	Breadcrumbs         []Breadcrumb `json:"breadcrumbs,omitempty"`
-	Heading             string       `json:"heading"`
-	HeadingSchema       []wireNode   `json:"headingSchema,omitempty"`
-	HeadingLayout       schemaLayout `json:"headingLayout,omitzero"`
-	Subheading          string       `json:"subheading,omitempty"`
-	SubheadingSchema    []wireNode   `json:"subheadingSchema,omitempty"`
-	SubheadingLayout    schemaLayout `json:"subheadingLayout,omitzero"`
-	Header              []wireNode   `json:"header,omitempty"`
-	HeaderLayout        schemaLayout `json:"headerLayout,omitzero"`
-	HeaderActions       []wireNode   `json:"headerActions,omitempty"`
-	HeaderActionsLayout schemaLayout `json:"headerActionsLayout,omitzero"`
-	MethodsURL          string       `json:"methodsUrl"`
-	Schema              []wireNode   `json:"schema"`
-	SchemaLayout        schemaLayout `json:"schemaLayout,omitzero"`
-	Footer              []wireNode   `json:"footer,omitempty"`
-	FooterLayout        schemaLayout `json:"footerLayout,omitzero"`
+	Title                   string       `json:"title"`
+	Simple                  bool         `json:"simple,omitzero"`
+	UnsavedDataChangesAlert bool         `json:"unsavedDataChangesAlert,omitzero"`
+	Breadcrumbs             []Breadcrumb `json:"breadcrumbs,omitempty"`
+	Heading                 string       `json:"heading"`
+	HeadingSchema           []wireNode   `json:"headingSchema,omitempty"`
+	HeadingLayout           schemaLayout `json:"headingLayout,omitzero"`
+	Subheading              string       `json:"subheading,omitempty"`
+	SubheadingSchema        []wireNode   `json:"subheadingSchema,omitempty"`
+	SubheadingLayout        schemaLayout `json:"subheadingLayout,omitzero"`
+	Header                  []wireNode   `json:"header,omitempty"`
+	HeaderLayout            schemaLayout `json:"headerLayout,omitzero"`
+	HeaderActions           []wireNode   `json:"headerActions,omitempty"`
+	HeaderActionsLayout     schemaLayout `json:"headerActionsLayout,omitzero"`
+	MethodsURL              string       `json:"methodsUrl"`
+	Schema                  []wireNode   `json:"schema"`
+	SchemaLayout            schemaLayout `json:"schemaLayout,omitzero"`
+	Footer                  []wireNode   `json:"footer,omitempty"`
+	FooterLayout            schemaLayout `json:"footerLayout,omitzero"`
 
 	ErrorNotifications map[string]errorNotification `json:"errorNotifications,omitempty"`
 }
@@ -397,13 +428,65 @@ func (p *Page) pageSchema() *Schema {
 	return schema
 }
 
+func (p *Page) bindsRecord() bool { return p.recordPage }
+
+func (p *Page) recordContext(ctx context.Context) *Context {
+	here := newContext(ctx, nil)
+	here.subject, _ = ctx.Value(pageRecordKey{p}).(*subjectScope)
+
+	return here
+}
+
 func (p *Page) tree(ctx context.Context, state *FormState) (*tree, error) {
-	return resolveTree(p.pageSchema(), nil, resolveMode{live: true, page: true, protectsEditors: p.protectsEditors, ctx: ctx, state: state})
+	resolved, _, err := p.resolveContent(ctx, state)
+
+	return resolved, err
+}
+
+func (p *Page) resolveContent(ctx context.Context, state *FormState) (*tree, *Schema, error) {
+	var record *Context
+	if p.bindsRecord() {
+		record = p.recordContext(ctx)
+		ctx = record
+	}
+
+	mode := resolveMode{live: true, page: true, viewing: p.viewRecord != nil, protectsEditors: p.protectsEditors, ctx: ctx, state: state}
+	if p.viewRecord == nil || !p.viewRecord.useForm {
+		resolved, err := resolveTree(p.pageSchema(), nil, mode)
+		if err != nil || p.viewRecord == nil || len(resolved.fields()) == 0 {
+			return resolved, p.content, err
+		}
+	}
+
+	// A section callback may introduce the first field only after binding the record.
+	page := *p
+	page.content = p.viewRecord.form(record)
+	resolved, err := resolveTree(page.pageSchema(), nil, mode)
+
+	return resolved, page.content, err
 }
 
 func (p *Page) props(ctx context.Context, url string) (pageProps, error) {
+	title := p.localizedTitle(ctx)
+	var recordTitle string
+	if p.bindsRecord() {
+		here := p.recordContext(ctx)
+		ctx = here
+		// View and custom record pages also show the record title in their breadcrumbs.
+		if p.recordTitle != nil && (p.title == "" || !p.editRecord) {
+			label, err := p.recordTitle(here)
+			if err != nil {
+				return pageProps{}, err
+			}
+			recordTitle = label
+			if p.title == "" {
+				title = localization.Get(ctx, p.titleKey, "label", label)
+			}
+		}
+	}
+
 	state := NewFormState(nil)
-	resolved, err := p.tree(ctx, state)
+	resolved, content, err := p.resolveContent(ctx, state)
 	if err != nil {
 		return pageProps{}, err
 	}
@@ -411,12 +494,11 @@ func (p *Page) props(ctx context.Context, url string) (pageProps, error) {
 	if err != nil {
 		return pageProps{}, err
 	}
-	layout, err := p.content.wireLayout(at(ctx, where{tree: resolved}, state))
+	layout, err := content.wireLayout(at(ctx, where{tree: resolved}, state))
 	if err != nil {
 		return pageProps{}, err
 	}
-	title := p.localizedTitle(ctx)
-	count := len(p.content.children())
+	count := len(content.children())
 
 	props := pageProps{
 		Title:        title,
@@ -442,7 +524,7 @@ func (p *Page) props(ctx context.Context, url string) (pageProps, error) {
 		}
 	}
 	if !p.simple && len(p.header.children()) == 0 {
-		props.Breadcrumbs, err = p.resolveBreadcrumbs(ctx, title)
+		props.Breadcrumbs, err = p.resolveBreadcrumbs(ctx, title, recordTitle)
 		if err != nil {
 			return pageProps{}, err
 		}
@@ -663,6 +745,9 @@ func (t *tree) dispatch(ctx context.Context, request *methodRequest, surface *su
 			applying := request.Component == entry.key && request.Method == submit && entry.key == surface.modal.applyForm
 			if applying != surface.applying {
 				return response, true, errForbiddenSurface(ctx)
+			}
+			if entry.fromDynamicSchema {
+				memoOf(ctx).dynamicSurfaceSchema = true
 			}
 		}
 

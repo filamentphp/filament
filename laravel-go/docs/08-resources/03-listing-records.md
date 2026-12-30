@@ -208,7 +208,7 @@ func ListProjects[T any](projects *filament.Resource[T]) *filament.Page {
 
 ## Generating URLs to resource pages
 
-Give each page a name in `Pages()`. For example, a custom page can take a record key in its path:
+Give each page a name in `Pages()`. For example, a [record page](custom-pages#using-a-resource-record) takes a record key in its path:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
@@ -216,7 +216,7 @@ import "github.com/filamentphp/filament-laravel-go"
 func ConfigurePages[T any](projects *filament.Resource[T]) {
 	projects.Pages(map[string]*filament.Page{
 		"index": filament.NewListRecords("/"),
-		"history": filament.NewResourcePage("/{record}/history").
+		"history": filament.NewRecordPage("/{record}/history").
 			Title("Project history"),
 	})
 }
@@ -247,9 +247,9 @@ func ProjectLink(ctx context.Context, projects filament.ResourceReader, id int64
 }
 ```
 
-`Build()` returns an error if the resource doesn't offer the page. Generating a URL doesn't grant access. On a custom page, use the resource's `Find()` to check access before displaying a record.
+`Build()` returns an error if the resource doesn't offer the page. Generating a URL doesn't grant access.
 
-Passing a model uses its route key, so pass the primary key instead if they differ and your page calls `Find()` with the route parameter.
+Passing a model uses its route key. If a plain `NewResourcePage()` calls `Find()` with the route parameter instead, pass the primary key when they differ.
 
 ## Linking to another panel or tenant
 

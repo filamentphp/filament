@@ -13,6 +13,7 @@ import (
 	"github.com/filamentphp/filament-laravel-go/forms"
 	"github.com/filamentphp/filament-laravel-go/infolists"
 	"github.com/filamentphp/filament-laravel-go/schemas"
+	"go.laravel.com/db"
 )
 
 func TestARepeaterHoldsAtMostItsMaxItemsForProcessingAndTheBrowsersItemKeysAsAList(t *testing.T) {
@@ -377,6 +378,169 @@ func TestARepeaterRevealedAfterFillingStillLimitsTheSharedList(t *testing.T) {
 
 	state["mode"] = "wide"
 	submit(client, state).AssertOK()
+}
+
+type taggedArticle struct {
+	ID       int64
+	Title    string
+	Subtitle db.JSON[[]string]
+	Owner    string
+}
+
+func (taggedArticle) TableName() string { return "persisted_articles" }
+
+func delayedTagFields(submitHelpers bool, initialFormat string) []filament.Component {
+	return []filament.Component{
+		forms.NewTextInput("kind").Live(true).Submitted(submitHelpers),
+		schemas.NewSection("Format").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
+			if ctx.String("kind") != "post" || ctx.String("notes.0.text") != "Draft" {
+				return nil, nil
+			}
+
+			return []filament.Component{forms.NewTextInput("format").Submitted(submitHelpers)}, nil
+		}),
+		schemas.NewSection("Post").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
+			article, err := ctx.Subject[taggedArticle]()
+			if err != nil {
+				return nil, err
+			}
+			// Existing articles use a select. On create, the note reveals the final format.
+			format := ctx.String("format")
+			if format == "" {
+				format = initialFormat
+			}
+			if article != nil || format == "select" {
+				return []filament.Component{forms.NewSelect("tags").Attribute("subtitle").Multiple(true).Options([][2]string{{"one", "One"}, {"two", "Two"}})}, nil
+			}
+
+			return []filament.Component{forms.NewRepeater("tags").Attribute("subtitle").DefaultItems(0).Simple(forms.NewTextInput("tag"))}, nil
+		}),
+		forms.NewRepeater("notes").Submitted(submitHelpers).DefaultItems(1).Schema([]filament.Component{forms.NewTextInput("text").Default("Draft")}),
+	}
+}
+
+func TestAFormReleasesTheBudgetOfARepeaterReplacedByASelect(t *testing.T) {
+	for _, format := range []string{"select", "rows"} {
+		initialFormat := "rows"
+		if format == "rows" {
+			initialFormat = "select"
+		}
+		fields := delayedTagFields(true, initialFormat)
+		for _, supplied := range []bool{true, false} {
+			name := fmt.Sprintf("%s/supplied=%t", format, supplied)
+			state := map[string]any{"kind": "post", "format": format, "tags": []string{"two", "one"}}
+			config := map[string]any{"kind": "post", "format": format, "tags": state["tags"]}
+			notes := []map[string]any{{"text": "Draft"}}
+			if supplied {
+				state["notes"], state["notes.0.text"] = []string{"0"}, "Draft"
+				config["notes"] = notes
+			}
+			want := map[string]any{"kind": "post", "format": format, "tags": state["tags"], "notes": notes}
+			t.Run("form/"+name, func(t *testing.T) {
+				var submitted map[string]any
+				client := newRawInputPage(t, recordingForm(&submitted).MaxItemsForProcessing(2).Schema(fields))
+				live := client.PostJSON(methodsURL, update("kind", state))
+				response := submit(client, state)
+				if format == "rows" {
+					live.AssertUnprocessable().AssertInvalid("state")
+					response.AssertUnprocessable().AssertInvalid("state")
+					return
+				}
+				live.AssertOK().AssertJSONPath("schema.2.schema.0.props.multiple", true)
+				assertSubmitted(t, response)
+				assertJSONEqual(t, submitted, want)
+			})
+			t.Run("persistence/"+name, func(t *testing.T) {
+				mapping := filament.NewModelPersistence[taggedArticle]().
+					AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil }).Value("owner", "server")
+				client := newRawInputPage(t, forms.NewForm("form").MaxItemsForProcessing(2).Persistence(mapping).
+					Schema(append(delayedTagFields(false, initialFormat), forms.NewTextInput("title").Required(true))))
+				draft := holding(state, map[string]any{"title": "New"})
+				live := client.PostJSON(methodsURL, update("kind", draft))
+				response := submit(client, draft)
+				if format == "rows" {
+					live.AssertUnprocessable().AssertInvalid("state")
+					response.AssertUnprocessable().AssertInvalid("state")
+					client.AssertDatabaseCount("persisted_articles", 0)
+					return
+				}
+				live.AssertOK().AssertJSONPath("schema.2.schema.0.props.multiple", true)
+				assertSubmitted(t, response)
+				client.AssertDatabaseCount("persisted_articles", 1).
+					AssertDatabaseHas("persisted_articles", db.Values{"title": "New", "owner": "server", "subtitle": `["two","one"]`}).
+					AssertDatabaseCount("persisted_notes", 0)
+			})
+			t.Run("action/"+name, func(t *testing.T) {
+				// Action forms use the default budget. Leave room for two rows.
+				const occupied = filament.DefaultFormMaxItemsForProcessing - 2
+				other := forms.NewRepeater("other").MaxItemsForProcessing(occupied).DefaultItems(occupied).Submitted(false)
+				editor := filament.NewAction("edit").FillFormFromArgument("config").Schema(append([]filament.Component{other}, fields...)).
+					Action(filament.NewWriteMethod(func(_ *filament.Context, data map[string]any) (map[string]any, error) { return data, nil }))
+				client := newPage(t, editor)
+				arguments := map[string]any{"surface": "modal", "key": "modal", "mount": map[string]any{"config": config}}
+				open := client.PostJSON(methodsURL, call("edit", "prepareSurface", arguments, nil))
+				arguments["request"] = call("form", "submit", map[string]any{}, state)
+				apply := client.PostJSON(methodsURL, call("edit", "applySurface", arguments, nil))
+				if format == "rows" {
+					open.AssertUnprocessable()
+					apply.AssertUnprocessable()
+					return
+				}
+				open.AssertOK().AssertJSONPath("result.schema.0.props.state.tags", state["tags"])
+				apply.AssertOK().AssertJSONPath("result.result", want)
+			})
+		}
+	}
+}
+
+func TestARepeaterReplacingAnOmittedSelectDoesNotUseItsDefaultAsItemKeys(t *testing.T) {
+	var submitted map[string]any
+	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filament.Component{
+		forms.NewTextInput("kind").Live(true),
+		schemas.NewSection("Format").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
+			if ctx.String("kind") != "post" || ctx.String("notes.0.text") != "Draft" {
+				return nil, nil
+			}
+
+			return []filament.Component{forms.NewTextInput("format")}, nil
+		}),
+		schemas.NewSection("Tags").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
+			if ctx.String("format") != "rows" {
+				return []filament.Component{forms.NewSelect("tags").Multiple(true).Options([][2]string{{"one", "One"}, {"two", "Two"}}).Default([]string{"two", "one"})}, nil
+			}
+
+			return []filament.Component{forms.NewRepeater("tags").DefaultItems(0).Schema(func(*filament.Context) ([]filament.Component, error) {
+				panic("the select's default must not create any rows")
+			})}, nil
+		}),
+		forms.NewRepeater("notes").DefaultItems(1).Schema([]filament.Component{forms.NewTextInput("text").Default("Draft")}),
+	}))
+
+	state := map[string]any{"kind": "post", "format": "rows"}
+	client.PostJSON(methodsURL, update("kind", state)).AssertOK().AssertJSONPath("state.tags", []any{})
+	assertSubmitted(t, submit(client, state))
+	assertJSONEqual(t, submitted["tags"], []any{})
+}
+
+func TestAHelperSharingARepeatersPathPreservesTheSubmittedChildrenAndLimit(t *testing.T) {
+	for _, helperFirst := range []bool{true, false} {
+		var submitted map[string]any
+		fields := []filament.Component{
+			schemas.NewSection("Helper").Schema(func(*filament.Context) ([]filament.Component, error) {
+				return []filament.Component{forms.NewHidden("members").Key("helper").Submitted(false)}, nil
+			}),
+			forms.NewRepeater("members").Key("rows").MaxItemsForProcessing(1).Schema([]filament.Component{forms.NewTextInput("name").Required(true)}),
+		}
+		if !helperFirst {
+			slices.Reverse(fields)
+		}
+		client := newRawInputPage(t, recordingForm(&submitted).Schema(fields))
+		state := map[string]any{"members": []string{"a"}, "members.a.name": "Ada"}
+		assertSubmitted(t, submit(client, state))
+		assertJSONEqual(t, submitted["members"], []any{map[string]any{"name": "Ada"}})
+		state["members"] = []string{"a", "b"}
+		submit(client, state).AssertUnprocessable().AssertInvalid("members")
+	}
 }
 
 func TestARepeaterAtTheFormsMaxItemsForProcessingAddsAndDuplicatesNothing(t *testing.T) {

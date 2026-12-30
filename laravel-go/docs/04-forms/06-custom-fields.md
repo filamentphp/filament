@@ -151,7 +151,19 @@ func (r *Rating) IsNumeric(*filament.Context) (bool, error) {
 
 Filament skips validation of protected server values. To validate them too, such as a [file reference](file-upload) that can expire, return `true` from `ValidatesProtectedState() bool`.
 
+In `ValidateState()`, call `field.ResolveInitialValue()` to compare the submitted value with the field's server fill or default, not opening arguments or previous browser edits. If `field.ResolveInitialValue` is `nil` in a Builder dialog that edits a draft, defer the comparison until the parent form validates the field.
+
+In new repeater items and action dialogs, a default counts only if both the value and the schema are fixed. In a dialog, load authorized values with `FillForm()`. Filament ignores field transformations for this comparison because they can read the user's opening arguments.
+
 For a [custom file picker](upload-policies), implement `filament.UploadComponent` to declare its policy, which Filament also checks when resolving a dynamic schema.
+
+### Saving images embedded in a field
+
+If your field stores image IDs inside a document, like the [rich editor](rich-editor#attaching-images), return `policy.ForAttachments(canAttach)` from `UploadPolicy()`. This restricts a copy of the policy to image types. The `canAttach` callback takes a `*filament.Context` and returns `(bool, error)` to control new uploads. `ResolveExistingUsing()` must authorize every permanent ID, including IDs in a document the server filled.
+
+In `ValidateState()`, check each ID with `ctx.CurrentUpload().Inspect(id, false)`. Modals allow existing images but reject temporary references. Return `true` from `ValidatesProtectedState()` to recheck protected values that are submitted. Never accept a path or preview URL from the document.
+
+Implement `SaveFileAttachments(ctx *filament.Context, value any) (any, error)` to store each distinct temporary upload once and replace its references with the permanent ID in the submitted value. Filament calls this method after validation and `SubmitValue()`, before the field's `SubmitUsing()` callback, only when the form submits to a handler or saves through persistence. Validating a parent form for an action runs `SubmitValue()` but skips `SaveFileAttachments()`, leaving the draft's temporary references available for a later save.
 
 ### Converting the value
 
@@ -160,6 +172,8 @@ For a [custom file picker](upload-policies), implement `filament.UploadComponent
 - `DefaultState()` returns the value the field starts with when the form fills none. `nil` by default.
 - `FilledState()` converts loaded values and defaults after `FillUsing()`. It calls `BrowserState()` unless you override it, for example to convert a stored time to the user's time zone only when filling the form.
 - `BrowserState()` converts a value a hook set, or an existing browser value, to the type the React component sends back, such as a number to the text a text input holds.
+- `BrowserStateFormat() string` names a distinct browser state format. Fields sharing a state path must return the same format. The default is `""`.
+- `ValidateBrowserState(ctx context.Context, path string, value any) error` can reject malformed browser input with a `*web.InputError` before conversion. This also checks the previous value before passing it to an update hook.
 - `SubmittedState()` converts the cleaned value after `ValidateState()` and before additional validation rules, such as empty text to `nil`.
 - `SubmitValue(ctx *filament.Context, value any) (any, error)` converts a scalar field's value after validation and before the field's `SubmitUsing()` callback. For example, a [boolean radio group](radio#setting-boolean-options) validates `"0"` and `"1"` and submits `false` and `true`, and a [select](select#using-typed-values) submits its chosen option's typed value.
 
@@ -187,11 +201,25 @@ If adding, cloning or deleting a sibling item changes how your field renders, re
 
 You may give the field methods its React component calls by implementing `Methods()`, which returns them by name. `NewMethod()` makes one that only reads, and `NewWriteMethod()` one that changes the form's state, as the [custom components documentation](../schemas/custom-components#adding-server-methods) explains.
 
+### Providing default modals
+
+Implement `DefaultActions(ctx *filament.Context) (map[string]filament.Surface, error)` to provide [modals](../actions/modals) by name. Assert `var _ filament.HasDefaultActions = (*Rating)(nil)` to check the signature at compile time.
+
+Return only fixed definitions when `ctx` is `nil` during startup. Filament resolves the modals again with the current form state when rendering the field and handling a modal request. An explicit `Surface()` with the same name takes precedence.
+
+To embed a writing [action](../actions/overview) in the field, call `modal, available, err := action.GetActionFormModal(ctx)` with the same context. Propagate any error. When `available` is `false`, the action is hidden, disabled or unauthorized. When `available` is `true` and `modal` is `nil`, the action needs no dialog. Otherwise, return the modal under `action.GetKey()`.
+
+An embedded action can use `Schema()` or `RequiresConfirmation(true)`. Use `action.HasActionSchema()` to distinguish a form from a confirmation dialog. You can't use `ValidateParentForm(true)` because the field owns the dialog.
+
 ### Linking existing records
 
 To [load and save links to existing records](persistence#linking-existing-records) instead of mapping your field's name to a column, implement `Association() *filament.Association`. Return the `Association()` of a [relationship select](select#integrating-with-a-model-relationship) configured with `AuthorizeOptionUsing()`.
 
 Delegate `Props()` to the same select for its options and selected labels, and `Methods()` for server search.
+
+If you provide your own `Association` for a `belongs_to_many` relationship, return the keys the user may manage from `LinkedKeys`. Return an empty slice for no links, or `nil` instead of a partial list if the field cannot edit the whole set. Filament checks again before syncing and leaves the links and pivot data untouched if `LinkedKeys` returns `nil`.
+
+`AuthorizedKeys` runs inside the save transaction. Look up the submitted keys again, reject missing or unauthorized choices, and return the related records' own keys. Filament writes the links.
 
 ### Validating custom configuration
 

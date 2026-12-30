@@ -10,10 +10,12 @@ import (
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
 )
 
-// API selects the reads a resource exposes over HTTP.
+// API selects the reads and writes a resource exposes over HTTP.
 type API struct {
 	readNarrowing
-	attributeSchemas map[string]map[string]any
+	create, update, delete bool
+	createOnly, updateOnly []string
+	attributeSchemas       map[string]map[string]any
 }
 
 // NewAPI enables lookup by key and the default list, if present, for
@@ -25,6 +27,55 @@ func NewAPI() *API {
 // Enabled turns all routes on or off without changing the individual selections.
 func (a *API) Enabled(enabled bool) *API {
 	a.enabled = enabled
+
+	return a
+}
+
+// Create exposes the resource's registered create action on the collection.
+func (a *API) Create(enabled bool) *API {
+	a.create = enabled
+
+	return a
+}
+
+// CreateOnly narrows the attributes accepted on create, or accepts none with no arguments.
+func (a *API) CreateOnly(columns ...string) *API {
+	a.createOnly = append([]string{}, columns...)
+
+	return a
+}
+
+// WithoutCreateOnly restores all writable attributes on create.
+func (a *API) WithoutCreateOnly() *API {
+	a.createOnly = nil
+
+	return a
+}
+
+// Update exposes the resource's registered edit action on individual records.
+func (a *API) Update(enabled bool) *API {
+	a.update = enabled
+
+	return a
+}
+
+// UpdateOnly narrows the attributes accepted on update, or accepts none with no arguments.
+func (a *API) UpdateOnly(columns ...string) *API {
+	a.updateOnly = append([]string{}, columns...)
+
+	return a
+}
+
+// WithoutUpdateOnly restores all writable attributes on update.
+func (a *API) WithoutUpdateOnly() *API {
+	a.updateOnly = nil
+
+	return a
+}
+
+// Delete exposes the resource's registered delete action on individual records.
+func (a *API) Delete(enabled bool) *API {
+	a.delete = enabled
 
 	return a
 }
@@ -135,7 +186,7 @@ func (a API) listRead(name string) listRead {
 	return read
 }
 
-// API enables or disables HTTP reads, replaces their settings, or enables and
+// API enables or disables HTTP routes, replaces their settings, or enables and
 // customizes a copy of the current settings. Returning nil keeps that copy.
 func (r *Resource[T]) API[V bool | *API | func(*API) *API | func(*API)](api V) *Resource[T] {
 	current := new(r.api).Enabled(true)
@@ -161,9 +212,15 @@ func (r *Resource[T]) resourceAPI() API {
 	api := r.api
 	if r.attributes == nil {
 		// Opted-in actions still have routes, but no stored result fields.
-		api.Record(false).DefaultList(false).Lists().Only()
+		api.Record(false).DefaultList(false).Lists().Only().Create(false).Update(false)
 	}
 	api.defaultList = api.defaultList && r.list != nil
+	if r.source != nil {
+		r.source.restrictReads(&api.readNarrowing)
+		if api.enabled && (api.create && !r.source.supports(abilityCreate) || api.update && !r.source.supports(abilityEdit) || api.delete && !r.source.supports(abilityDelete)) {
+			panic("filament: the data source does not support the configured API write")
+		}
+	}
 
 	return api
 }

@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::ptr;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -22,13 +23,46 @@ pub struct FormState(Arc<Shared>);
 
 impl FormState {
     pub(crate) fn new(values: impl Into<Arc<Map<String, Value>>>) -> Self {
+        Self::with_provisional_arrays(values, false)
+    }
+
+    pub(crate) fn with_provisional_arrays(
+        values: impl Into<Arc<Map<String, Value>>>,
+        provisional_arrays: bool,
+    ) -> Self {
+        Self::from_values(values.into(), provisional_arrays, None)
+    }
+
+    pub(crate) fn from_fill(
+        values: Map<String, Value>,
+        dynamic_paths: BTreeMap<String, bool>,
+    ) -> Self {
+        Self::from_values(
+            Arc::new(values),
+            false,
+            (!dynamic_paths.is_empty()).then(|| Arc::new(dynamic_paths)),
+        )
+    }
+
+    fn from_values(
+        map: Arc<Map<String, Value>>,
+        provisional_arrays: bool,
+        dynamic_paths: Option<Arc<BTreeMap<String, bool>>>,
+    ) -> Self {
         Self(Arc::new(Shared {
-            values: Mutex::new(Values {
-                map: values.into(),
-                writes: None,
-            }),
+            values: Mutex::new(Values { map, writes: None }),
+            provisional_arrays,
+            dynamic_paths,
             changes: AtomicU64::new(0),
         }))
+    }
+
+    pub(crate) fn dynamic_paths(&self) -> Option<Arc<BTreeMap<String, bool>>> {
+        self.0.dynamic_paths.clone()
+    }
+
+    pub(crate) fn has_provisional_array(&self, path: &str) -> bool {
+        self.0.provisional_arrays && get_path(&self.values().map, path).is_some_and(Value::is_array)
     }
 
     fn values(&self) -> MutexGuard<'_, Values> {
@@ -142,6 +176,8 @@ impl FormState {
 #[derive(Debug, Default)]
 struct Shared {
     values: Mutex<Values>,
+    provisional_arrays: bool,
+    dynamic_paths: Option<Arc<BTreeMap<String, bool>>>,
     changes: AtomicU64,
 }
 

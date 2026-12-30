@@ -38,7 +38,13 @@ class RequireJson
                 }
             }
 
-            $response = response()->json(['errors' => [$error]], $status, $response->headers->all());
+            $document = ['errors' => [$error]];
+
+            if ($request->route('filamentWrite') !== null && ! $request->isMethod('GET')) {
+                $document['meta'] = ['outcome' => $status < 500 ? 'rejected' : 'unknown'];
+            }
+
+            $response = response()->json($document, $status, $response->headers->all());
 
             foreach (['Content-Length', 'Content-Encoding', 'ETag'] as $header) {
                 $response->headers->remove($header);

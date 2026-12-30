@@ -91,7 +91,9 @@ impl InspectedPanel {
                     if let Some(access) = decision.value() {
                         (fixed(access.allowed()), Some(access.allowed()))
                     } else {
-                        let allowed = match &context {
+                        // A record page's own check receives its record, which inspection lacks.
+                        let context = context.as_ref().filter(|_| !page.binds_record());
+                        let allowed = match context {
                             Some(context) => decision
                                 .resolve(context)
                                 .await

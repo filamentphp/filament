@@ -36,6 +36,10 @@ pub(crate) struct Origin {
     extensions: Extensions,
 }
 
+#[cfg(feature = "agents")]
+#[derive(Clone)]
+pub(crate) struct EditViewer(pub(crate) Arc<Context>);
+
 pub(super) fn remember(request: &mut Request, page: &Page) {
     // Preserve the recipient's guard, session and verified tenant, before adding page bindings.
     let extensions = request.extensions_mut().clone();
@@ -177,10 +181,33 @@ impl PageLocation {
         &self,
         context: &'a Context,
     ) -> laravel::Result<Option<(&'a Page, Context)>> {
-        let Some((page, request)) = self.request(context).await? else {
+        let Some((page, mut request)) = self.request(context).await? else {
             return Ok(None);
         };
-        let context = Context::page_context(request, Arc::clone(&context.panel), page);
+        let panel = &context.panel;
+        if page.bind_record.is_some() {
+            // Recheck record access and draft fields as the viewer, never as another participant.
+            let mut check = HttpRequest::get(request.uri()).body(Body::empty())?;
+            check.headers_mut().clone_from(request.headers());
+            check.extensions_mut().clone_from(request.extensions_mut());
+            let mut check = Request::from_http(check);
+            viewer_headers(&mut check, context.request());
+            let (bound, access) = page
+                .bind(Context::page_context(check, Arc::clone(panel), page))
+                .await?;
+            if !access.allowed() {
+                return Ok(None);
+            }
+            #[cfg(feature = "agents")]
+            request
+                .extensions_mut()
+                .insert(EditViewer(Arc::new(bound.clone())));
+            let mut source = Context::page_context(request, Arc::clone(panel), page);
+            source.subject = bound.subject;
+            source.page_record = bound.page_record;
+            return Ok(Some((page, source)));
+        }
+        let context = Context::page_context(request, Arc::clone(panel), page);
         // A denial makes this origin unavailable, but a failed policy must still surface.
         if !page.can_access(&context).await? {
             return Ok(None);
@@ -201,7 +228,7 @@ impl PageLocation {
             return Ok(None);
         };
         accessible(
-            rebind(context, page, self)
+            rebind(context, page, self.record.as_deref(), self.query.as_deref())
                 .await
                 .map(|request| Some((page.as_ref(), request))),
         )
@@ -360,21 +387,65 @@ pub(crate) fn accessible<T>(result: laravel::Result<Option<T>>) -> laravel::Resu
     }
 }
 
+pub(crate) async fn destination(
+    context: &Context,
+    page: &Page,
+    record: Option<&str>,
+    query: Option<&str>,
+) -> laravel::Result<Option<Context>> {
+    let Some(mut request) = accessible(rebind(context, page, record, query).await.map(Some))?
+    else {
+        return Ok(None);
+    };
+    viewer_headers(&mut request, context.request());
+    Ok(Some(Context::page_context(
+        request,
+        Arc::clone(&context.panel),
+        page,
+    )))
+}
+
+fn viewer_headers(request: &mut Request, viewer: &Request) {
+    for (name, value) in viewer.headers() {
+        let header = name.as_str();
+        if header.starts_with("content-")
+            || header.starts_with("x-inertia")
+            || header.starts_with("x-filament-")
+            || matches!(
+                header,
+                "accept"
+                    | "connection"
+                    | "expect"
+                    | "host"
+                    | "transfer-encoding"
+                    | "x-csrf-token"
+                    | "x-forwarded-proto"
+                    | "x-http-method-override"
+                    | "x-requested-with"
+                    | "x-xsrf-token"
+            )
+        {
+            continue;
+        }
+        request.headers_mut().append(name, value.clone());
+    }
+}
+
 async fn rebind(
     context: &Context,
     page: &Page,
-    location: &PageLocation,
+    record: Option<&str>,
+    query: Option<&str>,
 ) -> laravel::Result<Request> {
     let panel = &context.panel;
     let recipient = context.request();
     let prefix = panel.current_path(recipient).trim_end_matches('/');
-    let record = location.record.as_deref();
     let mut slug = page.slug().to_owned();
     if slug.contains("{record}") {
         slug = slug.replace("{record}", &tenancy::segment(record.or_abort(404)?)?);
     }
     let mut url = format!("{prefix}/{slug}");
-    if let Some(query) = &location.query {
+    if let Some(query) = query {
         url.push('?');
         url.push_str(query);
     }
@@ -387,7 +458,7 @@ async fn rebind(
             .body(Body::empty())
     };
     let router = panel.origin_router()?;
-    let mut response = LaravelContext::expect("timeline origin")
+    let mut response = LaravelContext::expect("page origin")
         .of_application()
         .scope(router.oneshot(make_request()?))
         .await
@@ -407,6 +478,8 @@ async fn rebind(
         .extensions
         .clone();
     extensions.remove::<OriginalUri>();
+    #[cfg(feature = "agents")]
+    extensions.remove::<EditViewer>();
     extensions.insert(route);
     if let Some(tenant) = extensions.get_mut::<TenantRoute>() {
         tenant.methods_url = url;

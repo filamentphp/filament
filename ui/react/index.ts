@@ -5,11 +5,14 @@ export { NotificationContent, Notifications } from './notifications'
 export { TranslationProvider, useTranslations } from './translations'
 export { RootHeadingLevel, useHeading } from './heading'
 export { Agent, AgentScope } from './agent'
+export { registerAgentViews } from './agent-view'
+export { UnsavedChangesAlerts } from './unsaved-changes'
 export { AgentWorkspaceContext } from './agent-context'
 export type {
     Localization,
     AgentProps,
     AgentConversation,
+    AgentView,
     AgentContextChoice,
     AgentSuggestion,
     AgentTableChange,
@@ -35,7 +38,9 @@ export type {
     BulkActionResult,
     ActionReplacement,
     ModalProps,
+    ModalTableSelectFieldProps,
     ModalSurfaceDefinition,
+    StatProps,
     SurfaceContent,
     SurfaceResponse,
     PreparedProps,
@@ -107,6 +112,9 @@ export type {
     TextEntryProps,
     TextInputFieldProps,
     TextareaFieldProps,
+    RichEditorFieldProps,
+    RichEditorTool,
+    ToolbarButtonGroup,
     CheckboxColumnProps,
     CheckboxFieldProps,
     ToggleFieldProps,
@@ -147,6 +155,11 @@ export {
     type SelectProps,
 } from './select'
 export { useComponentMethod, useField } from './component-methods'
+export {
+    registerRichEditorTools,
+    registerRichEditorExtensions,
+    type RichEditorToolHandler,
+} from './rich-editor-tools'
 export { withInputAttributes } from './input-attributes'
 export type { ItemEdit } from './local-items'
 export { useClipboard } from './clipboard'
@@ -206,6 +219,7 @@ export { Fieldset } from './fieldset'
 export { SchemaPanel } from './schema-panel'
 export { Section } from './section'
 export { Chart, ChartPlot, ChartCanvas, registerChartPlugin } from './chart'
+export { Stat } from './stat'
 export { SimpleHeader } from './simple-header'
 export { Callout } from './callout'
 export { useWizard, Wizard, WizardStep } from './wizard'

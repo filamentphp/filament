@@ -89,6 +89,9 @@ func TestActionsRejectConflictingConfigurationBeforeCallingDynamicSchemas(t *tes
 		{actions.NewAction("edit").Schema([]filament.Component{}).Close(), "writing action"},
 		{actions.NewAction("edit").Schema([]filament.Component{}).Action(filament.NewMethod(func(*filament.Context, struct{}) (any, error) { return nil, nil })), "writing action"},
 		{actions.NewAction("edit").Action(handler).FillForm(map[string]any{"title": "Old"}), "FillForm requires"},
+		{actions.NewAction("edit").Action(handler).FillFormFromArgument("config"), "FillFormFromArgument requires"},
+		{actions.NewAction("edit").Schema(dynamic).FillFormFromArgument("config"), "FillFormFromArgument requires"},
+		{actions.NewAction("edit").Action(handler).Schema(dynamic).FillFormFromArgument(" "), "FillFormFromArgument requires"},
 		{actions.NewAction("edit").Schema([]filament.Component{}).FillForm(func(*filament.Context) (any, error) { panic("unused fill ran") }), "FillForm requires"},
 		{actions.NewAction("edit").Modal(schemas.NewModal().Schema(dynamic)).Action(handler).Schema([]filament.Component{}), "not both"},
 		{actions.NewAction("edit").Schema([]filament.Component{}).Action(handler).Modal(schemas.NewModal().Fill("form", map[string]any{})), "not both"},
@@ -1176,9 +1179,296 @@ func TestAnActionFormReplacesItsBindingsAndDecodesOnlyTransformedInput(t *testin
 	client.PostJSON(methodsURL, call("form.edit", "applySurface", arguments, map[string]any{"name": "owner"})).AssertOK().AssertJSONPath("result.result", "DRAFT/mount").AssertJSONPath("result.submitted.state.name", "draft").AssertJSONPath("state.name", "DRAFT/mount")
 }
 
+func TestAnEmbeddedActionDistinguishesConfirmationFromAnEditableForm(t *testing.T) {
+	ctx := &filament.Context{Context: context.Background(), State: filament.NewFormState(nil)}
+	action := actions.NewAction("insert").Action(filament.NewWriteMethod(func(*filament.Context, struct{}) (bool, error) { return true, nil }))
+	check := func(ctx *filament.Context, wantAvailable, wantModal bool) {
+		t.Helper()
+		modal, available, err := action.GetActionFormModal(ctx)
+		if err != nil || available != wantAvailable || (modal != nil) != wantModal {
+			t.Fatalf("got available=%v, modal=%v, error=%v, want available=%v, modal=%v", available, modal != nil, err, wantAvailable, wantModal)
+		}
+	}
+	action.RequiresConfirmation(func(ctx *filament.Context) (bool, error) { return ctx.String("mode") == "confirm", nil })
+	check(nil, true, false)
+	ctx.State.Set("mode", "confirm")
+	check(ctx, true, true)
+	ctx.State.Set("mode", "immediate")
+	check(ctx, true, false)
+	action.RequiresConfirmation(true)
+	check(nil, true, true)
+	if action.HasActionSchema() {
+		t.Fatal("a confirmation changed the shared action's schema")
+	}
+	action.RequiresConfirmation(false)
+	check(ctx, true, false)
+	action.Disabled(true)
+	check(ctx, false, false)
+	action.Disabled(false).Schema([]filament.Component{})
+	check(ctx, true, true)
+	if !action.HasActionSchema() {
+		t.Fatal("an empty schema must still be editable")
+	}
+	if _, _, err := action.ValidateParentForm(true).GetActionFormModal(ctx); err == nil || !strings.Contains(err.Error(), "ValidateParentForm") {
+		t.Fatalf("expected an embedded action to reject ValidateParentForm, got %v", err)
+	}
+}
+
+func TestRecordFormsRejectOpeningArguments(t *testing.T) {
+	for _, action := range []*actions.Action{actions.NewCreateAction(), actions.NewEditAction(), actions.NewViewAction()} {
+		t.Run(action.GetKey(), func(t *testing.T) {
+			defer func() {
+				if message, _ := recover().(string); !strings.Contains(message, "FillFormFromArgument") {
+					t.Fatalf("expected a configuration error for FillFormFromArgument, got %q", message)
+				}
+			}()
+			action.FillFormFromArgument("config")
+		})
+	}
+}
+
+func TestAnActionOpensNestedArgumentsAsEditsAndRestoresServerValuesOnSubmit(t *testing.T) {
+	editor := actions.NewAction("edit").FillForm(func(*filament.Context) (any, error) { panic("replaced fill") }).
+		FillFormFromArgument("config").Schema([]filament.Component{
+		forms.NewTextInput("heading").Required(true).FillUsing(func(_ *filament.Context, value any) (any, error) {
+			if value == "Stored" {
+				t.Fatal("passed an argument to the trusted fill callback")
+			}
+			return value, nil
+		}),
+		forms.NewTextInput("owner").Default("staff").Disabled(true).SubmittedWhenDisabled(true),
+		forms.NewTextInput("secret").Default("private").Hidden(true).SubmittedWhenHidden(true),
+		forms.NewRepeater("links").RecordIdentity(true).MaxItemsForProcessing(1).
+			Default([]map[string]any{{"_record": 42, "source": "site"}}).Schema([]filament.Component{
+			forms.NewTextInput("label"),
+			forms.NewTextInput("source").Default("new").Disabled(true).SubmittedWhenDisabled(true),
+			forms.NewSelect("page").Options([][2]string{{"1", "Home"}}),
+		}),
+	}).Action(filament.NewWriteMethod(func(_ *filament.Context, data map[string]any) (map[string]any, error) { return data, nil }))
+	client := newPage(t, editor)
+	client.Get(editPage).AssertOK().AssertPropMissing("page.schema.0.surfaces.modal.content")
+	config := map[string]any{
+		"heading": "Stored", "owner": "forged", "secret": "forged", "other": "unknown",
+		"links": []any{map[string]any{"_record": 42, "label": "Shop", "source": "forged", "page": 1}},
+	}
+	mount := map[string]any{"config": config}
+	arguments := map[string]any{"surface": "modal", "key": "modal", "mount": mount}
+	client.PostJSON(methodsURL, call("edit", "prepareSurface", arguments, nil)).AssertOK().AssertJSONPath("result.schema.0.props.state", map[string]any{
+		"heading": "Stored", "owner": "staff", "links": []string{"0"}, "links.0._record": 42, "links.0.label": "Shop", "links.0.source": "site", "links.0.page": "1",
+	})
+	arguments["request"] = call("form", "submit", map[string]any{}, map[string]any{
+		"heading": "Edited", "owner": "forged", "secret": "forged", "links": []string{"0"}, "links.0._record": 42, "links.0.label": "Shop", "links.0.source": "forged", "links.0.page": "1",
+	})
+	client.PostJSON(methodsURL, call("edit", "applySurface", arguments, nil)).AssertOK().AssertJSONPath("result.result", map[string]any{
+		"heading": "Edited", "owner": "staff", "secret": "private", "links": []any{map[string]any{"_record": 42, "label": "Shop", "source": "site", "page": "1"}},
+	})
+	delete(arguments, "request")
+	for _, invalid := range []any{
+		"invalid",
+		map[string]any{"links": []string{"invalid"}},
+		map[string]any{"links": []any{map[string]any{}, map[string]any{}}},
+		map[string]any{"links": []any{map[string]any{"_record": 99, "source": "forged"}}},
+	} {
+		mount["config"] = invalid
+		client.PostJSON(methodsURL, call("edit", "prepareSurface", arguments, nil)).AssertUnprocessable()
+	}
+}
+
+func TestAnActionOpensStoredSettingsUsingTheFieldSelectedByTheDraft(t *testing.T) {
+	editor := actions.NewAction("edit").FillFormFromArgument("config").Schema([]filament.Component{
+		forms.NewTextInput("format"),
+		schemas.NewSection("Post").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
+			tags := forms.NewSelect("tags").Multiple(ctx.String("format") == "multi").Options([][2]string{{"a", "A"}, {"b", "B"}})
+			if ctx.String("format") == "rich" {
+				return []filament.Component{forms.NewRichEditor("body"), tags}, nil
+			}
+
+			return []filament.Component{forms.NewTextInput("body"), tags}, nil
+		}),
+	}).Action(filament.NewWriteMethod(func(_ *filament.Context, data map[string]any) (map[string]any, error) { return data, nil }))
+	config := map[string]any{"format": "rich", "body": "<p>Draft</p>"}
+	arguments := map[string]any{"surface": "modal", "key": "modal", "mount": map[string]any{"config": config}}
+	client := newPage(t, editor)
+	client.PostJSON(methodsURL, call("edit", "prepareSurface", arguments, nil)).AssertOK().
+		AssertJSONPath("result.schema.0.props.state.body", richEditorState(t, "Draft"))
+	config["format"], config["tags"] = "multi", []string{"a", "b"}
+	client.PostJSON(methodsURL, call("edit", "prepareSurface", arguments, nil)).AssertOK().
+		AssertJSONPath("result.schema.0.props.state.tags", []string{"a", "b"})
+}
+
+func TestAnActionReprojectsOpeningRowsWhenTheDraftChangesTheirShape(t *testing.T) {
+	editor := actions.NewAction("edit").FillFormFromArgument("config").Schema([]filament.Component{
+		forms.NewTextInput("format"),
+		schemas.NewSection("Post").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
+			switch ctx.String("format") {
+			case "select":
+				return []filament.Component{forms.NewSelect("tags").Multiple(true).Options([][2]string{{"one", "One"}, {"two", "Two"}})}, nil
+			case "alt":
+				return []filament.Component{forms.NewRepeater("tags").Simple(forms.NewTextInput("name"))}, nil
+			case "limited":
+				return []filament.Component{forms.NewRepeater("tags").Simple(forms.NewTextInput("tag")).MaxItemsForProcessing(1)}, nil
+			}
+
+			return []filament.Component{forms.NewRepeater("tags").Simple(forms.NewTextInput("tag"))}, nil
+		}),
+	}).Action(filament.NewWriteMethod(func(_ *filament.Context, data map[string]any) (map[string]any, error) { return data, nil }))
+	client := newPage(t, editor)
+	for _, format := range []string{"plain", "alt", "select", "limited"} {
+		t.Run(format, func(t *testing.T) {
+			config := map[string]any{"format": format, "tags": []string{"two", "one"}}
+			arguments := map[string]any{"surface": "modal", "key": "modal", "mount": map[string]any{"config": config}}
+			response := client.PostJSON(methodsURL, call("edit", "prepareSurface", arguments, nil))
+			if format == "limited" {
+				response.AssertUnprocessable()
+				return
+			}
+			state := map[string]any{"format": format, "tags": config["tags"]}
+			if format != "select" {
+				name := "tag"
+				if format == "alt" {
+					name = "name"
+				}
+				state["tags"] = []string{"0", "1"}
+				state["tags.0."+name], state["tags.1."+name] = "two", "one"
+			}
+			prepared := response.AssertOK().AssertJSONPath("result.schema.0.props.state", state).JSON[map[string]any]()
+			draft := prepared["result"].(map[string]any)["schema"].([]any)[0].(map[string]any)["props"].(map[string]any)["state"].(map[string]any)
+			arguments["request"] = call("form", "submit", map[string]any{}, draft)
+			client.PostJSON(methodsURL, call("edit", "applySurface", arguments, nil)).AssertOK().AssertJSONPath("result.result", config)
+			if format == "select" {
+				draft["tags"] = []string{"unknown"}
+				client.PostJSON(methodsURL, call("edit", "applySurface", arguments, nil)).AssertOK().AssertJSONPathWhere("result.errors.tags", func(message string) bool { return message != "" })
+			}
+		})
+	}
+}
+
+func TestAnActionValidatesOpeningRowsOnlyWhenTheDraftStillUsesARepeater(t *testing.T) {
+	editor := actions.NewAction("edit").FillFormFromArgument("config").Schema([]filament.Component{
+		forms.NewTextInput("format"),
+		schemas.NewSection("Post").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
+			switch ctx.String("format") {
+			case "select":
+				return []filament.Component{forms.NewSelect("tags").Multiple(true).Options([][2]string{{"one", "One"}, {"two", "Two"}})}, nil
+			case "text":
+				return []filament.Component{forms.NewTextInput("tags")}, nil
+			}
+
+			return []filament.Component{forms.NewRepeater("tags").Schema([]filament.Component{forms.NewTextInput("name")})}, nil
+		}),
+	}).Action(filament.NewWriteMethod(func(_ *filament.Context, data map[string]any) (map[string]any, error) { return data, nil }))
+	for _, format := range []string{"select", "text", "rows"} {
+		t.Run(format, func(t *testing.T) {
+			client := newPage(t, editor)
+			config := map[string]any{"format": format, "tags": []string{"two", "one"}}
+			if format == "text" {
+				config["tags"] = "two, one"
+			}
+			arguments := map[string]any{"surface": "modal", "key": "modal", "mount": map[string]any{"config": config}}
+			response := client.PostJSON(methodsURL, call("edit", "prepareSurface", arguments, nil))
+			if format == "rows" {
+				response.AssertUnprocessable()
+				return
+			}
+			prepared := response.AssertOK().AssertJSONPath("result.schema.0.props.state", config).JSON[map[string]any]()
+			draft := prepared["result"].(map[string]any)["schema"].([]any)[0].(map[string]any)["props"].(map[string]any)["state"].(map[string]any)
+			arguments["request"] = call("form", "submit", map[string]any{}, draft)
+			client.PostJSON(methodsURL, call("edit", "applySurface", arguments, nil)).AssertOK().AssertJSONPath("result.result", config)
+		})
+	}
+}
+
+func TestAnActionAppliesTheItemLimitOfTheSettledDraft(t *testing.T) {
+	editor := actions.NewAction("edit").FillFormFromArgument("config").Schema([]filament.Component{
+		forms.NewTextInput("kind"),
+		schemas.NewSection("Format").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
+			if ctx.String("kind") != "post" {
+				return nil, nil
+			}
+
+			return []filament.Component{forms.NewTextInput("format")}, nil
+		}),
+		schemas.NewSection("Post").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
+			if ctx.String("format") == "select" {
+				return []filament.Component{forms.NewSelect("tags").Multiple(true).Options([][2]string{{"one", "One"}, {"two", "Two"}})}, nil
+			}
+			limit := 1
+			if ctx.String("format") == "expanded" {
+				limit = 2
+			}
+
+			return []filament.Component{forms.NewRepeater("tags").Simple(forms.NewTextInput("tag")).MaxItemsForProcessing(limit)}, nil
+		}),
+	}).Action(filament.NewWriteMethod(func(_ *filament.Context, data map[string]any) (map[string]any, error) { return data, nil }))
+	for _, format := range []string{"select", "expanded", "limited"} {
+		t.Run(format, func(t *testing.T) {
+			client := newPage(t, editor)
+			config := map[string]any{"kind": "post", "format": format, "tags": []string{"two", "one"}}
+			arguments := map[string]any{"surface": "modal", "key": "modal", "mount": map[string]any{"config": config}}
+			state := config
+			if format != "select" {
+				state = map[string]any{"kind": "post", "format": format, "tags": []string{"0", "1"}, "tags.0.tag": "two", "tags.1.tag": "one"}
+			}
+			open := client.PostJSON(methodsURL, call("edit", "prepareSurface", arguments, nil))
+			arguments["request"] = call("form", "submit", map[string]any{}, state)
+			apply := client.PostJSON(methodsURL, call("edit", "applySurface", arguments, nil))
+			if format == "limited" {
+				open.AssertUnprocessable()
+				apply.AssertUnprocessable()
+				return
+			}
+			open.AssertOK().AssertJSONPath("result.schema.0.props.state", state)
+			apply.AssertOK().AssertJSONPath("result.result", config)
+		})
+	}
+}
+
+func TestAnActionSkipsItemCallbacksWhenTheDraftTightensTheLimit(t *testing.T) {
+	calls := 0
+	editor := actions.NewAction("edit").FillFormFromArgument("config").Schema([]filament.Component{
+		forms.NewTextInput("format"),
+		schemas.NewSection("Post").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
+			tags := forms.NewRepeater("tags").DefaultItems(0)
+			if ctx.String("format") != "limited" {
+				return []filament.Component{tags.MaxItemsForProcessing(2).Schema([]filament.Component{forms.NewTextInput("name")})}, nil
+			}
+
+			return []filament.Component{tags.MaxItemsForProcessing(1).Schema(func(*filament.Context) ([]filament.Component, error) {
+				calls++
+
+				return []filament.Component{forms.NewTextInput("name")}, nil
+			})}, nil
+		}),
+	}).Action(filament.NewWriteMethod(func(_ *filament.Context, data map[string]any) (map[string]any, error) { return data, nil }))
+	client := newPage(t, editor)
+	rows := []map[string]any{{"name": "two"}, {"name": "one"}}
+	config := map[string]any{"format": "limited", "tags": rows}
+	arguments := map[string]any{"surface": "modal", "key": "modal", "mount": map[string]any{"config": config}}
+	client.PostJSON(methodsURL, call("edit", "prepareSurface", arguments, nil)).AssertUnprocessable()
+	if calls != 0 {
+		t.Errorf("got %d item callbacks during prepare, want 0", calls)
+	}
+	calls = 0
+	state := map[string]any{"format": "limited", "tags": []string{"0", "1"}, "tags.0.name": "two", "tags.1.name": "one"}
+	arguments["request"] = call("form", "submit", map[string]any{}, state)
+	client.PostJSON(methodsURL, call("edit", "applySurface", arguments, nil)).AssertUnprocessable()
+	if calls != 0 {
+		t.Errorf("got %d item callbacks during submit, want 0", calls)
+	}
+	calls = 0
+	delete(arguments, "request")
+	config["tags"] = rows[:1]
+	client.PostJSON(methodsURL, call("edit", "prepareSurface", arguments, nil)).AssertOK().AssertJSONPath("result.schema.0.props.state", map[string]any{
+		"format": "limited", "tags": []string{"0"}, "tags.0.name": "two",
+	})
+	if calls == 0 {
+		t.Error("expected an item callback for an allowed row")
+	}
+}
+
 func TestAnActionFillsItsFormFromTheOpeningOwnerThroughFieldConversions(t *testing.T) {
 	calls := 0
-	editor := actions.NewAction("edit").FillForm(map[string]any{"old": "unused"}).
+	editor := actions.NewAction("edit").FillForm(map[string]any{"old": "unused"}).FillFormFromArgument("config").
 		FillForm(func(ctx *filament.Context) (map[string]any, error) {
 			calls++
 			suffix, _ := ctx.MountArguments()["suffix"].(string)

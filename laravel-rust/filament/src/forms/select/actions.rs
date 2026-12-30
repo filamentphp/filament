@@ -16,7 +16,8 @@ use crate::props::Prop;
 use crate::schemas::{ComponentSchema, Method, Modal};
 use crate::{Color, Context, Schema};
 
-type Customize<V> = Arc<dyn Fn(Context, Action, V) -> CallbackFuture<Action> + Send + Sync>;
+pub(super) type Customize<V> =
+    Arc<dyn Fn(Context, Action, V) -> CallbackFuture<Action> + Send + Sync>;
 type Fill = Arc<dyn Fn(Context, String) -> CallbackFuture<Value> + Send + Sync>;
 type Update = Arc<dyn Fn(String) -> Method + Send + Sync>;
 
@@ -42,7 +43,7 @@ fn retain_form<V: Send + 'static>(
 /// A closure that customizes a select's option action. Accepts `|action: Action| ...`
 /// or an async closure receiving the context, action and optionally the selected value.
 /// The type arguments are inferred.
-pub struct SelectActionCustomizer<Kind, V>(Customize<V>, PhantomData<fn() -> Kind>);
+pub struct SelectActionCustomizer<Kind, V>(pub(super) Customize<V>, PhantomData<fn() -> Kind>);
 
 impl<Kind, V> fmt::Debug for SelectActionCustomizer<Kind, V> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {

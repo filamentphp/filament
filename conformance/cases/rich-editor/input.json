@@ -1,0 +1,68 @@
+{
+    "description": "Browser edits and previous values must be null or a compact TipTap document. Reject malformed requests before opening a dialog, running hooks or saving.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/rich-editor",
+                "json": {
+                    "component": "post.body",
+                    "method": "prepareSurface",
+                    "arguments": { "surface": "link" },
+                    "state": { "body": "<p>Raw HTML</p>" }
+                }
+            },
+            "response": { "status": 422, "json": { "message": "$any", "errors": { "body": ["$any"] } } }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/rich-editor",
+                "json": {
+                    "component": "post",
+                    "method": "afterStateUpdated",
+                    "updated": ["body"],
+                    "old": { "body": "<p>Raw HTML</p>" },
+                    "state": { "body": null }
+                }
+            },
+            "response": { "status": 422, "json": { "message": "$any", "errors": { "body": ["$any"] } } }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/rich-editor",
+                "json": {
+                    "component": "post",
+                    "method": "submit",
+                    "state": { "body": { "type": "doc", "content": [] } }
+                }
+            },
+            "response": { "status": 422 }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/rich-editor",
+                "json": {
+                    "component": "post",
+                    "method": "submit",
+                    "state": { "summary": { "document": "{\"type\":\"doc\",\"content\":{}}" } }
+                }
+            },
+            "response": { "status": 422 }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/rich-editor",
+                "json": {
+                    "component": "post",
+                    "method": "submit",
+                    "state": { "body": { "document": "{\"type\":\"doc\",\"content\":[]}", "extra": true } }
+                }
+            },
+            "response": { "status": 422 }
+        }
+    ]
+}

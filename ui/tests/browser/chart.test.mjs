@@ -78,6 +78,24 @@ test('all eight chart types draw and expose values without relying on the canvas
     await checkAccessibility(page)
 })
 
+test('chart alternatives keep accessible table headers without adding controls', async (context) => {
+    const page = await schemaPage(context, [
+        chart(
+            'Orders',
+            plot('bar', [3, 4], {
+                chartAssistiveContent: {
+                    plain: 'Sales by month',
+                    html: '<table><caption>Sales by month</caption><thead><tr><th scope="colgroup" colspan="2">Winter</th></tr></thead><tbody><tr><td>3</td><td><a href="/orders">4</a></td></tr></tbody></table>',
+                },
+            }),
+        ),
+    ])
+    const table = page.getByRole('table', { name: 'Sales by month' })
+    await expect(table.locator('th')).toHaveAttribute('scope', 'colgroup')
+    await expect(table.locator('th')).toHaveAttribute('colspan', '2')
+    await expect(table.locator('a')).toHaveCount(0)
+})
+
 test('RTL charts share translated series names between the legend and accessible values', async (context) => {
     const paid = { label: 'Paid', data: [3] }
     const unnamed = { data: [0, null] }

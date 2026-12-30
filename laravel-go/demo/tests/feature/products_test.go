@@ -4,7 +4,10 @@ import (
 	"net/url"
 	"testing"
 
+	"github.com/filamentphp/filament-laravel-go"
 	"go.laravel.com/db"
+	"go.laravel.com/laraveltest"
+	"go.laravel.com/webtest"
 
 	"app/tests"
 )
@@ -30,6 +33,36 @@ func TestGlobalSearchOpensTheSelectedProduct(t *testing.T) {
 	}]().Result[0].Results[1].URL
 	client.Get(destination).AssertOK().AssertProp("page.schema.1.props.heading", "Felt desk mat")
 	client.Get("/admin/products?product=missing").AssertNotFound()
+}
+
+func TestProductImportsRequirePriceManagementAndMatchByName(t *testing.T) {
+	const page, action = "/admin/products", "products.headerActions.import"
+	client := tests.New(t, laraveltest.FakeDisk("local"))
+	client.Seed("admin")
+	upload := func() *webtest.Response {
+		return client.WithHeader("X-Filament-Upload", "upload").Upload(page, url.Values{"component": {action}}, webtest.File{
+			Field: "file", Name: "products.csv", Content: []byte("Product,Price (£),In stock\nOak desk lamp,25.99,0\nDesk lamp,29.95,12\nInvalid,0,1\n"),
+		})
+	}
+	client.Post("/admin/login", url.Values{"email": {"colleague@example.com"}, "password": {"password"}}).AssertAuthenticated()
+	upload().AssertNotFound()
+	client.Post("/admin/logout", nil).AssertGuest()
+	client.Post("/admin/login", url.Values{"email": {"admin@example.com"}, "password": {"password"}}).AssertAuthenticated()
+	file := upload().AssertCreated().JSON[filament.UploadFile]()
+	state := map[string]any{
+		"file":           map[string]any{"reference": file.Reference, "name": "products.csv"},
+		"columnMap.name": "Product", "columnMap.price": "Price (£)", "columnMap.stock": "In stock",
+	}
+	client.PostJSON(page, map[string]any{
+		"component": action, "method": "applySurface", "table": map[string]any{"component": "products"},
+		"arguments": map[string]any{
+			"surface": "modal", "key": "modal",
+			"request": map[string]any{"component": "form", "method": "submit", "arguments": map[string]any{}, "state": state},
+		},
+	}).AssertOK().AssertJSONPath("result.outcome", "accepted")
+	client.AssertDatabaseHas("products", db.Values{"name": "Oak desk lamp", "price": 25.99, "stock": 0})
+	client.AssertDatabaseHas("products", db.Values{"name": "Desk lamp", "price": 29.95, "stock": 12})
+	client.AssertDatabaseMissing("products", db.Values{"name": "Invalid"})
 }
 
 func TestProductCorrectionsApplyADecimalPriceAndWholeStock(t *testing.T) {

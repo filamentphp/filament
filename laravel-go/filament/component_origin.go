@@ -67,13 +67,17 @@ func originError(err error) error {
 }
 
 // bindPage rebuilds a fresh visit to the page and record for the current viewer.
-func bindPage(ctx context.Context, panel *Panel, routeName, record, rawQuery string) (context.Context, *Page, error) {
+func bindPage(ctx context.Context, panel *Panel, routeName, record, rawQuery string, redirect bool) (context.Context, *Page, error) {
+	return bindPageWithRecord(ctx, panel, routeName, record, rawQuery, redirect, nil)
+}
+
+func bindPageWithRecord(ctx context.Context, panel *Panel, routeName, record, rawQuery string, redirect bool, scopedRecord any) (context.Context, *Page, error) {
 	index := slices.IndexFunc(panel.pages, func(page *Page) bool { return panel.pageRouteName(page) == routeName })
 	if index < 0 {
 		return nil, nil, nil
 	}
 	page := panel.pages[index]
-	if strings.Contains(page.slug, "{record}") != (record != "") || strings.ContainsAny(record, `/\`) || record == "." || record == ".." {
+	if strings.Contains(page.slug, "{record}") != (record != "") || record != "" && !validResourceRouteKey(record) {
 		return nil, nil, nil
 	}
 
@@ -88,6 +92,19 @@ func bindPage(ctx context.Context, panel *Panel, routeName, record, rawQuery str
 	request, err := http.NewRequestWithContext(current.Context(), http.MethodGet, path, nil)
 	if err != nil {
 		return nil, nil, err
+	}
+	if redirect || page.bindsRecord() {
+		request.Header = current.Header.Clone()
+		for name := range request.Header {
+			key := strings.ToLower(name)
+			if strings.HasPrefix(key, "content-") || strings.HasPrefix(key, "x-inertia") || strings.HasPrefix(key, "x-filament-") {
+				delete(request.Header, name)
+			}
+			switch key {
+			case "accept", "connection", "expect", "host", "transfer-encoding", "x-csrf-token", "x-forwarded-proto", "x-http-method-override", "x-requested-with", "x-xsrf-token":
+				delete(request.Header, name)
+			}
+		}
 	}
 	request.URL.RawQuery = rawQuery
 	request.Host, request.RequestURI = current.Host, request.URL.RequestURI()
@@ -104,12 +121,17 @@ func bindPage(ctx context.Context, panel *Panel, routeName, record, rawQuery str
 		pattern = panel.tenantPrefix(pattern) + "{tenant}"
 	}
 	origin.SetRoute(web.Route{Name: routeName, URI: pageURL(pattern, page), Domain: current.Route().Domain, Fields: current.Route().Fields, Methods: []string{http.MethodGet, http.MethodHead}})
-	ctx = panel.withMemo(origin, page)
-	if allowed, err := resourceAllowed(page.authorize(ctx)); err != nil || !allowed {
+	origin, err = panel.authorizePage(origin, page, scopedRecord)
+	if allowed, err := resourceAllowed(err); err != nil || !allowed {
 		return nil, nil, err
 	}
 
-	return ctx, page, nil
+	// The viewer's gateway grants are only for the page access check.
+	if page.bindsRecord() && !redirect {
+		origin.Header = http.Header{}
+	}
+
+	return panel.withMemo(origin, page), page, nil
 }
 
 func (o ComponentOrigin) bind(ctx context.Context, panel *Panel) (*boundComponentOrigin, error) {
@@ -118,7 +140,7 @@ func (o ComponentOrigin) bind(ctx context.Context, panel *Panel) (*boundComponen
 }
 
 func (o ComponentOrigin) bindWithQuery(ctx context.Context, panel *Panel, rawQuery string) (*boundComponentOrigin, error) {
-	ctx, page, err := bindPage(ctx, panel, o.Page, o.Record, rawQuery)
+	ctx, page, err := bindPage(ctx, panel, o.Page, o.Record, rawQuery, false)
 	if err != nil || page == nil {
 		return nil, err
 	}

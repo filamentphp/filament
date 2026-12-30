@@ -52,7 +52,7 @@ func (r *Resource[T]) DataSource[V bool | *DataSource | func(*DataSource) *DataS
 	case func(*DataSource):
 		configure(current)
 	}
-	if current.name != "" || current.attributes != nil || current.titleAttribute != "" || current.list != nil || current.records != nil {
+	if current.name != "" || current.attributes != nil || current.titleAttribute != "" || current.list != nil || current.records != nil || current.create != nil || current.update != nil || current.delete != nil {
 		panic("filament: set the attributes and record title on the resource; a resource names its own data source and reads its own records")
 	}
 	r.dataSource = *current
@@ -65,6 +65,9 @@ func (r *Resource[T]) recordTitleAttribute() string { return r.titleAttribute }
 func (r *Resource[T]) resourceDataSource() DataSource {
 	source := r.dataSource
 	source.defaultList = source.defaultList && r.list != nil
+	if r.source != nil {
+		r.source.restrictReads(&source.readNarrowing)
+	}
 
 	return source
 }
@@ -88,6 +91,14 @@ func (r *Resource[T]) readData(ctx context.Context, source DataSource, request d
 		names, err := request.selectAttributes(narrowFields(offered, only))
 		if err != nil {
 			return nil, err
+		}
+		if r.source != nil {
+			row, err := r.Find(ctx, request.key, names...)
+			if err != nil || row == nil {
+				return nil, cmp.Or(err, errNotFound)
+			}
+
+			return dataRecordResponse{dataRow(row.Key, row.Attributes, names)}, nil
 		}
 		// Only the key a record reports finds it, so a response never names a different key.
 		if _, canonical := r.parseKey(request.key); !canonical {
@@ -118,6 +129,9 @@ func (r *Resource[T]) readData(ctx context.Context, source DataSource, request d
 	selection, err := r.resolveList(ctx, read, request.listOptions())
 	if err != nil {
 		return nil, err
+	}
+	if r.source != nil {
+		return r.source.readList(ctx, request, selection, dataTitle(selection.fields, r.titleAttribute, only), r.sourceResource())
 	}
 	query, err := r.query(ctx, nil, selection.definition.modifiers, selection.mode)
 	if err != nil {
@@ -204,7 +218,7 @@ func (r *Resource[T]) dataSourceFields(ctx context.Context, only []string, decla
 		for _, attribute := range readable {
 			if strings.Contains(attribute.name, ".") {
 				relatedAttributes[attribute.name] = attribute
-			} else if attribute.attributeCase != nil {
+			} else if r.source != nil || attribute.attributeCase != nil {
 				attributes = append(attributes, attribute)
 			}
 		}
@@ -402,7 +416,7 @@ func (r *Resource[T]) inspectData(run *inspectionRun, record bool, name string) 
 	}
 
 	facts := map[string]any{"route": route, "attributes": r.inspectDataAttributes(run, source, record, name)}
-	if !record && (name == "" && source.defaultOverride != nil && !source.defaultFixed || name != "" && source.listModifiers[name] != nil) {
+	if !record && (r.source.dynamicDefaultList() || name == "" && source.dynamicDefaultList() || name != "" && source.listModifiers[name] != nil) {
 		facts["modifyList"] = run.dynamic("data source list callback", nil)
 	}
 
@@ -428,6 +442,10 @@ func (r *Resource[T]) inspectDataAttributes(run *inspectionRun, source *DataSour
 		fields, err := r.dataSourceFields(ctx, only, nil)
 		if err != nil || record {
 			return fields, err
+		}
+		only, err = r.source.inspectedListOnly(ctx, only)
+		if err != nil {
+			return nil, err
 		}
 		// Only a fixed DefaultList list applies, since it runs no application
 		// code. Its Only() narrows the offered values but can't add any.

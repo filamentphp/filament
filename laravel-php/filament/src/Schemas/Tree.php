@@ -38,6 +38,8 @@ class Tree
 {
     private readonly bool $protectsEditorsByDefault;
 
+    private readonly bool $isViewing;
+
     /** @var list<ResolvedComponent> */
     public array $entries = [];
 
@@ -57,6 +59,8 @@ class Tree
     private array $maxItemsForProcessingByPath = [];
 
     protected int $itemCount = 0;
+
+    public LogicException | ValidationException | null $itemLimitError = null;
 
     public function getItemCount(): int
     {
@@ -107,6 +111,8 @@ class Tree
     /**
      * @param  list<Component | string | Htmlable> | Schema  $components
      * @param  array<string, bool> | null  $templateFields  Scalar paths a preview may reference, including fields omitted from the example.
+     * @param  array<string, bool> | null  $filledCollections  Whether each value came from a collection, or `null` outside a fill.
+     * @param  array<string, int>  $fixedItemCounts
      */
     public function __construct(
         array | Schema $components,
@@ -123,7 +129,11 @@ class Tree
         protected bool $requiresReadOnly = false,
         protected bool $direct = false,
         ?ResolvedComponent $parent = null,
+        private ?array $filledCollections = null,
+        private array $fixedItemCounts = [],
     ) {
+        // A dynamic select may become a repeater before we reach the fixed rows that determined its type.
+        $this->itemCount = array_sum($fixedItemCounts);
         $schema = Schema::from($components);
 
         if ($schema->hasLazyLoadingConfiguration()) {
@@ -135,7 +145,9 @@ class Tree
         $this->isDisabled = $parent->tree->isDisabled ?? $isDisabled;
         $formKey = $parent->tree->root ?? $root;
         $this->collectFields($schema, $context, $container);
-        $this->resolve($schema->getComponents(), $schema->scopeContext($context->at($state, $container), $root, $container), $state, $root, $container, $parent === null ? [] : [...$parent->ancestors, $parent], $parent->location ?? '');
+        $scope = $schema->scopeContext($context->at($state, $container), $root, $container);
+        $this->isViewing = $scope->getSubjectScope()?->display !== null || ($parent->tree->isViewing ?? false);
+        $this->resolve($schema->getComponents(), $scope, $state, $root, $container, $parent === null ? [] : [...$parent->ancestors, $parent], $parent->location ?? '');
 
         // A suffix action can depend on an option expression over a later field.
         foreach ($this->deferredSlots as [$entry, $scope, $bound]) {
@@ -226,7 +238,7 @@ class Tree
             $component->validate();
             $component->getUpload()?->validate();
 
-            if ($component instanceof Form && $context->getSubjectScope()?->display !== null) {
+            if ($component instanceof Form && $this->isViewing && ! $component->isDisplayForm()) {
                 throw new LogicException('Provide fields or entries in the view schema instead of a separate form.');
             }
 
@@ -292,6 +304,20 @@ class Tree
             $this->children[$parent->location ?? ''][] = $entry;
 
             if ($component instanceof Field) {
+                $first = $this->byPath[$path][0]->component ?? null;
+
+                if ($first instanceof Field && ($first->hasDerivedState() || $component->hasDerivedState())) {
+                    throw new LogicException("The derived field at [{$path}] needs its own state path.");
+                }
+
+                if ($component->hasDerivedState() && $entry->isCollectionField()) {
+                    throw new LogicException('Use `deriveUsing()` on fields inside an item, not on the collection.');
+                }
+
+                if ($first instanceof Field && $first->getBrowserStateFormat() !== $component->getBrowserStateFormat()) {
+                    throw new LogicException("The fields at [{$path}] use different browser state formats. Give them separate state paths.");
+                }
+
                 $this->byPath[$path][] = $entry;
 
                 // Different types of field can share a path, where callbacks read the stored items.
@@ -324,15 +350,28 @@ class Tree
             }
 
             if ($component instanceof Field && $component->getItemSchema() !== null) {
-                $items = Items::normalize($state, $path, $component);
+                // A multiple select's values aren't row keys. The form must first re-read the original input.
+                $items = ($this->filledCollections[$path] ?? true) ? Items::normalize($state, $path, $component) : [];
 
                 if (! isset($this->maxItemsForProcessingByPath[$path])) {
-                    $this->itemCount += count($items);
+                    $this->itemCount += count($items) - ($this->fixedItemCounts[$path] ?? 0);
                 }
 
                 $limit = $component->getMaxItemsForProcessing($entry->context($context, $state));
                 $this->maxItemsForProcessingByPath[$path] = min($this->maxItemsForProcessingByPath[$path] ?? $limit, $limit);
-                $this->checkItemCount($path, count($items), $this->itemCount - count($items));
+
+                try {
+                    $this->checkItemCount($path, count($items), $this->itemCount - count($items));
+                } catch (LogicException | ValidationException $exception) {
+                    if ($this->filledCollections === null || ! $entry->isFromDynamicSchema()) {
+                        throw $exception;
+                    }
+
+                    // A sibling may still replace this repeater. Never resolve excess rows in the meantime.
+                    $this->itemLimitError ??= $exception;
+
+                    continue;
+                }
 
                 $children = [];
                 $identity = $component->getItemIdentity();
@@ -479,9 +518,14 @@ class Tree
     }
 
     /** @return iterable<ResolvedComponent> */
-    public function fieldsForFill(): iterable
+    public function fieldsForFill(bool $preferCollections = false): iterable
     {
-        foreach ($this->byPath as $entries) {
+        foreach ($this->byPath as $path => $entries) {
+            // A helper can share the browser's item keys, but only the collection can fill their children.
+            if ($preferCollections && count($entries) > 1 && isset($this->maxItemsForProcessingByPath[$path])) {
+                $entries = array_values(array_filter($entries, static fn (ResolvedComponent $entry): bool => $entry->isCollectionField()));
+            }
+
             if ($this->persistenceOwner === null || count($entries) === 1) {
                 yield $entries[0];
 

@@ -517,9 +517,9 @@ forms.NewSelect("tags").
 	})
 ```
 
-Filament only changes links within the query that the user may manage. A record outside that scope stays linked even when the selection is cleared.
+Filament only changes links within the query that the user may manage. To clear those links, submit `[]`. When editing an existing record, `null` leaves the links unchanged.
 
-A relationship select accepts at most 100 choices, even with search disabled. If a record has more than 100 accessible links, submitting the field fails validation even when the selection is unchanged.
+You can select up to 100 records, even when search is off. If the user can manage more than 100 existing links, Filament disables the select and explains why instead of sending the selected IDs to the browser. Saving other changes leaves all links and their pivot data untouched.
 
 ### Searching relationship options across multiple columns
 
@@ -690,6 +690,149 @@ forms.NewSelect("members").
 ```
 
 <DynamicSetting language="go" methods="PivotData()" expressions="none" />
+
+## Selecting records from a table in a modal
+
+Use `NewModalTableSelect()` when you need more than a label to choose a record. Pass a [table](../09-tables/01-overview) to `TableConfiguration()`:
+
+```go
+import (
+	"fmt"
+
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/tables"
+	"go.laravel.com/auth"
+
+	"app/models"
+)
+
+func UsersTable() *filament.Table {
+	return tables.NewTable().
+		Columns(
+			tables.NewTextColumn("name").
+				Searchable(true).
+				Sortable(true),
+			tables.NewTextColumn("email").
+				Searchable(true),
+		).
+		Paginated(10, 25)
+}
+
+forms.NewModalTableSelect("author_id").
+	Relationship[models.Post, models.User]("Author", "name").
+	AuthorizeOptionUsing(func(ctx *filament.Context, record *models.User) error {
+		return auth.Allow(record.EmailVerifiedAt != nil)
+	}).
+	TableConfiguration(UsersTable()).
+	GetOptionLabelFromRecordUsing(func(ctx *filament.Context, record *models.User) (string, error) {
+		return fmt.Sprintf("%s (%s)", record.Name, record.Email), nil
+	})
+```
+
+The table uses the related model's primary key. Table restrictions only affect browsing. On save, Filament checks every submitted value against the field's [relationship query](#customizing-the-relationship-query) (`RelationshipModifyQueryUsing()`) and `AuthorizeOptionUsing()`.
+
+<DynamicSetting language="go" methods="TableConfiguration()" expressions="none" />
+
+Numbered pages require checking every matching record to count the choices. For large tables, use [simple pagination](../09-tables/01-overview#using-simple-pagination) to skip the count.
+
+### Passing arguments to the table
+
+You may pass values to the table with `TableArguments(map[string]any{"department": "Support"})` and read them with `ctx.TableArguments()` in a table callback.
+
+<DynamicSetting language="go" methods="TableArguments()" expressions="none" />
+
+### Reusing a resource table
+
+You may pass a registered resource's table directly. The modal keeps the resource's query restrictions and displays a read-only table without record or bulk actions:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"go.laravel.com/auth"
+
+	"app/models"
+)
+
+func AuthorField(users *filament.Resource[models.User]) *forms.ModalTableSelect {
+	return forms.NewModalTableSelect("author_id").
+		Relationship[models.Post, models.User]("Author", "name").
+		AuthorizeOptionUsing(func(ctx *filament.Context, record *models.User) error {
+			return auth.Allow(record.EmailVerifiedAt != nil)
+		}).
+		TableConfiguration(users.GetTable())
+}
+```
+
+### Selecting multiple records
+
+A `belongs_to_many` relationship allows multiple choices. Users can review and remove choices across pages, searches and filters before confirming. Canceling leaves the field unchanged.
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"go.laravel.com/auth"
+
+	"app/models"
+)
+
+type Team struct {
+	ID int64
+	Members []models.User `model:"belongs_to_many"`
+}
+
+func MembersField(users *filament.Table) *forms.ModalTableSelect {
+	return forms.NewModalTableSelect("members").
+		Relationship[Team, models.User]("Members", "name").
+		AuthorizeOptionUsing(func(ctx *filament.Context, record *models.User) error {
+			return auth.Allow(record.EmailVerifiedAt != nil)
+		}).
+		TableConfiguration(users).
+		MaxItems(5).
+		BadgeColor(filament.ColorSuccess)
+}
+```
+
+By default, the field displays multiple choices as badges and a single choice as text. Use `Badge(false)` for comma-separated labels or `Badge(true)` for a single badge. `WithoutBadge()` restores the default.
+
+<DynamicSetting language="go" methods="Badge()" expressions="browser" />
+<DynamicSetting language="go" methods="BadgeColor()" expressions="none" />
+
+### Customizing the selection action
+
+Use `SelectAction()` to change the button label or customize the modal:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+	"go.laravel.com/auth"
+
+	"app/models"
+)
+
+func AuthorField(users *filament.Table) *forms.ModalTableSelect {
+	return forms.NewModalTableSelect("author_id").
+		Relationship[models.Post, models.User]("Author", "name").
+		AuthorizeOptionUsing(func(ctx *filament.Context, record *models.User) error {
+			return auth.Allow(record.EmailVerifiedAt != nil)
+		}).
+		TableConfiguration(users).
+		SelectAction(func(action *actions.Action) *actions.Action {
+			return action.
+				Label("Choose author").
+				Modal(func(modal *schemas.Modal) {
+					modal.
+						Heading("Choose the author of this post").
+						SlideOver(false)
+				})
+		})
+}
+```
 
 ## Creating a new option in a modal
 
@@ -892,7 +1035,7 @@ forms.NewSelect("author_id").
 	})
 ```
 
-Filament sanitizes inline HTML and removes links. Escape user input with `html.EscapeString()` before including it in HTML. Local search, screen readers, `SelectOption.Label` and `DisableOptionWhen()` use the text without markup.
+Filament keeps inline formatting and CSS classes but removes links. Escape user input with `html.EscapeString()` before including it in HTML. Local search, screen readers, `SelectOption.Label` and `DisableOptionWhen()` use the text without markup.
 
 ## Wrap or truncate option labels
 

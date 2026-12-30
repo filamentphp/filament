@@ -271,6 +271,11 @@ func allowedFact(run *inspectionRun, source string, authorize func(context.Conte
 
 func (p *Page) inspectAccess(run *inspectionRun) map[string]any {
 	if p.authorizeAccess != nil {
+		// A record page's own check receives its record, which inspection doesn't have.
+		if p.bindsRecord() {
+			return run.dynamic("AuthorizeAccess() callback", nil)
+		}
+
 		return allowedFact(run, "AuthorizeAccess() callback", p.AccessAuthorization)
 	}
 	if p.fixedAccess == nil {

@@ -112,6 +112,8 @@ impl Prebuilt {
             Some(method) => definition.bind(method, |_| true),
             None => definition.registered_placement(),
         };
+        // Prebuilt API receipts don't change how a page or modal submits its form.
+        action.retryable = false;
         // The lock binding runs the approved write, so only a locked action can require approval.
         if let Some(required) = definition.approval::<A, M>()? {
             if !locked {
@@ -262,5 +264,5 @@ pub(super) fn page_key<M: Model, A>(
     if context.resource_slug()? != resource.slug {
         return None;
     }
-    context.request().route_as("record").ok()
+    context.page_record_key::<M>().ok()
 }

@@ -10,6 +10,22 @@
         "reads": {}
     },
     "replay": { "revision": 1, "status": 409 },
+    "views": {
+        "question": "Show recent projects and group the notes I gave you.",
+        "answer": "Here are the projects and my analysis.",
+        "tool": "showView",
+        "invalid": [
+            { "view": "private", "inputs": {} },
+            { "view": "projects", "inputs": { "direction": "drop" } },
+            { "view": "projects", "inputs": { "direction": "asc", "url": "/private" } }
+        ],
+        "live": { "view": "projects", "inputs": { "direction": "desc" } },
+        "result": { "view": "summary", "inputs": { "text": "Two notes mention lighting." } },
+        "expected": [
+            { "name": "projects", "inputs": { "direction": "desc" }, "result": false },
+            { "name": "summary", "inputs": { "text": "Two notes mention lighting." }, "result": true }
+        ]
+    },
     "read": {
         "tool": "projectSummary",
         "question": "Read the original project's name.",

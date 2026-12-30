@@ -63,7 +63,10 @@ test('custom inline content keeps formatting and only supported links and attrib
     )
     await expect(notice.locator('strong')).toBeVisible()
     await expect(notice.locator('em')).toHaveText('Email')
-    await expect(notice.locator('a')).toHaveCount(1)
+    await expect(notice.getByRole('link', { name: 'Email' })).toHaveAttribute(
+        'href',
+        'mailto:team@example.com',
+    )
     await expect(
         notice.locator(
             'script, button, p, [style], [class], [aria-hidden], [data-test], [target]',

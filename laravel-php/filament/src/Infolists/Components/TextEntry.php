@@ -7,11 +7,13 @@ use Closure;
 use DateTimeInterface;
 use Filament\Color;
 use Filament\Concerns\CanFormatDates;
+use Filament\Concerns\CanFormatNumbers;
 use Filament\Context;
 use Filament\EnumPresentation;
 use Filament\Expression;
 use Filament\FontFamily;
 use Filament\FontWeight;
+use Filament\Forms\Components\RichEditor\RichContent;
 use Filament\Html;
 use Filament\IconPosition;
 use Filament\Infolists\Concerns\CanAggregateRelatedModels;
@@ -24,7 +26,7 @@ use Filament\Schemas\Components\Component;
 use Filament\Schemas\Concerns\HasTextSize;
 use Filament\TextSize;
 use Illuminate\Contracts\Support\Htmlable;
-use Illuminate\Support\Number;
+use Illuminate\Support\HtmlString;
 use Illuminate\Support\Str;
 use LogicException;
 use Stringable;
@@ -35,6 +37,7 @@ class TextEntry extends Entry
     use CanAggregateRelatedModels;
     use CanBeCopied;
     use CanFormatDates;
+    use CanFormatNumbers;
     use CanListWithLineBreaks;
     use HasColor;
     use HasIcon;
@@ -64,6 +67,8 @@ class TextEntry extends Entry
     protected string | Closure | null $suffix = null;
 
     protected bool | Closure $isHtml = false;
+
+    protected ?RichContent $richContent = null;
 
     protected bool | Closure $isMarkdown = false;
 
@@ -103,60 +108,6 @@ class TextEntry extends Entry
         $this->formatStateUsing = $callback;
 
         return $this;
-    }
-
-    public function numeric(int | Closure | null $decimalPlaces = null, string | Closure | null $decimalSeparator = null, string | Closure | null $thousandsSeparator = null, int | Closure | null $maxDecimalPlaces = null, string | BackedEnum | Closure | null $locale = null): static
-    {
-        return $this->formatStateUsing(static function (Context $context, TextEntry $component, mixed $state) use ($decimalPlaces, $decimalSeparator, $thousandsSeparator, $maxDecimalPlaces, $locale): mixed {
-            if (! is_numeric($state)) {
-                return $state;
-            }
-
-            $parameters = ['state' => $state];
-            $decimalPlaces = $component->evaluateInteger($decimalPlaces, $context, $parameters);
-            $maxDecimalPlaces = $component->evaluateInteger($maxDecimalPlaces, $context, $parameters);
-            $decimalSeparator = $component->evaluateString($decimalSeparator, $context, $parameters);
-            $thousandsSeparator = $component->evaluateString($thousandsSeparator, $context, $parameters);
-
-            if (($decimalSeparator !== null) || ($thousandsSeparator !== null)) {
-                return strtr(
-                    (string) Number::format($state + 0, $decimalPlaces, $maxDecimalPlaces, 'en'),
-                    [',' => $thousandsSeparator ?? ',', '.' => $decimalSeparator ?? '.'],
-                );
-            }
-
-            return Number::format($state + 0, $decimalPlaces, $maxDecimalPlaces, $component->resolveLocale($locale, $context, $parameters));
-        });
-    }
-
-    public function money(string | BackedEnum | Closure | null $currency = null, int | Closure $divideBy = 0, string | BackedEnum | Closure | null $locale = null, int | Closure | null $decimalPlaces = null): static
-    {
-        return $this->formatStateUsing(static function (Context $context, TextEntry $component, mixed $state) use ($currency, $divideBy, $locale, $decimalPlaces): mixed {
-            if (! is_numeric($state)) {
-                return $state;
-            }
-
-            $parameters = ['state' => $state];
-            $currency = $component->evaluate($currency, $context, $parameters) ?? 'usd';
-            $currency = $currency instanceof BackedEnum ? (string) $currency->value : $currency;
-            $divideBy = $component->evaluateInteger($divideBy, $context, $parameters);
-            $state = (float) $state;
-
-            if (! is_string($currency)) {
-                throw new LogicException('A currency must be a string or a backed enum.');
-            }
-
-            if ($divideBy) {
-                $state /= $divideBy;
-            }
-
-            return Number::currency(
-                $state,
-                strtoupper($currency),
-                $component->resolveLocale($locale, $context, $parameters),
-                $component->evaluateInteger($decimalPlaces, $context, $parameters),
-            );
-        });
     }
 
     public function limit(int | Closure | null $length = 100, string | Closure | null $end = '...'): static
@@ -226,6 +177,13 @@ class TextEntry extends Entry
     public function html(bool | Closure $condition = true): static
     {
         $this->isHtml = $condition;
+
+        return $this;
+    }
+
+    public function richContent(?RichContent $content): static
+    {
+        $this->richContent = $content;
 
         return $this;
     }
@@ -314,29 +272,14 @@ class TextEntry extends Entry
         return $this;
     }
 
-    /** @param array<string, mixed> $parameters */
-    protected function resolveLocale(string | BackedEnum | Closure | null $setting, Context $context, array $parameters): string
-    {
-        $locale = $this->evaluate($setting, $context, $parameters);
-        $locale = $locale instanceof BackedEnum ? $locale->value : $locale;
-
-        return is_string($locale) ? $locale : app()->getLocale();
-    }
-
-    /** @param array<string, mixed> $parameters */
-    protected function evaluateInteger(int | Closure | null $setting, Context $context, array $parameters): ?int
-    {
-        $value = $this->evaluate($setting, $context->inside(''), $parameters);
-
-        if (($value !== null) && (! is_int($value))) {
-            throw new LogicException('A text entry setting expected an integer.');
-        }
-
-        return $value;
-    }
-
     protected function normalizeResolvedState(mixed $state, Context $context): mixed
     {
+        if ($this->richContent !== null) {
+            return is_string($state) || is_array($state)
+                ? static::normalizeState($this->richContent->getRenderer($state)->toHtml($context))
+                : null;
+        }
+
         return $this->normalizeList($this->splitState($state, $context));
     }
 
@@ -351,7 +294,8 @@ class TextEntry extends Entry
 
     protected function canDisplayStateInBrowser(): bool
     {
-        return ! $this->default instanceof UnitEnum && ($this->formatStateUsing === null) && ($this->separator === null)
+        return ! $this->default instanceof UnitEnum && ($this->richContent === null)
+            && ($this->formatStateUsing === null) && ($this->separator === null)
             && ($this->characterLimit === null) && ($this->wordLimit === null)
             && ($this->prefix === null) && ($this->suffix === null) && ($this->copyableState === null);
     }
@@ -369,8 +313,8 @@ class TextEntry extends Entry
         $isBadge = $this->evaluateBoolean($this->isBadge, $context, 'badge', $parameters);
         $isListWithLineBreaks = $this->evaluateBoolean($this->isListWithLineBreaks, $context, 'listWithLineBreaks', $parameters);
         $isBulleted = $this->evaluateBoolean($this->isBulleted, $context, 'bulleted', $parameters);
-        $isHtml = (bool) $this->evaluate($this->isHtml, $context->inside(''), $parameters);
-        $isMarkdown = (bool) $this->evaluate($this->isMarkdown, $context->inside(''), $parameters);
+        $isHtml = ($this->richContent !== null) || $this->evaluate($this->isHtml, $context->inside(''), $parameters);
+        $isMarkdown = ($this->richContent === null) && $this->evaluate($this->isMarkdown, $context->inside(''), $parameters);
         $listLimit = $isList ? $this->evaluate($this->listLimit, $context->inside(''), $parameters) : null;
 
         if (($listLimit !== null) && ((! is_int($listLimit)) || ($listLimit < 1))) {
@@ -394,6 +338,7 @@ class TextEntry extends Entry
             'lineClamp' => $this->resolvePositiveInteger($this->lineClamp, $context, $parameters, 'line clamp'),
             'wrap' => $this->evaluateBoolean($this->canWrap, $context, 'wrap', $parameters),
             'html' => $isHtml || $isMarkdown,
+            ...($this->richContent !== null ? ['richContent' => true] : []),
             'markdown' => $isMarkdown,
             'prose' => $this->evaluateBoolean($this->isProse, $context, 'prose', $parameters),
             ...$this->getCopyProps($context, $parameters),
@@ -463,7 +408,11 @@ class TextEntry extends Entry
     {
         $parameters = ['state' => $item];
         $context = $context->inside('');
-        $text = $this->formatStateUsing === null ? ($case ?? $item) : $this->evaluate($this->formatStateUsing, $context, $parameters);
+        $text = match (true) {
+            $this->formatStateUsing !== null => $this->evaluate($this->formatStateUsing, $context, $parameters),
+            ($this->richContent !== null) && is_string($item) => new HtmlString($item),
+            default => $case ?? $item,
+        };
         $text = $text instanceof Htmlable ? Html::content($text) : $this->stringify($text);
 
         if (! $isHtml && is_string($text)) {

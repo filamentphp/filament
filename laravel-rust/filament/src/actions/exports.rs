@@ -16,7 +16,7 @@ pub(super) use spreadsheet::Spreadsheet;
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ExportFormat {
-    /// Delimited text, protected against spreadsheet formulas.
+    /// Delimited text, protected against spreadsheet formulas by default.
     Csv,
     /// An Excel workbook with explicit string cells.
     Xlsx,

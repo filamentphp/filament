@@ -10,7 +10,7 @@ use laravel_database::db::BuilderInternals;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use super::{ListQuery, ListSource, Paginate, Sort};
+use super::{ListQuery, ListSource, Paginate, Picker, Sort};
 use crate::Context;
 use crate::resources::{CursorScope, Pagination};
 
@@ -77,7 +77,11 @@ impl<M: Model, A: Sync> Paginate<'_, M, A> {
     pub(super) async fn cursor_page(
         &self,
         prepared: &ListQuery<M, A>,
-    ) -> laravel::Result<(Vec<M>, Pagination)> {
+        picker: Option<&Picker>,
+    ) -> laravel::Result<(Vec<M>, Pagination)>
+    where
+        M: Serialize,
+    {
         let list = &prepared.list;
         let mapped = list
             .sort
@@ -108,6 +112,13 @@ impl<M: Model, A: Sync> Paginate<'_, M, A> {
         }
         let query = query.order_by(key.expr().order(direction));
         let limit = (list.size + 1).min(i64::MAX as u64);
+        let read = async |query: db::Builder<M>, limit| match picker {
+            Some(picker) => self
+                .picker_window(picker, prepared, query, 0, limit, false)
+                .await
+                .map(|(models, _)| models),
+            None => query.limit(limit).get().await,
+        };
         let mut models = if let Some(position) = &position {
             let past = if ascending {
                 key.expr().gt(position.key.clone())
@@ -127,11 +138,11 @@ impl<M: Model, A: Sync> Paginate<'_, M, A> {
                 if remaining == 0 {
                     break;
                 }
-                models.extend(query.clone().filter(range).limit(remaining).get().await?);
+                models.extend(read(query.clone().filter(range), remaining).await?);
             }
             models
         } else {
-            query.limit(limit).get().await?
+            read(query, limit).await?
         };
         let more = models.len() as u64 > list.size;
         if more {

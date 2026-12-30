@@ -30,9 +30,9 @@ pub struct Filter<A> {
     indicator: Option<Arc<Indicator>>,
     indicators: Option<Indicators<A>>,
     #[cfg(feature = "database")]
-    pub(super) base_query: Option<Query<A>>,
+    pub(in crate::resources) base_query: Option<Query<A>>,
     #[cfg(feature = "database")]
-    pub(super) query: Option<Query<A>>,
+    pub(in crate::resources) query: Option<Query<A>>,
 }
 
 impl<A> Filter<A> {

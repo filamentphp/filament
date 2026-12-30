@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use filament::actions::{Action, ActionFailed, EditAction, ViewAction};
 use filament::expression::{state, when};
-use filament::forms::TextInput;
+use filament::forms::{Form, RichContentRenderer, RichEditor, TextInput};
 use filament::notifications::Notification;
 use filament::resources::{Attribute, Resource};
 use filament::schemas::{Method, Modal, Section, Step};
@@ -708,6 +708,63 @@ async fn only_a_matching_baseline_and_an_explicit_resolution_allow_overwriting_a
             .assert_ok()
             .assert_json_path("result.completion.close", true);
         assert_eq!(Project::find_or_fail(1).await?.name, "Draft");
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+}
+
+#[laravel::test]
+async fn a_rich_editor_compares_against_the_record_and_not_an_owner_binding() {
+    let edit = EditAction::new()
+        .schema((
+            Section::new("Details").schema(|context: Context| async move {
+                Ok(if context.get("status") == "draft" {
+                    vec![RichEditor::new(Project::name)]
+                } else {
+                    Vec::new()
+                })
+            }),
+            TextInput::new(Project::status),
+        ))
+        .fill_form([("name", state("title"))]);
+    let projects = projects().actions([&edit]);
+    let button = projects.action("edit").unwrap().subject(
+        Subject::of::<Project>().resolve_using(|_| async { Project::find_or_fail(1).await }),
+    );
+    let page = Page::route("/{record}")
+        .content([Form::new("settings").schema((TextInput::new("title"), button))]);
+    let app = table_app(Panel::new("studio").resources([projects.pages([("view", page)])]));
+    app.scope(async || {
+        let stored = r#"<div data-type="customBlock" data-id="archived"></div>"#;
+        let draft = r#"<div data-type="customBlock" data-id="other"></div>"#;
+        project(1, stored).await?;
+        let post = |mut request: Value| {
+            request["component"] = json!("settings.edit");
+            request["state"] = json!({"title":draft});
+            app.post(PAGE).acting_as(&editor()).json(request)
+        };
+        let opening = post(open()).await;
+        let content = &opening.assert_ok().json()["result"];
+        assert_eq!(content["fill"]["form"]["name"], json!({"state":"title"}));
+        let save_name = |html: &str| {
+            save(
+                content,
+                json!({
+                    "status":"draft",
+                    "name":{"document":RichContentRenderer::new(html).to_array().to_string()}
+                }),
+            )
+        };
+        post(save_name(draft))
+            .await
+            .assert_ok()
+            .assert_json_path("result.errors.name", "You can't add or change this block.");
+        assert_eq!(Project::find_or_fail(1).await?.name, stored);
+        post(save_name(stored))
+            .await
+            .assert_ok()
+            .assert_json_path("result.completion.close", true);
         Ok::<_, laravel::Error>(())
     })
     .await

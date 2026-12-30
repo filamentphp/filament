@@ -13,18 +13,18 @@ type hookIdentity struct {
 
 // runHooks runs the after-state-updated hooks of the fields at the state
 // paths in updated, in the order of their last change, each with ctx and so
-// with the values the ones before it set, and with its field's value in old
+// with the values the ones before it set, and with its field's value in request.Old
 // as ctx.Old. Hooks of fields that are disabled or hidden for the current
 // values, or that aren't in the form, are skipped. The hooks of the
 // components around them run once these did, with [formSettings.runBubbled].
-func (f *formSettings) runHooks(ctx *Context, key string, updated []string, old map[string]any, direct map[hookIdentity]bool) error {
+func (f *formSettings) runHooks(ctx *Context, key string, updated []string, request *methodRequest, direct map[hookIdentity]bool) error {
 	var resolved *tree
 
 	for position, path := range updated {
 		// Only a hook can change the schema while these paths are processed.
 		if resolved == nil {
 			var err error
-			if resolved, err = f.tree(ctx, key, ctx.State); err != nil {
+			if resolved, err = f.browserTree(ctx, key, ctx.State, request.State); err != nil {
 				return err
 			}
 		}
@@ -55,7 +55,10 @@ func (f *formSettings) runHooks(ctx *Context, key string, updated []string, old 
 				// Without an old value, a hook gets nil, even for a multiple
 				// select.
 				// The old value's numbers convert as a filled value's do.
-				if value := old[path]; value != nil {
+				if value := request.Old[path]; value != nil {
+					if err := field.ValidateBrowserState(ctx, path, value); err != nil {
+						return err
+					}
 					if value, err = normalize(value); err != nil {
 						return err
 					}
@@ -153,12 +156,12 @@ func (c change) starts(ctx *Context, resolved *tree) ([][]int, error) {
 // components with hooks around a change fail the request. The form's own
 // hooks run last, once a request, after a change inside it: formHookRan
 // remembers that they did.
-func (f *formSettings) runBubbled(ctx *Context, key string, changed []change, direct map[hookIdentity]bool, formHookRan *bool) error {
+func (f *formSettings) runBubbled(ctx *Context, key string, input map[string]any, changed []change, direct map[hookIdentity]bool, formHookRan *bool) error {
 	runs, limit := 0, -1
 	anyChange := false
 
 	for {
-		resolved, err := f.tree(ctx, key, ctx.State)
+		resolved, err := f.browserTree(ctx, key, ctx.State, input)
 		if err != nil {
 			return err
 		}

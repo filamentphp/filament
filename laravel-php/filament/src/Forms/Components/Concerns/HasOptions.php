@@ -13,6 +13,8 @@ use Filament\Html;
 use Filament\Localization;
 use Illuminate\Contracts\Support\Arrayable;
 use Illuminate\Contracts\Support\Htmlable;
+use Illuminate\Support\HtmlString;
+use Illuminate\Validation\ValidationException;
 use LogicException;
 use stdClass;
 use UnitEnum;
@@ -48,6 +50,22 @@ trait HasOptions
     /** @param array<array-key, mixed> | Arrayable<*, *> | class-string<UnitEnum> | Expression<mixed> | Closure | null $options */
     protected function setOptions(array | Arrayable | string | Expression | Closure | null $options): static
     {
+        if ($options instanceof Expression) {
+            $options->checkUntypedResultItems(SelectOption::class, function (array | stdClass $option): void {
+                $items = match (true) {
+                    is_array($option) => $option,
+                    is_array($option->options ?? null) => $option->options,
+                    default => [$option],
+                };
+
+                foreach ($items as $item) {
+                    if ($item instanceof stdClass && ($item->label ?? null) instanceof stdClass) {
+                        throw $this->invalidOptionException();
+                    }
+                }
+            });
+        }
+
         $this->options = $options instanceof Arrayable ? $options->toArray() : $options;
 
         return $this;
@@ -249,6 +267,7 @@ trait HasOptions
 
         if ($option instanceof SelectOption) {
             $option = $option->jsonSerialize();
+            $label = $option['label'];
         } elseif ($option instanceof stdClass) {
             $option = (array) $option;
         } elseif (is_string($option) || $option instanceof Htmlable) {
@@ -268,7 +287,7 @@ trait HasOptions
             throw new LogicException('Each option must have a string value and an optional boolean disabled flag.');
         }
 
-        $label = $this->normalizeOptionText($option['label'] ?? null);
+        $label ??= $this->normalizeOptionText($option['label'] ?? null, fromExpression: $this->options instanceof Expression);
         $description = $case instanceof HasDescription ? $case->getDescription() : null;
 
         return [
@@ -280,21 +299,27 @@ trait HasOptions
     }
 
     /** @return string | array{html: string, plain: string} */
-    protected function normalizeOptionText(mixed $text): string | array
+    protected function normalizeOptionText(mixed $text, bool $fromExpression = false): string | array
     {
         if (is_string($text) || $text instanceof Htmlable) {
             return Html::content($text);
         }
 
-        if ($text instanceof stdClass) {
-            $text = (array) $text;
+        // Expression items were checked against their PHP types before accepting their serialized labels.
+        if ($fromExpression && $text instanceof stdClass && is_string($text->html ?? null) && is_string($text->plain ?? null)) {
+            return Html::content(new HtmlString($text->html));
         }
 
-        if (is_array($text) && is_string($text['html'] ?? null) && is_string($text['plain'] ?? null)) {
-            return ['html' => $text['html'], 'plain' => $text['plain']];
+        if (is_array($text) || $text instanceof stdClass) {
+            throw $this->invalidOptionException();
         }
 
         throw new LogicException('Option labels and descriptions must be text or HTML.');
+    }
+
+    private function invalidOptionException(): ValidationException
+    {
+        return ValidationException::withMessages([$this->getName() => Localization::get('filament-forms::validation.select.invalid_option')]);
     }
 
     public function hasDisabledOptions(): bool

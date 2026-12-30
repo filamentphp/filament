@@ -34,9 +34,10 @@ type tree struct {
 	rootKeys []string
 	// roots are the components at the top, outside the others, and
 	// fieldIndexes the fields, in definition order.
-	roots        []int
-	fieldIndexes []int
-	linkedFills  []linkedFill
+	roots          []int
+	fieldIndexes   []int
+	derivedIndexes []int
+	linkedFills    []linkedFill
 	// values are the values the components were resolved for.
 	values *FormState
 	// Schema callbacks can inspect ancestors before the tree is complete.
@@ -187,7 +188,11 @@ func (e *entry) methods() map[string]Method {
 }
 
 func (e *entry) method(name string) (Method, bool) {
-	if method, ok := e.surfaces.method(name); ok {
+	if provider, ok := e.component.(HasDefaultActions); ok {
+		if method, found := surfaceMethod(name, func(ctx *Context) (surfaceSet, error) { return fieldSurfaces(ctx, provider) }); found {
+			return method, true
+		}
+	} else if method, ok := e.surfaces.method(name); ok {
 		return method, true
 	}
 	method, ok := e.methods()[name]
@@ -233,12 +238,14 @@ type resolveMode struct {
 	protectsEditors bool
 	live            bool
 	page            bool // Only the page schema can contain forms that submit directly.
+	viewing         bool // Only Filament's disabled display form can occur in a record view.
 	recordActions   bool // A reused action or group must not replace the row selected by the table.
 	modal           *modalSettings
 	direct          bool
 	dynamic         bool
 	ctx             context.Context
 	state           *FormState
+	draftEdits      map[string]draftEdit
 	entryScope      entryScope
 	// Descendants inherit this restriction until another form owns their state.
 	fieldRestriction error
@@ -337,6 +344,16 @@ func resolveTree(schema *Schema, keys []string, mode resolveMode) (*tree, error)
 		if settings := settingsOf(entry.component); settings.hasLazyLoadingConfiguration() && (strings.TrimSpace(settings.ownKey()) == "" || entry.direct || !resolved.readOnlyBranch(index)) {
 			return nil, errors.New("filament: lazy loading requires a keyed, read-only component in an ordinary page or form")
 		}
+		// At startup the page tree contains all forms. Check paths within each form's own tree.
+		if entry.field != nil && entry.field.deriveUsing != nil && (mode.live || len(keys) > 0) {
+			if entry.itemSchema() != nil {
+				return nil, errors.New("filament: use DeriveUsing on fields inside an item, not on the collection")
+			}
+			if len(resolved.fieldsAt(entry.path)) > 1 {
+				return nil, fmt.Errorf("filament: the derived field at %q needs its own state path", entry.path)
+			}
+			resolved.derivedIndexes = append(resolved.derivedIndexes, index)
+		}
 	}
 	targets := resolved
 	if mode.live {
@@ -358,7 +375,13 @@ func resolveTree(schema *Schema, keys []string, mode resolveMode) (*tree, error)
 			return nil, fmt.Errorf("filament: more than one component has the key %q", repeated[0])
 		}
 
-		for path := range resolved.byPath {
+		for path, indexes := range resolved.byPath {
+			for _, index := range indexes[1:] {
+				if resolved.entries[index].field.BrowserStateFormat() != resolved.entries[indexes[0]].field.BrowserStateFormat() {
+					return nil, fmt.Errorf("filament: the fields at %q use different browser state formats; give them separate state paths", path)
+				}
+			}
+
 			for parent := path; strings.Contains(parent, "."); {
 				parent = parent[:strings.LastIndex(parent, ".")]
 				owners := resolved.byPath[parent]
@@ -671,7 +694,7 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 			location = t.entries[parent].location + "/" + location
 		}
 
-		here := entry{component: component, keys: keys, container: statePath, location: location, parent: parent, entryScope: mode.entryScope, direct: mode.direct}
+		here := entry{component: component, keys: keys, container: statePath, location: location, parent: parent, entryScope: mode.entryScope, direct: mode.direct, fromDynamicSchema: mode.dynamic}
 		if child, ok := component.(*slot); ok && (child.name == "beforeLabel" || child.name == "afterLabel") {
 			if owner := settingsOf(t.entries[parent].component); owner != nil && owner.slotLabel != nil {
 				// Visibility reads the owner's scope. The slot schema still reads the child scope.
@@ -819,6 +842,9 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 				return errors.New("filament: a form cannot be nested inside another form")
 			}
 			form := component.formBase()
+			if mode.viewing && !form.isViewForm() {
+				return errors.New("filament: a record view cannot contain a separate form")
+			}
 			if form.submitDirectly && !mode.page {
 				return errors.New("filament: only page forms can use SubmitDirectly")
 			}
@@ -860,7 +886,6 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 		case Field:
 			itemSchema := component.ItemSchema()
 			if itemSchema != nil {
-				here.fromDynamicSchema = mode.dynamic
 				if !mode.live {
 					if err := validateFixedItemSchema(component, itemSchema); err != nil {
 						return err
@@ -881,6 +906,15 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 				return fmt.Errorf("filament: field %q needs an ordinary form for uploads or collections; remove SubmitDirectly", here.key)
 			}
 			index := t.push(here)
+			if here.owner != nil && here.owner.instance != nil {
+				if association := associationOf(component); association != nil && association.ForeignKey == "" {
+					owner := t.contextFor(mode.ctx, index, mode.state)
+					owner.subject = here.owner
+					if err := association.bindSelection(owner, here.field); err != nil {
+						return err
+					}
+				}
+			}
 			// Content slots read the field's siblings, as the field's own callbacks do.
 			if slots := slices.Concat(component.base().contentSlots, component.base().hints.hintSlots("")); len(slots) > 0 {
 				if err := t.walk(nil, fieldKeys, statePath, index, mode, slots...); err != nil {
@@ -912,7 +946,24 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 					items[position] = "*" + strconv.Itoa(position)
 				}
 			}
-			if mode.live {
+			if _, supplied := mode.draftEdits[here.path]; supplied {
+				// A sibling may have replaced a scalar or tightened the row limit.
+				// Leave the field for fillMissing to reproject or reject before
+				// resolving any item callbacks under the new declaration.
+				value, _ := getPath(mode.state, here.path)
+				rows, _ := value.(Items)
+				if len(rows) == 0 {
+					continue
+				}
+				limit, err := here.field.maxItemsForProcessing.resolve(t.contextFor(mode.ctx, index, nil), nil)
+				if err != nil {
+					return err
+				}
+				if len(rows) > limit {
+					continue
+				}
+				items = itemKeys(rows)
+			} else if mode.live {
 				// Items a callback set as a list or an object of their values
 				// get keys, so their fields find their values.
 				set, ok, err := setItems(component, mode.state.Get(here.path))

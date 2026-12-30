@@ -46,6 +46,7 @@ import (
 	"github.com/filamentphp/filament-laravel-go/infolists"
 	"github.com/filamentphp/filament-laravel-go/realtime"
 	"github.com/filamentphp/filament-laravel-go/schemas"
+	"github.com/filamentphp/filament-laravel-go/tables"
 )
 
 func historyConformancePanel() *filament.Panel {
@@ -640,7 +641,26 @@ func conformanceFixture() *filament.Panel {
 	restricted := filament.NewUpload("restricted").MaxSize(1).AcceptedFileTypes("image/png").
 		ScopeUsing(func(*filament.Context) (string, error) { return "", nil })
 
-	return filament.NewPanel("admin").Middleware(web.MiddlewareFunc(requestLocale)).Pages(
+	countries := filament.NewResourceFromSource(filament.NewDataSource().Name("countries").
+		List(filament.NewRecordList().Searchable("name").Sorts("name").Paginated(1, 2)).
+		Records(func(_ *filament.Context, options filament.DataSourceOptions) ([]filament.Record, error) {
+			rows := []filament.Record{
+				{Key: "hidden", Attributes: map[string]any{"name": "Australia", "region": "Oceania"}},
+				{Key: "007", Attributes: map[string]any{"name": "Canada", "region": "Americas"}},
+				{Key: 0, Attributes: map[string]any{"name": "Japan", "region": "Asia"}},
+			}
+			if options.Direction == "desc" {
+				slices.Reverse(rows)
+			}
+			return slices.DeleteFunc(rows, func(row filament.Record) bool {
+				return options.ListOptions.Search != nil && !strings.Contains(row.Attributes["name"].(string), *options.ListOptions.Search)
+			}), nil
+		})).Attributes([]filament.ResourceAttribute{filament.NewAttribute("name").Sortable(true), filament.NewAttribute("region")}).
+		AuthorizeRecordUsing(func(_ context.Context, row *filament.Record) error { return auth.Allow(row.Key != "hidden") }).
+		Table(tables.NewTable().Columns(tables.NewTextColumn("name"), tables.NewTextColumn("region")).Poll(10 * time.Second))
+
+	return filament.NewPanel("admin").Middleware(web.MiddlewareFunc(requestLocale)).Resources(countries).Pages(
+		filament.NewPage("source-table").Content(filament.NewSchema(countries.GetTable())),
 		filament.NewPage("discussions").Content([]filament.Component{
 			schemas.NewTimeline().Sources([]filament.TimelineSource{
 				collaboration.ForPage[panelUser]().AuthorizeUsing(func(*filament.Context, *panelUser) error { return nil }),
@@ -760,6 +780,7 @@ func conformanceFixture() *filament.Panel {
 		conformanceCallouts(),
 		conformanceEmptyStates(),
 		chartsConformancePage(),
+		statsConformancePage(),
 		conformanceIcons(),
 		optionPredicatesConformancePage(),
 		fillCallbacksConformancePage(),
@@ -814,6 +835,19 @@ func conformanceFixture() *filament.Panel {
 		enumPresentationConformancePage(),
 		liveTasksConformancePage(),
 		formSettingsConformancePage(),
+		filament.NewPage("derived").Content([]filament.Component{
+			recordingConformanceFormWithFill("form", map[string]any{"title": "First", "slug": "stored"},
+				forms.NewTextInput("title").Live(true).AfterStateUpdated(func(ctx *filament.Context) error {
+					ctx.Set("slug", "hook")
+
+					return nil
+				}),
+				forms.NewTextInput("slug").Disabled(true).SubmittedWhenDisabled(true).Required(true).
+					DeriveUsing(func(ctx *filament.Context) (string, error) {
+						return strings.ToLower(ctx.String("title")), nil
+					}),
+			),
+		}),
 		filament.NewPage("protected-defaults").Content([]filament.Component{
 			recordingConformanceForm("form",
 				forms.NewRepeater("items").DefaultItems(0).Schema([]filament.Component{
@@ -1069,6 +1103,21 @@ func conformanceFixture() *filament.Panel {
 		fieldBasesConformancePage(),
 		fieldWrapperConformancePage(),
 		entryWrapperConformancePage(),
+		filament.NewPage("rich-editor").Content([]filament.Component{
+			recordingConformanceFormWithFill("post", map[string]any{},
+				forms.NewRichEditor("body").RichContent(forms.NewRichContent().JSON(true)).JSON(false).Required(true).MaxLength(12).Placeholder("Write a post…").
+					AfterStateUpdated(func(ctx *filament.Context) error {
+						ctx.Set("summary", ctx.Old)
+
+						return nil
+					}),
+				forms.NewRichEditor("summary").Default("<p>Draft</p>").RichContent(forms.NewRichContent().JSON(true).LinkProtocols([]string{"https"})).MinLength(2),
+			),
+		}),
+		richEditorFormattingPage(),
+		richEditorAttachmentsPage(),
+		richEditorBlocksPage(),
+		richEditorMentionsPage(),
 		repeaterOperationsConformancePage(),
 		repeaterSimpleConformancePage(),
 		filament.NewPage("item-defaults").Content([]filament.Component{
@@ -2122,7 +2171,12 @@ func flattenReceived(path string, value any, lines []string) []string {
 		}
 	}
 
-	return append(lines, path+": "+encode(value))
+	var encoded strings.Builder
+	encoder := json.NewEncoder(&encoded)
+	encoder.SetEscapeHTML(false)
+	_ = encoder.Encode(value)
+
+	return append(lines, path+": "+strings.TrimSuffix(encoded.String(), "\n"))
 }
 
 // conformanceTool is a custom component with a reading method, peek, which
@@ -3796,6 +3850,17 @@ func TestEveryConformanceCasePasses(t *testing.T) {
 					filament.NewSimplePage("welcome"),
 				)
 			top := filament.NewPanel("top").BrandName("Support").ErrorNotifications(false).TopNavigation(true)
+			drafts := filament.NewPanel("drafts").BrandName("Drafts").ErrorNotifications(false).
+				UnsavedChangesAlerts(func(ctx *filament.Context) (bool, error) {
+					return ctx.Request().URL.Query().Has("alerts"), nil
+				}).
+				Pages(
+					filament.NewPage("notes").UnsavedDataChangesAlert(true),
+					filament.NewPage("reports").Content(filament.NewSchema(
+						actions.NewAction("share").Modal(schemas.NewModal()),
+						actions.NewAction("archive").Modal(schemas.NewModal().UnsavedChangesAlert(false)),
+					)),
+				)
 			updates := realtime.New().ScopeUsing(func(*filament.Context) (string, error) { return "reader", nil })
 			changes := history.New()
 			plugins := filament.NewPanel("plugins").Plugin(newConformancePlugin().Currency("GBP")).Pages(filament.NewPage("overview"))
@@ -3806,7 +3871,7 @@ func TestEveryConformanceCasePasses(t *testing.T) {
 			} else {
 				updates.Observe[persistedArticle]()
 			}
-			client := newApp(t, true, panel, navigationConformancePanel(), sidebar, top, shopConformancePanel(), staff, secure, projects, plugins, updates, changes, conformanceRoutes{}).WithoutRedirects()
+			client := newApp(t, true, panel, navigationConformancePanel(), sidebar, top, drafts, shopConformancePanel(), staff, secure, projects, plugins, updates, changes, conformanceRoutes{}).WithoutRedirects()
 			if isHistory {
 				if err := seedHistory(client.Context()); err != nil {
 					t.Fatal(err)

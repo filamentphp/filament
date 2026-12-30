@@ -1,0 +1,100 @@
+{
+    "description": "A submitted disabled slug is derived from the current title on fill, live updates and save. Neither the browser nor a hook can override it or bypass validation.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/derived",
+                "headers": { "X-Inertia": "true" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "props": {
+                                        "$etc": true,
+                                        "state": { "title": "First", "slug": "first" }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/derived",
+                "json": {
+                    "component": "form",
+                    "method": "afterStateUpdated",
+                    "updated": ["title"],
+                    "state": { "title": "Second", "slug": "first" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": { "result": null, "state": { "slug": "second" }, "schema": "$any" }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/derived",
+                "json": {
+                    "component": "form",
+                    "method": "submit",
+                    "state": { "title": "", "slug": "forged" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "errors": { "slug": "The slug field is required." }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/derived",
+                "json": {
+                    "component": "form",
+                    "method": "submit",
+                    "updated": ["title", "slug"],
+                    "state": { "title": "Third", "slug": "forged" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": { "slug": "third" },
+                    "submitted": {
+                        "state": { "title": "Third", "slug": "third" },
+                        "schema": [
+                            "$any",
+                            "$any",
+                            {
+                                "$etc": true,
+                                "props": {
+                                    "$etc": true,
+                                    "content": "slug: \"third\", title: \"Third\""
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        }
+    ]
+}

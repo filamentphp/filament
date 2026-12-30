@@ -388,6 +388,29 @@
             ],
             "additionalProperties": false
         },
+        "AgentView": {
+            "type": "object",
+            "properties": {
+                "name": {
+                    "type": "string"
+                },
+                "inputs": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "result": {
+                    "type": "boolean"
+                }
+            },
+            "required": [
+                "name",
+                "inputs",
+                "result"
+            ],
+            "additionalProperties": false
+        },
         "AgentConversation": {
             "type": "object",
             "properties": {
@@ -516,6 +539,19 @@
                                 "type": "array",
                                 "items": {
                                     "$ref": "#/definitions/AgentSuggestion"
+                                }
+                            },
+                            "views": {
+                                "type": "array",
+                                "items": {
+                                    "anyOf": [
+                                        {
+                                            "$ref": "#/definitions/AgentView"
+                                        },
+                                        {
+                                            "type": "null"
+                                        }
+                                    ]
                                 }
                             }
                         },
@@ -702,6 +738,10 @@
                 },
                 "sidebarFullyCollapsibleOnDesktop": {
                     "type": "boolean"
+                },
+                "unsavedChangesAlerts": {
+                    "type": "boolean",
+                    "description": "Open dialogs that don't choose ask before navigation discards their edits."
                 },
                 "navigation": {
                     "type": "array",
@@ -1500,6 +1540,85 @@
                         },
                         "props": {
                             "$ref": "#/definitions/ChartPlotProps"
+                        },
+                        "expressions": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/Expression"
+                            },
+                            "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
+                        },
+                        "schema": {},
+                        "surfaces": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/ModalSurfaceDefinition"
+                            }
+                        },
+                        "schemaLayout": {
+                            "$ref": "#/definitions/SchemaLayout"
+                        },
+                        "gridContainer": {
+                            "type": "boolean"
+                        },
+                        "columnSpan": {
+                            "$ref": "#/definitions/GridSetting%3C(ColumnCount%7C%22full%22)%3E"
+                        },
+                        "columnStart": {
+                            "$ref": "#/definitions/GridSetting%3CColumnCount%3E"
+                        },
+                        "columnOrder": {
+                            "$ref": "#/definitions/GridSetting%3CColumnOrder%3E"
+                        },
+                        "grow": {
+                            "type": "boolean",
+                            "description": "Whether this child grows in a flex layout. Defaults to true."
+                        },
+                        "growWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "A boolean expression controlling growth in the surrounding flex layout."
+                        }
+                    },
+                    "required": [
+                        "type",
+                        "props"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "type": {
+                            "type": "string",
+                            "const": "stat"
+                        },
+                        "key": {
+                            "type": "string",
+                            "description": "The absolute key that addresses the component's methods and partial renders: the keys of the keyed components around it and its own, such as `settings.billing.city`. A field's own key is its name unless it sets one."
+                        },
+                        "hidden": {
+                            "type": "boolean",
+                            "const": false
+                        },
+                        "realtime": {
+                            "$ref": "#/definitions/RealtimeSubscription"
+                        },
+                        "pollingInterval": {
+                            "$ref": "#/definitions/PollingInterval"
+                        },
+                        "lazyLoaded": {
+                            "$ref": "#/definitions/LazyLoading"
+                        },
+                        "hiddenWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
+                        },
+                        "itemsFrom": {
+                            "type": "string",
+                            "description": "In an item template only, the absolute path of the collection being previewed."
+                        },
+                        "props": {
+                            "$ref": "#/definitions/StatProps"
                         },
                         "expressions": {
                             "type": "object",
@@ -5412,6 +5531,85 @@
                     "properties": {
                         "type": {
                             "type": "string",
+                            "const": "rich-editor"
+                        },
+                        "key": {
+                            "type": "string",
+                            "description": "The absolute key that addresses the component's methods and partial renders: the keys of the keyed components around it and its own, such as `settings.billing.city`. A field's own key is its name unless it sets one."
+                        },
+                        "hidden": {
+                            "type": "boolean",
+                            "const": false
+                        },
+                        "realtime": {
+                            "$ref": "#/definitions/RealtimeSubscription"
+                        },
+                        "pollingInterval": {
+                            "$ref": "#/definitions/PollingInterval"
+                        },
+                        "lazyLoaded": {
+                            "$ref": "#/definitions/LazyLoading"
+                        },
+                        "hiddenWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
+                        },
+                        "itemsFrom": {
+                            "type": "string",
+                            "description": "In an item template only, the absolute path of the collection being previewed."
+                        },
+                        "props": {
+                            "$ref": "#/definitions/RichEditorFieldProps"
+                        },
+                        "expressions": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/Expression"
+                            },
+                            "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
+                        },
+                        "schema": {},
+                        "surfaces": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/ModalSurfaceDefinition"
+                            }
+                        },
+                        "schemaLayout": {
+                            "$ref": "#/definitions/SchemaLayout"
+                        },
+                        "gridContainer": {
+                            "type": "boolean"
+                        },
+                        "columnSpan": {
+                            "$ref": "#/definitions/GridSetting%3C(ColumnCount%7C%22full%22)%3E"
+                        },
+                        "columnStart": {
+                            "$ref": "#/definitions/GridSetting%3CColumnCount%3E"
+                        },
+                        "columnOrder": {
+                            "$ref": "#/definitions/GridSetting%3CColumnOrder%3E"
+                        },
+                        "grow": {
+                            "type": "boolean",
+                            "description": "Whether this child grows in a flex layout. Defaults to true."
+                        },
+                        "growWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "A boolean expression controlling growth in the surrounding flex layout."
+                        }
+                    },
+                    "required": [
+                        "type",
+                        "props"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "type": {
+                            "type": "string",
                             "const": "hidden"
                         },
                         "key": {
@@ -5836,6 +6034,85 @@
                         },
                         "props": {
                             "$ref": "#/definitions/SelectFieldProps"
+                        },
+                        "expressions": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/Expression"
+                            },
+                            "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
+                        },
+                        "schema": {},
+                        "surfaces": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/ModalSurfaceDefinition"
+                            }
+                        },
+                        "schemaLayout": {
+                            "$ref": "#/definitions/SchemaLayout"
+                        },
+                        "gridContainer": {
+                            "type": "boolean"
+                        },
+                        "columnSpan": {
+                            "$ref": "#/definitions/GridSetting%3C(ColumnCount%7C%22full%22)%3E"
+                        },
+                        "columnStart": {
+                            "$ref": "#/definitions/GridSetting%3CColumnCount%3E"
+                        },
+                        "columnOrder": {
+                            "$ref": "#/definitions/GridSetting%3CColumnOrder%3E"
+                        },
+                        "grow": {
+                            "type": "boolean",
+                            "description": "Whether this child grows in a flex layout. Defaults to true."
+                        },
+                        "growWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "A boolean expression controlling growth in the surrounding flex layout."
+                        }
+                    },
+                    "required": [
+                        "type",
+                        "props"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "type": {
+                            "type": "string",
+                            "const": "modalTableSelect"
+                        },
+                        "key": {
+                            "type": "string",
+                            "description": "The absolute key that addresses the component's methods and partial renders: the keys of the keyed components around it and its own, such as `settings.billing.city`. A field's own key is its name unless it sets one."
+                        },
+                        "hidden": {
+                            "type": "boolean",
+                            "const": false
+                        },
+                        "realtime": {
+                            "$ref": "#/definitions/RealtimeSubscription"
+                        },
+                        "pollingInterval": {
+                            "$ref": "#/definitions/PollingInterval"
+                        },
+                        "lazyLoaded": {
+                            "$ref": "#/definitions/LazyLoading"
+                        },
+                        "hiddenWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
+                        },
+                        "itemsFrom": {
+                            "type": "string",
+                            "description": "In an item template only, the absolute path of the collection being previewed."
+                        },
+                        "props": {
+                            "$ref": "#/definitions/ModalTableSelectFieldProps"
                         },
                         "expressions": {
                             "type": "object",
@@ -6902,7 +7179,8 @@
                     ]
                 },
                 "unsavedChangesAlert": {
-                    "type": "boolean"
+                    "type": "boolean",
+                    "description": "Ask before closing or navigation discards edits. Absent follows the panel, for navigation only."
                 },
                 "action": {
                     "type": "boolean",
@@ -6921,8 +7199,7 @@
             "required": [
                 "applyForm",
                 "key",
-                "props",
-                "unsavedChangesAlert"
+                "props"
             ],
             "additionalProperties": false
         },
@@ -7026,6 +7303,10 @@
                 "heading": {
                     "type": "string",
                     "description": "Server-resolved heading at the time the modal opens."
+                },
+                "submitActionLabel": {
+                    "type": "string",
+                    "description": "Submit label resolved with the opening arguments."
                 },
                 "schema": {
                     "type": "array",
@@ -8045,6 +8326,171 @@
                 "chartAssistiveContent"
             ],
             "additionalProperties": false
+        },
+        "StatProps": {
+            "type": "object",
+            "properties": {
+                "extraAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes"
+                },
+                "label": {
+                    "$ref": "#/definitions/TextContent"
+                },
+                "value": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/TextContent"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "description": "Null when the value is blank, so the placeholder shows instead. Zero is a value."
+                },
+                "numberLocale": {
+                    "type": "string",
+                    "description": "Localize already rounded, ungrouped decimal `value` text in the browser."
+                },
+                "currency": {
+                    "type": "string",
+                    "description": "ISO 4217 code for a localized monetary amount."
+                },
+                "prefix": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "Shown before the value, and only with a value."
+                },
+                "suffix": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "Shown after the value, and only with a value."
+                },
+                "placeholder": {
+                    "$ref": "#/definitions/TextContent"
+                },
+                "icon": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "description": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/TextContent"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "description": "The developer's description, or a translated summary of the trend."
+                },
+                "descriptionIcon": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "descriptionIconPosition": {
+                    "type": "string",
+                    "enum": [
+                        "before",
+                        "after"
+                    ]
+                },
+                "descriptionColor": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/Color"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "description": "The developer's description color, or else the stat's color."
+                },
+                "chart": {
+                    "anyOf": [
+                        {
+                            "type": "object",
+                            "properties": {
+                                "values": {
+                                    "type": "array",
+                                    "items": {
+                                        "type": [
+                                            "number",
+                                            "null"
+                                        ]
+                                    }
+                                },
+                                "labels": {
+                                    "anyOf": [
+                                        {
+                                            "type": "array",
+                                            "items": {
+                                                "type": "string"
+                                            }
+                                        },
+                                        {
+                                            "type": "null"
+                                        }
+                                    ]
+                                }
+                            },
+                            "required": [
+                                "values",
+                                "labels"
+                            ],
+                            "additionalProperties": false
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "description": "The trend's points in order, with labels when the developer keyed them."
+                },
+                "chartColor": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/Color"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "description": "The developer's chart color, or else the stat's color."
+                },
+                "url": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "openUrlInNewTab": {
+                    "type": "boolean"
+                }
+            },
+            "required": [
+                "label",
+                "value",
+                "prefix",
+                "suffix",
+                "placeholder",
+                "description",
+                "descriptionIcon",
+                "descriptionIconPosition",
+                "descriptionColor",
+                "chart",
+                "chartColor",
+                "url",
+                "openUrlInNewTab"
+            ],
+            "additionalProperties": false,
+            "description": "A labelled value with an optional description and trend."
         },
         "WizardProps": {
             "type": "object",
@@ -9446,6 +9892,10 @@
                     "type": "boolean",
                     "description": "Sanitizes the text and renders it as HTML."
                 },
+                "richContent": {
+                    "type": "boolean",
+                    "description": "Preserves supported editor formatting in server-rendered content."
+                },
                 "markdown": {
                     "type": "boolean",
                     "description": "Converts the text from Markdown before sanitizing it. Comes with `html`."
@@ -10566,6 +11016,11 @@
                                             "$ref": "#/definitions/SchemaComponent"
                                         }
                                     },
+                                    "hasRecordUrl": {
+                                        "type": "boolean",
+                                        "const": true,
+                                        "description": "The resource View page is available for this record."
+                                    },
                                     "recordAction": {
                                         "type": "string",
                                         "description": "The absolute key of the action activated by the row."
@@ -10585,6 +11040,13 @@
                         "selectsCurrentPageOnly": {
                             "type": "boolean",
                             "const": true
+                        },
+                        "selectedOptions": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/SelectOption"
+                            },
+                            "description": "Present only in a picker. Includes chosen options on other pages, in selection order."
                         },
                         "recordSelection": {
                             "type": "object",
@@ -11133,6 +11595,11 @@
                                             "$ref": "#/definitions/SchemaComponent"
                                         }
                                     },
+                                    "hasRecordUrl": {
+                                        "type": "boolean",
+                                        "const": true,
+                                        "description": "The resource View page is available for this record."
+                                    },
                                     "recordAction": {
                                         "type": "string",
                                         "description": "The absolute key of the action activated by the row."
@@ -11152,6 +11619,13 @@
                         "selectsCurrentPageOnly": {
                             "type": "boolean",
                             "const": true
+                        },
+                        "selectedOptions": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/SelectOption"
+                            },
+                            "description": "Present only in a picker. Includes chosen options on other pages, in selection order."
                         },
                         "recordSelection": {
                             "type": "object",
@@ -11700,6 +12174,11 @@
                                             "$ref": "#/definitions/SchemaComponent"
                                         }
                                     },
+                                    "hasRecordUrl": {
+                                        "type": "boolean",
+                                        "const": true,
+                                        "description": "The resource View page is available for this record."
+                                    },
                                     "recordAction": {
                                         "type": "string",
                                         "description": "The absolute key of the action activated by the row."
@@ -11719,6 +12198,13 @@
                         "selectsCurrentPageOnly": {
                             "type": "boolean",
                             "const": true
+                        },
+                        "selectedOptions": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/SelectOption"
+                            },
+                            "description": "Present only in a picker. Includes chosen options on other pages, in selection order."
                         },
                         "recordSelection": {
                             "type": "object",
@@ -12372,6 +12858,29 @@
             },
             "additionalProperties": false
         },
+        "SelectOption": {
+            "type": "object",
+            "properties": {
+                "value": {
+                    "type": "string"
+                },
+                "label": {
+                    "$ref": "#/definitions/TextContent"
+                },
+                "description": {
+                    "$ref": "#/definitions/TextContent"
+                },
+                "disabled": {
+                    "type": "boolean"
+                }
+            },
+            "required": [
+                "value",
+                "label"
+            ],
+            "additionalProperties": false,
+            "description": "One option of a select or radio group."
+        },
         "PreparedProps<ModalProps>": {
             "type": "object",
             "properties": {
@@ -12667,6 +13176,11 @@
                 "realtime": {
                     "$ref": "#/definitions/RealtimeSubscription",
                     "description": "The form owns its subscription so a refresh cannot replace the editor."
+                },
+                "refreshPage": {
+                    "type": "boolean",
+                    "const": true,
+                    "description": "Refresh the surrounding page after saving or refreshing this record."
                 },
                 "submitActionLabel": {
                     "type": [
@@ -14157,6 +14671,533 @@
             "additionalProperties": false,
             "description": "The `props` of a `textarea` component."
         },
+        "RichEditorFieldProps": {
+            "type": "object",
+            "properties": {
+                "hint": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "hintIcon": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "A Heroicon name, or a custom icon's name."
+                },
+                "hintIconTooltip": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "hintColor": {
+                    "$ref": "#/definitions/Color",
+                    "description": "The color of the hint and its icon."
+                },
+                "name": {
+                    "type": "string"
+                },
+                "itemIdentity": {
+                    "type": "string",
+                    "description": "Untrusted selector at `<name>.<item>.{itemIdentity}`. `type` is reserved for repeatable block types."
+                },
+                "label": {
+                    "type": "string"
+                },
+                "helperText": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "required": {
+                    "type": "boolean"
+                },
+                "disabled": {
+                    "type": "boolean"
+                },
+                "live": {
+                    "anyOf": [
+                        {
+                            "type": "object",
+                            "properties": {
+                                "onBlur": {
+                                    "type": "boolean"
+                                },
+                                "debounce": {
+                                    "anyOf": [
+                                        {
+                                            "$ref": "#/definitions/LiveDebounce"
+                                        },
+                                        {
+                                            "type": "null"
+                                        }
+                                    ]
+                                }
+                            },
+                            "required": [
+                                "onBlur",
+                                "debounce"
+                            ],
+                            "additionalProperties": false
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "description": "How a live field sends its changes at once, through its form's `afterStateUpdated` method, which runs the pending hooks and renders the form again; `null` for a field that isn't live. `debounce` is in milliseconds, and `null` leaves it to the field."
+                },
+                "extraInputAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes",
+                    "description": "HTML attributes for the field's input element, by attribute name, sent only when there are some. `true` adds an attribute without a value. The field's own attributes win, except `class` and `aria-describedby`, which join, and event handler attributes are ignored."
+                },
+                "extraAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes",
+                    "description": "HTML attributes for the field's outer element, such as a text input's input wrapper."
+                },
+                "extraFieldWrapperAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes",
+                    "description": "HTML attributes for the field wrapper around the label and content."
+                },
+                "markedAsRequired": {
+                    "type": "boolean",
+                    "description": "Whether the label shows the required mark; follows `required` when absent."
+                },
+                "hiddenLabel": {
+                    "type": "boolean",
+                    "description": "Hides the label visually, keeping it for screen readers."
+                },
+                "inlineLabel": {
+                    "type": "boolean",
+                    "description": "Shows the label beside the content instead of above it."
+                },
+                "autofocus": {
+                    "type": "boolean",
+                    "description": "Focuses the field's control when the page loads."
+                },
+                "allowHtmlValidationMessages": {
+                    "type": "boolean",
+                    "description": "Renders the field's validation messages as HTML, which the browser sanitizes."
+                },
+                "placeholder": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "loadingPlaceholder": {
+                    "type": "string"
+                },
+                "linkProtocols": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "minHeight": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "maxHeight": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "stickyToolbar": {
+                    "type": "boolean"
+                },
+                "stickyPanels": {
+                    "type": "boolean"
+                },
+                "activePanel": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "customBlocks": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "label": {
+                                "type": "string"
+                            },
+                            "blocks": {
+                                "type": "array",
+                                "items": {
+                                    "type": "object",
+                                    "properties": {
+                                        "id": {
+                                            "type": "string"
+                                        },
+                                        "label": {
+                                            "type": "string"
+                                        },
+                                        "icon": {
+                                            "type": [
+                                                "string",
+                                                "null"
+                                            ]
+                                        },
+                                        "action": {
+                                            "type": "string"
+                                        },
+                                        "confirmationOnly": {
+                                            "type": "boolean"
+                                        }
+                                    },
+                                    "required": [
+                                        "id",
+                                        "label",
+                                        "icon"
+                                    ],
+                                    "additionalProperties": false
+                                }
+                            }
+                        },
+                        "required": [
+                            "label",
+                            "blocks"
+                        ],
+                        "additionalProperties": false
+                    }
+                },
+                "customBlocksGrid": {
+                    "type": "boolean"
+                },
+                "searchableCustomBlocks": {
+                    "type": "boolean"
+                },
+                "minimalCustomBlockControls": {
+                    "type": "boolean"
+                },
+                "mergeTags": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "id": {
+                                "type": "string"
+                            },
+                            "label": {
+                                "type": "string"
+                            }
+                        },
+                        "required": [
+                            "id",
+                            "label"
+                        ],
+                        "additionalProperties": false
+                    }
+                },
+                "noMergeTagSearchResultsMessage": {
+                    "$ref": "#/definitions/TextContent"
+                },
+                "mentions": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "triggerCharacter": {
+                                "type": "string"
+                            },
+                            "items": {
+                                "type": "array",
+                                "items": {
+                                    "type": "object",
+                                    "properties": {
+                                        "id": {
+                                            "type": "string"
+                                        },
+                                        "label": {
+                                            "type": "string"
+                                        }
+                                    },
+                                    "required": [
+                                        "id",
+                                        "label"
+                                    ],
+                                    "additionalProperties": false
+                                }
+                            },
+                            "isSearchable": {
+                                "type": "boolean"
+                            },
+                            "hasDynamicLabels": {
+                                "type": "boolean"
+                            },
+                            "extraAttributes": {
+                                "$ref": "#/definitions/ExtraAttributes"
+                            },
+                            "noOptionsMessage": {
+                                "type": "string"
+                            },
+                            "noSearchResultsMessage": {
+                                "type": "string"
+                            },
+                            "searchPrompt": {
+                                "type": "string"
+                            },
+                            "searchingMessage": {
+                                "type": "string"
+                            }
+                        },
+                        "required": [
+                            "triggerCharacter",
+                            "items",
+                            "isSearchable",
+                            "noOptionsMessage",
+                            "noSearchResultsMessage",
+                            "searchPrompt",
+                            "searchingMessage"
+                        ],
+                        "additionalProperties": false
+                    }
+                },
+                "toolbarButtons": {
+                    "type": "array",
+                    "items": {
+                        "type": "array",
+                        "items": {
+                            "anyOf": [
+                                {
+                                    "type": "string"
+                                },
+                                {
+                                    "$ref": "#/definitions/ToolbarButtonGroup"
+                                }
+                            ]
+                        }
+                    }
+                },
+                "floatingToolbars": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "node": {
+                                "type": "string"
+                            },
+                            "buttons": {
+                                "type": "array",
+                                "items": {
+                                    "anyOf": [
+                                        {
+                                            "type": "string"
+                                        },
+                                        {
+                                            "$ref": "#/definitions/ToolbarButtonGroup"
+                                        }
+                                    ]
+                                }
+                            }
+                        },
+                        "required": [
+                            "node",
+                            "buttons"
+                        ],
+                        "additionalProperties": false
+                    }
+                },
+                "textColors": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "object",
+                        "properties": {
+                            "color": {
+                                "type": "string"
+                            },
+                            "darkColor": {
+                                "type": "string"
+                            }
+                        },
+                        "required": [
+                            "color",
+                            "darkColor"
+                        ],
+                        "additionalProperties": false
+                    }
+                },
+                "fileAttachments": {
+                    "type": "object",
+                    "properties": {
+                        "enabled": {
+                            "type": "boolean"
+                        },
+                        "resizableImages": {
+                            "type": "boolean"
+                        },
+                        "uploadingFileMessage": {
+                            "type": "string"
+                        },
+                        "previews": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        },
+                        "acceptedFileTypes": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            }
+                        },
+                        "minSize": {
+                            "type": [
+                                "number",
+                                "null"
+                            ]
+                        },
+                        "maxSize": {
+                            "type": "number"
+                        },
+                        "direct": {
+                            "type": "boolean"
+                        },
+                        "chunkSize": {
+                            "anyOf": [
+                                {
+                                    "$ref": "#/definitions/UploadChunkSize"
+                                },
+                                {
+                                    "type": "null"
+                                }
+                            ]
+                        }
+                    },
+                    "required": [
+                        "enabled",
+                        "resizableImages",
+                        "uploadingFileMessage",
+                        "acceptedFileTypes",
+                        "minSize",
+                        "maxSize",
+                        "direct",
+                        "chunkSize"
+                    ],
+                    "additionalProperties": false
+                },
+                "tools": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/RichEditorTool"
+                    }
+                },
+                "extensions": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            },
+            "required": [
+                "disabled",
+                "floatingToolbars",
+                "helperText",
+                "label",
+                "linkProtocols",
+                "live",
+                "loadingPlaceholder",
+                "maxHeight",
+                "minHeight",
+                "name",
+                "placeholder",
+                "required",
+                "stickyToolbar",
+                "textColors",
+                "toolbarButtons"
+            ],
+            "additionalProperties": false,
+            "description": "The `props` of a `rich-editor` component."
+        },
+        "ToolbarButtonGroup": {
+            "type": "object",
+            "properties": {
+                "label": {
+                    "type": "string"
+                },
+                "buttons": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "icon": {
+                    "type": "string"
+                },
+                "textualButtons": {
+                    "type": "boolean"
+                },
+                "extraAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes"
+                }
+            },
+            "required": [
+                "label",
+                "buttons"
+            ],
+            "additionalProperties": false
+        },
+        "UploadChunkSize": {
+            "type": "integer",
+            "description": "S3 multipart part size in kilobytes, only for direct uploads.",
+            "minimum": 5120,
+            "maximum": 5242880
+        },
+        "RichEditorTool": {
+            "type": "object",
+            "properties": {
+                "name": {
+                    "type": "string"
+                },
+                "label": {
+                    "type": "string"
+                },
+                "icon": {
+                    "type": "string"
+                },
+                "iconAlias": {
+                    "type": "string"
+                },
+                "action": {
+                    "type": "string"
+                },
+                "activeKey": {
+                    "type": "string"
+                },
+                "activeOptions": {
+                    "type": "object",
+                    "additionalProperties": {}
+                },
+                "toggle": {
+                    "type": "boolean"
+                },
+                "disabledWhenNotActive": {
+                    "type": "boolean"
+                },
+                "activeStyling": {
+                    "type": "boolean"
+                },
+                "hiddenLabel": {
+                    "type": "boolean"
+                },
+                "extraAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes"
+                }
+            },
+            "required": [
+                "name",
+                "label"
+            ],
+            "additionalProperties": false
+        },
         "FieldProps": {
             "type": "object",
             "properties": {
@@ -14724,29 +15765,6 @@
             "additionalProperties": false,
             "description": "The `props` of a `radio` component. Its state is one option value or `null`."
         },
-        "SelectOption": {
-            "type": "object",
-            "properties": {
-                "value": {
-                    "type": "string"
-                },
-                "label": {
-                    "$ref": "#/definitions/TextContent"
-                },
-                "description": {
-                    "$ref": "#/definitions/TextContent"
-                },
-                "disabled": {
-                    "type": "boolean"
-                }
-            },
-            "required": [
-                "value",
-                "label"
-            ],
-            "additionalProperties": false,
-            "description": "One option of a select or radio group."
-        },
         "FileUploadFieldProps": {
             "type": "object",
             "properties": {
@@ -14857,6 +15875,14 @@
                 "allowHtmlValidationMessages": {
                     "type": "boolean",
                     "description": "Renders the field's validation messages as HTML, which the browser sanitizes."
+                },
+                "uploadTarget": {
+                    "type": "string",
+                    "description": "Absolute key of the page action that accepts uploads without the modal's form state."
+                },
+                "exampleCsv": {
+                    "type": "string",
+                    "description": "Downloadable CSV text, including its byte order mark."
                 },
                 "direct": {
                     "type": "boolean"
@@ -15017,12 +16043,6 @@
             "type": "integer",
             "description": "A file size in kilobytes.",
             "minimum": 1
-        },
-        "UploadChunkSize": {
-            "type": "integer",
-            "description": "S3 multipart part size in kilobytes, only for direct uploads.",
-            "minimum": 5120,
-            "maximum": 5242880
         },
         "FileUploadImage": {
             "type": "object",
@@ -15479,6 +16499,168 @@
         "SelectItemCount": {
             "type": "integer",
             "minimum": 1
+        },
+        "ModalTableSelectFieldProps": {
+            "type": "object",
+            "properties": {
+                "hint": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "hintIcon": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "A Heroicon name, or a custom icon's name."
+                },
+                "hintIconTooltip": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "hintColor": {
+                    "$ref": "#/definitions/Color",
+                    "description": "The color of the hint and its icon."
+                },
+                "name": {
+                    "type": "string"
+                },
+                "itemIdentity": {
+                    "type": "string",
+                    "description": "Untrusted selector at `<name>.<item>.{itemIdentity}`. `type` is reserved for repeatable block types."
+                },
+                "label": {
+                    "type": "string"
+                },
+                "helperText": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "required": {
+                    "type": "boolean"
+                },
+                "disabled": {
+                    "type": "boolean"
+                },
+                "live": {
+                    "anyOf": [
+                        {
+                            "type": "object",
+                            "properties": {
+                                "onBlur": {
+                                    "type": "boolean"
+                                },
+                                "debounce": {
+                                    "anyOf": [
+                                        {
+                                            "$ref": "#/definitions/LiveDebounce"
+                                        },
+                                        {
+                                            "type": "null"
+                                        }
+                                    ]
+                                }
+                            },
+                            "required": [
+                                "onBlur",
+                                "debounce"
+                            ],
+                            "additionalProperties": false
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "description": "How a live field sends its changes at once, through its form's `afterStateUpdated` method, which runs the pending hooks and renders the form again; `null` for a field that isn't live. `debounce` is in milliseconds, and `null` leaves it to the field."
+                },
+                "extraInputAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes",
+                    "description": "HTML attributes for the field's input element, by attribute name, sent only when there are some. `true` adds an attribute without a value. The field's own attributes win, except `class` and `aria-describedby`, which join, and event handler attributes are ignored."
+                },
+                "extraAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes",
+                    "description": "HTML attributes for the field's outer element, such as a text input's input wrapper."
+                },
+                "extraFieldWrapperAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes",
+                    "description": "HTML attributes for the field wrapper around the label and content."
+                },
+                "markedAsRequired": {
+                    "type": "boolean",
+                    "description": "Whether the label shows the required mark; follows `required` when absent."
+                },
+                "hiddenLabel": {
+                    "type": "boolean",
+                    "description": "Hides the label visually, keeping it for screen readers."
+                },
+                "inlineLabel": {
+                    "type": "boolean",
+                    "description": "Shows the label beside the content instead of above it."
+                },
+                "autofocus": {
+                    "type": "boolean",
+                    "description": "Focuses the field's control when the page loads."
+                },
+                "allowHtmlValidationMessages": {
+                    "type": "boolean",
+                    "description": "Renders the field's validation messages as HTML, which the browser sanitizes."
+                },
+                "multiple": {
+                    "type": "boolean"
+                },
+                "placeholder": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "optionLabels": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/TextContent"
+                    }
+                },
+                "badge": {
+                    "type": "boolean"
+                },
+                "badgeColor": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/Color"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "selectAction": {
+                    "$ref": "#/definitions/ActionTriggerProps"
+                },
+                "modal": {
+                    "$ref": "#/definitions/ModalProps"
+                }
+            },
+            "required": [
+                "badge",
+                "badgeColor",
+                "disabled",
+                "helperText",
+                "label",
+                "live",
+                "multiple",
+                "name",
+                "optionLabels",
+                "placeholder",
+                "required"
+            ],
+            "additionalProperties": false,
+            "description": "The `modalTableSelect` field reads a table on open and rechecks its selection on confirmation."
         },
         "RuleBuilderProps": {
             "type": "object",
@@ -16629,6 +17811,7 @@
                             "section",
                             "chart",
                             "chart-plot",
+                            "stat",
                             "wizard",
                             "wizard-step",
                             "inbox",
@@ -16677,12 +17860,14 @@
                             "date-time-picker",
                             "date-range-picker",
                             "textarea",
+                            "rich-editor",
                             "hidden",
                             "checkbox",
                             "toggle",
                             "radio",
                             "file-upload",
                             "select",
+                            "modalTableSelect",
                             "rule-builder",
                             "collection-item",
                             "repeater",
@@ -17221,6 +18406,10 @@
                 "simple": {
                     "type": "boolean",
                     "description": "The schema fills the page without the panel's navigation and header."
+                },
+                "unsavedDataChangesAlert": {
+                    "type": "boolean",
+                    "description": "The page's forms ask before navigation discards their edits."
                 },
                 "heading": {
                     "type": "string"
@@ -17780,6 +18969,9 @@
                 "chart-plot": {
                     "$ref": "#/definitions/ChartPlotProps"
                 },
+                "stat": {
+                    "$ref": "#/definitions/StatProps"
+                },
                 "wizard": {
                     "$ref": "#/definitions/WizardProps"
                 },
@@ -17994,6 +19186,9 @@
                 "textarea": {
                     "$ref": "#/definitions/TextareaFieldProps"
                 },
+                "rich-editor": {
+                    "$ref": "#/definitions/RichEditorFieldProps"
+                },
                 "hidden": {
                     "$ref": "#/definitions/FieldProps"
                 },
@@ -18011,6 +19206,9 @@
                 },
                 "select": {
                     "$ref": "#/definitions/SelectFieldProps"
+                },
+                "modalTableSelect": {
+                    "$ref": "#/definitions/ModalTableSelectFieldProps"
                 },
                 "rule-builder": {
                     "$ref": "#/definitions/RuleBuilderProps"
@@ -18048,6 +19246,7 @@
                 "section",
                 "chart",
                 "chart-plot",
+                "stat",
                 "wizard",
                 "wizard-step",
                 "inbox",
@@ -18096,12 +19295,14 @@
                 "date-time-picker",
                 "date-range-picker",
                 "textarea",
+                "rich-editor",
                 "hidden",
                 "checkbox",
                 "toggle",
                 "radio",
                 "file-upload",
                 "select",
+                "modalTableSelect",
                 "rule-builder",
                 "collection-item",
                 "repeater",

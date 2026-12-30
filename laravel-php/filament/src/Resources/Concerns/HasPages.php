@@ -2,8 +2,10 @@
 
 namespace Filament\Resources\Concerns;
 
+use Filament\Context;
 use Filament\Panel;
 use Filament\Resources\Pages\Page;
+use Filament\Schemas\ComponentOrigin;
 use Illuminate\Database\Eloquent\Model;
 use LogicException;
 
@@ -47,6 +49,36 @@ trait HasPages
     public function hasPage(string $name): bool
     {
         return isset($this->getPages()[$name]);
+    }
+
+    /** @internal */
+    final public function getAccessibleIndexUrl(Context $context): ?string
+    {
+        if (! $this->hasPage('index')) {
+            return null;
+        }
+
+        $panel = Panel::fromRequest($context->request);
+
+        return ComponentOrigin::resolvePage($context, [
+            'route' => "filament.{$panel->getId()}.resources.{$this->getSlug()}.index",
+            'page' => $panel->getResourcePage($this, 'index')->getSlug(),
+            'record' => null,
+        ], fn (): string => $this->getUrl(), destination: true);
+    }
+
+    /** @internal */
+    public function canAccessRecordPage(string $name, Model $record): bool
+    {
+        $key = $record->getRouteKey();
+
+        if ((! is_int($key) && ! is_string($key)) || ($record->getRouteKeyName() !== $record->getKeyName() && ! $this->canReadFormAttribute($record, $record->getRouteKeyName()))) {
+            return false;
+        }
+
+        $panel = $this->resolvePagePanel();
+
+        return $panel->canAccessPageDestination($panel->getResourcePage($this, $name), (string) $key, record: $record);
     }
 
     /** @param array<array-key, mixed> $parameters */

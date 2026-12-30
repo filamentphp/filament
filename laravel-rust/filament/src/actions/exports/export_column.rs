@@ -19,6 +19,7 @@ pub struct ExportColumn {
     pub(crate) column: Column,
     pub(crate) state: Option<Prop<Value>>,
     pub(crate) enabled: Prop<bool>,
+    pub(super) prevent_formula_injection: Prop<bool>,
     hidden: Prop<bool>,
     visible: Prop<bool>,
     default: Prop<Value>,
@@ -92,6 +93,7 @@ impl ExportColumn {
             column: Column::custom(name, "export"),
             state: None,
             enabled: true.into(),
+            prevent_formula_injection: true.into(),
             hidden: false.into(),
             visible: true.into(),
             default: Value::Null.into(),
@@ -197,6 +199,21 @@ impl ExportColumn {
     #[must_use]
     pub fn list_as_json(mut self, condition: bool) -> Self {
         self.json = condition;
+        self
+    }
+
+    /// Prefixes formula-like CSV values with an apostrophe by default. Headings stay protected.
+    ///
+    /// # Panics
+    /// Panics for a form expression. Use a fixed flag or a context callback.
+    #[must_use]
+    pub fn prevent_formula_injection(mut self, condition: impl Into<Prop<bool>>) -> Self {
+        let condition = condition.into();
+        assert!(
+            !condition.is_expression(),
+            "formula injection protection does not support form expressions"
+        );
+        self.prevent_formula_injection = condition;
         self
     }
 
@@ -346,14 +363,14 @@ impl ExportColumn {
         context: &Context,
         model: &M,
         value: Option<Value>,
-    ) -> laravel::Result<String> {
+    ) -> laravel::Result<Option<String>> {
         let calculated = self.state.is_some()
             && !M::META
                 .columns
                 .iter()
                 .any(|field| field.field == self.name());
         if (value.is_none() && !calculated) || !self.allowed(context, Some(model)).await? {
-            return Ok(String::new());
+            return Ok(None);
         }
         let mut value = match &self.state {
             Some(state) => state.resolve(context).await?,
@@ -382,7 +399,8 @@ impl ExportColumn {
             _ => Vec::new(),
         };
         let Value::Array(mut items) = value else {
-            return stringify(self.item(context, value, &options).await?);
+            let value = self.item(context, value, &options).await?;
+            return (!value.is_null()).then(|| stringify(value)).transpose();
         };
         if self.distinct.resolve(context).await? {
             let mut unique = HashSet::new();
@@ -393,13 +411,15 @@ impl ExportColumn {
             formatted.push(self.item(context, item, &options).await?);
         }
         if self.json {
-            return Ok(serde_json::to_string(&formatted)?);
+            return Ok(Some(serde_json::to_string(&formatted)?));
         }
-        Ok(formatted
-            .into_iter()
-            .map(stringify)
-            .collect::<laravel::Result<Vec<_>>>()?
-            .join(", "))
+        Ok(Some(
+            formatted
+                .into_iter()
+                .map(stringify)
+                .collect::<laravel::Result<Vec<_>>>()?
+                .join(", "),
+        ))
     }
 
     async fn item(

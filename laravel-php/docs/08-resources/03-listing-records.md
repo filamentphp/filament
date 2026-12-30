@@ -192,17 +192,17 @@ class ListProjects extends ListRecords
 
 ## Generating URLs to resource pages
 
-Give each page a name in `getPages()`. For example, a custom page can take a record key in its path:
+Give each page a name in `getPages()`. For example, a [record page](custom-pages#using-a-resource-record) takes a record key in its path:
 
 ```php
 use Filament\Resources\Pages\ListRecords;
-use Filament\Resources\Pages\Page;
+use Filament\Resources\Pages\RecordPage;
 
 public function getPages(): array
 {
     return [
         'index' => ListRecords::route('/'),
-        'history' => Page::route('/{record}/history')
+        'history' => RecordPage::route('/{record}/history')
             ->title('Project history'),
     ];
 }
@@ -229,9 +229,9 @@ function projectLinks(Panel $panel, int $projectId): array
 }
 ```
 
-`getUrl()` throws if the resource doesn't offer the page. Generating a URL doesn't grant access. On a custom page, check access before displaying record data.
+`getUrl()` throws if the resource doesn't offer the page. Generating a URL doesn't grant access.
 
-Passing a model uses its route key, so pass the primary key instead if they differ and your page calls `find()` with the route parameter.
+Passing a model uses its route key. If a plain `Page` calls `find()` with the route parameter instead, pass the primary key when they differ.
 
 ## Linking to another panel or tenant
 

@@ -426,6 +426,232 @@ return [
             'item' => 'item :position',
         ],
     ],
+    'rich_editor' => [
+        'actions' => [
+            'apply' => [
+                'label' => 'Apply',
+            ],
+            'attach_files' => [
+                'modal' => [
+                    'form' => [
+                        'alt' => [
+                            'label' => 'Alternative text',
+                        ],
+                        'width' => [
+                            'label' => 'Width (pixels)',
+                        ],
+                    ],
+                    'heading' => 'Edit image',
+                ],
+            ],
+            'close_panel' => ['label' => 'Close panel'],
+            'custom_block' => [
+                'modal' => [
+                    'actions' => [
+                        'insert' => ['label' => 'Insert'],
+                        'save' => ['label' => 'Save'],
+                    ],
+                ],
+            ],
+            'grid' => [
+                'modal' => [
+                    'form' => [
+                        'columns' => [
+                            'label' => 'Columns',
+                        ],
+                        'end_span' => [
+                            'label' => 'End span',
+                        ],
+                        'from_breakpoint' => [
+                            'label' => 'From breakpoint',
+                            'options' => [
+                                'default' => 'All',
+                                'sm' => 'Small',
+                                'md' => 'Medium',
+                                'lg' => 'Large',
+                                'xl' => 'Extra large',
+                                '2xl' => 'Two extra large',
+                            ],
+                        ],
+                        'is_asymmetric' => [
+                            'label' => 'Two asymmetric columns',
+                        ],
+                        'preset' => [
+                            'label' => 'Preset',
+                            'options' => [
+                                'two' => 'Two',
+                                'three' => 'Three',
+                                'four' => 'Four',
+                                'five' => 'Five',
+                                'two_start_third' => 'Two (Start Third)',
+                                'two_end_third' => 'Two (End Third)',
+                                'two_start_fourth' => 'Two (Start Fourth)',
+                                'two_end_fourth' => 'Two (End Fourth)',
+                            ],
+                            'placeholder' => 'None',
+                        ],
+                        'start_span' => [
+                            'label' => 'Start span',
+                        ],
+                    ],
+                    'heading' => 'Grid',
+                ],
+            ],
+            'link' => [
+                'modal' => [
+                    'form' => [
+                        'should_open_in_new_tab' => [
+                            'label' => 'Open in a new tab',
+                        ],
+                        'url' => [
+                            'label' => 'URL',
+                        ],
+                    ],
+                    'heading' => 'Link',
+                ],
+            ],
+            'text_color' => [
+                'modal' => [
+                    'form' => [
+                        'color' => [
+                            'label' => 'Color',
+                            'options' => [
+                                'slate' => 'Slate',
+                                'gray' => 'Gray',
+                                'zinc' => 'Zinc',
+                                'neutral' => 'Neutral',
+                                'stone' => 'Stone',
+                                'mauve' => 'Mauve',
+                                'olive' => 'Olive',
+                                'mist' => 'Mist',
+                                'taupe' => 'Taupe',
+                                'red' => 'Red',
+                                'orange' => 'Orange',
+                                'amber' => 'Amber',
+                                'yellow' => 'Yellow',
+                                'lime' => 'Lime',
+                                'green' => 'Green',
+                                'emerald' => 'Emerald',
+                                'teal' => 'Teal',
+                                'cyan' => 'Cyan',
+                                'sky' => 'Sky',
+                                'blue' => 'Blue',
+                                'indigo' => 'Indigo',
+                                'violet' => 'Violet',
+                                'purple' => 'Purple',
+                                'fuchsia' => 'Fuchsia',
+                                'pink' => 'Pink',
+                                'rose' => 'Rose',
+                            ],
+                        ],
+                        'custom_color' => [
+                            'label' => 'Custom color',
+                        ],
+                    ],
+                    'heading' => 'Text color',
+                ],
+            ],
+        ],
+        'custom_blocks' => [
+            'actions' => [
+                'clear_search' => ['label' => 'Clear search'],
+                'delete' => ['label' => 'Delete block'],
+                'edit' => ['label' => 'Edit block'],
+                'move_down' => ['label' => 'Move block down'],
+                'move_up' => ['label' => 'Move block up'],
+            ],
+            'no_search_results_message' => 'No blocks match your search.',
+            'preview_failed' => 'Could not load the block preview.',
+            'search_label' => 'Search blocks',
+            'search_prompt' => 'Search blocks',
+            'unavailable' => 'Block unavailable',
+        ],
+        'details' => [
+            'collapse' => 'Collapse details content',
+            'expand' => 'Expand details content',
+        ],
+        'image_unavailable' => 'Image unavailable',
+        'mentions' => [
+            'label' => 'Mentions',
+            'no_options_message' => 'No options available.',
+            'no_search_results_message' => 'No results match your search.',
+            'search_failed' => 'Could not load mentions. Try again.',
+            'search_prompt' => 'Start typing to search',
+            'searching_message' => 'Searching…',
+        ],
+        'no_merge_tag_search_results_message' => 'No merge tags match your search.',
+        'toolbar' => [
+            'contextual_label' => 'Contextual formatting',
+            'label' => 'Formatting',
+        ],
+        'tools' => [
+            'align_center' => 'Align center',
+            'align_end' => 'Align end',
+            'align_justify' => 'Justify',
+            'align_start' => 'Align start',
+            'attach_files' => 'Attach files',
+            'blockquote' => 'Blockquote',
+            'bold' => 'Bold',
+            'bullet_list' => 'Bullet list',
+            'clear_formatting' => 'Clear formatting',
+            'code' => 'Inline code',
+            'code_block' => 'Code block',
+            'custom_blocks' => 'Blocks',
+            'details' => 'Details',
+            'edit_image' => 'Edit image',
+            'grid' => 'Insert grid',
+            'grid_add_column_after' => 'Add column after',
+            'grid_add_column_before' => 'Add column before',
+            'grid_delete' => 'Delete grid',
+            'grid_delete_column' => 'Delete column',
+            'h1' => 'Heading 1',
+            'h2' => 'Heading 2',
+            'h3' => 'Heading 3',
+            'h4' => 'Heading 4',
+            'h5' => 'Heading 5',
+            'h6' => 'Heading 6',
+            'highlight' => 'Highlight',
+            'horizontal_rule' => 'Horizontal rule',
+            'italic' => 'Italic',
+            'lead' => 'Lead',
+            'link' => 'Link',
+            'merge_tags' => 'Merge tags',
+            'ordered_list' => 'Numbered list',
+            'paragraph' => 'Paragraph',
+            'redo' => 'Redo',
+            'replace_image' => 'Replace image',
+            'small' => 'Small text',
+            'strike' => 'Strikethrough',
+            'subscript' => 'Subscript',
+            'superscript' => 'Superscript',
+            'table' => 'Insert table',
+            'table_add_column_after' => 'Add column after',
+            'table_add_column_before' => 'Add column before',
+            'table_add_row_after' => 'Add row after',
+            'table_add_row_before' => 'Add row before',
+            'table_delete' => 'Delete table',
+            'table_delete_column' => 'Delete column',
+            'table_delete_row' => 'Delete row',
+            'table_merge_cells' => 'Merge cells',
+            'table_split_cell' => 'Split cell',
+            'table_toggle_header_cell' => 'Toggle header cell',
+            'table_toggle_header_row' => 'Toggle header row',
+            'text_color' => 'Text color',
+            'underline' => 'Underline',
+            'undo' => 'Undo',
+        ],
+        'uploading_file_message' => 'Uploading file...',
+    ],
+    'modal_table_select' => [
+        'actions' => [
+            'select' => [
+                'label' => 'Select',
+                'actions' => [
+                    'select' => ['label' => 'Select'],
+                ],
+            ],
+        ],
+    ],
     'select' => [
         'actions' => [
             'clear' => [
@@ -490,6 +716,7 @@ return [
         'no_search_results_message' => 'No options match your search.',
         'page_down' => 'Page Down',
         'placeholder' => 'Select an option',
+        'relationship_limit_message' => 'You can’t edit more than :limit links here. Saving other changes leaves these links unchanged.',
         'search_failed' => 'The search failed.',
         'search_label' => 'Search :label',
         'search_placeholder' => 'Search…',

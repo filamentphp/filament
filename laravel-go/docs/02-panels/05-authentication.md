@@ -154,6 +154,26 @@ Filament sends a signed verification link on registration and lets signed-in use
 
 Laravel's default provider writes `email_verified_at`. If your model uses `EmailVerified bool` instead, return it from `HasVerifiedEmail()` and supply a provider whose `MarkEmailAsVerified()` updates that flag.
 
+### Verifying email addresses without a login page
+
+If your application signs users in, you may use `EmailVerification()` with `CanAccessPanel()` without enabling `Login()`:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+
+	"app/models"
+)
+
+filament.NewPanel("projects").
+	CanAccessPanel[models.User](func(user *models.User) bool { return user.IsAdmin }).
+	EmailVerification[models.User]()
+```
+
+Users who haven't verified their address can request a link from the verification prompt. They must be signed in to the same account to open the link. Without `Login()`, guests receive `401` instead of a redirect to a login page.
+
+The built-in registration, password reset and sign-out features still require `Login()`.
+
 ### Making email verification optional
 
 Use `EmailVerification[models.User]().RequiresEmailVerification(false)` to send verification links without blocking access to the panel. To require verification for some users, pass a callback to `RequiresEmailVerification()` before calling `CanAccessPanel()`:

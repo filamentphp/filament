@@ -12,11 +12,13 @@ use serde_json::{Map, Value, json};
 use tokio::sync::mpsc;
 
 use super::conversations::Location;
+use super::view::{View, ViewRequest};
 use crate::Context;
 
 pub(super) const READ: &str = "readContext";
 pub(super) const SUGGEST: &str = "suggestChange";
 pub(super) const EDIT: &str = "editDraft";
+pub(super) const SHOW: &str = "showView";
 
 pub(super) async fn discuss<A: Agent<Output = String>>(
     agent: A,
@@ -178,6 +180,7 @@ pub(super) struct Prompt {
     pub text: String,
     pub targets: Map<String, Value>,
     pub editable: Map<String, Value>,
+    pub views: Arc<[View]>,
     pub coverage: Vec<(String, Coverage)>,
     pub reads: Vec<Read>,
 }
@@ -206,6 +209,9 @@ impl Prompt {
         if !editable.is_empty() {
             tools.push(change_tool(EDIT, Arc::clone(&editable)));
         }
+        if !self.views.is_empty() {
+            tools.push(View::tool(Arc::clone(&self.views)));
+        }
         // Laravel adds `Agent::messages()` even to stored conversations. Only the verified
         // conversation may supply prior messages, especially when starting a shared answer.
         if !agent.messages().await?.is_empty() {
@@ -226,7 +232,7 @@ impl Prompt {
             // Don't let the agent substitute a different tool or arguments for an invalid call.
             .repair_tool_call(|_| async { Err(laravel::abort(409)) })
             .on_tool_start(move |call| {
-                let application_tool = !matches!(call.name.as_str(), READ | SUGGEST | EDIT);
+                let application_tool = !matches!(call.name.as_str(), READ | SUGGEST | EDIT | SHOW);
                 let origin = Arc::clone(&origin);
                 let context = self.context.clone();
                 let deny = deny.clone();
@@ -269,7 +275,7 @@ impl Prompt {
         if self.conversation.is_some() && self.conversation != response.conversation_id {
             return Err(laravel::abort(404));
         }
-        Answer::from_response(response, &targets, &editable, self.coverage)
+        Answer::from_response(response, &targets, &editable, &self.views, self.coverage)
     }
 }
 
@@ -279,6 +285,7 @@ pub(super) struct Answer {
     pub coverage: Vec<Coverage>,
     pub suggestions: Map<String, Value>,
     pub edits: Vec<String>,
+    pub views: Vec<ViewRequest>,
 }
 
 impl Answer {
@@ -286,6 +293,7 @@ impl Answer {
         response: Response<String>,
         targets: &Map<String, Value>,
         editable: &Map<String, Value>,
+        views: &[View],
         permissions: Vec<(String, Coverage)>,
     ) -> laravel::Result<Self> {
         let conversation = response.conversation_id.or_abort(404)?;
@@ -299,6 +307,7 @@ impl Answer {
 
         let mut suggestions = Map::new();
         let mut edits = Map::new();
+        let mut requests: Vec<ViewRequest> = Vec::new();
         let mut reads = HashSet::new();
         let mut ran = HashSet::new();
         for result in response.steps.iter().flat_map(|step| &step.tool_results) {
@@ -319,6 +328,17 @@ impl Answer {
                 EDIT => {
                     if let Some((name, change)) = suggestion(editable, &result.arguments) {
                         edits.insert(name, change);
+                    }
+                }
+                SHOW => {
+                    if let Some(request) = ViewRequest::parse(views, &result.arguments) {
+                        if let Some(previous) =
+                            requests.iter_mut().find(|item| item.name == request.name)
+                        {
+                            *previous = request;
+                        } else {
+                            requests.push(request);
+                        }
                     }
                 }
                 name => {
@@ -351,6 +371,7 @@ impl Answer {
             coverage,
             suggestions,
             edits: edit_keys,
+            views: requests,
         })
     }
 }

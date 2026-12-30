@@ -4,6 +4,7 @@ mod conversations;
 mod prompt;
 mod source;
 mod store;
+mod view;
 
 use std::any::type_name;
 use std::collections::{BTreeMap, HashSet};
@@ -17,9 +18,10 @@ use serde::Serialize;
 use serde_json::Value;
 
 pub(crate) use self::conversations::Conversations;
-use self::prompt::{Answer, EDIT, Prompt, READ, SUGGEST};
+use self::prompt::{Answer, EDIT, Prompt, READ, SHOW, SUGGEST};
 pub(crate) use self::source::{DiscussionAgent, ResolveSource, Source};
 pub use self::store::migrate_agent_conversations;
+pub use self::view::View;
 use crate::Context;
 use crate::collaboration::audience::{Audience, Policy, display_name, identify};
 use crate::forms::CallbackFuture;
@@ -51,6 +53,7 @@ pub(crate) enum Registration {
 pub struct Agent<A> {
     sdk: A,
     tools: Prop<ai::Tools<A>>,
+    views: Prop<Vec<View>>,
     check: Option<Check>,
     members: Option<Members>,
 }
@@ -62,6 +65,7 @@ impl<A: ai::Agent<Output = String> + Clone> Agent<A> {
         Self {
             sdk: agent,
             tools: Prop::fixed(ai::Tools::new()),
+            views: Prop::fixed(Vec::new()),
             check: None,
             members: None,
         }
@@ -71,6 +75,13 @@ impl<A: ai::Agent<Output = String> + Clone> Agent<A> {
     #[must_use]
     pub fn tools(mut self, tools: impl Into<Prop<ai::Tools<A>>>) -> Self {
         self.tools = tools.into();
+        self
+    }
+
+    /// Offers views from the original page in private conversations.
+    #[must_use]
+    pub fn views(mut self, views: impl Into<Prop<Vec<View>>>) -> Self {
+        self.views = views.into();
         self
     }
 
@@ -137,6 +148,7 @@ impl<A: ai::Agent<Output = String> + Clone> Agent<A> {
         let discussion = Arc::clone(&sdk);
         RegisteredAgent {
             name: type_name::<A>(),
+            views: self.views,
             check: self.check,
             members: self.members,
             discuss: Arc::new(move || {
@@ -157,7 +169,7 @@ impl<A: ai::Agent<Output = String> + Clone> Agent<A> {
                     for tool in tools.as_slice() {
                         let name = tool.name();
                         if name.trim().is_empty()
-                            || matches!(name, READ | SUGGEST | EDIT)
+                            || matches!(name, READ | SUGGEST | EDIT | SHOW)
                             || !seen.insert(name)
                         {
                             return Err(laravel::Error::msg(format!(
@@ -213,6 +225,7 @@ pub(crate) struct RegisteredAgent {
     name: &'static str,
     bind: Bind,
     discuss: Arc<dyn Fn() -> Option<Discuss> + Send + Sync>,
+    views: Prop<Vec<View>>,
     check: Option<Check>,
     members: Option<Members>,
 }

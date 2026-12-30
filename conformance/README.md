@@ -2,6 +2,8 @@
 
 The [broadcast notification cases](broadcast-notifications.json) deliver one message to the same recipient in sequence. Check the signals for each step on the recipient's private channel, fetch each popup by its signal ID and check the cumulative unread count. The signals must not include message content. Another user must not be able to join or read the recipient's channel.
 
+The [resource write cases](api-writes.json) create, rename and delete a project in order. The resource declares a required `name`, `status` and a `budget` the caller can't update. Allow only `name` and `budget` on PATCH. Use the registered edit action to trim the name, reject `Reserved` with a general error and require the last read identifier. `original` uses the create response, `current` the last saved record. Deny the edit policy for `denied`. Assert the saved response and database state, including that rejected requests leave storage unchanged.
+
 The [linked layout cases](linked-layouts.json) submit a parent with a belongs-to section. An `initial` name means the parent already exists and links to that record. Save the submitted `name` when filled, otherwise clear the link. Check the link and the independent record's `stored` name separately. Denied child writes must roll back the parent change too.
 
 For `omitted` cases, submit only the parent title. Use a true condition on create and a false condition on update. Neither should change the link.
@@ -19,6 +21,8 @@ The [agent cases](agents.json) use each host's Laravel AI SDK fake for the `answ
 Start with project 1 (Atlas), then open the same conversation on project 2 (Orion). Keep the original agent and select only Atlas's name for `resume`. Retry that send at `replay.revision`, then explicitly select both names for `compare` and neither for `detach`. Revoke access to Orion after detaching it: check `list` against `revoked.items` and both `open` and `send` against `revoked.status`. Rejected requests must not prompt the agent.
 
 For `read`, offer a read-only tool backed by the project's shared action. Start on Atlas without selecting any tools. From Orion, reject Orion's tool, then fake a call to the selected Atlas tool. Check that the action returned `read.result` exactly once even after reopening the conversation. Removing the tool must remove access to that history.
+
+For `views`, let the SDK request `live` and `result`, then try the `invalid` calls. Check `expected` on send and reopen. Only the live view permits a `view` read. Narrow the allowed directions and change the result to a live view. Both entries must now be unavailable, without replaying the turn.
 
 On project 1's `edit` form, check that `source.defaults` contains only the choice keys for `draft.defaults`, even if the application also preselects the password. Send both draft values with no choices, then try selecting `secret` with the `shared` question (`invalidStatus`), then select only `name`. Only the last turn offers `readContext` for `draft.shared.item`. For `suggestion`, fake the SDK tool call with `arguments` before returning the answer. Check the suggested change from `draft.name` to `arguments.value` without saving the project.
 
@@ -90,6 +94,16 @@ The [edit action cases](edit-action.json) open the same project before each subm
 
 The [create page cases](create-page.json) add a named create page to the list and follow the header link in two tenants. Each host checks validation, halting, preserving `status` for the next draft, notifications and the return to the list. Replaying a submission must not repeat the write or its effects. Revoking create access hides the link and blocks the page, its header action and submission.
 
+The [edit page cases](edit-page.json) open a project by its tenant and record key. Each host checks the title and list link, rejects missing, filtered and foreign projects, and rechecks update access on the page, header action and submission. A stale rename must leave the concurrent value intact. Saving with a fresh baseline updates the title, header action and notification.
+
+The [view page case](view-page.json) opens a record from its resource table, displays only readable values, runs an action and reloads the saved details. The infolist has no form state. The fallback form is disabled and rejects submission. Revoking view permission blocks the page and later component calls.
+
+The [record page cases](record-pages.json) add a `statement` record page, a `contact` edit page and a `details` view page to the edit page resource. The resource form has a required `name` and an `owner`, while the contact page's form has only `owner`. The `details` page displays only an `owner` entry. All three pages reject missing, filtered and foreign projects. The statement page shows `statementText`, the record name between the resource and `statementTitle` in its breadcrumbs, and an `inspect` header action returning the record name, and every page's own access check receives the record and denies a project whose name is the `locked` value, including the statement and contact pages' component calls. A denied contact save of `lockedOwner` leaves the saved owner. Generate the statement and contact URLs with the resource's page names. Submitting the `draft` on the contact page saves only the owner. A concurrent name change leaves that save alone, while a concurrent owner change is a conflict.
+
+The [shared schema cases](shared-schema.json) build a project resource's form, create action schema and infolist from one function that takes the operation. It disables `budget` unless creating and hides `status` when viewing. Each host opens the create, edit and view pages, then the same three dialogs from the list page of a resource without those pages, and checks each field's state.
+
+The [rich editor import cases](rich-editor.json) check how each `RichContentRenderer` converts stored HTML to safe HTML. Browser requests use the compact document format in the [editor HTTP cases](cases/rich-editor).
+
 Shared HTTP cases keep Filament's implementations aligned with each other and with the props `ui/core/contract.ts` describes. Laravel PHP, Laravel Rust and Laravel Go discover and run every case. Native database tests in each implementation exercise actual persistence writes, authorization, ownership and rollback separately from the shared custom-save protocol fixture.
 
 - Laravel PHP runs them in `laravel-php/filament/tests/ConformanceTest.php` (`composer --working-dir=laravel-php/filament test -- --filter=ConformanceTest`).
@@ -122,6 +136,8 @@ The [relationship action cases](relationship-actions.json) page through eligible
 
 The [background action cases](accepted-actions.json) distinguish acceptance from the result reported by a native queue worker. Check the pending receipt before running the job, then check the outcome and permitted data without repeating the action. Revoking access must prevent later reads.
 
+The [import cases](imports.json) start with product A and submit `csv` with the supplied `mapping`, `chunkSize` and `maxRows`. Update A, create C and G, skip D and fail B during validation, E after saving and F on a database constraint. Round G's formatted amount and reject the malformed numbers in H, I and J before record lookup. Check the worker's `outcome`, `counts` and saved `stock`, then compare the failed-row CSV with `failed` and check that it omits `Secret` and escapes formulas. Reject each `invalid` file before dispatch.
+
 The [export cases](exports.json) use the applied table filter and sort across one-row pages. Order 3 is inaccessible, order 1's notes are private and order 4 has two items. Read both files back and compare the headings and rows, including duplicate labels, the displayed status and formula-like text. XLSX cells must contain text, never formulas.
 
 The [bulk action cases](bulk-actions.json) select open projects across two-row pages by key or by exclusion. For the mixed run, project 3 leaves the filter and 9 enters it after selection. The handler denies 4, writes then reports a confirmed failure for 5 and loses an external response for 7. Continue after failure but stop on uncertainty. Check the committed writes as well as each result.
@@ -135,6 +151,8 @@ The [approval cases](approval-rounds.json) request a refund of `input` on `targe
 For `sharedPanels`, request in the first panel and decide in the second. Only the original panel allows the requester to run the approved action. A panel outside the set can't see or decide the request.
 
 The [relationship select cases](relationship-select.json) use a post with one author and many tags. Both selects authorize `allowed` records. Authors start without options, search name and email and display `name (email)`. Tags query only active records in descending name order and preload pages of `limit` choices: `preload` is the first page and `preloadNextPage` the second and last. `create`, `edit` and `clear` are browser states. Save the selected tags with `pivotData`. Before editing, attach `protectedTags` with role `reader`: these links fall outside authorization or the query and must survive edits and clears unchanged. Excluded fields leave all links alone. Each `invalid` submission must fail without changing the post or its links.
+
+For `picker`, display the same active tags in ascending name order, `limit` per page. Open with `initial`, select `choose` on `page`, then apply `search` and `columnSearches`. The review list must still match `review`. Remove the initial choice while it is off the page and confirm `confirmed`. Revoking permission must invalidate both confirmation and submission without changing the saved links.
 
 ## A case
 

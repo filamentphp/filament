@@ -23,7 +23,7 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
                 let resource = context.panel.resource::<M, A>(slug)?;
                 let access =
                     resource.table_access.expect("registered resource page")(context).await?;
-                let key = context.request().route_as("record")?;
+                let key = context.page_record_key::<M>()?;
                 let record = resource
                     .find_viewable(&access, key, false)
                     .await?
@@ -56,7 +56,7 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
                 if !resource.can_view_any(user).await?
                     || (record.is_some()
                         && resource
-                            .find_viewable(user, context.request().route_as("record")?, false)
+                            .find_viewable(user, context.page_record_key::<M>()?, false)
                             .await?
                             .is_none())
                 {

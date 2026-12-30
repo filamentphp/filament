@@ -12,6 +12,7 @@ use Filament\Forms\Components\TextInput;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Resources\Pages\Page as ResourcePage;
+use Filament\Resources\Pages\RecordPage;
 use Filament\Schemas\ComponentOrigin;
 use Filament\Schemas\Tree;
 use Filament\Subject\SubjectScope;
@@ -36,6 +37,9 @@ class AgentSource
     /** @var array<string, Tool> */
     public array $tools = [];
 
+    /** @var array<string, View> */
+    public array $views;
+
     /** @var array<string, array<string, array<string, string>>|Closure(): array<string, array<string, string>>> */
     private array $targets = [];
 
@@ -56,6 +60,7 @@ class AgentSource
         $context = $audience->context;
         $this->participants = $agent->getParticipants($audience, $page, $record);
         $this->title = $page->getTitle() . ($record ? ' #' . $this->location['record'] : '');
+        $this->views = $agent->getViews($context);
 
         foreach ($agent->getTools($context) as $name => $tool) {
             $choice = $this->add('tool', (string) $name, null);
@@ -69,10 +74,12 @@ class AgentSource
             $this->add('page', $field, $value, default: array_key_exists($field, $defaultPage));
         }
 
-        if ($record && $page instanceof ResourcePage && $this->location['record'] !== null) {
+        $key = $record?->getKey();
+
+        if ($page instanceof ResourcePage && (is_string($key) || is_int($key))) {
             $defaultRecord = $settings->getDefaultRecord($context);
             $attributes = array_values(array_unique([...$defaultRecord, ...$settings->getRecord($context)]));
-            $read = $attributes ? $page->getResource()->find($this->location['record'], $attributes) : null;
+            $read = $attributes ? $page->getResource()->find($key, $attributes) : null;
 
             foreach ($read->attributes ?? [] as $field => $value) {
                 $this->add('record', $field, $value, default: in_array($field, $defaultRecord, true));
@@ -258,7 +265,9 @@ class AgentSource
 
         if ($page instanceof ResourcePage && str_contains($page->getSlug(), '{record}')) {
             $resource = $page->getResource();
-            $record = $resource->resolveActionRecord($context->request->route()?->originalParameter('record') ?? abort(404));
+            $record = $page instanceof RecordPage
+                ? $page->getRecord()
+                : $resource->resolveActionRecord($context->request->route()?->originalParameter('record') ?? abort(404));
             $resource->authorizeView($record);
             $context = $context->withSubjectScope(new SubjectScope($record::class, $record));
         }

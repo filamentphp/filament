@@ -48,6 +48,8 @@ class Modal extends Surface
     /** @var Closure(mixed ...): array<string, mixed> | null */
     protected ?Closure $fillActionForm = null;
 
+    protected ?string $fillFormFromArgument = null;
+
     /** @var list<Action | ActionGroup> */
     protected array $extraFooterActions = [];
 
@@ -373,7 +375,7 @@ class Modal extends Surface
      *
      * @internal
      */
-    public function withActionSchema(Schema | Closure $schema, array | Closure | null $fill, ?Method $handler): static
+    public function withActionSchema(Schema | Closure $schema, array | Closure | null $fill, ?Method $handler, ?string $fillFromArgument = null): static
     {
         if ($this->hasBody()) {
             throw new LogicException('Configure the form, fill and handler on the action or the modal, not both.');
@@ -391,6 +393,11 @@ class Modal extends Surface
         $modal->applyForm = 'form';
         $modal->applyUsing = $handler;
         $modal->fillAction($fill);
+
+        if ($fillFromArgument !== null) {
+            $modal->isLazy = true;
+            $modal->fillFormFromArgument = $fillFromArgument;
+        }
 
         return $modal;
     }
@@ -424,6 +431,10 @@ class Modal extends Surface
             $form->fillUsing(static fn (): array => $context->inside('')->evaluate($fill, $owner, ['schema' => $schema]));
         }
 
+        if ($this->fillFormFromArgument !== null) {
+            $form->openFromArgument($this->fillFormFromArgument);
+        }
+
         return Schema::make()->components([$form]);
     }
 
@@ -433,6 +444,10 @@ class Modal extends Surface
 
         if ($arguments !== null && $this->heading instanceof Closure) {
             $content['heading'] = $context->withArguments($arguments)->inside('')->evaluate($this->heading);
+        }
+
+        if ($arguments !== null && $this->submitActionLabel instanceof Closure) {
+            $content['submitActionLabel'] = $context->withArguments($arguments)->inside('')->evaluate($this->submitActionLabel);
         }
 
         return $content;

@@ -6,7 +6,7 @@ title: Overview
 
 A resource defines which records and attributes a caller may read. Each result is a `Record` with a primary `key` and an `attributes` map, not a model instance.
 
-Enable Filament's `database` feature and a Laravel database driver, such as `database-sqlite`. Your model must implement Laravel's `Model` and Serde's `Serialize`, as a Laravel `#[model]` does by default.
+Enable Filament's `database` feature and a Laravel database driver, such as `database-sqlite`. For records from an external service, [use a data source instead of a model](data-sources#using-a-source-as-a-resource). A model must implement Laravel's `Model` and Serde's `Serialize`, as a Laravel `#[model]` does by default.
 
 ## Defining a resource
 
@@ -40,9 +40,9 @@ The resource uses each variant's [view decision](attributes#restricting-access-t
 
 ## Inferring attributes from a table
 
-When you omit `attributes()`, `table()` makes the attributes bound to its columns available to `find()` and `paginate()`. Calling `attributes()` replaces that selection, even when the list is empty or a callback returns no attributes.
+When you omit `attributes()` on a model resource, `table()` makes the attributes bound to its columns available to `find()` and `paginate()`. Calling `attributes()` replaces that selection, even when the list is empty or a callback returns no attributes.
 
-Use `.attributes(Vec::<Attribute<_>>::new())` to return keys alone. Use `without_attributes()` to restore table inference for direct reads and remove the API read routes.
+Use `.attributes(Vec::<Attribute<_>>::new())` to return keys alone. On a model resource, `without_attributes()` restores table inference for direct reads and removes the API read routes. On a [resource backed by a data source](data-sources#using-a-source-as-a-resource), it restores the source's attributes and their access rules.
 
 [Related values and aggregates](../tables/overview#displaying-data-from-relationships) and extra inputs declared with `requires()` don't become resource attributes. Filament decodes complete models for Serde and access checks before passing only the selected values to the display.
 
@@ -87,6 +87,43 @@ If you use [panel authentication](../panels/authentication) with `login::<User>(
 For a [tenant panel](../panels/tenancy#scoping-resource-reads), use `Panel<User, Organization>`. By default, its registered resources require a verified tenant request for lookups, lists and [record actions](../actions/overview#sharing-an-action-across-interfaces).
 
 Register the same `Arc` you pass to `for_subject()` on the tenant panel. Use a separate resource instance for a panel without tenancy unless the resource uses `scope_to_tenant(false)`.
+
+## Reusing fields when creating, editing and viewing
+
+To vary the same fields between operations, return them from a function that takes the operation. Pass `"edit"` for the resource form, `"view"` for the infolist and `"create"` for the create action's schema. Here, a project's name can only be set when creating it, and viewing a project leaves out its status:
+
+```rust
+use filament::Schema;
+use filament::actions::{CreateAction, EditAction};
+use filament::forms::TextInput;
+use filament::resources::Resource;
+
+use crate::models::{Project, User};
+
+fn fields(operation: &str) -> Schema {
+    Schema::new([
+        TextInput::new(Project::name)
+            .disabled(operation != "create"),
+        TextInput::new(Project::status)
+            .hidden(operation == "view"),
+    ])
+}
+
+fn projects() -> Resource<Project, User> {
+    Resource::new(Project::query)
+        .form(fields("edit"))
+        .infolist(fields("view"))
+        .actions([
+            &CreateAction::new()
+                .schema(fields("create")),
+            &EditAction::new(),
+        ])
+}
+```
+
+The [create](creating-records), [edit](editing-records) and [view](viewing-records) pages and dialogs use these schemas, and viewing disables every field. Without an infolist, viewing uses the resource form with its `"edit"` fields.
+
+Hiding or disabling a field for an operation only changes these forms. To keep users from reading or changing an attribute, [restrict it](attributes#restricting-access-to-an-attribute).
 
 ## Configuring error notifications
 

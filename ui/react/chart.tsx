@@ -67,7 +67,10 @@ function Alternative({ chartAssistiveContent, data }: ChartDataProps) {
             : chartAssistiveContent?.html,
     )
     if (html) {
-        const content = sanitizeRichContent(html, { links: false })
+        const content = sanitizeRichContent(html, {
+            links: false,
+            applicationHtml: true,
+        })
         if (content.plain)
             return <div dangerouslySetInnerHTML={{ __html: content.html }} />
     }

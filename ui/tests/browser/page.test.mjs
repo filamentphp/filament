@@ -6,6 +6,12 @@ import { chromium } from 'playwright'
 import { expect } from 'playwright/test'
 
 import { addTheme, assertAccessible } from './fixtures/accessibility.mjs'
+import {
+    modalButton,
+    repeater,
+    surfaceContent,
+    surfaceField,
+} from './fixtures/repeater.mjs'
 
 async function renderPage(
     context,
@@ -14,6 +20,7 @@ async function renderPage(
     notificationScope,
     errorNotifications,
     panelProps,
+    pageProps,
 ) {
     const browser = await chromium.launch()
     context.after(() => browser.close())
@@ -127,6 +134,7 @@ async function renderPage(
                     heading: `${name} ${++visit}`,
                     methodsUrl: `/methods${url}`,
                     errorNotifications,
+                    ...pageProps?.(url),
                     schema: schema ?? [
                         {
                             type: 'form',
@@ -474,6 +482,126 @@ test('panel visits announce the title and focus main, including simple pages and
     await expect(current).toHaveCount(0)
     await expect(main).toBeFocused()
     await assertAccessible(page)
+})
+
+async function renderEditor(context) {
+    const schema = [
+        {
+            type: 'text-input',
+            key: 'edit.name',
+            props: { name: 'name', label: 'Name', type: 'text' },
+        },
+    ]
+    const { page } = await renderPage(context, [
+        {
+            type: 'form',
+            key: 'edit',
+            props: {
+                state: { name: 'Ada' },
+                editBaseline: 'original',
+                refreshPage: true,
+                submitActionLabel: 'Save changes',
+            },
+            schema,
+        },
+    ])
+    return { page, schema }
+}
+
+test('saving an edit refreshes the heading without replacing the saved form', async (context) => {
+    const { page, schema } = await renderEditor(context)
+    await page.route('**/methods?id=1', (route) =>
+        route.fulfill({
+            json: {
+                result: null,
+                submitted: {
+                    state: { name: 'Ada Lovelace' },
+                    editBaseline: 'saved',
+                    schema,
+                },
+                notifications: [{ title: 'Profile saved', persistent: true }],
+            },
+        }),
+    )
+    const input = page.getByLabel('Name')
+    await input.fill('ada lovelace')
+    await page.getByRole('button', { name: 'Save changes' }).click()
+    await expect(page.getByRole('heading')).toHaveText('Ada 2')
+    await expect(input).toHaveValue('Ada Lovelace')
+    await expect(
+        page.getByRole('listitem', { name: 'Profile saved' }),
+    ).toHaveCount(1)
+
+    const save = page.getByRole('button', { name: 'Save changes' })
+    const slow = Promise.withResolvers()
+    await page.route('**/edit?id=1', (route) => slow.resolve(route), {
+        times: 1,
+    })
+    await save.click()
+    const earlier = await slow.promise
+    const response = await earlier.fetch()
+    await save.click()
+    await expect(page.getByRole('heading')).toHaveText('Ada 4')
+    await earlier.fulfill({ response })
+    await page.waitForLoadState('networkidle')
+    await expect(page.getByRole('heading')).toHaveText('Ada 4')
+})
+
+test('typing before an edit redirect keeps the draft instead of leaving', async (context) => {
+    const { page } = await renderEditor(context)
+    const input = page.getByLabel('Name')
+    const save = page.getByRole('button', { name: 'Save changes' })
+    const pending = Promise.withResolvers()
+    await page.route('**/methods?id=1', (route) => pending.resolve(route))
+    await save.click()
+    const route = await pending.promise
+    await input.fill('Typed while saving')
+    await route.fulfill({
+        json: {
+            result: null,
+            actionSuccess: { redirectUrl: '/admin' },
+            submitted: { state: {}, schema: [] },
+        },
+    })
+    await expect(
+        page.getByRole('alert').filter({ hasText: /saved.*reload/i }),
+    ).toBeVisible()
+    await expect(input).toHaveValue('Typed while saving')
+    await expect(save).toBeDisabled()
+    await expect(page).toHaveURL(/edit\?id=1$/)
+})
+
+test('the editor stops accepting changes while a redirect loads', async (context) => {
+    const { page } = await renderEditor(context)
+    await page.clock.install()
+    await page.route('**/methods?id=1', (route) =>
+        route.fulfill({
+            json: {
+                result: null,
+                actionSuccess: { redirectUrl: '/admin' },
+                submitted: { state: {}, schema: [] },
+            },
+        }),
+    )
+    const pending = Promise.withResolvers()
+    await page.route('**/admin', (route) => pending.resolve(route))
+    const input = page.getByLabel('Name')
+    await input.fill('Updated')
+    const box = await input.boundingBox()
+    await page
+        .getByRole('button', { name: 'Save changes' })
+        .click({ noWaitAfter: true })
+    const destination = await pending.promise
+    await page.mouse.click(box.x + 10, box.y + box.height / 2)
+    await page.keyboard.type('Too late')
+    await destination.fulfill({ status: 204 })
+    await expect(input).toHaveValue('Updated')
+    await page.clock.fastForward(16000)
+    await expect(
+        page.getByRole('alert').filter({ hasText: /saved.*reload/i }),
+    ).toBeVisible()
+    await expect(input).not.toBeEditable()
+    await expect(input).toBeEnabled()
 })
 
 test('same-page and partial visits leave focus and announcements alone', async (context) => {
@@ -861,4 +989,522 @@ test("failed visits and table loads show the page's error notifications", async 
     await page.evaluate(() => window.visit('/down'))
     await expect(errorPage).toBeVisible()
     await expect(popups).toHaveCount(0)
+})
+
+const unsavedChanges =
+    'You have unsaved changes. Are you sure you want to leave this page?'
+
+function preventsUnload(page) {
+    return page.evaluate(() => {
+        const event = new Event('beforeunload', { cancelable: true })
+        window.dispatchEvent(event)
+        return event.defaultPrevented
+    })
+}
+
+function answerDialogs(page) {
+    const dialogs = { messages: [], accept: false }
+    page.on('dialog', (dialog) => {
+        dialogs.messages.push(dialog.message())
+        if (dialogs.accept) void dialog.accept()
+        else void dialog.dismiss()
+    })
+    return dialogs
+}
+
+test('navigation asks once before discarding page edits, but partial and preserved visits keep them', async (context) => {
+    const { page } = await renderPage(
+        context,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        (url) => ({ unsavedDataChangesAlert: url === '?id=1' }),
+    )
+    const dialogs = answerDialogs(page)
+    const heading = page.getByRole('heading')
+    const input = page.getByRole('textbox', { name: 'Name' })
+    await expect(input).toHaveValue('Ada')
+    expect(await preventsUnload(page)).toBe(false)
+
+    await input.fill('Draft')
+    expect(await preventsUnload(page)).toBe(true)
+    await page.evaluate(() => window.reloadPage())
+    await expect(heading).toHaveText('Ada 2')
+    await page.evaluate(() => window.prefetchFilter('/edit?id=2'))
+    await page.evaluate(() => window.visit('/edit?id=1'))
+    await expect(heading).toHaveText('Ada 4')
+    expect(dialogs.messages).toEqual([])
+
+    await page.evaluate(() => window.visit('/edit?id=2', false))
+    await expect.poll(() => dialogs.messages.length).toBe(1)
+    await expect(heading).toHaveText('Ada 4')
+    await expect(input).toHaveValue('Draft')
+
+    await input.fill('Ada')
+    expect(await preventsUnload(page)).toBe(false)
+    await input.fill('Another draft')
+    dialogs.accept = true
+    // Another listener cancels the visit the user agreed to.
+    await page.evaluate(() => {
+        document.addEventListener(
+            'inertia:before',
+            (event) => event.preventDefault(),
+            { once: true },
+        )
+        window.visit('/edit?id=2', false)
+    })
+    await expect.poll(() => dialogs.messages.length).toBe(2)
+    expect(await preventsUnload(page)).toBe(true)
+    // A newer visit replaces the one the user agreed to.
+    await page.evaluate(() => {
+        window.visit('/edit?id=2', false)
+        window.visit('/edit?id=2', false)
+    })
+    await expect(heading).toHaveText(/^Grace/)
+    expect(dialogs.messages).toEqual([
+        unsavedChanges,
+        unsavedChanges,
+        unsavedChanges,
+    ])
+    await input.fill('Not guarded')
+    expect(await preventsUnload(page)).toBe(false)
+})
+
+test('Back and Forward ask before discarding page edits, and staying keeps the page and its URL', async (context) => {
+    const { page } = await renderPage(
+        context,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        () => ({ unsavedDataChangesAlert: true }),
+    )
+    const dialogs = answerDialogs(page)
+    const heading = page.getByRole('heading')
+    const input = page.getByRole('textbox', { name: 'Name' })
+    await page.evaluate(() => window.visit('/edit?id=2', false))
+    await expect(heading).toHaveText('Grace 2')
+    await page.evaluate(() => window.syncUrl('/edit?id=2&tab=notes'))
+
+    await input.fill('Draft')
+    await page.evaluate(() => history.back())
+    await expect.poll(() => dialogs.messages).toEqual([unsavedChanges])
+    await expect(page).toHaveURL(/id=2&tab=notes$/)
+    await expect(heading).toHaveText('Grace 2')
+    await expect(input).toHaveValue('Draft')
+
+    dialogs.accept = true
+    await page.evaluate(() => history.back())
+    await expect(heading).toHaveText('Ada 1')
+    await expect(page).toHaveURL(/id=1$/)
+    expect(dialogs.messages).toHaveLength(2)
+
+    await input.fill('Another draft')
+    dialogs.accept = false
+    await page.evaluate(() => history.forward())
+    await expect.poll(() => dialogs.messages).toHaveLength(3)
+    await expect(page).toHaveURL(/id=1$/)
+    await expect(input).toHaveValue('Another draft')
+
+    // Staying keeps the entries ahead.
+    dialogs.accept = true
+    await page.evaluate(() => history.forward())
+    await expect(page).toHaveURL(/id=2&tab=notes$/)
+    expect(dialogs.messages).toHaveLength(4)
+
+    // Inertia remounts the page when the user goes Back from an anchor.
+    dialogs.accept = false
+    await input.fill('Anchored draft')
+    await page.evaluate(() => (location.hash = 'details'))
+    await page.evaluate(() => history.back())
+    await expect.poll(() => dialogs.messages).toHaveLength(5)
+    await expect(page).toHaveURL(/#details$/)
+    await expect(input).toHaveValue('Anchored draft')
+})
+
+test('a failed save stays unsaved, a successful one is saved, and typing while saving stays unsaved', async (context) => {
+    const schema = [
+        {
+            type: 'text-input',
+            key: 'edit.name',
+            props: { name: 'name', label: 'Name', type: 'text' },
+        },
+    ]
+    const { page } = await renderPage(
+        context,
+        [
+            {
+                type: 'form',
+                key: 'edit',
+                props: {
+                    state: { name: 'Ada' },
+                    editBaseline: 'original',
+                    refreshPage: true,
+                    submitActionLabel: 'Save changes',
+                },
+                schema,
+            },
+        ],
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        () => ({ unsavedDataChangesAlert: true }),
+    )
+    const pending = []
+    await page.route('**/methods?id=1', (route) => pending.push(route))
+    const input = page.getByLabel('Name')
+    const save = page.getByRole('button', { name: 'Save changes' })
+    const saved = (name) => ({
+        json: {
+            result: null,
+            submitted: { state: { name }, editBaseline: name, schema },
+        },
+    })
+
+    await input.fill('')
+    await save.click()
+    await expect.poll(() => pending.length).toBe(1)
+    await pending[0].fulfill({
+        json: { result: null, errors: { name: 'Enter a name.' } },
+    })
+    await expect(page.locator('[data-slot="field-error"]')).toHaveText(
+        'Enter a name.',
+    )
+    expect(await preventsUnload(page)).toBe(true)
+
+    await input.fill('Ada Lovelace')
+    await save.click()
+    await expect.poll(() => pending.length).toBe(2)
+    await pending[1].fulfill(saved('Ada Lovelace'))
+    await expect(page.getByRole('heading')).toHaveText('Ada 2')
+    expect(await preventsUnload(page)).toBe(false)
+
+    await input.fill('Ada King')
+    await save.click()
+    await expect.poll(() => pending.length).toBe(3)
+    await input.fill('Typed while saving')
+    await pending[2].fulfill(saved('Ada King'))
+    await expect(
+        page.getByRole('heading', { name: /more changes while/ }),
+    ).toBeVisible()
+    await expect(input).toHaveValue('Typed while saving')
+    expect(await preventsUnload(page)).toBe(true)
+})
+
+test('leaving after a successful save does not warn', async (context) => {
+    const { page } = await renderPage(
+        context,
+        [
+            {
+                type: 'form',
+                key: 'create',
+                props: {
+                    state: { name: '' },
+                    requiresRequestId: true,
+                    submitActionLabel: 'Create',
+                },
+                schema: [
+                    {
+                        type: 'text-input',
+                        key: 'create.name',
+                        props: { name: 'name', label: 'Name', type: 'text' },
+                    },
+                ],
+            },
+        ],
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        () => ({ unsavedDataChangesAlert: true }),
+    )
+    await page.route('**/methods?id=1', (route) =>
+        route.fulfill({
+            json: {
+                result: null,
+                actionSuccess: { redirectUrl: '/admin' },
+                submitted: { state: { name: '' }, schema: [] },
+            },
+        }),
+    )
+    await page.evaluate(() =>
+        window.addEventListener('beforeunload', (event) =>
+            sessionStorage.setItem('warned', String(event.defaultPrevented)),
+        ),
+    )
+    await page.getByLabel('Name').fill('Atlas')
+    await page.getByRole('button', { name: 'Create' }).click()
+    await page.waitForURL(/edit\?id=2$/)
+    expect(await page.evaluate(() => sessionStorage.getItem('warned'))).toBe(
+        'false',
+    )
+})
+
+test('open dialogs follow the panel unless they choose, and share one prompt with the page', async (context) => {
+    const editor = (key, label, unsavedChangesAlert) => {
+        const button = modalButton(key, { label })
+        button.surfaces.modal.content = surfaceContent({ name: 'Alex' }, [
+            surfaceField(),
+        ])
+        if (unsavedChangesAlert === undefined)
+            delete button.surfaces.modal.unsavedChangesAlert
+        else button.surfaces.modal.unsavedChangesAlert = unsavedChangesAlert
+        return button
+    }
+    const { page } = await renderPage(
+        context,
+        [
+            {
+                type: 'form',
+                key: 'profile',
+                props: { state: { name: 'Ada' }, submitActionLabel: 'Save' },
+                schema: [
+                    {
+                        type: 'text-input',
+                        key: 'profile.name',
+                        props: { name: 'name', label: 'Name', type: 'text' },
+                    },
+                ],
+            },
+            editor('inherits', 'Inherits'),
+            editor('opts-out', 'Opts out', false),
+        ],
+        undefined,
+        undefined,
+        undefined,
+        (url) => ({ unsavedChangesAlerts: url === '?id=1' }),
+        () => ({ unsavedDataChangesAlert: true }),
+    )
+    const dialogs = answerDialogs(page)
+    const dialog = page.getByRole('dialog')
+    const member = dialog.getByRole('textbox', { name: 'Member name' })
+
+    await page.getByRole('button', { name: 'Opts out' }).click()
+    await member.fill('Not guarded')
+    expect(await preventsUnload(page)).toBe(false)
+    await dialog.getByRole('button', { name: 'Cancel' }).click()
+    await expect(dialog).toHaveCount(0)
+
+    await page.getByRole('button', { name: 'Inherits' }).click()
+    expect(await preventsUnload(page)).toBe(false)
+    await member.fill('Sam')
+    expect(await preventsUnload(page)).toBe(true)
+    // Only `unsavedChangesAlert(true)` asks before closing the dialog.
+    await dialog.getByRole('button', { name: 'Cancel' }).click()
+    await expect(dialog).toHaveCount(0)
+    expect(await preventsUnload(page)).toBe(false)
+
+    await page.getByRole('textbox', { name: 'Name' }).fill('Grace')
+    await page.getByRole('button', { name: 'Inherits' }).click()
+    await member.fill('Sam')
+    await page.evaluate(() => window.visit('/edit?id=2', false))
+    await expect.poll(() => dialogs.messages).toEqual([unsavedChanges])
+    await expect(member).toHaveValue('Sam')
+    expect(dialogs.messages).toEqual([unsavedChanges])
+})
+
+test('reverting edits and defaults revealed by a dependent field count as unchanged', async (context) => {
+    const show = {
+        type: 'toggle',
+        key: 'profile.show',
+        props: {
+            name: 'show',
+            label: 'Use a code',
+            inline: true,
+            onIcon: null,
+            offIcon: null,
+            onColor: 'primary',
+            offColor: null,
+            live: { onBlur: false, debounce: null },
+        },
+    }
+    const code = {
+        type: 'text-input',
+        key: 'profile.code',
+        props: { name: 'code', label: 'Code', type: 'text' },
+    }
+    const members = repeater(['ada', 'grace'], { root: 'profile' })
+    const { page } = await renderPage(
+        context,
+        [
+            {
+                type: 'form',
+                key: 'profile',
+                props: {
+                    state: {
+                        show: false,
+                        members: ['ada', 'grace'],
+                        'members.ada.name': 'Ada',
+                        'members.grace.name': 'Grace',
+                    },
+                    submitActionLabel: 'Save',
+                },
+                schema: [show, members],
+            },
+        ],
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        () => ({ unsavedDataChangesAlert: true }),
+    )
+    await page.route('**/methods?id=1', (route) => {
+        const { method, state } = route.request().postDataJSON()
+        const items = {
+            add: ['ada', 'grace', 'added'],
+            delete: ['ada', 'grace'],
+        }[method]
+        if (items)
+            return route.fulfill({
+                json: {
+                    result: null,
+                    state: {
+                        members: items,
+                        ...(method === 'add' && { 'members.added.name': '' }),
+                    },
+                    nodes: {
+                        'profile.members': repeater(items, { root: 'profile' }),
+                    },
+                },
+            })
+        return route.fulfill({
+            json: state.show
+                ? {
+                      result: null,
+                      state: { code: 'ABC' },
+                      schema: [show, code, members],
+                  }
+                : { result: null, schema: [show, members] },
+        })
+    })
+    const toggle = page.getByRole('switch', { name: 'Use a code' })
+    const name = page.getByRole('textbox', { name: 'Member name' }).first()
+    expect(await preventsUnload(page)).toBe(false)
+
+    await toggle.click()
+    await expect(page.getByRole('textbox', { name: 'Code' })).toHaveValue('ABC')
+    expect(await preventsUnload(page)).toBe(true)
+    await toggle.click()
+    await expect(page.getByRole('textbox', { name: 'Code' })).toHaveCount(0)
+    expect(await preventsUnload(page)).toBe(false)
+
+    await name.fill('Ada Lovelace')
+    expect(await preventsUnload(page)).toBe(true)
+    await name.fill('Ada')
+    expect(await preventsUnload(page)).toBe(false)
+
+    const names = page.getByRole('textbox', { name: 'Member name' })
+    await page.getByRole('button', { name: 'Add member' }).click()
+    await expect(names).toHaveCount(3)
+    expect(await preventsUnload(page)).toBe(true)
+    await page.getByRole('button', { name: 'Delete item 3 of members' }).click()
+    await expect(names).toHaveCount(2)
+    expect(await preventsUnload(page)).toBe(false)
+})
+
+test('refreshed values and a saved section count as unchanged while other edits stay unsaved', async (context) => {
+    const city = {
+        type: 'text-input',
+        key: 'edit.city',
+        props: { name: 'city', label: 'City', type: 'text' },
+    }
+    const note = {
+        type: 'text-input',
+        key: 'edit.note',
+        props: { name: 'note', label: 'Note', type: 'text' },
+    }
+    const section = {
+        type: 'section',
+        key: 'edit.delivery',
+        props: { heading: 'Delivery' },
+        schema: [
+            city,
+            {
+                type: 'slot',
+                key: 'edit.delivery.footer',
+                props: { slot: 'footer' },
+                schema: [
+                    {
+                        type: 'button',
+                        key: 'edit.delivery.footer.save',
+                        props: {
+                            label: 'Save delivery',
+                            action: {
+                                method: 'action',
+                                writing: true,
+                                savesFormComponent: true,
+                            },
+                        },
+                    },
+                ],
+            },
+        ],
+    }
+    const refresh = {
+        type: 'button',
+        key: 'edit.refresh',
+        props: { label: 'Refresh', refreshForm: { form: true } },
+    }
+    const schema = [section, note, refresh]
+    const { page } = await renderPage(
+        context,
+        [
+            {
+                type: 'form',
+                key: 'edit',
+                props: {
+                    state: { city: 'Paris', note: '' },
+                    editBaseline: 'v1',
+                    submitActionLabel: 'Save changes',
+                },
+                schema,
+            },
+        ],
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        () => ({ unsavedDataChangesAlert: true }),
+    )
+    await page.route('**/methods?id=1', (route) => {
+        const { method, state } = route.request().postDataJSON()
+        return route.fulfill({
+            json:
+                method === 'filament:refreshForm'
+                    ? {
+                          result: null,
+                          state: { city: 'London', note: state.note },
+                          schema,
+                          editBaseline: 'v2',
+                      }
+                    : {
+                          result: null,
+                          validatedPaths: ['city'],
+                          savedPaths: ['city'],
+                          state: { city: state.city.toUpperCase() },
+                      },
+        })
+    })
+    const cityInput = page.getByRole('textbox', { name: 'City' })
+    const noteInput = page.getByRole('textbox', { name: 'Note' })
+
+    await noteInput.fill('Call first')
+    await page.getByRole('button', { name: 'Refresh' }).click()
+    await expect(cityInput).toHaveValue('London')
+    await expect(noteInput).toHaveValue('Call first')
+    expect(await preventsUnload(page)).toBe(true)
+    await noteInput.fill('')
+    expect(await preventsUnload(page)).toBe(false)
+
+    await cityInput.fill('Rome')
+    await noteInput.fill('Ring twice')
+    await page.getByRole('button', { name: 'Save delivery' }).click()
+    await expect(cityInput).toHaveValue('ROME')
+    expect(await preventsUnload(page)).toBe(true)
+    await noteInput.fill('')
+    expect(await preventsUnload(page)).toBe(false)
 })

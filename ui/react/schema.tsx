@@ -69,6 +69,7 @@ import { IconEntry } from './infolists/icon-entry'
 import { KeyValueEntry } from './infolists/key-value-entry'
 import { RepeatableEntry } from './infolists/repeatable-entry'
 import { TextEntry } from './infolists/text-entry'
+import { ModalTableSelectField } from './modal-table-select'
 import { MultiFactorAuthentication } from './multi-factor-authentication'
 import { OperationScopeContext } from './operation-scope'
 import {
@@ -83,6 +84,7 @@ import { denied, subscribeToSubject } from './realtime'
 import { RepeatableItem } from './repeatable-table'
 import { KeyValueField, KeyValueInputField } from './key-value'
 import { RepeaterField, RepeaterItem } from './repeater'
+import { canCloneRichEditorValue, RichEditorField } from './rich-editor'
 import { RuleBuilder } from './rule-builder'
 import { SchemaIcon } from './schema-icon'
 import { SchemaTabs } from './schema-tabs'
@@ -91,6 +93,7 @@ import { componentProps, fieldNames, renderKeys } from './schema-values'
 import { Section } from './section'
 import { convertSelectValue, SelectField } from './select'
 import { SimpleHeader } from './simple-header'
+import { Stat } from './stat'
 import { MethodTransportContext, RefreshScopeContext } from './surface-context'
 import { Table, TextColumn } from './table'
 import { tableControls } from './table-layout'
@@ -220,6 +223,7 @@ export const builtInRenderers: {
         { layoutOnly: true },
     ),
     'chart-plot': (props) => <ChartPlot {...props} />,
+    stat: (props: SchemaComponentProps['stat']) => <Stat {...props} />,
     text: (props: SchemaComponentProps['text']) => <Text {...props} />,
     'multi-factor-authentication': (props, { key }) => (
         <MultiFactorAuthentication {...props} component={key} />
@@ -390,6 +394,12 @@ export const builtInRenderers: {
     textarea: ((props, { slots }) => (
         <TextareaField {...props} slots={slots} />
     )) satisfies ComponentRenderer<SchemaComponentProps['textarea']>,
+    'rich-editor': Object.assign(
+        ((props, { key, slots }) => (
+            <RichEditorField {...props} componentKey={key} slots={slots} />
+        )) satisfies ComponentRenderer<SchemaComponentProps['rich-editor']>,
+        { canCloneValue: canCloneRichEditorValue },
+    ),
     hidden: (props) => <HiddenField {...props} />,
     checkbox: ((props, { slots }) => (
         <CheckboxField {...props} slots={slots} />
@@ -412,6 +422,18 @@ export const builtInRenderers: {
         ((props, { key, slots }) => (
             <SelectField {...props} componentKey={key} slots={slots} />
         )) satisfies ComponentRenderer<SchemaComponentProps['select']>,
+        { convertValue: convertSelectValue },
+    ),
+    modalTableSelect: Object.assign(
+        ((props, { key, slots }) => (
+            <ModalTableSelectField
+                {...props}
+                componentKey={key}
+                slots={slots}
+            />
+        )) satisfies ComponentRenderer<
+            SchemaComponentProps['modalTableSelect']
+        >,
         { convertValue: convertSelectValue },
     ),
     'rule-builder': (props, { slots }) => (

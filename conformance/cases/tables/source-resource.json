@@ -1,0 +1,55 @@
+{
+    "description": "A resource table polls its source, checks access before counting and paging, preserves opaque keys and forwards only supported selections.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/source-table",
+                "json": { "component": "countries", "method": "filament:refresh" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": {
+                        "$etc": true,
+                        "pollingInterval": 10000,
+                        "props": {
+                            "$etc": true,
+                            "columns": [
+                                { "$etc": true, "name": "name", "sortable": true },
+                                { "$etc": true, "name": "region", "sortable": false }
+                            ],
+                            "searchable": true,
+                            "paginationPageOptions": [1, 2],
+                            "total": 2,
+                            "records": [{ "$etc": true, "key": "007" }]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/source-table",
+                "json": {
+                    "component": "countries",
+                    "method": "getRecords",
+                    "arguments": { "sort": "name", "direction": "desc", "perPage": 2, "search": " Japan " }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": { "result": { "$etc": true, "total": 1, "search": "Japan", "records": [{ "$etc": true, "key": "0" }] } }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/source-table",
+                "json": { "component": "countries", "method": "getRecords", "arguments": { "sort": "region" } }
+            },
+            "response": { "status": 422 }
+        }
+    ]
+}

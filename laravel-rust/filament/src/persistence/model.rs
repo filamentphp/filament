@@ -19,6 +19,7 @@ use serde_json::{Map, Value};
 
 use super::PersistentForm;
 use super::edit::{EditSnapshot, StructureConflict, item, singular_path};
+use crate::actions::{ActionFailed, Pending};
 #[cfg(feature = "agents")]
 use crate::collaboration::audience::record_target;
 use crate::context::PersistenceMode;
@@ -34,16 +35,16 @@ use crate::schemas::{Component, Inner};
 use crate::subject::Instance;
 use crate::tree::{self, Children, Mode, Tree};
 use crate::{Context, Schema, Subject};
-pub(crate) use linked::LinkedSubject;
 use linked::{Choice, Descriptor, Linked};
 pub use linked::{LayoutRelationship, RelationshipPersistence};
+pub(crate) use linked::{LinkValues, LinkedSubject};
 
 type Authorize = Arc<dyn Fn(Context, Operation) -> CallbackFuture<()> + Send + Sync>;
 type ReadCheck = dyn Fn(Context) -> CallbackFuture<()> + Send + Sync;
 type AfterSave = Arc<dyn Fn(Context) -> CallbackFuture<()> + Send + Sync>;
 type Save<M> = Arc<dyn Fn(Context, Value) -> CallbackFuture<M> + Send + Sync>;
 type Create<M> = Arc<dyn Fn(Context, CreateBuilder<M>) -> CallbackFuture<M> + Send + Sync>;
-type AfterRootWrite<M> = Arc<dyn Fn(Context, M) -> CallbackFuture<()> + Send + Sync>;
+type AfterRootWrite<M> = Arc<dyn Fn(Context, M, bool) -> CallbackFuture<()> + Send + Sync>;
 type Generation<M> = Arc<dyn Fn(&M) -> Value + Send + Sync>;
 type LoadRelated<M> = Arc<dyn Fn(Context, M, String, &str) -> CallbackFuture<Value> + Send + Sync>;
 type PrepareRelated<M> =
@@ -245,9 +246,22 @@ pub enum Operation {
 }
 
 /// Validated form values and typed model attributes added by a create or edit action.
-pub struct SaveData<M: Model> {
+pub struct SaveData<M> {
     values: Map<String, Value>,
     attributes: Vec<Arc<dyn Attribute<M>>>,
+}
+
+impl SaveData<crate::resources::Record<String>> {
+    pub(crate) fn source(values: Map<String, Value>) -> Self {
+        Self {
+            values,
+            attributes: Vec::new(),
+        }
+    }
+
+    pub(crate) fn into_values(self) -> Map<String, Value> {
+        self.values
+    }
 }
 
 impl<M: Model> SaveData<M> {
@@ -271,7 +285,7 @@ impl<M: Model> SaveData<M> {
     }
 }
 
-impl<M: Model> std::ops::Deref for SaveData<M> {
+impl<M> std::ops::Deref for SaveData<M> {
     type Target = Map<String, Value>;
 
     fn deref(&self) -> &Self::Target {
@@ -279,15 +293,39 @@ impl<M: Model> std::ops::Deref for SaveData<M> {
     }
 }
 
-impl<M: Model> std::ops::DerefMut for SaveData<M> {
+impl<M> std::ops::DerefMut for SaveData<M> {
     fn deref_mut(&mut self) -> &mut Self::Target {
         &mut self.values
     }
 }
 
-impl<M: Model> fmt::Debug for SaveData<M> {
+impl<M> fmt::Debug for SaveData<M> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.debug_struct("SaveData").finish_non_exhaustive()
+    }
+}
+
+#[doc(hidden)]
+#[derive(Clone)]
+pub struct WriteHooks<M> {
+    pub(crate) mutate_action: Option<MutateAction<M>>,
+    pub(crate) before_write: Option<AfterSave>,
+    pub(crate) after_write: Option<AfterRootWrite<M>>,
+}
+
+impl<M> Default for WriteHooks<M> {
+    fn default() -> Self {
+        Self {
+            mutate_action: None,
+            before_write: None,
+            after_write: None,
+        }
+    }
+}
+
+impl<M> fmt::Debug for WriteHooks<M> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.debug_struct("WriteHooks").finish_non_exhaustive()
     }
 }
 
@@ -306,9 +344,8 @@ pub struct ModelPersistence<M: Model> {
     pub(crate) lock_query: Option<LockQuery<M>>,
     before_commit: Option<AfterSave>,
     pub(crate) create: Option<Create<M>>,
-    pub(crate) mutate_action: Option<MutateAction<M>>,
-    pub(crate) before_write: Option<AfterSave>,
-    pub(crate) after_write: Option<AfterRootWrite<M>>,
+    pub(crate) hooks: WriteHooks<M>,
+    api_failure: Option<&'static str>,
     after_save: Option<AfterSave>,
     after_create: Option<AfterWrite>,
     after_update: Option<AfterWrite>,
@@ -346,9 +383,8 @@ impl<M: Model> ModelPersistence<M> {
             create: None,
             before_commit: None,
             lock_query: None,
-            mutate_action: None,
-            before_write: None,
-            after_write: None,
+            hooks: WriteHooks::default(),
+            api_failure: None,
             after_save: None,
             after_create: None,
             after_update: None,
@@ -366,6 +402,12 @@ impl<M: Model> ModelPersistence<M> {
             values_path: String::new(),
             collection: false,
         }
+    }
+
+    pub(crate) fn for_api(&self, failure: &'static str) -> Arc<Self> {
+        let mut mapping = self.clone();
+        mapping.api_failure = Some(failure);
+        Arc::new(mapping)
     }
 
     pub(crate) fn with_before_commit<F, Fut>(mut self, callback: F) -> Self
@@ -1096,6 +1138,85 @@ impl<M: Model> ModelPersistence<M> {
         Ok(records)
     }
 
+    pub(crate) fn bind_attribute(
+        &mut self,
+        field: &str,
+        binding: &ColumnBinding,
+        value: &Value,
+    ) -> laravel::Result<()> {
+        let factory = binding
+            .factory::<M>()
+            .ok_or_else(|| laravel::Error::msg("attribute belongs to a different model"))?;
+        let attribute = factory(field.to_owned());
+        // The API receives native JSON, not the browser's text representation of a scalar.
+        if !attribute.accepts(value) {
+            return Err(InvalidInput::new()
+                .with(
+                    field,
+                    crate::localization::get("filament-forms::validation.invalid_type"),
+                )
+                .into());
+        }
+        self.attributes.push(attribute);
+        Ok(())
+    }
+
+    /// Builds native assignments for already authorized attributes alongside relationship setters.
+    pub(crate) fn fill_attributes(
+        &self,
+        mut create: CreateBuilder<M>,
+        values: &Map<String, Value>,
+    ) -> laravel::Result<CreateBuilder<M>> {
+        for attribute in &self.attributes {
+            let path = attribute.path().expect("bound attribute");
+            let Write::Create(filled) =
+                attribute.apply(Write::Create(create), values[path].clone())?
+            else {
+                unreachable!("a create cannot become an update")
+            };
+            create = filled;
+        }
+        Ok(create)
+    }
+
+    /// The resource action already authorized the operation on the locked record or collection.
+    pub(crate) async fn save_attributes(
+        self,
+        context: &Context,
+        record: Option<M>,
+        input: Map<String, Value>,
+    ) -> laravel::Result<M> {
+        let mut mapping = self.authorize_using(|_, _| async { Ok(()) });
+        mapping.plans.push(Plan::default());
+        let mapping = Arc::new(mapping);
+        let connection = M::META
+            .connection
+            .map_or_else(db::default_connection, db::connection)?;
+        let mut context = context.with_state(input.clone());
+        context.persistence = PersistenceMode::Bound;
+        connection
+            .transaction(async |_| {
+                #[expect(
+                    clippy::disallowed_methods,
+                    reason = "write associates the verified tenant before insertion"
+                )]
+                let create = CreateBuilder::new();
+                let saved = mapping
+                    .write(context.clone(), record, input, create)
+                    .await?;
+                if let Some(after) = &mapping.hooks.after_write {
+                    after(
+                        context.with_fresh_record(saved.clone()),
+                        saved.clone(),
+                        true,
+                    )
+                    .await?;
+                }
+                Ok(saved)
+            })
+            .await
+    }
+
     /// The enclosing action authorizes the operation. Its form has independent state and
     /// must not participate in conflict resolution for the unsaved parent.
     pub(crate) async fn persist_action_form(
@@ -1263,8 +1384,8 @@ impl<M: Model> ModelPersistence<M> {
                                 Ok::<_, laravel::Error>(saved)
                             })
                             .await?;
-                            if let Some(after) = &mapping.after_write {
-                                after(context.clone().with_fresh_record(saved.clone()), saved.clone()).await?;
+                            if let Some(after) = &mapping.hooks.after_write {
+                                after(context.clone().with_fresh_record(saved.clone()), saved.clone(), false).await?;
                             }
                             mapping
                                 .register_after_save(transaction, &context, &saved)
@@ -1443,8 +1564,9 @@ impl<M: Model> ModelPersistence<M> {
             for link in &mapping.associations {
                 let value = link
                     .association
-                    .linked_value(&link.context(&context, None))
-                    .await?;
+                    .read(&link.context(&context, None))
+                    .await?
+                    .expect("loading an existing record");
                 if let Some((edit, identity)) = &snapshot {
                     edit.attribute(
                         &owner,
@@ -1454,7 +1576,7 @@ impl<M: Model> ModelPersistence<M> {
                         &value,
                     );
                 }
-                set_path(&mut values, &link.path, value);
+                set_path(&mut values, &link.path, link.association.fill_value(value));
             }
 
             for relation in &mapping.related {
@@ -1512,7 +1634,7 @@ impl<M: Model> ModelPersistence<M> {
                 Operation::Create => &mapping.mutate_data_before_create,
                 _ => &mapping.mutate_data_before_save,
             };
-            let (values, context) = if mapping.mutate_action.is_some() || mutate.is_some() {
+            let (values, context) = if mapping.hooks.mutate_action.is_some() || mutate.is_some() {
                 let mut checked = Vec::new();
                 if let (Some(edit), Some(plan)) = (&context.edit, mapping.plans.first()) {
                     let container = plan.container.join(".");
@@ -1527,7 +1649,7 @@ impl<M: Model> ModelPersistence<M> {
                         }
                     }
                 }
-                let values = if let Some(mutate) = &mapping.mutate_action {
+                let values = if let Some(mutate) = &mapping.hooks.mutate_action {
                     let data = mutate(
                         context,
                         SaveData {
@@ -1552,7 +1674,7 @@ impl<M: Model> ModelPersistence<M> {
             } else {
                 (values, context)
             };
-            if let Some(before) = &mapping.before_write {
+            if let Some(before) = &mapping.hooks.before_write {
                 before(context.clone()).await?;
             }
 
@@ -1723,19 +1845,22 @@ impl<M: Model> ModelPersistence<M> {
                 if let (Some(column), Some(position)) = (&mapping.order_column, mapping.position) {
                     write = column.apply(write, serde_json::to_value(position)?)?;
                 }
+                let database_refusal =
+                    |error| ActionFailed::database_refusal(error, mapping.api_failure);
                 match write {
                     Write::Create(create) => {
                         let create = match &mut ownership {
                             Some(owner) => owner.associate(create)?,
                             None => create,
                         };
+                        Pending::start_write();
                         match &mapping.create {
                             Some(insert) => insert(context.clone(), create).await?,
-                            None => create.await?,
+                            None => create.await.map_err(database_refusal)?,
                         }
                     }
                     Write::Update(update) => {
-                        update.await?;
+                        update.await.map_err(database_refusal)?;
                         existing.expect("an update has a record")
                     }
                 }
@@ -2315,7 +2440,7 @@ enum Write<'a, M: Model> {
     Update(UpdateBuilder<'a, M>),
 }
 
-trait Attribute<M: Model>: Send + Sync {
+trait Attribute<M>: Send + Sync {
     fn column(&self) -> &str;
     fn path(&self) -> Option<&str>;
     fn server_only(&self) -> bool {
@@ -2323,7 +2448,10 @@ trait Attribute<M: Model>: Send + Sync {
     }
     fn read<'a>(&'a self, record: &M) -> laravel::Result<Option<(&'a str, Value)>>;
     fn source(&self, context: Context) -> CallbackFuture<Option<Value>>;
-    fn apply<'a>(&self, write: Write<'a, M>, value: Value) -> laravel::Result<Write<'a, M>>;
+    fn accepts(&self, value: &Value) -> bool;
+    fn apply<'a>(&self, write: Write<'a, M>, value: Value) -> laravel::Result<Write<'a, M>>
+    where
+        M: Model;
 }
 
 struct MappedColumn<M, T> {
@@ -2521,7 +2649,7 @@ impl ActionForm {
     }
 }
 
-#[derive(Clone)]
+#[derive(Clone, Default)]
 struct Plan {
     entries: Vec<Planned>,
     container: Vec<String>,
@@ -3055,6 +3183,9 @@ impl<M: Model, T: Serialize + DeserializeOwned + IntoExpr + Clone + Send + Sync 
                 }
             }
         })
+    }
+    fn accepts(&self, value: &Value) -> bool {
+        T::deserialize(value).is_ok()
     }
     fn apply<'a>(&self, write: Write<'a, M>, value: Value) -> laravel::Result<Write<'a, M>> {
         let value = serde_json::from_value::<T>(value.clone())

@@ -27,7 +27,8 @@ type FormState struct {
 	// false marks containers created only to reach a descendant.
 	written map[string]bool
 	// Only on an initial fill, never copied to a callback or the browser.
-	loaded map[relatedKey]any
+	loaded              map[relatedKey]any
+	dynamicInitialPaths map[string]bool
 }
 
 // NewFormState creates state detached from values, which may be nil.
@@ -86,6 +87,23 @@ func (s *FormState) String(path string) string {
 	value, _ := s.Get(path).(string)
 
 	return value
+}
+
+// A schema can reveal a child of a scalar default. An independently filled
+// child takes precedence over the source of the rest of its row.
+func (s *FormState) isDynamicInitialPath(path string) bool {
+	for len(s.dynamicInitialPaths) > 0 {
+		if dynamic, known := s.dynamicInitialPaths[path]; known {
+			return dynamic
+		}
+		index := strings.LastIndexByte(path, '.')
+		if index < 0 {
+			break
+		}
+		path = path[:index]
+	}
+
+	return false
 }
 
 // Set sets the value at the state path path, such as nil to clear it. Later

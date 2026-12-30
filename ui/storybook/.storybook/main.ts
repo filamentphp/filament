@@ -2,6 +2,8 @@ import filament from '@filament-hq/ui-vite-plugin'
 import type { StorybookConfig } from '@storybook/react-vite'
 import { mergeConfig } from 'vite'
 
+import { collaborationServer } from './collaboration-server'
+
 // An Amp orb portal serves Storybook from its public URL, besides `localhost`.
 const allowedHosts = process.env.PUBLIC_URL
     ? [new URL(process.env.PUBLIC_URL).hostname]
@@ -41,7 +43,7 @@ const config: StorybookConfig = {
     // Stories render through the same copied package, compiled CSS and icon modules as a panel.
     viteFinal: (viteConfig) =>
         mergeConfig(viteConfig, {
-            plugins: [filament({ path: '..' })],
+            plugins: [filament({ path: '..' }), collaborationServer()],
             server: { allowedHosts },
         }),
 }

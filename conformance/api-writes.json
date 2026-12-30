@@ -1,0 +1,101 @@
+[
+    {
+        "method": "POST",
+        "attributes": {},
+        "status": 422,
+        "pointer": "/data/attributes/name"
+    },
+    {
+        "method": "POST",
+        "attributes": { "name": "Atlas", "status": "invalid" },
+        "status": 422,
+        "pointer": "/data/attributes/status"
+    },
+    {
+        "method": "POST",
+        "attributes": { "name": "Atlas", "status": "  " },
+        "status": 422,
+        "pointer": "/data/attributes/status"
+    },
+    {
+        "method": "POST",
+        "attributes": { "name": "Atlas", "undeclared/field": true },
+        "status": 422,
+        "pointer": "/data/attributes/undeclared~1field"
+    },
+    {
+        "method": "POST",
+        "attributes": { "name": "Atlas", "budget": 90 },
+        "status": 422,
+        "pointer": "/data/attributes/budget"
+    },
+    {
+        "method": "POST",
+        "attributes": { "name": "Atlas", "status": "open" },
+        "status": 201,
+        "saved": "Atlas"
+    },
+    { "method": "PATCH", "attributes": { "name": "Lost" }, "status": 409 },
+    {
+        "method": "PATCH",
+        "identifier": "current",
+        "denied": true,
+        "attributes": { "name": "Denied" },
+        "status": 403
+    },
+    {
+        "method": "PATCH",
+        "identifier": "current",
+        "attributes": { "name": "Lost", "budget": 50 },
+        "status": 422,
+        "pointer": "/data/attributes/budget"
+    },
+    {
+        "method": "PATCH",
+        "identifier": "current",
+        "attributes": { "status": "closed" },
+        "status": 422,
+        "pointer": "/data/attributes/status"
+    },
+    {
+        "method": "PATCH",
+        "identifier": "current",
+        "attributes": { "name": "" },
+        "status": 422,
+        "pointer": "/data/attributes/name"
+    },
+    {
+        "method": "PATCH",
+        "identifier": "current",
+        "attributes": { "name": "Reserved" },
+        "status": 422,
+        "general": true
+    },
+    {
+        "method": "PATCH",
+        "identifier": "current",
+        "attributes": { "name": " Spring " },
+        "status": 200,
+        "saved": "Spring"
+    },
+    {
+        "method": "PATCH",
+        "identifier": "original",
+        "denied": true,
+        "attributes": { "name": "Denied" },
+        "status": 403
+    },
+    {
+        "method": "PATCH",
+        "identifier": "original",
+        "attributes": { "name": "Stale" },
+        "status": 409
+    },
+    { "method": "DELETE", "status": 200 },
+    {
+        "method": "PATCH",
+        "identifier": "current",
+        "attributes": { "name": "Missing" },
+        "status": 404
+    }
+]

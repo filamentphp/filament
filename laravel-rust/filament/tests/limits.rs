@@ -5,9 +5,13 @@ mod common;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use filament::actions::Action;
 use filament::expression::{state, when};
-use filament::forms::{DEFAULT_MAX_ITEMS_FOR_PROCESSING, Repeater, TextInput};
-use filament::schemas::{Component, Section};
+use filament::forms::{
+    DEFAULT_FORM_MAX_ITEMS_FOR_PROCESSING, DEFAULT_MAX_ITEMS_FOR_PROCESSING, Repeater, Select,
+    TextInput,
+};
+use filament::schemas::{Component, Method, Section};
 use filament::{Context, Schema};
 use laravel::testing::prelude::*;
 use serde_json::Value;
@@ -406,6 +410,155 @@ async fn supplied_rows_count_after_fill_even_when_an_earlier_sibling_has_already
             "page.schema.0.props.state",
             json!({"guests": ["0"], "members": ["0", "1"]}),
         );
+    }
+}
+
+#[laravel::test]
+async fn a_helper_sharing_a_repeaters_path_preserves_the_submitted_children_and_limit() {
+    for first in [true, false] {
+        let helper: Component = Section::new("Helper")
+            .schema(|_: Context| async {
+                Ok([filament::forms::Hidden::new("members")
+                    .key("helper")
+                    .submitted(false)])
+            })
+            .into();
+        let rows: Component = Section::new("Rows")
+            .schema(|_: Context| async {
+                Ok([Repeater::new("members")
+                    .key("rows")
+                    .max_items_for_processing(1)
+                    .schema([TextInput::new("name").required(true)])])
+            })
+            .into();
+        let submitted = Submitted::default();
+        let notes = Repeater::new("notes")
+            .default_items(0)
+            .submitted(false)
+            .into();
+        let app = common::form_app(submitted.form().schema(if first {
+            [helper, rows, notes]
+        } else {
+            [rows, helper, notes]
+        }));
+        let mut state = json!({"members":["a"], "members.a.name":"Ada", "notes":[]});
+        app.post(METHODS)
+            .json(common::submit(state.clone()))
+            .await
+            .assert_submitted();
+        assert_eq!(submitted.get(), Some(json!({"members":[{"name":"Ada"}]})));
+        state["members"] = json!(["a", "b"]);
+        app.post(METHODS)
+            .json(common::submit(state))
+            .await
+            .assert_status(422)
+            .assert_invalid(&["members"]);
+    }
+}
+
+fn delayed_tags(use_select: fn(&Context) -> bool) -> Schema {
+    Schema::new((
+        TextInput::new("kind"),
+        Section::new("Format").schema(|context: Context| async move {
+            Ok(
+                (context.get("kind") == "post" && context.get_string("notes.0.text").is_some())
+                    .then(|| TextInput::new("format"))
+                    .into_iter()
+                    .collect::<Vec<_>>(),
+            )
+        }),
+        Section::new("Post").schema(move |context: Context| async move {
+            let tags: Component = if use_select(&context) {
+                Select::new("tags")
+                    .options([("one", "One"), ("two", "Two")])
+                    .multiple(true)
+                    .into()
+            } else {
+                Repeater::new("tags")
+                    .max_items_for_processing(DEFAULT_FORM_MAX_ITEMS_FOR_PROCESSING)
+                    .default_items(0)
+                    .simple(
+                        TextInput::new("tag")
+                            .hidden(|_: Context| async { panic!("over-budget row expanded") }),
+                    )
+                    .into()
+            };
+            Ok([tags])
+        }),
+        Repeater::new("notes")
+            .default_items(1)
+            .schema([TextInput::new("text").default("Draft")]),
+    ))
+}
+
+#[laravel::test]
+async fn only_the_settled_repeater_spends_the_form_budget_for_supplied_and_default_rows() {
+    for schema in [
+        delayed_tags(|context| context.get("format") == "select"),
+        delayed_tags(|context| context.get("format") != "rows"),
+        delayed_tags(|context| context.get("kind") == "post" && context.get("format") != "rows"),
+    ] {
+        let submitted = Submitted::default();
+        let app = common::form_app(submitted.form().max_items_for_processing(2).schema(schema));
+
+        for format in ["rows", "select"] {
+            for supplied in [true, false] {
+                let mut state = json!({"kind":"post", "format":format, "tags":["two", "one"]});
+                if supplied {
+                    state["notes"] = json!(["0"]);
+                    state["notes.0.text"] = json!("Draft");
+                }
+                let update = app.post(METHODS).json(common::update("kind", &state)).await;
+                let response = app.post(METHODS).json(common::submit(state)).await;
+                if format == "rows" {
+                    update.assert_status(422).assert_invalid(&["state"]);
+                    response.assert_status(422).assert_invalid(&["state"]);
+                    assert!(submitted.get().is_none());
+                } else {
+                    update.assert_ok();
+                    response.assert_submitted();
+                    assert_eq!(
+                        submitted.get(),
+                        Some(
+                            json!({"kind":"post", "format":"select", "tags":["two", "one"], "notes":[{"text":"Draft"}]})
+                        )
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[laravel::test]
+async fn an_opening_argument_resolves_fixed_rows_before_spending_the_form_budget() {
+    let action = Action::new("edit")
+        .fill_form_from_argument("config")
+        .schema(delayed_tags(|context| context.get("format") == "select"))
+        .action(Method::write(|_, data: Value| async move { Ok(data) }));
+    let app = common::form_app(Submitted::default().form().schema([action]));
+    for format in ["rows", "select"] {
+        for supplied in [true, false] {
+            let mut config = json!({"kind":"post", "format":format, "tags":vec!["one"; DEFAULT_FORM_MAX_ITEMS_FOR_PROCESSING]});
+            if supplied {
+                config["notes"] = json!([{"text":"Draft"}]);
+            }
+            let response = app
+                .post(METHODS)
+                .json(common::call(
+                    "settings.edit",
+                    "prepareSurface",
+                    json!({"surface":"modal", "mount":{"config":config}}),
+                    json!({}),
+                ))
+                .await;
+            if format == "rows" {
+                response.assert_status(422).assert_invalid(&["state"]);
+            } else {
+                let state = &response.assert_ok().json()["result"]["schema"][0]["props"]["state"];
+                assert_eq!(state["tags"][0], "one");
+                assert_eq!(state["notes.0.text"], "Draft");
+            }
+        }
     }
 }
 

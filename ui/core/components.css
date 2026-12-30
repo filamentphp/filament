@@ -15,11 +15,13 @@
 @import './text-input.css' layer(filament.components);
 @import './date-time-picker.css' layer(filament.components);
 @import './textarea.css' layer(filament.components);
+@import './rich-editor.css' layer(filament.components);
 @import './checkbox.css' layer(filament.components);
 @import './toggle.css' layer(filament.components);
 @import './file-upload.css' layer(filament.components);
 @import './upload-image.css' layer(filament.components);
 @import './select.css' layer(filament.components);
+@import './modal-table-select.css' layer(filament.components);
 @import './repeater.css' layer(filament.components);
 @import './builder.css' layer(filament.components);
 @import './key-value.css' layer(filament.components);
@@ -50,6 +52,7 @@
 @import './callout.css' layer(filament.components);
 @import './empty-state.css' layer(filament.components);
 @import './chart.css' layer(filament.components);
+@import './stat.css' layer(filament.components);
 @import './text.css' layer(filament.components);
 @import './presence.css' layer(filament.components);
 @import './schema-icon.css' layer(filament.components);
@@ -57,6 +60,7 @@
 @import './entry.css' layer(filament.components);
 @import './icon-entry.css' layer(filament.components);
 @import './color-entry.css' layer(filament.components);
+@import './prose.css' layer(filament.components);
 @import './repeatable-table.css' layer(filament.components);
 @import './key-value-entry.css' layer(filament.components);
 @import './tabs.css' layer(filament.components);

@@ -3,6 +3,7 @@
 namespace Filament\Resources;
 
 use Closure;
+use Filament\Attribute as AttributeDefinition;
 use Filament\Concerns\HasAttributeCase;
 use Filament\Context;
 use Filament\Contracts\HasAttribute;
@@ -15,9 +16,13 @@ class Attribute
     use Concerns\CanBeRead;
     use HasAttributeCase;
 
-    protected bool | Closure $isSortable = false;
+    protected bool | Closure | null $isSortable = null;
 
-    protected bool | Closure $isSearchable = false;
+    protected bool | Closure | null $isSearchable = null;
+
+    private ?AttributeDefinition $defaults = null;
+
+    private ?self $source = null;
 
     public function __construct(
         protected string $name,
@@ -32,10 +37,19 @@ class Attribute
     {
         $attribute = $case->getAttribute();
 
-        return static::make($attribute->getName())
-            ->attributeCase($case)
-            ->searchable(static fn (Context $context): bool => $attribute->isSearchable($context))
-            ->sortable(static fn (Context $context): bool => $attribute->isSortable($context));
+        $definition = static::make($attribute->getName())->attributeCase($case);
+        $definition->defaults = $attribute;
+
+        return $definition;
+    }
+
+    /** @internal */
+    public function forSource(self $source): static
+    {
+        $attribute = (clone $this)->attributeCase($source->getAttributeCase());
+        $attribute->source = $source;
+
+        return $attribute;
     }
 
     /**
@@ -72,11 +86,23 @@ class Attribute
         return $this;
     }
 
+    /** @internal */
+    public function supportsSourceSort(): bool
+    {
+        $provider = $this->source ?? $this;
+
+        return ($provider->isSortable ?? $provider->defaults?->getSortableCondition() ?? false) !== false;
+    }
+
     public function isSortable(?Column $column = null, ?Table $table = null): bool
     {
+        if ($this->source !== null && ! $this->source->isSortable($column, $table)) {
+            return false;
+        }
+
         return $this->isSortable instanceof Closure
             ? $this->evaluate($this->isSortable, ['column' => $column, 'table' => $table]) === true
-            : $this->isSortable;
+            : ($this->isSortable ?? ($this->source !== null || $this->defaults?->isSortable(app(Context::class))));
     }
 
     public function searchable(bool | Closure $condition = true): static
@@ -88,8 +114,29 @@ class Attribute
 
     public function isSearchable(): bool
     {
+        if ($this->source !== null) {
+            return $this->source->isSearchable() && $this->allowsListSearch();
+        }
+
+        return $this->isSearchable === null ? ($this->defaults?->isSearchable(app(Context::class)) ?? false) : $this->allowsListSearch();
+    }
+
+    /** @internal */
+    public function isSourceSearchable(): bool
+    {
+        return ($this->source ?? $this)->isSearchable();
+    }
+
+    /** @internal */
+    public function allowsListSearch(bool $inferred = false): bool
+    {
+        if ($inferred && $this->source === null) {
+            // Without a provider case, the local rule already supplied the inferred capability.
+            return true;
+        }
+
         return $this->isSearchable instanceof Closure
             ? $this->evaluate($this->isSearchable) === true
-            : $this->isSearchable;
+            : ($this->isSearchable ?? true);
     }
 }

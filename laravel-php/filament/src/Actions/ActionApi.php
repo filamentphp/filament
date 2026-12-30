@@ -8,6 +8,7 @@ use Filament\Context;
 use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Form;
 use Filament\Localization;
+use Filament\Resources\Record;
 use Filament\Schema;
 use Filament\Subject\SubjectScope;
 use Illuminate\Database\Eloquent\Model;
@@ -179,7 +180,7 @@ class ActionApi
      *
      * @internal
      */
-    public function validateInput(Context $context, Action $action, Model $record, Schema | Closure | null $schema, array $input): mixed
+    public function validateInput(Context $context, Action $action, Model | Record $record, Schema | Closure | null $schema, array $input): mixed
     {
         if ($this->inputUsing !== null) {
             return $context->withSubjectScope(new SubjectScope($record::class, $record))

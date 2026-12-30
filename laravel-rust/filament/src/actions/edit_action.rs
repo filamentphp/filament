@@ -17,7 +17,7 @@ use crate::forms::Form;
 use crate::notifications::Notification;
 use crate::persistence::{ModelPersistence, Operation};
 use crate::props::Prop;
-use crate::resources::Resource;
+use crate::resources::{Resource, ResourceRecord};
 use crate::schemas::{Method, ModalConfiguration, Wizard, WizardSteps};
 use crate::tree::lock;
 use crate::{Context, Heroicon, Schema, Subject};
@@ -27,14 +27,17 @@ const BUILT_IN: HandlerKind =
 
 /// Edits one scoped resource record through a conflict-protected form.
 #[derive(Clone)]
-pub struct EditAction<M: Model> {
-    action: Arc<Action>,
-    label: Option<Prop<String>>,
-    form: ActionForm,
-    mapping: ModelPersistence<M>,
+pub struct EditAction<M: ResourceRecord> {
+    pub(super) action: Arc<Action>,
+    pub(super) label: Option<Prop<String>>,
+    pub(super) form: ActionForm,
+    pub(super) mapping: M::Mapping,
 }
 
-impl<M: Model + Serialize> EditAction<M> {
+impl<M: ResourceRecord> EditAction<M> {
+    super::save_record::save_schema!();
+    save_action_methods!(@shared EditData);
+
     /// Creates the `edit` action.
     #[must_use]
     pub fn new() -> Self {
@@ -56,10 +59,26 @@ impl<M: Model + Serialize> EditAction<M> {
                 "filament-actions::edit.single.notifications.failed.title",
                 false,
             ),
-            mapping: ModelPersistence::new(),
+            mapping: M::Mapping::default(),
         }
     }
 
+    /// Restricts this action and its edit page in addition to the resource policies.
+    #[must_use]
+    pub fn authorize(mut self, authorized: impl Into<Prop<bool>>) -> Self {
+        self.action = Arc::new((*self.action).clone().authorize(authorized));
+        self
+    }
+
+    /// Requires a current read identifier when the API updates the record.
+    #[must_use]
+    pub fn requires_read_identifier(mut self, required: bool) -> Self {
+        Arc::make_mut(&mut self.action).requires_read_identifier = required;
+        self
+    }
+}
+
+impl<M: Model + Serialize> EditAction<M> {
     save_action_methods!(EditData);
 
     /// Transforms mapped values before filling the form and comparing a later draft.
@@ -217,11 +236,13 @@ impl<M: Model + Serialize> EditAction<M> {
             }
         });
         let source = resolve.clone();
+        let definition = Arc::clone(&self.action);
         let mut mapping = self
             .mapping
             .clone()
             .authorize_using(move |context, operation| {
                 let owner = source(&context);
+                let definition = Arc::clone(&definition);
                 async move {
                     let owner = owner?;
                     let user = context.request().user::<A>().await?.or_abort(404)?;
@@ -230,6 +251,7 @@ impl<M: Model + Serialize> EditAction<M> {
                         || !owner.can_view_any(&user).await?
                         || !owner.can_view(&user, &record).await?
                         || !owner.can_edit(&user, &record).await?
+                        || !definition.is_authorized(&context).await?
                     {
                         return Err(laravel::abort(404));
                     }
@@ -283,7 +305,10 @@ impl<M: Model + Serialize> EditAction<M> {
             async move {
                 let user = context.request().user::<A>().await?.or_abort(404)?;
                 let record = context.subject::<M>()?.or_abort(404)?;
-                owner?.edit_heading(&user, &record).await
+                Ok(crate::localization::replace(
+                    "filament-actions::edit.single.modal.heading",
+                    &[("label", owner?.get_record_title(&user, &record).await?)],
+                ))
             }
         }));
         action.prebuilt = Some(Box::new(defaults));
@@ -294,7 +319,7 @@ impl<M: Model + Serialize> EditAction<M> {
     }
 }
 
-impl<M: Model + Serialize> Default for EditAction<M> {
+impl<M: ResourceRecord> Default for EditAction<M> {
     fn default() -> Self {
         Self::new()
     }
@@ -305,13 +330,19 @@ impl<M: Model + Serialize, A: Authenticatable> RegisteredAction<Resource<M, A>> 
         Arc::clone(&self.action)
     }
 
+    fn register_write(&self, resource: &mut Resource<M, A>) {
+        if self.action.name() == "edit" {
+            resource.edit_write = Some(self.mapping.for_api(self.form.failure));
+        }
+    }
+
     fn placement(&self) -> Option<Placement<Resource<M, A>>> {
         let edit = self.clone();
         Some(Arc::new(move |resource| edit.place(resource)))
     }
 }
 
-impl<M: Model> fmt::Debug for EditAction<M> {
+impl<M: ResourceRecord> fmt::Debug for EditAction<M> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
             .debug_struct("EditAction")

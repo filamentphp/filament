@@ -228,6 +228,87 @@ it('authorizes actions even with browser visibility and checks access again befo
     $this->postJson('/admin/dashboard', ['component' => 'send', 'method' => 'action'])->assertNotFound();
 });
 
+it('distinguishes unavailable, immediate and confirmed actions embedded in a field', function (): void {
+    $context = app(Context::class);
+    $action = Action::make('insert')->action(static fn (): array => [])
+        ->requiresConfirmation(static fn (): bool => true);
+
+    expect($action->getActionFormModal(null))->toBeNull()
+        ->and($action->getActionFormModal($context))->toBeInstanceOf(Modal::class)
+        ->and($action->requiresConfirmation(false)->getActionFormModal($context))->toBeNull()
+        ->and($action->disabled()->getActionFormModal($context))->toBeFalse()
+        ->and($action->disabled(false)->schema([])->getActionFormModal($context))->toBeInstanceOf(Modal::class)
+        ->and(fn () => $action->validateParentForm()->getActionFormModal($context))->toThrow(LogicException::class, 'validateParentForm()');
+});
+
+it('opens a form from an untrusted argument without replacing protected defaults', function (): void {
+    $action = Action::make('edit')->fillForm(static fn (): never => throw new LogicException('Replaced fill'))
+        ->fillFormFromArgument('config')->schema([
+            TextInput::make('heading')->required(),
+            TextInput::make('owner')->disabled()->submittedWhenDisabled()->default('staff'),
+            TextInput::make('secret')->hidden()->submittedWhenHidden()->default('private'),
+            Repeater::make('links')->defaultItems(0)->schema([
+                TextInput::make('label'),
+                TextInput::make('source')->disabled()->submittedWhenDisabled()->default('site'),
+            ]),
+        ])->action(static fn (array $data): array => $data);
+    Panel::make('admin')->pages([Page::make('dashboard')->content([$action])])->register();
+
+    $arguments = ['surface' => 'modal', 'key' => 'modal', 'mount' => ['config' => [
+        'heading' => 'Stored', 'owner' => 'forged', 'secret' => 'forged', 'other' => 'unknown',
+        'links' => [['label' => 'Shop', 'source' => 'forged']],
+    ]]];
+    $response = $this->postJson('/admin/dashboard', ['component' => 'edit', 'method' => 'prepareSurface', 'arguments' => $arguments]);
+    $state = $response->assertOk()->assertDontSee('private')->assertDontSee('forged')->assertDontSee('unknown')->json('result.schema.0.props.state');
+    $key = $state['links'][0];
+    expect($state)->toMatchArray(['heading' => 'Stored', 'owner' => 'staff', "links.{$key}.label" => 'Shop', "links.{$key}.source" => 'site']);
+
+    $arguments['request'] = ['component' => 'form', 'method' => 'submit', 'arguments' => (object) [], 'state' => [
+        ...$state, 'heading' => 'Edited', 'owner' => 'forged', 'secret' => 'forged', "links.{$key}.source" => 'forged',
+    ]];
+    $this->postJson('/admin/dashboard', ['component' => 'edit', 'method' => 'applySurface', 'arguments' => $arguments])
+        ->assertOk()->assertJsonPath('result.result', [
+            'heading' => 'Edited', 'owner' => 'staff', 'secret' => 'private', 'links' => [['label' => 'Shop', 'source' => 'site']],
+        ]);
+    $arguments['mount']['config'] = 'invalid';
+    unset($arguments['request']);
+    $this->postJson('/admin/dashboard', ['component' => 'edit', 'method' => 'prepareSurface', 'arguments' => $arguments])->assertUnprocessable();
+});
+
+it('keeps the original value when a draft changes how a field edits it', function (string $format, bool $simple): void {
+    Panel::make('admin')->pages([Page::make('dashboard')->content([
+        Action::make('edit')->fillFormFromArgument('config')->schema([
+            TextInput::make('kind'),
+            Section::make('Format')->schema(static fn (Get $get): array => $get('kind') === 'post' ? [TextInput::make('format')] : []),
+            Section::make('Post')->schema(static fn (Get $get): array => [
+                match ($get('format')) {
+                    'select' => Select::make('tags')->multiple()->options(['one' => 'One', 'two' => 'Two']),
+                    'text' => TextInput::make('tags'),
+                    'names' => Repeater::make('tags')->simple(TextInput::make('name')),
+                    default => $simple
+                        ? Repeater::make('tags')->maxItemsForProcessing($get('kind') === 'post' ? 1 : 2)->simple(TextInput::make('tag'))
+                        : Repeater::make('tags')->schema([TextInput::make('tag')]),
+                },
+            ]),
+        ])->action(static fn (array $data): array => $data),
+    ])])->register();
+
+    $tags = $format === 'text' ? 'two' : ['two', 'one'];
+    $arguments = ['surface' => 'modal', 'key' => 'modal', 'mount' => ['config' => ['kind' => 'post', 'format' => $format, 'tags' => $tags]]];
+    $response = $this->postJson('/admin/dashboard', ['component' => 'edit', 'method' => 'prepareSurface', 'arguments' => $arguments]);
+
+    if ($format === 'rows') {
+        $response->assertUnprocessable();
+
+        return;
+    }
+
+    $state = $response->assertOk()->json('result.schema.0.props.state');
+    $arguments['request'] = ['component' => 'form', 'method' => 'submit', 'arguments' => (object) [], 'state' => $state];
+    $this->postJson('/admin/dashboard', ['component' => 'edit', 'method' => 'applySurface', 'arguments' => $arguments])
+        ->assertOk()->assertJsonPath('result.result.tags', $tags);
+})->with([['select', true], ['select', false], ['names', true], ['names', false], ['text', false], ['rows', false], ['rows', true]]);
+
 it('runs hooks and rate limits only after validation without trusting argument defaults', function (bool $editor): void {
     $events = [];
     $action = Action::make('invite')->rateLimit(1)->arguments(['source' => 'default'])

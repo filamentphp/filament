@@ -83,7 +83,7 @@ func (b *Builder) Blocks[V []*BuilderBlock | func(*filament.Context) ([]*Builder
 
 // Default supplies initial blocks when the form has no value for the builder.
 func (b *Builder) Default[V []any | []map[string]any | func(*filament.Context) (any, error)](items V) *Builder {
-	b.defaults = newDefaultItems(items)
+	b.defaults = newDefaultItems(b, items)
 
 	return b
 }

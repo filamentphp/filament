@@ -1,0 +1,143 @@
+{
+    "description": "Merge tags keep their IDs, and mentions resolve only through the provider for their trigger.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/rich-editor-mentions",
+                "headers": { "X-Inertia": "true" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "schema": [
+                                        {
+                                            "$etc": true,
+                                            "props": {
+                                                "$etc": true,
+                                                "activePanel": "mergeTags",
+                                                "mergeTags": [{ "id": "name", "label": "Customer" }],
+                                                "mentions": [
+                                                    { "$etc": true, "triggerCharacter": "@", "isSearchable": true, "hasDynamicLabels": true, "items": [] },
+                                                    { "$etc": true, "triggerCharacter": "#", "isSearchable": false, "items": [{ "id": "0", "label": "News" }] }
+                                                ]
+                                            }
+                                        },
+                                        "$any"
+                                    ]
+                                },
+                                {
+                                    "$etc": true,
+                                    "props": {
+                                        "$etc": true,
+                                        "items": [
+                                            {
+                                                "$etc": true,
+                                                "text": {
+                                                    "html": "<p><span data-type=\"mergeTag\" data-id=\"name\">A &amp; B</span> <a data-type=\"mention\" data-id=\"01\" data-char=\"@\" href=\"/people/01\">@Ada</a></p>",
+                                                    "plain": "A & B @Ada"
+                                                }
+                                            }
+                                        ]
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/rich-editor-mentions",
+                "json": {
+                    "component": "post.body",
+                    "method": "getMentionSearchResultsForJs",
+                    "state": { "body": null },
+                    "arguments": { "triggerCharacter": "@", "search": "Ad" }
+                }
+            },
+            "response": { "status": 200, "json": { "result": [{ "id": "01", "label": "Ada" }] } }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/rich-editor-mentions",
+                "json": {
+                    "component": "post.body",
+                    "method": "getMentionLabelsForJs",
+                    "state": { "body": null },
+                    "arguments": {
+                        "mentions": [
+                            { "triggerCharacter": "@", "id": "01" },
+                            { "triggerCharacter": "@", "id": "0" },
+                            { "triggerCharacter": "@", "id": "01" },
+                            { "triggerCharacter": "#", "id": "0" },
+                            { "triggerCharacter": "!", "id": "01" }
+                        ]
+                    }
+                }
+            },
+            "response": { "status": 200, "json": { "result": { "@": { "01": "Ada", "0": "Lin" }, "#": { "0": "News" } } } }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/rich-editor-mentions",
+                "json": {
+                    "component": "post",
+                    "method": "submit",
+                    "state": {
+                        "body": {
+                            "document": "{\"type\":\"doc\",\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"mention\",\"attrs\":{\"id\":\"1\",\"char\":\"@\",\"label\":\"Ada\"}}]}]}"
+                        }
+                    }
+                }
+            },
+            "response": { "status": 200, "json": { "$etc": true, "errors": { "body": "You can't add this mention." } } }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/rich-editor-mentions",
+                "json": {
+                    "component": "post",
+                    "method": "submit",
+                    "state": {
+                        "body": {
+                            "document": "{\"type\":\"doc\",\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"rawHtmlMergeTag\",\"attrs\":{\"id\":\"name\"},\"html\":\"Fake\"},{\"type\":\"mention\",\"attrs\":{\"id\":\"01\",\"char\":\"@\",\"label\":\"Fake\",\"href\":\"/fake\"}}]}]}"
+                        }
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "submitted": {
+                        "$etc": true,
+                        "schema": [
+                            "$any",
+                            {
+                                "$etc": true,
+                                "props": {
+                                    "$etc": true,
+                                    "content": "body.content.0.content.0.attrs.id: \"name\", body.content.0.content.0.type: \"mergeTag\", body.content.0.content.1.attrs.char: \"@\", body.content.0.content.1.attrs.id: \"01\", body.content.0.content.1.type: \"mention\", body.content.0.type: \"paragraph\", body.type: \"doc\""
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        }
+    ]
+}

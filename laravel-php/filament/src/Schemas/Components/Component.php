@@ -14,6 +14,7 @@ use Filament\Schema;
 use Filament\Schemas\Columns;
 use Filament\Schemas\Concerns\CanBeLazyLoaded;
 use Filament\Schemas\Concerns\HasSubject;
+use Filament\Schemas\Contracts\HasDefaultActions;
 use Filament\Schemas\Method;
 use Filament\Schemas\Slot;
 use Filament\Schemas\Surface;
@@ -220,11 +221,16 @@ abstract class Component
         return $copy;
     }
 
-    public function surface(string $name, ?Surface $surface): static
+    protected function validateSurfaceName(string $name): void
     {
         if (! preg_match('/\A[a-zA-Z][a-zA-Z0-9_-]*\z/', $name)) {
             throw new LogicException('A surface name must start with a letter and contain only letters, digits, underscores or hyphens.');
         }
+    }
+
+    public function surface(string $name, ?Surface $surface): static
+    {
+        $this->validateSurfaceName($name);
 
         if ($surface === null) {
             unset($this->surfaces[$name]);
@@ -236,11 +242,18 @@ abstract class Component
     }
 
     /** @return array<string, Surface> */
-    public function getSurfaces(): array
+    public function getSurfaces(?Context $context = null): array
     {
         $surfaces = $this->resolveSurfaces();
 
-        if ($surfaces !== [] && $this->methods !== [] && array_intersect(['prepareSurface', 'surface', 'readSurface', 'applySurface'], array_keys($this->methods)) !== []) {
+        if ($this instanceof HasDefaultActions) {
+            foreach ($this->getDefaultActions($context?->inside('')) as $name => $action) {
+                $this->validateSurfaceName($name);
+                $surfaces[$name] ??= $action;
+            }
+        }
+
+        if (($surfaces !== [] || $this instanceof HasDefaultActions) && $this->methods !== [] && array_intersect(['prepareSurface', 'surface', 'readSurface', 'applySurface'], array_keys($this->methods)) !== []) {
             throw new LogicException('A surface owner cannot override the surface transport methods.');
         }
 
@@ -256,7 +269,7 @@ abstract class Component
     /** @return array<string, array<string, mixed>> */
     public function renderSurfaces(Context $context): array
     {
-        $surfaces = $this->getSurfaces();
+        $surfaces = $this->getSurfaces($context);
 
         if ($surfaces !== [] && blank($this->getKey())) {
             throw new LogicException('A surface owner needs a key.');
@@ -265,6 +278,10 @@ abstract class Component
         $definitions = [];
 
         foreach ($surfaces as $name => $surface) {
+            if ($this instanceof HasDefaultActions) {
+                $surface->validate($this);
+            }
+
             $definitions[$name] = $surface->definition($context, $name, $this);
         }
 
@@ -397,13 +414,14 @@ abstract class Component
     /** @return array<string, Method> */
     public function getMethods(): array
     {
-        $surfaces = $this->getSurfaces();
+        $surfaces = $this instanceof HasDefaultActions ? null : $this->getSurfaces();
 
         if ($surfaces === []) {
             return $this->methods;
         }
 
         $resolve = function (Context $context, array $arguments) use ($surfaces): array {
+            $surfaces ??= $this->getSurfaces($context);
             $name = $arguments['surface'] ?? null;
 
             if (! is_string($name) || ! isset($surfaces[$name])) {
@@ -460,6 +478,7 @@ abstract class Component
     {
         return ($this->slots !== [])
             || ($this->methods !== [])
+            || $this instanceof HasDefaultActions
             || ($this->resolveSurfaces() !== [])
             || $this->hasLazyLoadingConfiguration()
             || $this->hasPollingConfiguration()
@@ -790,7 +809,7 @@ abstract class Component
     public function canMoveLocalItems(): bool
     {
         return $this->hasVisibleItemState() && $this->isDisabled === false && $this->surfaces === []
-            && ! $this->hasDynamicGridPlacement();
+            && ! $this->hasDynamicGridPlacement() && ! $this instanceof HasDefaultActions;
     }
 
     protected function hasFixedItemSettings(): bool
@@ -875,6 +894,18 @@ abstract class Component
     protected function evaluateBoolean(bool | Expression | Closure $value, Context $context, ?string $prop = null, array $parameters = []): bool
     {
         return $context->evaluateBoolean($value, $this, $prop, $parameters);
+    }
+
+    /** @param array<string, mixed> $parameters */
+    protected function evaluateString(string | Closure | null $setting, Context $context, array $parameters): ?string
+    {
+        $value = $this->evaluate($setting, $context->inside(''), $parameters);
+
+        if (($value !== null) && (! is_string($value))) {
+            throw new LogicException('A formatting setting expected a string.');
+        }
+
+        return $value;
     }
 
     abstract public function getType(): string;

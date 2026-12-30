@@ -25,6 +25,7 @@ import {
 } from '../core/upload'
 import type { IconAlias } from '../core/icon-aliases'
 import { ImageExportError } from '../core/upload-image'
+import { Link } from './action-trigger'
 import { useField } from './component-methods'
 import { FieldWrapper } from './field-wrapper'
 import { Icon } from './icon'
@@ -640,7 +641,39 @@ function FileDetails({
     )
 }
 
-/** Binds a file field to the upload capability at its absolute component key. */
+function ExampleCsvLink({ csv }: { csv: string }) {
+    const t = useTranslations()
+    const [url, setUrl] = useState<string>()
+
+    useLayoutEffect(() => {
+        const url = URL.createObjectURL(
+            new Blob([csv], { type: 'text/csv;charset=utf-8' }),
+        )
+        setUrl(url)
+        return () => URL.revokeObjectURL(url)
+    }, [csv])
+
+    if (!url) return null
+
+    return (
+        <Link
+            size="sm"
+            render={
+                <a
+                    href={url}
+                    download={t(
+                        'filament-actions::import.example_csv.file_name',
+                    )}
+                />
+            }
+        >
+            <Icon alias={icons.download} size="sm" />
+            {t('filament-actions::import.modal.actions.download_example.label')}
+        </Link>
+    )
+}
+
+/** Binds a file field to its own upload capability or the page action's. */
 export function FileUpload({
     componentKey,
     slots,
@@ -650,7 +683,7 @@ export function FileUpload({
     slots?: Record<string, ReactNode>
 }) {
     const field = useField(props)
-    const target = useUploadTarget(componentKey)
+    const target = useUploadTarget(componentKey, props.uploadTarget)
     const {
         name,
         direct,
@@ -664,6 +697,7 @@ export function FileUpload({
     const identity = JSON.stringify([
         name,
         componentKey,
+        props.uploadTarget,
         target.form,
         target.methodsUrl,
         target.revision,
@@ -684,6 +718,19 @@ export function FileUpload({
         maxFiles,
         maxParallelUploads,
     ])
+
+    if (props.exampleCsv) {
+        slots = {
+            ...slots,
+            hintActions: (
+                <>
+                    {slots?.hintActions}
+                    <ExampleCsvLink csv={props.exampleCsv} />
+                </>
+            ),
+        }
+    }
+
     return (
         <FileUploadControl
             key={identity}
@@ -740,9 +787,9 @@ function FileUploadControl(
         }
     }, [controller, props.pasteable, disabled, full])
     const limit = formatFileSize(maxBytes)
-    const types = acceptedFileTypes.map((type) =>
-        type.split('/')[1].toUpperCase(),
-    )
+    const types = props.exampleCsv
+        ? ['CSV']
+        : acceptedFileTypes.map((type) => type.split('/')[1].toUpperCase())
     if (props.image?.editableSvgs)
         types.push(t('filament-forms::components.file_upload.svg_to_png'))
 

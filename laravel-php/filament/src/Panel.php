@@ -33,9 +33,14 @@ use Filament\Panel\Concerns\HasSidebar;
 use Filament\Panel\Concerns\HasTenancy;
 use Filament\Panel\Concerns\HasTenantMenu;
 use Filament\Panel\Concerns\HasTopNavigation;
+use Filament\Panel\Concerns\HasUnsavedChangesAlerts;
 use Filament\Resources\Pages\CreateRecord;
+use Filament\Resources\Pages\EditRecord;
 use Filament\Resources\Pages\Page as ResourcePage;
+use Filament\Resources\Pages\RecordPage;
+use Filament\Resources\Pages\ViewRecord;
 use Filament\Resources\Resource;
+use Filament\Schemas\ComponentOrigin;
 use Illuminate\Auth\Access\Response as AccessResponse;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Eloquent\Model;
@@ -66,6 +71,7 @@ class Panel
     use HasTenancy;
     use HasTenantMenu;
     use HasTopNavigation;
+    use HasUnsavedChangesAlerts;
 
     protected string $path;
 
@@ -354,19 +360,21 @@ class Panel
 
         $this->validateResourceApiPaths($slugs);
 
-        if ($this->resources !== [] || $this->embeddableSchemas !== []) {
-            foreach (array_keys($slugs) as $slug) {
-                if (str_starts_with((string) $slug, '_schemas/')) {
-                    throw new LogicException('The `_schemas/` prefix is reserved for embedded schemas.');
-                }
+        foreach (array_keys($slugs) as $slug) {
+            if (str_starts_with(ltrim((string) $slug, '/'), '_files/')) {
+                throw new LogicException('The `_files/` prefix is reserved for file downloads.');
+            }
 
-                if (str_starts_with((string) $slug, '_data/')) {
-                    throw new LogicException('The `_data/` prefix is reserved for data requests.');
-                }
+            if ($this->resources === [] && $this->embeddableSchemas === []) {
+                continue;
+            }
 
-                if ($this->resources !== [] && str_starts_with((string) $slug, '_files/')) {
-                    throw new LogicException('The `_files/` prefix is reserved for file downloads.');
-                }
+            if (str_starts_with((string) $slug, '_schemas/')) {
+                throw new LogicException('The `_schemas/` prefix is reserved for embedded schemas.');
+            }
+
+            if (str_starts_with((string) $slug, '_data/')) {
+                throw new LogicException('The `_data/` prefix is reserved for data requests.');
             }
         }
 
@@ -424,11 +432,9 @@ class Panel
 
             $this->registerDataSourceRoutes();
 
-            if ($this->resources !== []) {
-                Route::get('_files/download', DownloadFile::class)
-                    ->defaults('filamentPanel', $this->id)
-                    ->name('.files.download');
-            }
+            Route::get('_files/download', DownloadFile::class)
+                ->defaults('filamentPanel', $this->id)
+                ->name('.files.download');
 
             if ($this->getHomeUrl() === null) {
                 return;
@@ -534,6 +540,52 @@ class Panel
         return $page;
     }
 
+    /** @internal */
+    public function canAccessPageDestination(Page $page, ?string $key, string $query = '', ?Model $record = null): bool
+    {
+        if ($key !== null && ! self::isValidRecordRouteKey($key)) {
+            return false;
+        }
+
+        parse_str($query, $parameters);
+
+        return ComponentOrigin::resolvePage(app(Context::class), [
+            'route' => $page instanceof ResourcePage
+                ? "filament.{$this->id}.resources.{$page->getResource()->getSlug()}.{$page->getName()}"
+                : "filament.{$this->id}.pages.{$page->getSlug()}",
+            'page' => $page->getSlug(),
+            'record' => $key,
+            'query' => $parameters,
+        ], static function (Context $context, Page $page) use ($record, $key): bool {
+            if (! $page instanceof ResourcePage) {
+                return true;
+            }
+
+            if ($page instanceof ViewRecord) {
+                if ($key === null) {
+                    return false;
+                }
+
+                $page = $record && $page->getResource()->canReuseRouteRecord($record, $key) ? $page->withRecord($record) : $page->forRecord($key);
+
+                if ($page->getRecordAuthorizationResponse()->denied()) {
+                    return false;
+                }
+            }
+
+            if ($page instanceof RecordPage) {
+                return ! $record || $record->is($page->getRecord());
+            }
+
+            return ! $record || ($page->getResource()->canView($record) && ($page->getName() !== 'edit' || $page->getResource()->canEdit($record)));
+        }, destination: true) === true;
+    }
+
+    private static function isValidRecordRouteKey(mixed $key): bool
+    {
+        return is_int($key) || (is_string($key) && ! in_array($key, ['', '.', '..'], true) && strpbrk($key, '/\\') === false);
+    }
+
     /**
      * @internal
      *
@@ -551,7 +603,7 @@ class Panel
                 default => $record,
             };
 
-            if ((! is_int($key) && ! is_string($key)) || in_array($key, ['', '.', '..'], true) || strpbrk((string) $key, '/\\') !== false) {
+            if (! self::isValidRecordRouteKey($key)) {
                 throw new LogicException("Supply a record key for page [{$name}].");
             }
 
@@ -656,17 +708,24 @@ class Panel
         return $this->hasTenancy() && $tenant instanceof Model ? $this->tenantPath($tenant) : $this->path;
     }
 
+    /** @internal */
+    final public function getRegisteredPage(string $slug): Page
+    {
+        return array_find($this->pages, static fn (Page $page): bool => $page->getSlug() === $slug) ?? abort(404);
+    }
+
     public function getPage(string $slug): Page
     {
-        foreach ($this->pages as $page) {
-            if ($page->getSlug() === $slug) {
-                $this->getPageAuthorizationResponse($page)->authorize();
+        $page = $this->getRegisteredPage($slug);
+        $this->getPageAuthorizationResponse($page)->authorize();
 
-                return $page;
-            }
+        if ($page instanceof RecordPage) {
+            $key = request()->route('record');
+            $page = $page->forRecord(is_string($key) ? $key : abort(404));
+            $page->getRecordAuthorizationResponse()->authorize();
         }
 
-        abort(404);
+        return $page;
     }
 
     /** @internal */
@@ -680,16 +739,25 @@ class Panel
             }
         }
 
-        if ($page instanceof CreateRecord) {
-            if (Context::currentUser() === null) {
-                return AccessResponse::denyWithStatus(401);
-            }
+        if (($page instanceof CreateRecord || $page instanceof EditRecord) && Context::currentUser() === null) {
+            return AccessResponse::denyWithStatus(401);
+        }
 
+        if ($page instanceof ViewRecord && Context::currentUser() === null) {
+            return AccessResponse::denyAsNotFound();
+        }
+
+        if ($page instanceof CreateRecord) {
             $access = $page->getResource()->getCreateAuthorizationResponse();
 
             if ($access->denied()) {
                 return $access;
             }
+        }
+
+        if ($page instanceof RecordPage) {
+            // A record page's record and own checks need its record, so check them with `getRecordAuthorizationResponse()` once it's bound, or with `Resource::canAccessRecordPage()`.
+            return AccessResponse::allow();
         }
 
         return $page->getAccessAuthorizationResponse();
@@ -905,6 +973,7 @@ class Panel
             ...($showNavigation && $this->hasTopNavigation() ? ['topNavigation' => true] : []),
             ...($showNavigation && $this->isSidebarCollapsibleOnDesktop() ? ['sidebarCollapsibleOnDesktop' => true] : []),
             ...($showNavigation && $this->isSidebarFullyCollapsibleOnDesktop() ? ['sidebarFullyCollapsibleOnDesktop' => true] : []),
+            ...($current !== null && $this->hasUnsavedChangesAlerts() ? ['unsavedChangesAlerts' => true] : []),
             'navigation' => $navigation,
         ];
     }

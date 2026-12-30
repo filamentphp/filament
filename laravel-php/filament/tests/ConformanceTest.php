@@ -33,6 +33,13 @@ use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\KeyValue;
 use Filament\Forms\Components\Radio;
 use Filament\Forms\Components\Repeater;
+use Filament\Forms\Components\RichEditor;
+use Filament\Forms\Components\RichEditor\MentionProvider;
+use Filament\Forms\Components\RichEditor\RichContent;
+use Filament\Forms\Components\RichEditor\RichContentCustomBlock;
+use Filament\Forms\Components\RichEditor\RichEditorTool;
+use Filament\Forms\Components\RichEditor\TextColor;
+use Filament\Forms\Components\RichEditor\ToolbarButtonGroup;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
@@ -63,6 +70,7 @@ use Filament\Page;
 use Filament\Panel;
 use Filament\Persistence\ModelPersistence;
 use Filament\Resources\Attribute;
+use Filament\Resources\DataSource;
 use Filament\Resources\Filters\SelectFilter;
 use Filament\Resources\Record;
 use Filament\Resources\RecordList;
@@ -86,6 +94,7 @@ use Filament\Schemas\Components\Inbox;
 use Filament\Schemas\Components\InboxItem;
 use Filament\Schemas\Components\Modal;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Stat;
 use Filament\Schemas\Components\Tabs;
 use Filament\Schemas\Components\Tabs\Tab;
 use Filament\Schemas\Components\Text;
@@ -133,6 +142,52 @@ use Illuminate\Support\HtmlString;
 use Illuminate\Support\Traits\Localizable;
 use Illuminate\Validation\ValidationException;
 use Opis\JsonSchema\Validator;
+
+class ConformanceHeroBlock extends RichContentCustomBlock
+{
+    public static function getId(): string
+    {
+        return 'hero';
+    }
+
+    public static function getIcon(): string
+    {
+        return 'heroicon-o-photo';
+    }
+
+    public static function configureEditorAction(Action $action): Action
+    {
+        return $action->schema([
+            TextInput::make('heading')->required(),
+            TextInput::make('owner')->default('staff')->disabled()->submittedWhenDisabled(),
+        ]);
+    }
+
+    public static function toPreviewHtml(array $config): string
+    {
+        return static::toHtml($config, []);
+    }
+
+    public static function toHtml(array $config, array $data): string
+    {
+        $heading = is_string($config['heading'] ?? null) ? $config['heading'] : '';
+
+        return '<h2 class="hero">' . e($heading) . '</h2>';
+    }
+}
+
+class ConformanceDividerBlock extends RichContentCustomBlock
+{
+    public static function getId(): string
+    {
+        return 'divider';
+    }
+
+    public static function configureEditorAction(Action $action): Action
+    {
+        return $action->requiresConfirmation();
+    }
+}
 
 class ConformanceLocale
 {
@@ -221,6 +276,16 @@ it('passes the shared HTTP contract', function (string $name): void {
         ])
         ->register();
     Panel::make('top')->brandName('Support')->errorNotifications(false)->topNavigation()->register();
+    Panel::make('drafts')->brandName('Drafts')->errorNotifications(false)
+        ->unsavedChangesAlerts(static fn (Context $context): bool => $context->request->query->has('alerts'))
+        ->pages([
+            Page::make('notes')->unsavedDataChangesAlert(),
+            Page::make('reports')->content([
+                Action::make('share')->modal(Modal::make()),
+                Action::make('archive')->modal(Modal::make()->unsavedChangesAlert(false)),
+            ]),
+        ])
+        ->register();
     Panel::make('shop')->errorNotifications(false)->pages([
         Page::make('archive')->registerNavigation(false),
         Page::make('orders')->navigationGroup('Sales')->navigationParentItem('manage')->navigationBadge(static fn (): int => 0)->navigationBadgeColor('warning')->navigationBadgeTooltip('Outstanding orders'),
@@ -510,7 +575,21 @@ class ConformanceFixture
             ->metadataRateLimit(2);
         $restricted = Upload::make('restricted')->scopeUsing(static fn (): null => null)->acceptedFileTypes(['image/png'])->maxSize(1);
 
+        $countries = Resource::fromSource(DataSource::make('countries')
+            ->list(RecordList::make()->searchable(['name'])->sorts(['name'])->paginated([1, 2]))
+            ->records(static fn (?string $listSearch, string $sortDirection): array => collect([
+                'hidden' => ['name' => 'Australia', 'region' => 'Oceania'],
+                '007' => ['name' => 'Canada', 'region' => 'Americas'],
+                0 => ['name' => 'Japan', 'region' => 'Asia'],
+            ])
+                ->filter(static fn (array $country): bool => str_contains($country['name'], $listSearch ?? ''))
+                ->sortBy('name', descending: $sortDirection === 'desc')->all()))
+            ->authorizeRecordUsing(static fn (Record $record): bool => $record->key !== 'hidden')
+            ->attributes([Attribute::make('name')->sortable(), Attribute::make('region')])
+            ->table(Table::make()->columns([TextColumn::make('name'), TextColumn::make('region')])->poll('10s'));
+
         return Panel::make('admin')->middleware([ConformanceLocale::class])->errorNotifications(false)->resources([
+            $countries,
             Resource::make(ConformanceEloquentPost::class)->slug('posts')->attributes([
                 Attribute::make('title')->readable(static fn (): bool => ! request()->hasHeader('X-Hide-Title')),
                 Attribute::make('owner'),
@@ -623,6 +702,16 @@ class ConformanceFixture
                         ->data(static fn (Context $context): array => $context->getString('period') === 'year' ? ['labels' => ['Jan', 'Feb'], 'datasets' => [['data' => [3, 9]]]] : [])
                         ->chartAssistiveContent(static fn (array $data): string => 'Sales rose to ' . $data['datasets'][0]['data'][1])
                         ->emptyState(EmptyState::make('No sales')->footer([Action::make('import')->action(static fn (): string => 'Imported')])),
+                ]),
+            ]),
+            Page::make('stats')->registerNavigation(false)->content([
+                Section::make('Analytics')->description('This month')->contained(false)->columns(3)->schema([
+                    Stat::make('Revenue', 0)->money('usd')->icon('heroicon-o-banknotes')
+                        ->description('32k increase')->descriptionIcon('heroicon-m-arrow-trending-up', IconPosition::Before)
+                        ->color('success')->chart([7, 2, 10])->extraAttributes(['data-stat' => 'revenue']),
+                    Stat::make('Bounce rate', 21)->suffix('%')->chart(['Mon' => 3, 'Tue' => null, 'Wed' => 1])->chartColor('danger')->url('/admin/reports', shouldOpenInNewTab: true),
+                    Stat::make('Visits', null),
+                    Stat::make('Orders', static fn (): int => 5)->numeric()->placeholder('None')->lazyLoaded()->poll('10s'),
                 ]),
             ]),
             Page::make('section-save')->registerNavigation(false)->content([
@@ -787,6 +876,7 @@ class ConformanceFixture
                     Select::make('status')->options(ShippingStatus::class),
                 ]),
             ]),
+            Page::make('source-table')->content([$countries->getTable()]),
             Page::make('table-header')->content([
                 Table::make()->key('tasks')
                     ->heading('Open tasks')->headingLevel(HeadingLevel::H3)
@@ -945,6 +1035,11 @@ class ConformanceFixture
             static::iconsPage(),
             static::schemaImagesPage(),
             Page::make('lock-resolution')->content([$lockResolution]),
+            Page::make('derived')->content([static::recordingForm('form', [
+                TextInput::make('title')->live()->afterStateUpdated(static fn (Context $context) => $context->set('slug', 'hook')),
+                TextInput::make('slug')->disabled()->submittedWhenDisabled()->required()
+                    ->deriveUsing(static fn (Context $context): string => strtolower($context->getString('title'))),
+            ], ['title' => 'First', 'slug' => 'stored'])]),
             Page::make('protected-defaults')->content([static::recordingForm('form', [
                 Repeater::make('items')->defaultItems(0)->schema([
                     TextInput::make('kind')->disabled()->default('K')->submittedWhenDisabled(),
@@ -1189,6 +1284,17 @@ class ConformanceFixture
                     ]),
                 ]),
             ]),
+            Page::make('rich-editor')->content([
+                static::recordingForm('post', [
+                    RichEditor::make('body')->richContent(RichContent::make()->json())->json(false)->required()->maxLength(12)->placeholder('Write a post…')
+                        ->afterStateUpdated(static fn (Context $context) => $context->set('summary', $context->old())),
+                    RichEditor::make('summary')->default('<p>Draft</p>')->richContent(RichContent::make()->json()->linkProtocols(['https']))->minLength(2),
+                ], []),
+            ]),
+            static::richEditorFormattingPage(),
+            static::richEditorAttachmentsPage(),
+            static::richEditorBlocksPage(),
+            static::richEditorMentionsPage(),
             static::repeaterOperationsPage(),
             static::schemaLayoutPage(),
             static::gridPage(),
@@ -1362,6 +1468,75 @@ class ConformanceFixture
                         }),
                 ])
                 ->records(static fn (): array => $reports->getArrayCopy()),
+        ]);
+    }
+
+    protected static function richEditorFormattingPage(): Page
+    {
+        $content = RichContent::make()->textColors(['brand' => TextColor::make('Brand', '#123456', '#abcdef')])->customTextColors();
+
+        return Page::make('rich-editor-formatting')->content([
+            Form::make('post')->schema([
+                RichEditor::make('body')->richContent($content)
+                    ->toolbarButtons(static fn (): array => [
+                        [ToolbarButtonGroup::make('Style', ['paragraph', 'h2', 'h3'])->textualButtons()],
+                        ['bold', 'textColor', 'grid'],
+                    ])->disableToolbarButtons(['h3', 'bold'])->enableToolbarButtons(['citation'])
+                    ->tools([RichEditorTool::make('citation')->label('Cite')->toggle()->activeKey('blockquote')])
+                    ->floatingToolbars(['paragraph' => ['bold', 'link']])
+                    ->minHeight('12rem')->maxHeight('28rem')->stickyToolbar(),
+            ]),
+            TextEntry::make('preview')->richContent($content)
+                ->state('<p style="text-align: end"><span class="color" data-color="brand" style="display:none">News</span></p>'),
+        ]);
+    }
+
+    protected static function richEditorAttachmentsPage(): Page
+    {
+        $content = RichContent::make()->upload(Upload::make('photos')
+            ->scopeUsing(static fn (): string => 'member')
+            ->acceptedFileTypes(['image/png'])->maxSize(1)
+            ->resolveExistingUsing(static fn (): null => null)
+            ->previewUrlUsing(static fn (): string => '/preview'));
+
+        return Page::make('rich-editor-attachments')->content([
+            Form::make('post')->schema([
+                RichEditor::make('body')->richContent($content)->resizableImages()
+                    ->saveUploadedFileAttachmentUsing(static fn (): string => '7'),
+            ])->submitUsing(static fn (): null => null),
+            TextEntry::make('preview')->richContent($content)->state('<img data-id="7" src="/fake" alt="Forest">'),
+        ]);
+    }
+
+    protected static function richEditorBlocksPage(): Page
+    {
+        $content = RichContent::make()->json()->customBlocks(['Layout' => [ConformanceHeroBlock::class, ConformanceDividerBlock::class]]);
+
+        return Page::make('rich-editor-blocks')->content([
+            static::recordingForm('post', [
+                RichEditor::make('body')->richContent($content)->customBlocksGrid()->searchableCustomBlocks()->activePanel('customBlocks'),
+            ], []),
+            TextEntry::make('preview')->richContent($content)->state('<div data-type="customBlock" data-id="hero" data-config="{&quot;heading&quot;:&quot;Sale&quot;}">Forged</div>'),
+        ]);
+    }
+
+    protected static function richEditorMentionsPage(): Page
+    {
+        $people = ['01' => 'Ada', '0' => 'Lin'];
+        $content = RichContent::make()->json()
+            ->mergeTags(['name' => static fn (): string => 'A & B'])
+            ->mergeTagLabels(['name' => 'Customer'])
+            ->mentions([
+                MentionProvider::make('@')
+                    ->getSearchResultsUsing(static fn (string $search): array => array_filter($people, static fn (string $name): bool => str_contains($name, $search)))
+                    ->getLabelsUsing(static fn (array $ids): array => array_intersect_key($people, array_flip($ids)))
+                    ->url(static fn (string $id): string => "/people/{$id}"),
+                MentionProvider::make('#')->items(['0' => 'News']),
+            ]);
+
+        return Page::make('rich-editor-mentions')->content([
+            static::recordingForm('post', [RichEditor::make('body')->richContent($content)->activePanel('mergeTags')], []),
+            TextEntry::make('preview')->richContent($content)->state('<p><span data-type="mergeTag" data-id="name">Fake</span> <a data-type="mention" data-id="01" data-char="@" href="/fake">Fake</a></p>'),
         ]);
     }
 

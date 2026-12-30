@@ -314,7 +314,7 @@ TextEntry::make('account_owner')
 
 To align the value, use `alignStart()` (the default), `alignCenter()`, `alignEnd()`, `alignLeft()`, `alignRight()`, `alignJustify()` or `alignBetween()`, or pass an `Alignment` case to `alignment()`. `openUrlInNewTab()` also opens the link in a new tab, and `false` undoes any of these flags.
 
-`url()` links the value or placeholder. The browser allows only relative and HTTP(S) URLs, so check which hosts you link to. Don't put essential information only in a tooltip.
+`url()` links the value or placeholder. The browser allows relative, HTTP(S), `mailto:` and `tel:` links. Check the destination before linking to user-provided URLs. Don't put essential information only in a tooltip.
 
 <DynamicSetting language="php" methods="label() hiddenLabel() inlineLabel() alignment() tooltip() url() openUrlInNewTab()" expressions="browser" />
 

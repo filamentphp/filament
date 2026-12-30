@@ -230,7 +230,9 @@ var total = filament.NewAttribute("total").
 
 The callback may read the current user with `auth.User()`, the record with `ctx.Subject[Order]()` and the panel with `ctx.PanelID()`. Filament also runs it without a record, such as for a new record, sorting a list or describing the API, so `Subject()` may return nil. Outside a panel request, `PanelID()` returns `""`, and a job that checks access itself must first attach the user with `auth.WithUser()`. Any error other than a denial fails the request.
 
-Components built with a `…FromAttribute()` constructor apply these decisions. A component built with a name ignores them, so also put restrictions that every interface must enforce in the resource's [authorization](overview#authorizing-resource-access) or [`Readable()`](overview#restricting-attributes) checks. Calling `Hidden(false)` or `Disabled(false)` on a component doesn't lift them.
+Components built with a `…FromAttribute()` constructor apply these decisions. A component built with a name ignores them. Calling `Hidden(false)` or `Disabled(false)` on a component doesn't lift them.
+
+Use [resource authorization](overview#authorizing-resource-access) to restrict operations across interfaces. The resource's [`Readable()`](overview#restricting-attributes) rules restrict reads only. [API writes](api#restricting-writable-attributes) check update access without a record on create and against the current record on update.
 
 A field the caller may not view isn't sent to the browser. A field they may not update is disabled, and a request that changes it anyway fails with the denial's message as the field's error. An entry the caller may not view isn't sent either.
 

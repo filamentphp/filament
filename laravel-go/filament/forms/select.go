@@ -57,41 +57,47 @@ func NewSelectOptionGroup(label string, options ...SelectOption) SelectOption {
 // come from a server search as the user types. Options that depend on another
 // field follow it when that field is [Select.Live].
 type Select struct {
-	filament.FieldBase[*Select]
+	selectField[*Select]
 	Affixes[*Select]
 
-	// stateName is the name NewSelect took, which reads the select's value
-	// beside its sibling items'.
-	stateName          string
-	value              func(*filament.Context) (any, error)
-	dynamicDefault     bool
-	defaultFills       bool
-	placeholder        filament.Prop[string]
 	loadingPlaceholder filament.Prop[string]
 	native             filament.Prop[bool]
 	management         optionManagement
-	hasPlaceholder     bool
-	multiple           filament.Prop[bool]
-	hasMultiple        bool
-	searchable         filament.Prop[bool]
-	hasSearchable      bool
-	relationship       relationshipOptions
-	options            filament.Prop[[]SelectOption]
-	search             func(ctx *filament.Context, search *string) ([]SelectOption, error)
-	optionsPage        func(ctx *filament.Context, search *string, page, perPage int) (SelectOptionPage, error)
-	optionLabels       func(ctx *filament.Context, values []string) ([]SelectOption, error)
-	disabling          optionDisabling
 	searchDebounce     filament.Prop[time.Duration]
 	optionsLimit       filament.Prop[int]
 	searchLabels       filament.Prop[bool]
 	searchValues       filament.Prop[bool]
 	wrapLabels         filament.Prop[bool]
 	selectable         filament.Prop[bool]
-	itemCount          itemCount
 	messages           selectMessages
-	boolean            bool
-	trueLabel          *string
-	falseLabel         *string
+}
+
+type selectField[Self filament.Field] struct {
+	filament.FieldBase[Self]
+	self Self
+
+	// stateName is the name NewSelect took, which reads the select's value
+	// beside its sibling items'.
+	stateName      string
+	value          func(*filament.Context) (any, error)
+	dynamicDefault bool
+	defaultFills   bool
+	placeholder    filament.Prop[string]
+	hasPlaceholder bool
+	multiple       filament.Prop[bool]
+	hasMultiple    bool
+	searchable     filament.Prop[bool]
+	hasSearchable  bool
+	relationship   relationshipOptions
+	options        filament.Prop[[]SelectOption]
+	search         func(ctx *filament.Context, search *string) ([]SelectOption, error)
+	optionsPage    func(ctx *filament.Context, search *string, page, perPage int) (SelectOptionPage, error)
+	optionLabels   func(ctx *filament.Context, values []string) ([]SelectOption, error)
+	disabling      optionDisabling
+	itemCount      itemCount
+	boolean        bool
+	trueLabel      *string
+	falseLabel     *string
 }
 
 // selectMessages holds the select's own text, each sent as Classic's English
@@ -111,7 +117,6 @@ var _ filament.Field = (*Select)(nil)
 // labelled "Owner id".
 func NewSelect(name string) *Select {
 	field := &Select{
-		stateName:      name,
 		native:         filament.NewProp[bool](true),
 		management:     optionManagement{createHeading: filament.NewProp[string](translated("filament-forms::components.select.actions.create_option.modal.heading")), editHeading: filament.NewProp[string](translated("filament-forms::components.select.actions.edit_option.modal.heading"))},
 		searchDebounce: filament.NewProp[time.Duration](time.Second),
@@ -120,12 +125,16 @@ func NewSelect(name string) *Select {
 		wrapLabels:     filament.NewProp[bool](true),
 		selectable:     filament.NewProp[bool](true),
 	}
-	field.FieldBase = filament.NewFieldBase(field, "select", name)
+	field.init(field, name, "select")
 	field.Affixes = NewAffixes(field)
-	fields.DescribeInputUsing(field, field.jsonSchema, field.requiresValue, func() bool { return field.defaultFills })
-	fields.InspectSettingsUsing(field, func() map[string]any { return map[string]any{"multiple": field.multiple} })
 
 	return field
+}
+
+func (s *selectField[Self]) init(self Self, name, kind string) {
+	*s = selectField[Self]{FieldBase: filament.NewFieldBase(self, kind, name), self: self, stateName: name}
+	fields.DescribeInputUsing(self, s.jsonSchema, s.requiresValue, func() bool { return s.defaultFills })
+	fields.InspectSettingsUsing(self, func() map[string]any { return map[string]any{"multiple": s.multiple} })
 }
 
 // NewSelectFromAttribute returns a select named after the case, with its
@@ -187,7 +196,7 @@ func NewSelectFromAttribute(attributeCase filament.HasAttribute) *Select {
 // authorize the user with ctx before querying with them.
 //
 // Options replaces [Select.Boolean].
-func (s *Select) Options[V filament.SelectOptionSetting | func(ctx *filament.Context, search *string) ([]SelectOption, error) | func(ctx *filament.Context, search *string, page, perPage int) (SelectOptionPage, error)](options V) *Select {
+func (s *selectField[Self]) Options[V filament.SelectOptionSetting | func(ctx *filament.Context, search *string) ([]SelectOption, error) | func(ctx *filament.Context, search *string, page, perPage int) (SelectOptionPage, error)](options V) Self {
 	s.boolean = false
 	s.search = nil
 	s.optionsPage = nil
@@ -211,30 +220,30 @@ func (s *Select) Options[V filament.SelectOptionSetting | func(ctx *filament.Con
 		s.optionLabels = nil
 	}
 
-	return s
+	return s.self
 }
 
 // Boolean replaces the options with Yes and No and submits a bool or nil.
 // The browser holds "1" and "0".
-func (s *Select) Boolean() *Select {
+func (s *selectField[Self]) Boolean() Self {
 	s.Options([]SelectOption{})
 	s.boolean, s.trueLabel, s.falseLabel = true, nil, nil
 
-	return s
+	return s.self
 }
 
 // BooleanTrueLabel replaces the Yes label set by [Select.Boolean].
-func (s *Select) BooleanTrueLabel(label string) *Select {
+func (s *selectField[Self]) BooleanTrueLabel(label string) Self {
 	s.trueLabel = new(label)
 
-	return s
+	return s.self
 }
 
 // BooleanFalseLabel replaces the No label set by [Select.Boolean].
-func (s *Select) BooleanFalseLabel(label string) *Select {
+func (s *selectField[Self]) BooleanFalseLabel(label string) Self {
 	s.falseLabel = new(label)
 
-	return s
+	return s.self
 }
 
 // Native uses the browser's own select by default. Searchable and multiple
@@ -325,31 +334,31 @@ func (s *Select) WrapOptionLabels[V bool | func(ctx *filament.Context) (bool, er
 // in groups or not, omitting unknown or unauthorized IDs. Missing and
 // disabled options fail validation. Use the same access scope as the
 // search.
-func (s *Select) GetOptionLabelsUsing(optionLabels func(ctx *filament.Context, values []string) ([]SelectOption, error)) *Select {
+func (s *selectField[Self]) GetOptionLabelsUsing(optionLabels func(ctx *filament.Context, values []string) ([]SelectOption, error)) Self {
 	s.optionLabels = optionLabels
 	s.relationship.customLabels = true
 
-	return s
+	return s.self
 }
 
 // WithoutOptionLabelsUsing removes the label callback when switching to local options.
-func (s *Select) WithoutOptionLabelsUsing() *Select {
+func (s *selectField[Self]) WithoutOptionLabelsUsing() Self {
 	s.optionLabels = nil
 
-	return s
+	return s.self
 }
 
 // DisableOptionWhen disables each option when the callback returns true,
 // in addition to its explicit flag. It receives isolated field context and
 // the exact option value and label. It replaces the previous predicate.
 // Options expressions resolve only on the server while this is configured.
-func (s *Select) DisableOptionWhen(disable func(ctx *filament.Context, value, label string) (bool, error)) *Select {
+func (s *selectField[Self]) DisableOptionWhen(disable func(ctx *filament.Context, value, label string) (bool, error)) Self {
 	s.disabling.predicates = nil
 	if disable != nil {
 		s.disabling.predicates = []optionPredicate{disable}
 	}
 
-	return s
+	return s.self
 }
 
 // FixIndistinctState sets whether choosing an option in a repeater item
@@ -358,7 +367,7 @@ func (s *Select) DisableOptionWhen(disable func(ctx *filament.Context, value, la
 // options. It takes a bool, or a callback that works it out from ctx. While it
 // holds, it also makes the select [filament.FieldBase.Distinct] and
 // [filament.FieldBase.Live].
-func (s *Select) FixIndistinctState[V bool | func(ctx *filament.Context) (bool, error)](condition V) *Select {
+func (s *selectField[Self]) FixIndistinctState[V bool | func(ctx *filament.Context) (bool, error)](condition V) Self {
 	s.disabling.fixIndistinctChoices(&s.FieldBase, s.stateName, filament.NewProp[bool](condition))
 
 	return s.Live(condition)
@@ -369,10 +378,11 @@ func (s *Select) FixIndistinctState[V bool | func(ctx *filament.Context) (bool, 
 // own choices, alongside [Select.DisableOptionWhen]. It also makes the select
 // [filament.FieldBase.Distinct] and [filament.FieldBase.Live]. The browser
 // asks the server to add or duplicate an item, so every item renders again.
-func (s *Select) DisableOptionsWhenSelectedInSiblingRepeaterItems() *Select {
+func (s *selectField[Self]) DisableOptionsWhenSelectedInSiblingRepeaterItems() Self {
 	s.disabling.siblings = true
+	s.Distinct()
 
-	return s.Distinct().Live(true)
+	return s.Live(true)
 }
 
 // Multiple sets whether the user can choose several options, which makes
@@ -381,11 +391,11 @@ func (s *Select) DisableOptionsWhenSelectedInSiblingRepeaterItems() *Select {
 // [filament.Expression] the browser follows. A value of the other shape becomes this one: a
 // list keeps its first value, and a value becomes a list of it. Until it's
 // set, a relationship select is multiple for a belongs_to_many relationship.
-func (s *Select) Multiple[V bool | func(ctx *filament.Context) (bool, error) | filament.Expression[bool]](multiple V) *Select {
+func (s *selectField[Self]) Multiple[V bool | func(ctx *filament.Context) (bool, error) | filament.Expression[bool]](multiple V) Self {
 	s.multiple = filament.NewProp[bool](multiple)
 	s.hasMultiple = true
 
-	return s
+	return s.self
 }
 
 // MinItems sets the fewest options a multiple select accepts, none until it's
@@ -393,10 +403,10 @@ func (s *Select) Multiple[V bool | func(ctx *filament.Context) (bool, error) | f
 // selection fails it even when the field isn't [filament.FieldBase.Required]. A
 // single select ignores it. Its message is "min" in
 // [filament.FieldBase.ValidationMessages], in which `:min` is the minimum.
-func (s *Select) MinItems[V int | func(ctx *filament.Context) (int, error) | filament.Expression[int]](count V) *Select {
+func (s *selectField[Self]) MinItems[V int | func(ctx *filament.Context) (int, error) | filament.Expression[int]](count V) Self {
 	s.itemCount.min = filament.NewProp[int](count)
 
-	return s
+	return s.self
 }
 
 // MaxItems sets the most options a multiple select accepts, none until it's
@@ -406,17 +416,17 @@ func (s *Select) MinItems[V int | func(ctx *filament.Context) (int, error) | fil
 // is "max" in [filament.FieldBase.ValidationMessages], in which `:max` is the
 // maximum. It doesn't raise the 100 values a select that searches the server
 // accepts.
-func (s *Select) MaxItems[V int | func(ctx *filament.Context) (int, error) | filament.Expression[int]](count V) *Select {
+func (s *selectField[Self]) MaxItems[V int | func(ctx *filament.Context) (int, error) | filament.Expression[int]](count V) Self {
 	s.itemCount.max = filament.NewProp[int](count)
 
-	return s
+	return s.self
 }
 
 // Default sets the initial choice or ordered choices: text, a list of text,
 // a callback, or an expression. Only a missing value uses the default; explicit
 // nil and empty lists don't. The current mode converts a list to its first
 // choice or text to a one-item list.
-func (s *Select) Default[V string | []string | func(ctx *filament.Context) (string, error) | func(ctx *filament.Context) ([]string, error) | filament.Expression[string] | filament.Expression[[]string]](value V) *Select {
+func (s *selectField[Self]) Default[V string | []string | func(ctx *filament.Context) (string, error) | func(ctx *filament.Context) ([]string, error) | filament.Expression[string] | filament.Expression[[]string]](value V) Self {
 	switch value := any(value).(type) {
 	case []string:
 		s.value, s.dynamicDefault, s.defaultFills = defaultChoice[[]string](slices.Clone(value))
@@ -426,18 +436,18 @@ func (s *Select) Default[V string | []string | func(ctx *filament.Context) (stri
 		s.value, s.dynamicDefault, s.defaultFills = defaultChoice[string](value)
 	}
 
-	return s
+	return s.self
 }
 
 // Placeholder sets the text shown when nothing is chosen: a string, a
 // callback, or an [filament.Expression] the browser follows. Until it's set,
 // the placeholder is "Select an option", or none while the select is
 // disabled. An empty text shows none.
-func (s *Select) Placeholder[V string | func(ctx *filament.Context) (string, error) | filament.Expression[string]](placeholder V) *Select {
+func (s *selectField[Self]) Placeholder[V string | func(ctx *filament.Context) (string, error) | filament.Expression[string]](placeholder V) Self {
 	s.placeholder = filament.NewProp[string](placeholder)
 	s.hasPlaceholder = true
 
-	return s
+	return s.self
 }
 
 // SelectablePlaceholder sets whether the user can return a single select to
@@ -512,6 +522,9 @@ func (s *Select) Methods() map[string]filament.Method {
 			if err := s.checkSearchable(ctx); err != nil {
 				return nil, err
 			}
+			if fields.LinksUnavailable(ctx) {
+				return []SelectOption{}, nil
+			}
 
 			options, err := s.search(ctx.Clone(), arguments.Search)
 			if err != nil {
@@ -539,6 +552,9 @@ func (s *Select) Methods() map[string]filament.Method {
 
 			if arguments.Page < 1 || arguments.Page > math.MaxUint32 {
 				return SelectOptionPage{}, wire.InvalidArguments("arguments.page", localization.Get(ctx, "filament-forms::validation.select.invalid_page"))
+			}
+			if fields.LinksUnavailable(ctx) {
+				return SelectOptionPage{Options: []SelectOption{}}, nil
 			}
 
 			perPage, err := s.resolveOptionsLimit(ctx)
@@ -590,7 +606,7 @@ func (s *Select) checkSearchable(ctx *filament.Context) error {
 // other shape to this one's: a list keeps its first value, and a value
 // becomes a list of it, without repeats. A multiple select filled with nil
 // starts with nothing chosen.
-func (s *Select) BrowserState(ctx *filament.Context, value any) (any, error) {
+func (s *selectField[Self]) BrowserState(ctx *filament.Context, value any) (any, error) {
 	if s.boolean {
 		value = booleanText(value)
 	}
@@ -640,7 +656,7 @@ func (s *Select) BrowserState(ctx *filament.Context, value any) (any, error) {
 // SubmittedState submits nil for a single select with nothing chosen,
 // whether or not the app converts empty strings itself, and an empty list
 // for a multiple select the browser still holds as nil.
-func (s *Select) SubmittedState(ctx *filament.Context, value any) (any, error) {
+func (s *selectField[Self]) SubmittedState(ctx *filament.Context, value any) (any, error) {
 	if value != nil && value != "" {
 		return value, nil
 	}
@@ -656,7 +672,7 @@ func (s *Select) SubmittedState(ctx *filament.Context, value any) (any, error) {
 // SubmitValue submits each chosen option's [SelectOption.Key], or a bool for
 // [Select.Boolean]. It converts after validation, so rules compare the text
 // the browser holds. A value that isn't an option's stays as it is.
-func (s *Select) SubmitValue(ctx *filament.Context, value any) (any, error) {
+func (s *selectField[Self]) SubmitValue(ctx *filament.Context, value any) (any, error) {
 	values := selectedValues(value)
 	if len(values) == 0 {
 		return value, nil
@@ -735,10 +751,10 @@ func (s *Select) LocalItemSupport() filament.LocalItemSupport {
 }
 
 // DependsOnSiblingItems refreshes options disabled by other items' choices.
-func (s *Select) DependsOnSiblingItems() bool { return s.disabling.siblings }
+func (s *selectField[Self]) DependsOnSiblingItems() bool { return s.disabling.siblings }
 
 // DefaultState returns Default's value, or nothing chosen.
-func (s *Select) DefaultState(ctx *filament.Context) (any, error) {
+func (s *selectField[Self]) DefaultState(ctx *filament.Context) (any, error) {
 	if s.value != nil {
 		value, err := s.value(ctx)
 		if err != nil {
@@ -759,7 +775,7 @@ func (s *Select) DefaultState(ctx *filament.Context) (any, error) {
 
 // ValidateState checks each chosen value is one of the options, or one
 // GetOptionLabelsUsing labels, excluding disabled options.
-func (s *Select) ValidateState(ctx *filament.Context, value any, field filament.ResolvedField) (string, error) {
+func (s *selectField[Self]) ValidateState(ctx *filament.Context, value any, field filament.ResolvedField) (string, error) {
 	message := "The selected :attribute is invalid."
 	if picker := s.relationship.picker; picker != nil {
 		message = picker.InvalidOptionKey()
@@ -807,10 +823,7 @@ func (s *Select) ValidateState(ctx *filament.Context, value any, field filament.
 		unique[value] = true
 	}
 
-	// Resolving options may query the database, so a select that searches the
-	// server accepts at most as many values as it labels when it renders,
-	// whatever MaxItems or its message says.
-	if s.searchesServer() && len(values) > maxLabels {
+	if s.limitsLabels() && len(values) > maxLabels {
 		return localization.Get(ctx, "The :attribute field must not have more than :max items.", "attribute", field.ValidationLabel(), "max", maxLabels), nil
 	}
 
@@ -836,8 +849,7 @@ func (s *Select) ValidateState(ctx *filament.Context, value any, field filament.
 	return "", nil
 }
 
-// Validate reports unpaired search and label callbacks and invalid fixed settings.
-func (s *Select) Validate() error {
+func (s *selectField[Self]) optionProblems() []string {
 	var problems []string
 
 	if s.relationship.validate != nil {
@@ -856,6 +868,13 @@ func (s *Select) Validate() error {
 		problems = append(problems, "its Options put a group inside a group; groups cannot contain groups")
 	}
 
+	return append(problems, s.itemCount.problems()...)
+}
+
+// Validate reports unpaired search and label callbacks and invalid fixed settings.
+func (s *Select) Validate() error {
+	problems := s.optionProblems()
+
 	if debounce, ok := s.searchDebounce.Value(); ok && !validSearchDebounce(debounce) {
 		problems = append(problems, "its SearchDebounce must be zero or at least one millisecond")
 	}
@@ -863,8 +882,6 @@ func (s *Select) Validate() error {
 	if limit, ok := s.optionsLimit.Value(); ok && limit < 1 {
 		problems = append(problems, "its OptionsLimit must be a positive integer")
 	}
-
-	problems = append(problems, s.itemCount.problems()...)
 
 	return joinProblems(problems)
 }
@@ -886,13 +903,19 @@ func joinProblems(problems []string) error {
 // Props returns the select's settings and options for the form's state in
 // ctx, and the labels of its chosen values.
 func (s *Select) Props(ctx *filament.Context, field filament.ResolvedField) (any, error) {
-	options, err := s.loadedOptions(ctx)
-	if err != nil {
-		return nil, err
+	unavailable := fields.LinksUnavailable(ctx)
+	options := []SelectOption{}
+	var values []string
+	var err error
+	if !unavailable {
+		options, err = s.loadedOptions(ctx)
+		if err != nil {
+			return nil, err
+		}
+		values = firstUniqueValues(selectedValues(ctx.State.Get(field.StatePath())))
 	}
 
 	labels := map[string]any{}
-	values := firstUniqueValues(selectedValues(ctx.State.Get(field.StatePath())))
 	selectedOptions := flattenOptions(options)
 	if s.searchesServer() {
 		selectedOptions, err = s.selectedOptions(ctx, values)
@@ -968,7 +991,7 @@ func (s *Select) Props(ctx *filament.Context, field filament.ResolvedField) (any
 		}
 		props["searchable"] = enabled
 	}
-	if s.disabling.configured() {
+	if unavailable || s.disabling.configured() {
 		props["options"] = options
 	}
 
@@ -977,7 +1000,7 @@ func (s *Select) Props(ctx *filament.Context, field filament.ResolvedField) (any
 
 // requiresValue reports whether a fixed multiple select with a fixed minimum
 // number of items rejects a missing value.
-func (s *Select) requiresValue() bool {
+func (s *selectField[Self]) requiresValue() bool {
 	multiple, fixed := s.multiple.Value()
 
 	return fixed && multiple && fixedCount(s.itemCount.min) > 0
@@ -985,7 +1008,7 @@ func (s *Select) requiresValue() bool {
 
 // jsonSchema lists fixed options unless the server searches or labels them. A
 // required multiple select needs at least one.
-func (s *Select) jsonSchema(required bool) map[string]any {
+func (s *selectField[Self]) jsonSchema(required bool) map[string]any {
 	multiple, fixed := s.multiple.Value()
 	if !fixed {
 		return map[string]any{}
@@ -1050,8 +1073,13 @@ func (s *Select) searchableSetting() filament.Prop[bool] {
 	return s.multiple
 }
 
-func (s *Select) searchesServer() bool {
+func (s *selectField[Self]) searchesServer() bool {
 	return s.search != nil || s.optionsPage != nil
+}
+
+// Local options can replace a relationship's labels, but saving still looks up its keys.
+func (s *selectField[Self]) limitsLabels() bool {
+	return s.searchesServer() || s.relationship.load != nil
 }
 
 func (s *Select) resolveOptionsLimit(ctx *filament.Context) (int, error) {
@@ -1079,7 +1107,7 @@ func (s *Select) placeholderProp(ctx *filament.Context, field filament.ResolvedF
 	return localization.Get(ctx, "filament-forms::components.select.placeholder")
 }
 
-func (s *Select) loadedOptions(ctx *filament.Context) ([]SelectOption, error) {
+func (s *selectField[Self]) loadedOptions(ctx *filament.Context) ([]SelectOption, error) {
 	if s.optionsPage != nil {
 		return []SelectOption{}, nil
 	}
@@ -1111,12 +1139,12 @@ func (s *Select) loadedOptions(ctx *filament.Context) ([]SelectOption, error) {
 
 // checkedOptions rejects groups inside groups, and applies
 // DisableOptionWhen to every option, including those in groups.
-func (s *Select) checkedOptions(ctx *filament.Context, options []SelectOption) ([]SelectOption, error) {
+func (s *selectField[Self]) checkedOptions(ctx *filament.Context, options []SelectOption) ([]SelectOption, error) {
 	if hasNestedGroup(options) {
 		return nil, errNestedGroup
 	}
 
-	return s.disabling.apply(ctx, options, s.disabling.siblingChoices(ctx, s, s.stateName))
+	return s.disabling.apply(ctx, options, s.disabling.siblingChoices(ctx, s.self, s.stateName))
 }
 
 type optionPredicate func(ctx *filament.Context, value, label string) (bool, error)
@@ -1212,7 +1240,7 @@ func (d *optionDisabling) apply(ctx *filament.Context, options []SelectOption, s
 
 // selectedOptions returns the options that label and validate values,
 // without groups.
-func (s *Select) selectedOptions(ctx *filament.Context, values []string) ([]SelectOption, error) {
+func (s *selectField[Self]) selectedOptions(ctx *filament.Context, values []string) ([]SelectOption, error) {
 	if s.optionLabels == nil {
 		options, err := s.loadedOptions(ctx)
 
@@ -1256,12 +1284,12 @@ func (s *Select) selectedOptions(ctx *filament.Context, values []string) ([]Sele
 // validOptions returns selectedOptions for validating values and then
 // submitting them, which runs its callbacks once while the form values stay
 // the same.
-func (s *Select) validOptions(ctx *filament.Context, values []string) ([]SelectOption, error) {
+func (s *selectField[Self]) validOptions(ctx *filament.Context, values []string) ([]SelectOption, error) {
 	if s.optionLabels == nil && len(s.disabling.predicates) == 0 && !s.disabling.siblings && !filament.HasCallbacks(s.options) {
 		return s.selectedOptions(ctx, values)
 	}
 
-	key := validOptionsKey{field: s, repeater: ctx.ParentRepeaterStatePath(), item: ctx.ParentRepeaterItemKey(), values: strings.Join(values, "\x00")}
+	key := validOptionsKey{field: s.self, repeater: ctx.ParentRepeaterStatePath(), item: ctx.ParentRepeaterItemKey(), values: strings.Join(values, "\x00")}
 	options, err := fields.Remember(ctx, key, func() (any, error) { return s.selectedOptions(ctx, values) })
 	if err != nil {
 		return nil, err
@@ -1271,7 +1299,7 @@ func (s *Select) validOptions(ctx *filament.Context, values []string) ([]SelectO
 }
 
 type validOptionsKey struct {
-	field          *Select
+	field          filament.Field
 	repeater, item string
 	values         string
 }
@@ -1313,7 +1341,7 @@ func defaultChoice[T string | []string | bool](value any) (func(*filament.Contex
 
 // maxLabels is the most chosen values a select looks up labels for when it
 // renders, and the most a select that searches the server accepts.
-const maxLabels = 100
+const maxLabels = fields.MaxSelectLabels
 
 // siblingChoices omits the item's own choices so they stay enabled.
 func (d *optionDisabling) siblingChoices(ctx *filament.Context, field filament.Field, name string) []string {

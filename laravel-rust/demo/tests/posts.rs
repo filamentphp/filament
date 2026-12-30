@@ -1,4 +1,5 @@
 use app::models::{Post, PostNote, User};
+use filament::forms::RichContentRenderer;
 use laravel::model::{create, update};
 use laravel::testing::prelude::*;
 
@@ -54,31 +55,38 @@ async fn creating_a_post_replaces_its_subject_and_reauthorizes_it_on_the_next_re
         )
         .equals("page.schema.0.schema.0.props.state.headline", "First post");
 
+    let body = "<h2>News</h2><p>A <strong>note</strong></p>";
+    let document = RichContentRenderer::new(body).to_array().to_string();
     let updated = app
         .post("/app/posts")
         .acting_as(&user)
         .with_cookies_from(&created)
         .json(json!({ "component": "post", "method": "submit", "state": {
-            "headline": "Updated post", "body": "A note", "notes": ["new", "retained"],
+            "headline": "Updated post", "body": { "document": document }, "notes": ["new", "retained"],
             "notes.retained._record": note.id, "notes.retained.body": "Reviewed", "notes.new.body": "Publish tomorrow"
         } }))
         .await;
     updated
         .assert_ok()
         .assert_json_path("submitted.state.headline", "Updated post")
+        .assert_json_path(
+            "submitted.schema.4.props.items.0.text",
+            json!({"html": body, "plain": "News A note"}),
+        )
         .assert_json_fragment(
             json!({"notes.0.body": "Publish tomorrow", "notes.1._record": note.id}),
         );
     assert_eq!(Post::query().count().await.expect("count"), 1);
     post = Post::find_or_fail(post.id).await.expect("post");
     assert_eq!(post.title, "Updated post");
+    assert_eq!(post.body.as_deref(), Some(body));
     assert_eq!(PostNote::query().count().await.expect("count"), 2);
     assert_eq!(
         PostNote::find_or_fail(note.id).await.expect("note").body,
         "Reviewed"
     );
     app.post("/app/posts").acting_as(&user).with_cookies_from(&updated)
-        .json(json!({"component": "post", "method": "submit", "state": {"headline": "Updated post", "body": "A note", "notes": []}}))
+        .json(json!({"component": "post", "method": "submit", "state": {"headline": "Updated post", "body": { "document": document }, "notes": []}}))
         .await.assert_ok().assert_json_missing_path("errors");
     assert_eq!(PostNote::query().count().await.expect("count"), 0);
 

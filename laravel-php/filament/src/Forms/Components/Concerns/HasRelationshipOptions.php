@@ -21,13 +21,18 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
 use Illuminate\Database\Eloquent\Relations\MorphToMany;
 use Illuminate\Database\Query\Builder as QueryBuilder;
+use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
 use LogicException;
 use ReflectionMethod;
 use ReflectionNamedType;
+use WeakMap;
 
 trait HasRelationshipOptions
 {
+    /** @var WeakMap<Request, WeakMap<Model, array{keys: list<int|string>|null}>> | null */
+    private ?WeakMap $linkedOptions = null;
+
     /** @var string | Closure(mixed ...): string | null */
     protected string | Closure | null $relationshipName = null;
 
@@ -37,6 +42,8 @@ trait HasRelationshipOptions
     protected ?Closure $modifyRelationshipQueryUsing = null;
 
     protected ?Closure $authorizeOptionUsing = null;
+
+    protected ?Closure $relationshipOptionLabels = null;
 
     /** @var Closure(mixed ...): (string | Htmlable) | null */
     protected ?Closure $getOptionLabelFromRecordUsing = null;
@@ -72,10 +79,11 @@ trait HasRelationshipOptions
         $this->relationshipTitleAttribute = $titleAttribute;
         $this->modifyRelationshipQueryUsing = $modifyQueryUsing;
         $this->shouldIgnoreRelationshipRecord = $ignoreRecord;
+        $this->relationshipOptionLabels = static fn (self $component, Context $context, array $values): array => $component->relationshipOptions($context, $values);
 
         return $this
             ->options(static fn (self $component, Context $context, ?string $search, int $page, int $perPage): SelectOptionPage => $component->getOptionsPageFromRelationship($context, $search, $page, $perPage))
-            ->getOptionLabelsUsing(static fn (self $component, Context $context, array $values): array => $component->relationshipOptions($context, $values));
+            ->getOptionLabelsUsing($this->relationshipOptionLabels);
     }
 
     public function hasRelationship(): bool
@@ -534,7 +542,53 @@ trait HasRelationshipOptions
         return $options;
     }
 
-    public function getLinkedOptionKeys(Context $context, BelongsTo | BelongsToMany $relationship): array
+    /**
+     * `null` means the links exceed the limit. `false` means the field isn't editing an existing pivot.
+     *
+     * @return list<int|string>|null|false
+     */
+    protected function getPersistedSelection(Context $context): array | false | null
+    {
+        $owner = $context->getResolvedComponent()?->persistenceOwner;
+
+        if ($owner === null || $this->getAssociation() === null) {
+            return false;
+        }
+
+        $context = $context->withSubjectScope($owner);
+        $record = $context->getSubject();
+
+        if (! $record instanceof Model || ! $record->exists) {
+            return false;
+        }
+
+        if (isset($this->linkedOptions[$context->request][$record])) {
+            return $this->linkedOptions[$context->request][$record]['keys'];
+        }
+
+        // Browser input can supply the field without triggering a fill. Never infer the limit from that input.
+        return $this->isRelationshipMultiple($context) ? $this->getLinkedOptionKeys($context, $this->getOptionRelationship($context, $record)) : false;
+    }
+
+    public function isUpdateRestricted(Context $context): bool
+    {
+        return parent::isUpdateRestricted($context) || $this->getPersistedSelection($context) === null;
+    }
+
+    public function isSubmitted(Context $context): bool
+    {
+        $selection = $this->getPersistedSelection($context);
+
+        // A draft opened above the limit holds `null`, never the explicit `[]` that clears a selection.
+        return $selection !== null && ($selection === false || $context->getRaw($this->getName()) !== null) && parent::isSubmitted($context);
+    }
+
+    public function isValidated(Context $context): bool
+    {
+        return $this->getPersistedSelection($context) !== null && parent::isValidated($context);
+    }
+
+    public function getLinkedOptionKeys(Context $context, BelongsTo | BelongsToMany $relationship): ?array
     {
         if ($relationship instanceof BelongsTo) {
             if ($relationship->getParentKey() === null) {
@@ -562,9 +616,13 @@ trait HasRelationshipOptions
         $qualified = $query->qualifyColumn($key);
         $query->withGlobalScope('filament_linked', static fn (Builder $query) => $query->whereIn($qualified, $linked));
         $query->orderBy($qualified);
+
+        if ($query->getQuery()->columns === null) {
+            $query->select($query->qualifyColumn('*'));
+        }
         $keys = [];
 
-        foreach ($query->get([$query->qualifyColumn('*')]) as $option) {
+        foreach ($query->lazy(static::MAX_LABELS + 1) as $option) {
             if (! $this->canUseOption($context, $option)) {
                 continue;
             }
@@ -575,9 +633,25 @@ trait HasRelationshipOptions
                 throw new LogicException('An association requires scalar related keys.');
             }
             $keys[$value] = $value;
+
+            if (count($keys) > static::MAX_LABELS) {
+                break;
+            }
         }
 
-        return array_values($keys);
+        if ($relationship instanceof BelongsTo) {
+            return array_values($keys);
+        }
+
+        // Only reuse the selection for this request's draft. Persistence reads the links again in its transaction.
+        $this->linkedOptions ??= new WeakMap;
+        /** @var WeakMap<Model, array{keys: list<int|string>|null}> $selections */
+        $selections = $this->linkedOptions[$context->request] ?? new WeakMap;
+        $this->linkedOptions[$context->request] = $selections;
+        $selection = count($keys) > static::MAX_LABELS ? null : array_values($keys);
+        $selections[$relationship->getParent()] = ['keys' => $selection];
+
+        return $selection;
     }
 
     public function getAuthorizedOptionKeys(Context $context, BelongsTo | BelongsToMany $relationship, mixed $value, string $path): array

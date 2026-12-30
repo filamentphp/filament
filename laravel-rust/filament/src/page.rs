@@ -13,6 +13,8 @@ use crate::agents::{Agent, AgentContext, Registration, ResolveSource};
 use crate::context::ActionStop;
 use crate::error_notifications::{ErrorNotification, ErrorNotifications};
 use crate::forms::BoxFuture;
+#[cfg(feature = "database")]
+use crate::forms::CallbackFuture;
 use crate::navigation::{Badge, BadgeSetting, setting};
 use crate::notifications::Text;
 use crate::panel::MethodRequest;
@@ -22,12 +24,14 @@ use crate::resources::pages::Kind;
 #[cfg(feature = "database")]
 use crate::schemas::presence;
 use crate::schemas::{
-    Component, Dispatch, Flex, Inner, InvalidArguments, MethodMode, Node, SchemaLayout,
+    Component, Dispatch, Flex, Inner, InvalidArguments, Layout, MethodMode, Node, SchemaLayout,
 };
 use crate::tree::{self, Mode, Tree};
 use crate::{Color, Context, HtmlString, Schema};
 
 pub(crate) type AuthorizePage = for<'a> fn(&'a Context, &'a str, bool) -> BoxFuture<'a, Access>;
+#[cfg(feature = "database")]
+pub(crate) type BindRecord = fn(Context) -> CallbackFuture<(Context, Access)>;
 
 #[derive(Clone, Debug)]
 pub(crate) struct ResourcePage {
@@ -46,6 +50,11 @@ pub(crate) struct ResourcePage {
 pub(crate) enum PageTitle {
     Fixed(String),
     Translated(&'static str, Vec<(&'static str, String)>),
+    #[cfg(feature = "database")]
+    Edit {
+        fallback: String,
+        title: Prop<String>,
+    },
 }
 
 /// A plain heading or a fixed schema. `Kind` is inferred.
@@ -121,6 +130,8 @@ pub struct Page {
     #[cfg(feature = "database")]
     pub(crate) route_kind: Option<Kind>,
     #[cfg(feature = "database")]
+    pub(crate) bind_record: Option<BindRecord>,
+    #[cfg(feature = "database")]
     pub(crate) has_content: bool,
     header: Option<Box<Schema>>,
     heading_schema: Option<Box<Schema>>,
@@ -131,6 +142,7 @@ pub struct Page {
     pub(crate) breadcrumb: Option<String>,
     breadcrumbs: Option<Prop<Vec<Breadcrumb>>>,
     pub(crate) is_simple: bool,
+    unsaved_data_changes_alert: Option<bool>,
     pub(crate) is_login: bool,
     #[cfg(feature = "agents")]
     pub(crate) agent: Registration,
@@ -163,6 +175,8 @@ impl Page {
             #[cfg(feature = "database")]
             route_kind: None,
             #[cfg(feature = "database")]
+            bind_record: None,
+            #[cfg(feature = "database")]
             has_content: false,
             header: None,
             heading_schema: None,
@@ -173,6 +187,7 @@ impl Page {
             breadcrumb: None,
             breadcrumbs: None,
             is_simple: false,
+            unsaved_data_changes_alert: None,
             is_login: false,
             #[cfg(feature = "agents")]
             agent: Registration::Inherit,
@@ -219,7 +234,8 @@ impl Page {
         self
     }
 
-    /// Returns the full decision, including any denial message or HTTP status.
+    /// Returns the full decision, including any denial message or HTTP status. A resource record
+    /// page resolves its route record first.
     ///
     /// # Errors
     /// Returns a failure to evaluate the resource or page authorization.
@@ -227,12 +243,25 @@ impl Page {
         &self,
         context: &Context,
     ) -> laravel::Result<Access> {
-        if let Some(resource) = &self.resource {
-            let access = (resource.authorize)(context, &resource.slug, resource.creating).await?;
-            if !access.allowed() {
-                return Ok(access);
+        Ok(self.bind(context.clone()).await?.1)
+    }
+
+    pub(crate) async fn resource_authorization_response(
+        &self,
+        context: &Context,
+    ) -> laravel::Result<Access> {
+        match &self.resource {
+            Some(resource) => {
+                (resource.authorize)(context, &resource.slug, resource.creating).await
             }
+            None => Ok(Access::allow()),
         }
+    }
+
+    pub(crate) async fn own_authorization_response(
+        &self,
+        context: &Context,
+    ) -> laravel::Result<Access> {
         match &self.access_authorization {
             Some(decision) => decision.resolve(context).await,
             None => Ok(Access::allow()),
@@ -245,6 +274,31 @@ impl Page {
     /// Returns a failure to evaluate the resource or page authorization.
     pub async fn can_access(&self, context: &Context) -> laravel::Result<bool> {
         Ok(self.access_authorization_response(context).await?.allowed())
+    }
+
+    pub(crate) const fn binds_record(&self) -> bool {
+        #[cfg(feature = "database")]
+        return self.bind_record.is_some();
+        #[cfg(not(feature = "database"))]
+        false
+    }
+
+    // The page's own decision receives the record, so a missing record is a 404 first.
+    pub(crate) async fn bind(&self, context: Context) -> laravel::Result<(Context, Access)> {
+        let access = self.resource_authorization_response(&context).await?;
+        if !access.allowed() {
+            return Ok((context, access));
+        }
+        #[cfg(feature = "database")]
+        let context = match self.bind_record {
+            Some(bind) => match bind(context).await? {
+                (bound, access) if access.allowed() => bound,
+                denied => return Ok(denied),
+            },
+            None => context,
+        };
+        let access = self.own_authorization_response(&context).await?;
+        Ok((context, access))
     }
 
     /// Overrides the resource or panel agent for this page.
@@ -526,6 +580,16 @@ impl Page {
         self
     }
 
+    /// Whether the page's forms ask before navigation discards their unsaved edits. Resource
+    /// create and edit pages follow
+    /// [`Panel::unsaved_changes_alerts`](crate::Panel::unsaved_changes_alerts) by default, and
+    /// other pages don't ask.
+    #[must_use]
+    pub fn unsaved_data_changes_alert(mut self, condition: bool) -> Self {
+        self.unsaved_data_changes_alert = Some(condition);
+        self
+    }
+
     /// Sets the components that make up the page's content. Components of different types go in a
     /// tuple.
     #[must_use]
@@ -624,6 +688,11 @@ impl Page {
             PageTitle::Translated(key, replacements) => {
                 crate::localization::replace(key, &replacements)
             }
+            #[cfg(feature = "database")]
+            PageTitle::Edit { fallback, .. } => crate::localization::replace(
+                "filament-panels::resources/pages/edit-record.title",
+                &[("label", fallback)],
+            ),
         }
     }
 
@@ -631,6 +700,8 @@ impl Page {
         match self.page_title() {
             PageTitle::Fixed(title) => Prop::fixed(title),
             PageTitle::Translated(key, replacements) => Prop::translated_with(key, replacements),
+            #[cfg(feature = "database")]
+            PageTitle::Edit { title, .. } => title,
         }
     }
 
@@ -656,15 +727,40 @@ impl Page {
     }
 
     pub(crate) async fn tree(&self, context: &Context) -> laravel::Result<Tree> {
+        Ok(self.tree_with_layout(context).await?.0)
+    }
+
+    async fn tree_with_layout(&self, context: &Context) -> laravel::Result<(Tree, &Layout)> {
         let tree = tree::root(&self.schema, context).await?;
+        let layout = &self.schema.layout;
+        #[cfg(feature = "database")]
+        let (tree, layout) = if let Some(Kind::View(view)) = &self.route_kind
+            && let Some(form) = &view.dynamic_form
+        {
+            if tree.entries.iter().any(|entry| entry.form().is_some()) {
+                return Err(laravel::Error::msg("a view schema cannot contain a form"));
+            }
+            if tree.fields().next().is_some() {
+                let mut wrapper = form.clone();
+                let areas = self.schema.components.len() - self.area_keys.len();
+                Arc::make_mut(&mut wrapper.components)
+                    .extend_from_slice(&self.schema.components[areas..]);
+                (tree::root(&wrapper, context).await?, &form.layout)
+            } else {
+                (tree, layout)
+            }
+        } else {
+            (tree, layout)
+        };
         tree.validate_form_targets(Some(context), None)?;
-        Ok(tree)
+        Ok((tree, layout))
     }
 
     async fn resolve_breadcrumbs(
         &self,
         context: &Context,
         title: &str,
+        record_title: Option<String>,
     ) -> laravel::Result<Vec<Breadcrumb>> {
         if self.is_simple || self.area_keys.contains(&"header") {
             return Ok(Vec::new());
@@ -681,11 +777,8 @@ impl Page {
                 .collect());
         };
         let mut parent = Breadcrumb::new(resource.breadcrumb.clone());
-        if let Some(index) = context.panel.pages.iter().find(|page| {
-            page.resource
-                .as_ref()
-                .is_some_and(|entry| entry.slug == resource.slug && entry.name == "index")
-        }) && index.can_access(context).await?
+        if let Some(index) = context.panel.resource_page(&resource.slug, "index")
+            && index.can_access(context).await?
         {
             parent = parent.url(resource.index_url.resolve(context).await?);
         }
@@ -702,17 +795,50 @@ impl Page {
                         "filament-panels::resources/pages/create-record.breadcrumb",
                     );
                 }
+                Some(Kind::Edit(_)) => {
+                    return crate::localization::get(
+                        "filament-panels::resources/pages/edit-record.breadcrumb",
+                    );
+                }
+                Some(Kind::View(_)) => {
+                    return crate::localization::get(
+                        "filament-panels::resources/pages/view-record.breadcrumb",
+                    );
+                }
                 _ => {}
             }
             title.to_owned()
         });
-        Ok(vec![parent, Breadcrumb::new(label)])
+        let mut items = vec![parent];
+        items.extend(record_title.map(Breadcrumb::new));
+        items.push(Breadcrumb::new(label));
+        Ok(items)
     }
 
     pub(crate) async fn props(&self, url: String, context: &Context) -> laravel::Result<PageProps> {
-        let tree = self.tree(context).await?;
-        let title = self.title_text();
-        let breadcrumbs = self.resolve_breadcrumbs(context, &title).await?;
+        let (tree, layout) = self.tree_with_layout(context).await?;
+        #[cfg(feature = "database")]
+        let record_title = match &self.route_kind {
+            Some(Kind::View(view)) => view.title.as_ref(),
+            Some(Kind::Record(title)) => title.as_ref(),
+            _ => None,
+        };
+        #[cfg(feature = "database")]
+        let record_title = match record_title {
+            Some(prop) => Some(prop.resolve(context).await?),
+            None => None,
+        };
+        #[cfg(not(feature = "database"))]
+        let record_title: Option<String> = None;
+        let title = match (&self.title, &record_title) {
+            (Some(PageTitle::Translated(key, _)), Some(record)) => {
+                crate::localization::replace(key, &[("label", record.clone())])
+            }
+            _ => self.title_prop().resolve(context).await?,
+        };
+        let breadcrumbs = self
+            .resolve_breadcrumbs(context, &title, record_title)
+            .await?;
         let mut schema = tree
             .render_all(&tree.roots, context, context.state())
             .await?;
@@ -730,8 +856,21 @@ impl Page {
                 layouts.insert(format!("{key}Layout"), node.schema_layout);
             }
         }
+        let unsaved_data_changes_alert = match self.unsaved_data_changes_alert {
+            Some(condition) => condition,
+            #[cfg(feature = "database")]
+            None if matches!(self.route_kind, Some(Kind::Create | Kind::Edit(_))) => {
+                context
+                    .panel
+                    .unsaved_changes_alerts
+                    .resolve(context)
+                    .await?
+            }
+            None => false,
+        };
         Ok(PageProps {
             simple: self.is_simple,
+            unsaved_data_changes_alert,
             heading: self.heading.clone().unwrap_or_else(|| title.clone()),
             title,
             subheading: self.subheading.clone(),
@@ -740,7 +879,7 @@ impl Page {
             breadcrumbs,
             areas,
             layouts,
-            schema_layout: self.schema.layout.resolve(context).await?,
+            schema_layout: layout.resolve(context).await?,
             error_notifications: None,
         })
     }
@@ -791,7 +930,10 @@ impl Page {
         for entry in &tree.entries {
             if let Some(upload) = entry.upload_policy() {
                 let Some(filesystems) = filesystems else {
-                    problems.push(": uploads are only supported in the page schema".to_owned());
+                    // Attachment policies can resolve saved images without an upload route.
+                    if !upload.attachments {
+                        problems.push(": uploads are only supported in the page schema".to_owned());
+                    }
                     continue;
                 };
                 if entry.key.is_none() {
@@ -1123,9 +1265,9 @@ impl Page {
 
             dispatch.target((component == key && request.method == "submit").then_some(key))?;
 
-            return form
-                .call(&context.disabled_around(disabled), key, request, dispatch)
-                .await;
+            let mut context = context.disabled_around(disabled);
+            context.from_dynamic_schema |= tree.entries[index].from_dynamic_schema;
+            return form.call(&context, key, request, dispatch).await;
         }
 
         dispatch.target(None)?;
@@ -1190,6 +1332,8 @@ pub(crate) struct PageProps {
     title: String,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     simple: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    unsaved_data_changes_alert: bool,
     heading: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     subheading: Option<String>,

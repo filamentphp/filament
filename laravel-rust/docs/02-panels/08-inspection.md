@@ -43,7 +43,7 @@ Each restriction has one of four states:
 
 `interfaces.ui` and `interfaces.api` show each interface's path, authentication, panel access check, email verification and middleware. `api` appears only when the panel has a [resource API](../resources/api) or an OpenAPI document.
 
-`interfaces.ui.pageAccess` lists [page access checks](navigation#authorizing-access-to-a-page) by slug for panel, plugin and resource pages. When you inspect as a user, Filament leaves denied pages out of the locations for reads and actions. Hiding a navigation item doesn't remove a location.
+`interfaces.ui.pageAccess` lists [page access checks](navigation#authorizing-access-to-a-page) by slug for panel, plugin and resource pages. A record page's own check receives its record, so it stays `dynamic` without a `resolved` value. When you inspect as a user, Filament leaves denied pages out of the locations for reads and actions. Hiding a navigation item doesn't remove a location.
 
 ## Finding where a read is exposed
 
@@ -69,7 +69,7 @@ A resource's `liveUpdates` and `history` show whether its writes refresh other u
 
 An action without `ui` has no button on a page, but users may still review or run it in an [approvals timeline](../actions/approvals#reviewing-requests-in-a-timeline). When a page builds part of its content in a callback, `pages` is `unknown`.
 
-A read or action without `api` has no API route.
+A read or action without `api` has no API route. For [resource writes](../resources/api#creating-updating-and-deleting-records), the route appears on `create`, `edit` or `delete`. Create and edit show `dynamic` input because the writable attributes depend on access, not form fields.
 
 ## Resolving settings for a user
 

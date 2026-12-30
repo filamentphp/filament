@@ -4,6 +4,8 @@ title: Edit action
 
 ## Editing a record
 
+For records without a model, configure [`updateUsing()` on a data source](../resources/data-sources#writing-through-a-source). You may also bind it directly with `EditAction::make()->source($source)`.
+
 Register `EditAction` on a [resource](../resources/overview) and add it to a record page. The **Edit** button opens the resource form in a modal. **Save changes** updates the record, closes the modal and shows a **Saved** notification.
 
 ```php
@@ -173,6 +175,6 @@ EditAction::make()
 
 ## Displaying the form on a page
 
-To display the form directly on a record page, add `$projects->getAction('edit')->getForm()` to the page's content.
+Register an [edit page](../resources/editing-records) to use the same action on a dedicated page. To display just the form on a custom record page, add `$projects->getAction('edit')->getForm()` to the page's content.
 
 To edit a record without a page, call `$projects->getAction('edit')->run($id, ['name' => 'Atlas'])`. To reject a stale read, configure [`readIdentifierUsing()`](../resources/api#rejecting-stale-records) on the resource and pass `readIdentifier: $identifier` to `run()`.

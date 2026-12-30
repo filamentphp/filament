@@ -1,0 +1,286 @@
+{
+    "description": "Registered blocks use a shared action, protect server defaults, and store configuration without trusting supplied previews.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/rich-editor-blocks",
+                "headers": { "X-Inertia": "true" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "schema": [
+                                        {
+                                            "$etc": true,
+                                            "props": {
+                                                "$etc": true,
+                                                "customBlocks": [
+                                                    {
+                                                        "label": "Layout",
+                                                        "blocks": [
+                                                            {
+                                                                "id": "hero",
+                                                                "label": "Hero",
+                                                                "icon": "heroicon-o-photo",
+                                                                "action": "customBlock_6865726f"
+                                                            },
+                                                            {
+                                                                "id": "divider",
+                                                                "label": "Divider",
+                                                                "icon": null,
+                                                                "action": "customBlock_64697669646572",
+                                                                "confirmationOnly": true
+                                                            }
+                                                        ]
+                                                    }
+                                                ],
+                                                "customBlocksGrid": true,
+                                                "searchableCustomBlocks": true,
+                                                "activePanel": "customBlocks",
+                                                "minimalCustomBlockControls": false,
+                                                "stickyPanels": false
+                                            },
+                                            "surfaces": {
+                                                "$etc": true,
+                                                "customBlock_6865726f": {
+                                                    "$etc": true,
+                                                    "applyForm": "form",
+                                                    "props": {
+                                                        "$etc": true,
+                                                        "heading": "Hero",
+                                                        "submitActionLabel": "Insert"
+                                                    }
+                                                }
+                                            }
+                                        },
+                                        "$any"
+                                    ]
+                                },
+                                {
+                                    "$etc": true,
+                                    "props": {
+                                        "$etc": true,
+                                        "items": [
+                                            {
+                                                "$etc": true,
+                                                "text": {
+                                                    "html": "<h2 class=\"hero\">Sale</h2>",
+                                                    "plain": "Sale"
+                                                }
+                                            }
+                                        ]
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/rich-editor-blocks",
+                "json": {
+                    "component": "post.body",
+                    "method": "applySurface",
+                    "state": { "body": null },
+                    "arguments": {
+                        "surface": "customBlock_64697669646572",
+                        "key": "customBlock_64697669646572",
+                        "mount": { "mode": "insert", "config": {} },
+                        "request": {
+                            "component": "form",
+                            "method": "submit",
+                            "arguments": {},
+                            "state": {}
+                        }
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "result": { "$etc": true, "result": {} }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/rich-editor-blocks",
+                "json": {
+                    "component": "post.body",
+                    "method": "prepareSurface",
+                    "state": { "body": null },
+                    "arguments": {
+                        "surface": "customBlock_6865726f",
+                        "key": "customBlock_6865726f",
+                        "mount": {
+                            "mode": "edit",
+                            "config": { "heading": "Old", "owner": "forged" }
+                        }
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": {
+                        "$etc": true,
+                        "submitActionLabel": "Save",
+                        "schema": [
+                            {
+                                "$etc": true,
+                                "props": {
+                                    "$etc": true,
+                                    "state": {
+                                        "heading": "Old",
+                                        "owner": "staff"
+                                    }
+                                }
+                            },
+                            "$any"
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/rich-editor-blocks",
+                "json": {
+                    "component": "post.body",
+                    "method": "applySurface",
+                    "state": { "body": null },
+                    "arguments": {
+                        "surface": "customBlock_6865726f",
+                        "key": "customBlock_6865726f",
+                        "mount": {
+                            "mode": "edit",
+                            "config": { "owner": "forged" }
+                        },
+                        "request": {
+                            "component": "form",
+                            "method": "submit",
+                            "arguments": {},
+                            "state": { "heading": "Edited", "owner": "forged" }
+                        }
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "result": {
+                        "$etc": true,
+                        "result": { "heading": "Edited", "owner": "staff" }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/rich-editor-blocks",
+                "json": {
+                    "component": "post.body",
+                    "method": "getCustomBlockPreviewsForJs",
+                    "state": { "body": null },
+                    "arguments": {
+                        "customBlocks": [
+                            { "id": "unknown", "key": 2 },
+                            {
+                                "id": "hero",
+                                "key": 3,
+                                "config": { "heading": "<b>Title</b>" },
+                                "preview": "forged"
+                            }
+                        ]
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": [
+                        {
+                            "key": 3,
+                            "label": "Hero",
+                            "preview": "<h2 class=\"hero\">&lt;b&gt;Title&lt;/b&gt;</h2>",
+                            "shouldApplyProseStylingToPreview": false
+                        }
+                    ]
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/rich-editor-blocks",
+                "json": {
+                    "component": "post",
+                    "method": "submit",
+                    "state": {
+                        "body": {
+                            "document": "{\"type\":\"doc\",\"content\":[{\"type\":\"blockquote\",\"content\":[{\"type\":\"customBlock\",\"attrs\":{\"id\":\"unregistered\",\"config\":{}}}]}]}"
+                        }
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "errors": { "body": "You can't add or change this block." }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/rich-editor-blocks",
+                "json": {
+                    "component": "post",
+                    "method": "submit",
+                    "state": {
+                        "body": {
+                            "document": "{\"type\":\"doc\",\"content\":[{\"type\":\"customBlock\",\"attrs\":{\"id\":\"hero\",\"config\":{\"heading\":\"Sale\"},\"preview\":\"forged\"}},{\"type\":\"renderedCustomBlock\",\"content\":[{\"type\":\"text\",\"text\":\"forged\"}]}]}"
+                        }
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "submitted": {
+                        "$etc": true,
+                        "schema": [
+                            "$any",
+                            {
+                                "$etc": true,
+                                "props": {
+                                    "$etc": true,
+                                    "content": "body.content.0.attrs.config.heading: \"Sale\", body.content.0.attrs.id: \"hero\", body.content.0.type: \"customBlock\", body.type: \"doc\""
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        }
+    ]
+}

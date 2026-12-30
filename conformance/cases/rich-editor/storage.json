@@ -1,0 +1,229 @@
+{
+    "description": "The editor submits safe HTML when json(false) overrides shared storage and a clean document with json(). Formatting and entities do not add characters. Empty paragraphs do not satisfy required.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/rich-editor",
+                "headers": { "X-Inertia": "true" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "props": {
+                                        "$etc": true,
+                                        "state": {
+                                            "body": null,
+                                            "summary": { "document": "$any" }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/rich-editor",
+                "json": {
+                    "component": "post",
+                    "method": "submit",
+                    "state": {
+                        "body": {
+                            "document": "{\"type\":\"doc\",\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"Hello \"},{\"type\":\"text\",\"text\":\"world\",\"marks\":[{\"type\":\"bold\"},{\"type\":\"link\",\"attrs\":{\"href\":\"javascript:alert(1)\"}}]},{\"type\":\"text\",\"text\":\"&\"}]}]}"
+                        },
+                        "summary": {
+                            "document": "{\"type\":\"doc\",\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"文\",\"marks\":[{\"type\":\"link\",\"attrs\":{\"href\":\"http://example.com\"}}]},{\"type\":\"text\",\"text\":\"🙂\",\"marks\":[{\"type\":\"italic\"}]}]}]}"
+                        }
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "result": null,
+                    "submitted": {
+                        "state": "$any",
+                        "schema": [
+                            {
+                                "$etc": true,
+                                "type": "rich-editor",
+                                "props": {
+                                    "$etc": true,
+                                    "placeholder": "Write a post…",
+                                    "loadingPlaceholder": "Loading…",
+                                    "linkProtocols": [
+                                        "http",
+                                        "https",
+                                        "mailto",
+                                        "tel"
+                                    ]
+                                },
+                                "surfaces": {
+                                    "grid": {
+                                        "$etc": true,
+                                        "applyForm": "grid"
+                                    },
+                                    "textColor": {
+                                        "$etc": true,
+                                        "applyForm": "textColor"
+                                    },
+                                    "link": {
+                                        "$etc": true,
+                                        "applyForm": "link"
+                                    }
+                                }
+                            },
+                            {
+                                "$etc": true,
+                                "type": "rich-editor",
+                                "props": {
+                                    "$etc": true,
+                                    "linkProtocols": ["https"]
+                                }
+                            },
+                            {
+                                "$etc": true,
+                                "props": {
+                                    "$etc": true,
+                                    "content": "body: \"<p>Hello <strong>world</strong>&amp;</p>\", summary.content.0.content.0.text: \"文\", summary.content.0.content.0.type: \"text\", summary.content.0.content.1.marks.0.type: \"italic\", summary.content.0.content.1.text: \"🙂\", summary.content.0.content.1.type: \"text\", summary.content.0.type: \"paragraph\", summary.type: \"doc\""
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/rich-editor",
+                "json": {
+                    "component": "post",
+                    "method": "submit",
+                    "state": {
+                        "body": {
+                            "document": "{\"type\":\"doc\",\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"\\u00a0\"},{\"type\":\"hardBreak\"}]}]}"
+                        },
+                        "summary": {
+                            "document": "{\"type\":\"doc\",\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"🙂\"}]}]}"
+                        }
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "result": null,
+                    "errors": {
+                        "body": "The body field is required.",
+                        "summary": "The summary field must be at least 2 characters."
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/rich-editor",
+                "json": {
+                    "component": "post",
+                    "method": "submit",
+                    "state": {
+                        "body": {
+                            "document": "{\"type\":\"doc\",\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"Hello \"},{\"type\":\"text\",\"text\":\"world\",\"marks\":[{\"type\":\"bold\"}]},{\"type\":\"text\",\"text\":\"!!\"}]}]}"
+                        }
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "result": null,
+                    "errors": {
+                        "body": "The body field must not be greater than 12 characters."
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/rich-editor",
+                "json": {
+                    "component": "post",
+                    "method": "submit",
+                    "state": {
+                        "body": {
+                            "document": "{\"type\":\"doc\",\"content\":[{\"type\":\"horizontalRule\"},{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"             \"}]}]}"
+                        },
+                        "summary": {
+                            "document": "{\"type\":\"doc\",\"content\":[{\"type\":\"horizontalRule\"}]}"
+                        }
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "result": null,
+                    "errors": {
+                        "body": "The body field must not be greater than 12 characters.",
+                        "summary": "The summary field must be at least 2 characters."
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/rich-editor",
+                "json": {
+                    "component": "post",
+                    "method": "submit",
+                    "state": {
+                        "body": {
+                            "document": "{\"type\":\"doc\",\"content\":[{\"type\":\"table\",\"content\":[{\"type\":\"tableRow\",\"content\":[{\"type\":\"tableCell\",\"content\":[{\"type\":\"paragraph\"}]}]}]}]}"
+                        },
+                        "summary": null
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "submitted": {
+                        "$etc": true,
+                        "schema": [
+                            "$any",
+                            "$any",
+                            {
+                                "$etc": true,
+                                "props": {
+                                    "$etc": true,
+                                    "content": "body: \"<table><tbody><tr><td><p></p></td></tr></tbody></table>\", summary: null"
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        }
+    ]
+}

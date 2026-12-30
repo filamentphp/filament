@@ -74,7 +74,7 @@ func (r registeredAction) inspectionFacts(run *inspectionRun, resource ResourceR
 	if api != nil {
 		exposed := map[string]any{
 			"route":     api["route"],
-			"input":     action.inspectInput(),
+			"input":     action.inspectInput(run),
 			"authorize": noneFact(),
 			// The API runs the action without checking Hidden or Disabled.
 			"hidden":         noneFact(),
@@ -88,10 +88,13 @@ func (r registeredAction) inspectionFacts(run *inspectionRun, resource ResourceR
 		if policy != nil {
 			exposed["policy"] = policy
 		}
+		if action.api == nil && action.authorize != nil {
+			exposed["authorize"] = allowedFact(run, "AuthorizeUsing() callback", func(ctx context.Context) error { return action.authorize(run.context(ctx)) })
+		}
 		switch {
 		case action.requiresReadIdentifier:
 			exposed["readIdentifier"] = fixedFact("required")
-		case resource != nil && resource.hasReadIdentifier():
+		case action.create == nil && resource != nil && resource.hasReadIdentifier():
 			exposed["readIdentifier"] = fixedFact("optional")
 		}
 		if results := api["results"]; results != "" {
@@ -129,6 +132,8 @@ func (a *ActionBase[Self]) inspectPlacement(run *inspectionRun) map[string]any {
 func (r registeredAction) inspectHandler() map[string]any {
 	action := r.template
 	switch {
+	case action.bulkHandler != "":
+		return unknownFact("[" + action.bulkHandler + "] runs its own checks and writes for the selection.")
 	case action.resourceAction != nil && action.resourceAction.using != nil:
 		return unknownFact("The Using() callback runs its own checks and writes.")
 	case action.resourceAction != nil:
@@ -246,7 +251,14 @@ func collectFieldSettings(run *inspectionRun, components []Component, fields map
 }
 
 // inspectInput describes the input the action's API route accepts.
-func (a *Action) inspectInput() map[string]any {
+func (a *Action) inspectInput(run *inspectionRun) map[string]any {
+	if a.api == nil {
+		if a.save != nil {
+			return run.dynamic("Attribute update access", nil)
+		}
+
+		return noneFact()
+	}
 	if a.api.inputUsing != nil && a.api.inputSchema == nil {
 		return unknownFact("InputUsing() validates the input.")
 	}

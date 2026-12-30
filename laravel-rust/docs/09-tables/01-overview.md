@@ -6,6 +6,8 @@ title: Overview
 
 A `Table` displays a [resource list](../resources/overview), [records from a query](#displaying-records-from-a-query) or [records you supply](#supplying-your-own-records). Add it to a page's schema where you want it to appear.
 
+To share a provider with the API or browser views, [build a resource from a data source](../resources/data-sources#using-a-source-as-a-resource). Configure the supported searches, filters, sorts and pagination on the source before adding the table's columns.
+
 Use [`record_actions()`](actions) to add actions to each row, such as editing a project in a modal.
 
 When the table or its surrounding layout refreshes, Filament keeps the current position, page size, searches, sort, applied filters and unfinished filter edits. If the current page disappears, Filament loads the last remaining page with counted pagination or the first page with simple or cursor pagination. If the server rejects the table settings, Filament restores the initial settings.
@@ -907,6 +909,8 @@ fn over_budget<A>() -> TextColumn<A> {
 Filament omits attributes excluded by Serde, the resource's read rules or an explicit `only()` on the list. Use `without_requires()` to clear the selection.
 
 ## Opening records
+
+By default, a resource row opens its [view page](../resources/viewing-records) if the user can view the record. An explicit row action or URL takes precedence.
 
 Use `record_url("/projects")` to open the same URL for every row, or pass a callback to choose a URL for each record. Filament checks that the record still belongs to the selected page before passing the projected row to the callback:
 

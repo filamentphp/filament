@@ -478,9 +478,9 @@ Select::new("tags")
     .authorize_option_using(|_, record: Tag| async move { Ok(record.active) })
 ```
 
-Filament only changes links within the query that the user may manage. A record outside that scope stays linked even when the selection is cleared.
+Filament only changes links within the query that the user may manage. To clear those links, submit `[]`. When editing an existing record, `null` leaves the links unchanged.
 
-You can select up to 100 records, even when searching is disabled. If a record has more than 100 accessible links, submitting the field fails validation even when the selection is unchanged.
+You can select up to 100 records, even when search is off. If the user can manage more than 100 existing links, Filament disables the select and explains why instead of sending the selected IDs to the browser. Saving other changes leaves all links and their pivot data untouched.
 
 ### Searching relationship options across multiple columns
 
@@ -580,6 +580,115 @@ Select::new("tags")
 <DynamicSetting language="rust" methods="pivot_data()" expressions="server" />
 
 You can also [link existing records in a custom field](custom-fields#linking-existing-records).
+
+## Selecting records from a table in a modal
+
+Use `ModalTableSelect` when you need more than a label to choose a record. Pass a [table](../09-tables/01-overview) to `table_configuration()`:
+
+```rust
+use crate::models::{Post, User};
+use filament::forms::ModalTableSelect;
+use filament::tables::{Table, TextColumn};
+
+fn users_table() -> Table {
+    Table::new()
+        .columns([
+            TextColumn::new(User::name)
+                .searchable(true)
+                .sortable(true),
+            TextColumn::new(User::email)
+                .searchable(true),
+        ])
+        .paginated([10, 25])
+}
+
+ModalTableSelect::new(Post::author_id)
+    .relationship(Post::author, User::name)
+    .authorize_option_using(|_, record: User| async move { Ok(record.editor) })
+    .table_configuration(users_table())
+    .get_option_label_from_record_using(|_, record: User| async move {
+        Ok(format!("{} ({})", record.name, record.email))
+    })
+```
+
+The table uses the related model's primary key. Table restrictions only affect browsing. On save, Filament checks every submitted value against the field's [relationship query](#customizing-the-relationship-query) (`relationship_modify_query_using()`) and `authorize_option_using()`.
+
+<DynamicSetting language="rust" methods="table_configuration()" expressions="none" />
+
+Numbered pages require checking every matching record to count the choices. For large tables, use [simple pagination](../09-tables/01-overview#using-simple-pagination) to skip the count.
+
+### Passing arguments to the table
+
+You may pass values to the table with `table_arguments(json!({ "department": "Support" }))` and read them with `context.arguments()` in a table callback.
+
+<DynamicSetting language="rust" methods="table_arguments()" expressions="server" />
+
+### Reusing a resource table
+
+You may pass a registered resource's table directly. The modal keeps the resource's query restrictions and displays a read-only table without record or bulk actions:
+
+```rust
+use crate::models::{Post, User};
+use filament::forms::ModalTableSelect;
+use filament::resources::Resource;
+use filament::tables::TextColumn;
+
+let users = Resource::<User, User>::new(User::query)
+    .table(|table| table.columns([TextColumn::new(User::name), TextColumn::new(User::email)]));
+
+ModalTableSelect::new(Post::author_id)
+    .relationship(Post::author, User::name)
+    .authorize_option_using(|_, record: User| async move { Ok(record.editor) })
+    .table_configuration(users.get_table())
+```
+
+### Selecting multiple records
+
+A `BelongsToMany` relationship allows multiple choices. Users can review and remove choices across pages, searches and filters before confirming. Canceling leaves the field unchanged.
+
+```rust
+use crate::models::{Post, Tag};
+use filament::Color;
+use filament::forms::ModalTableSelect;
+use filament::tables::{Table, TextColumn};
+
+ModalTableSelect::new("tags")
+    .relationship(Post::tags, Tag::name)
+    .authorize_option_using(|_, record: Tag| async move { Ok(record.active) })
+    .table_configuration(Table::new().columns([TextColumn::new(Tag::name)]))
+    .max_items(5)
+    .badge_color(Color::Success)
+```
+
+By default, the field displays multiple choices as badges and a single choice as text. Use `badge(false)` for comma-separated labels or `badge(true)` for a single badge.
+
+<DynamicSetting language="rust" methods="badge() badge_color()" expressions="browser" />
+
+### Customizing the selection action
+
+Use `select_action()` to change the button label or customize the modal:
+
+```rust
+use crate::models::{Post, User};
+use filament::actions::Action;
+use filament::forms::ModalTableSelect;
+use filament::schemas::Modal;
+use filament::tables::{Table, TextColumn};
+
+ModalTableSelect::new(Post::author_id)
+    .relationship(Post::author, User::name)
+    .authorize_option_using(|_, record: User| async move { Ok(record.editor) })
+    .table_configuration(Table::new().columns([TextColumn::new(User::name)]))
+    .select_action(|action: Action| {
+        action
+            .label("Choose author")
+            .modal(|modal: Modal| {
+                modal
+                    .heading("Choose the author of this post")
+                    .slide_over(false)
+            })
+    })
+```
 
 ## Creating a new option in a modal
 
@@ -773,7 +882,7 @@ Select::new("author_id")
     ])
 ```
 
-Filament sanitizes inline HTML and removes links. Escape user input before including it in HTML. Local search, screen readers, `SelectOption::label()` and `disable_option_when()` use the text without markup.
+Filament keeps inline formatting and CSS classes but removes links. Escape user input before including it in HTML. Local search, screen readers, `SelectOption::label()` and `disable_option_when()` use the text without markup.
 
 ## Wrap or truncate option labels
 

@@ -22,6 +22,8 @@ use crate::panel::Settings;
 use crate::panel::tenancy::Verified;
 use crate::persistence::edit::EditSnapshot;
 use crate::schemas::Trigger;
+#[cfg(feature = "database")]
+use crate::subject::Instance;
 use crate::subject::{Replacement, Scope};
 use crate::tables::{LayoutRow, RecordActionRequest, RowLoop, TableRequest};
 use crate::tree::{Inherited, Memo, lock};
@@ -231,6 +233,9 @@ pub struct Context {
     /// The form's filled values, which uploads trust as existing files.
     pub(crate) filled: Option<FilledState>,
     pub(crate) subject: Option<Arc<Scope>>,
+    /// Forms start a new subject scope but must still address the record bound by the page.
+    #[cfg(feature = "database")]
+    pub(crate) page_record: Option<Instance>,
     pub(crate) persistence: PersistenceMode,
     #[cfg(feature = "database")]
     pub(crate) form_columns: Option<Arc<BTreeSet<&'static str>>>,
@@ -256,6 +261,7 @@ pub struct Context {
     submit_result: Option<Arc<Value>>,
     pub(crate) surface_owner_key: Option<Arc<str>>,
     pub(crate) surface_path: Arc<[(String, String)]>,
+    pub(crate) from_dynamic_schema: bool,
     mount_owner: Option<Arc<Context>>,
     pub(crate) parent_data: Option<Arc<Value>>,
     pub(crate) saved: Arc<OnceLock<SavedForm>>,
@@ -370,6 +376,8 @@ impl Context {
             form_uploads: None,
             filled: None,
             subject: None,
+            #[cfg(feature = "database")]
+            page_record: None,
             persistence: PersistenceMode::None,
             #[cfg(feature = "database")]
             form_columns: None,
@@ -392,6 +400,7 @@ impl Context {
             submit_result: None,
             surface_owner_key: None,
             surface_path: Arc::default(),
+            from_dynamic_schema: false,
             mount_owner: None,
             parent_data: None,
             saved: Arc::default(),
@@ -576,6 +585,7 @@ impl Context {
         Self {
             arguments: Arc::clone(&self.arguments),
             surface_path: path.into(),
+            from_dynamic_schema: self.from_dynamic_schema,
             mount_owner: Some(Arc::new(self.clone())),
             saved: Arc::clone(&self.saved),
             terminal_action: Arc::clone(&self.terminal_action),

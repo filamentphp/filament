@@ -1,5 +1,7 @@
 mod posts;
 
+use std::time::Duration;
+
 use filament::resources::pages::ListRecords;
 use filament::resources::{Record, Resource};
 use filament::tables::TextColumn;
@@ -10,6 +12,13 @@ use laravel::auth::Authenticate;
 use crate::models::{Organization, Project, ProjectTemplate, User};
 
 pub fn panel(workspace: Panel<User, Organization>) -> Panel {
+    let countries = Resource::from_source(super::workspace::project_views::countries())
+        .table(|table| {
+            table
+                .columns([TextColumn::new("name"), TextColumn::new("region")])
+                .poll(Duration::from_secs(10))
+        })
+        .pages([("index", ListRecords::route("/"))]);
     let templates = Resource::<_, User>::new(ProjectTemplate::query)
         .table(|table| {
             table
@@ -59,5 +68,6 @@ pub fn panel(workspace: Panel<User, Organization>) -> Panel {
         .middleware(Authenticate)
         .resources([templates])
         .resources([organizations])
+        .resources([countries])
         .pages([Page::new("dashboard"), posts::page()])
 }

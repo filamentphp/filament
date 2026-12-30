@@ -793,6 +793,143 @@ async fn a_panel_can_check_the_application_session_without_registering_account_r
         .assert_forbidden();
 }
 
+fn verification_app() -> Application {
+    configure()
+        .with_providers(|providers| {
+            providers.add(
+                Panel::new("projects")
+                    .can_access_panel::<User>(|user: &User| user.membership == "member")
+                    .email_verification()
+                    .email_verification_page(|page| page.title("Verify your address")),
+            );
+        })
+        .create()
+}
+
+#[laravel::test]
+async fn email_verification_uses_the_application_session_and_throttles_resends_without_panel_login()
+-> laravel::Result<()> {
+    let app = verification_app();
+    app.scope(async || {
+        let mail = mail::fake();
+        let user = create!(User {
+            name: "Asha",
+            email: "asha@example.com",
+            password: "password",
+        })
+        .await?;
+        app.get("/projects/login").await.assert_not_found();
+        app.post("/projects/logout").await.assert_not_found();
+        let intended = "/projects/dashboard?project=harbour";
+        let prompt = "/projects/email-verification/prompt";
+        let redirect = app.get(intended).acting_as(&user).await;
+        redirect.assert_redirect_to(prompt);
+        app.post("/projects/dashboard")
+            .acting_as(&user)
+            .json(json!({}))
+            .await
+            .assert_forbidden();
+        app.get(prompt)
+            .acting_as(&user)
+            .await
+            .assert_ok()
+            .assert_inertia()
+            .equals("page.title", "Verify your address")
+            .equals("page.methodsUrl", prompt)
+            .missing("panel.actions");
+        let resend = || {
+            app.post(prompt)
+                .acting_as(&user)
+                .json(json!({"component": "resend", "method": "action"}))
+        };
+        for _ in 0..6 {
+            resend().await.assert_ok();
+        }
+        resend().await.assert_too_many_requests();
+        let messages = mail.queued::<VerificationEmail>();
+        assert_eq!(messages.len(), 6);
+        let link = &messages[0].mailable().url;
+        app.get(format!("{link}&extra=1"))
+            .acting_as(&user)
+            .await
+            .assert_forbidden();
+        assert!(
+            User::find_or_fail(user.id)
+                .await?
+                .email_verified_at
+                .is_none()
+        );
+        app.get(link)
+            .acting_as(&user)
+            .with_cookies_from(&redirect)
+            .await
+            .assert_redirect_to(intended);
+        let verified = User::find_or_fail(user.id).await?;
+        assert!(verified.email_verified_at.is_some());
+        app.get(intended).acting_as(&verified).await.assert_ok();
+        Ok(())
+    })
+    .await
+}
+
+#[laravel::test]
+async fn email_verification_without_panel_login_requires_the_admitted_recipient()
+-> laravel::Result<()> {
+    let app = verification_app();
+    app.scope(async || {
+        let mail = mail::fake();
+        let mut user = create!(User {
+            name: "Asha",
+            email: "asha@example.com",
+            password: "password",
+        })
+        .await?;
+        let other = create!(User {
+            name: "Ben",
+            email: "ben@example.com",
+            password: "password",
+        })
+        .await?;
+        let prompt = "/projects/email-verification/prompt";
+        let resend = || {
+            app.post(prompt)
+                .json(json!({"component": "resend", "method": "action"}))
+        };
+        resend().acting_as(&user).await.assert_ok();
+        let messages = mail.queued::<VerificationEmail>();
+        let link = &messages[0].mailable().url;
+
+        app.get("/projects/dashboard").await.assert_unauthorized();
+        app.get(prompt).await.assert_unauthorized();
+        resend().await.assert_unauthorized();
+        app.get(link).await.assert_unauthorized();
+        app.get(link).acting_as(&other).await.assert_forbidden();
+
+        update!(user {
+            membership: "revoked"
+        })
+        .await?;
+        app.get(prompt).acting_as(&user).await.assert_forbidden();
+        resend().acting_as(&user).await.assert_forbidden();
+        app.get(link).acting_as(&user).await.assert_forbidden();
+        assert_eq!(mail.queued::<VerificationEmail>().len(), 1);
+        assert!(
+            User::find_or_fail(user.id)
+                .await?
+                .email_verified_at
+                .is_none()
+        );
+        assert!(
+            User::find_or_fail(other.id)
+                .await?
+                .email_verified_at
+                .is_none()
+        );
+        Ok(())
+    })
+    .await
+}
+
 #[laravel::test]
 async fn login_requires_an_explicit_access_policy_and_its_own_routes() {
     let error = common::configure([])
@@ -815,11 +952,18 @@ async fn login_requires_an_explicit_access_policy_and_its_own_routes() {
 }
 
 #[laravel::test]
-async fn access_only_panels_reject_login_page_and_logout_customizations() {
+async fn access_only_panels_still_require_login_for_registration_password_resets_and_logout() {
     let panel = || Panel::new("staff").can_access_panel::<User>(true);
     for configured in [
         panel().login_page(|page| page.title("Sign in")),
         panel().logout_action(|action| action.label("Leave")),
+        panel()
+            .email_verification()
+            .registration((User::name, User::email, User::password)),
+        panel().email_verification().password_reset(),
+        panel()
+            .email_verification()
+            .logout_action(|action| action.label("Leave")),
     ] {
         let error = common::configure([])
             .with_providers(move |providers| {

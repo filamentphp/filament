@@ -7,6 +7,8 @@ use Closure;
 use Filament\Actions\ActionTrigger;
 use Filament\Actions\Exports\ExportColumn;
 use Filament\Actions\Exports\Exporter;
+use Filament\Actions\Imports\ImportColumn;
+use Filament\Actions\Imports\Importer;
 use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Item;
 use Filament\Forms\FormState;
@@ -139,6 +141,13 @@ class Context
      */
     public ?Closure $resolveDistinctSibling = null;
 
+    /**
+     * @internal
+     *
+     * @var (Closure(): mixed) | null
+     */
+    public ?Closure $resolveInitialValue = null;
+
     /** @var Closure(string): Upload | null */
     protected ?Closure $resolveUpload = null;
 
@@ -175,6 +184,9 @@ class Context
     protected array $ancestorDrafts = [];
 
     protected string $surfaceOwnerContainer = '';
+
+    /** @internal Null outside a mounted form. */
+    public ?bool $hasDynamicSurfaceSchema = null;
 
     /** @var list<string> */
     protected array $surfacePath = [];
@@ -423,6 +435,20 @@ class Context
         }
 
         ($this->schemaValidator)($key);
+    }
+
+    public function canResolveInitialValue(): bool
+    {
+        return $this->resolveInitialValue !== null;
+    }
+
+    public function getInitialValue(): mixed
+    {
+        if ($this->resolveInitialValue === null) {
+            throw new LogicException('Reading the initial value requires field validation outside a draft dialog.');
+        }
+
+        return ($this->resolveInitialValue)();
     }
 
     /**
@@ -931,7 +957,7 @@ class Context
         $objects = [$this, $this->request, $this->state];
 
         foreach ($parameters as $object) {
-            if (($object instanceof Record) || ($object instanceof Column) || ($object instanceof ColumnLayout) || ($object instanceof ExportColumn) || ($object instanceof Exporter) || ($object instanceof EmptyState) || ($object instanceof ListTab) || ($object instanceof Schema) || ($object instanceof ActionTrigger)) {
+            if (($object instanceof Record) || ($object instanceof Column) || ($object instanceof ColumnLayout) || ($object instanceof ExportColumn) || ($object instanceof Exporter) || ($object instanceof ImportColumn) || ($object instanceof Importer) || ($object instanceof EmptyState) || ($object instanceof ListTab) || ($object instanceof Schema) || ($object instanceof ActionTrigger)) {
                 $objects[] = $object;
             }
         }
@@ -951,6 +977,11 @@ class Context
             if ($component instanceof Field) {
                 $named['rawState'] = $this->getRaw($component->getName());
                 $named['state'] = $component->getCallbackState($named['rawState']);
+
+                // An attribute case sees the same source row in its rules, options and access checks.
+                if ($component->getAttributeCase() !== null && ($subject instanceof Record || $this->getSubjectType() === Record::class)) {
+                    $named['record'] = $subject instanceof Record ? $subject->attributes : null;
+                }
             }
         }
 

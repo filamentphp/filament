@@ -8,6 +8,7 @@ import (
 	"github.com/filamentphp/filament-laravel-go/schemas"
 	"go.laravel.com/auth"
 	"go.laravel.com/db"
+	"go.laravel.com/model"
 	"go.laravel.com/str"
 
 	"app/models"
@@ -81,9 +82,37 @@ func projectForm(ctx *filament.Context, projectList *filament.Resource[models.Pr
 func projectFields() *filament.Schema {
 	return filament.NewSchema(
 		forms.NewTextInput("name").Label("Project name").Required(true).MaxLength(100),
-		schemas.NewSection("").StatePath("brief").Relationship[models.Project, models.ProjectBrief]("Brief").Contained(false).
-			Schema([]filament.Component{
-				forms.NewTextInput("summary").Label("Brief summary").Required(true).MaxLength(255),
-			}),
+		briefSection(),
 	)
+}
+
+func briefSection() *schemas.Section {
+	return schemas.NewSection("").StatePath("brief").Relationship[models.Project, models.ProjectBrief]("Brief").Contained(false).
+		Schema([]filament.Component{
+			forms.NewTextInput("summary").Label("Brief summary").Required(true).MaxLength(255),
+		})
+}
+
+func briefSummary(ctx *filament.Context) (string, error) {
+	project, err := ctx.Subject[models.Project]()
+	if err != nil {
+		return "", err
+	}
+	brief, err := model.Query[models.ProjectBrief]().WhereEq("project_id", project.ID).First(ctx)
+	if db.IsNotFound(err) {
+		return "This project has no brief yet.", nil
+	}
+
+	return brief.Summary, err
+}
+
+func projectPageURL(projectList *filament.Resource[models.Project], page string) func(*filament.Context) (string, error) {
+	return func(ctx *filament.Context) (string, error) {
+		project, err := ctx.Subject[models.Project]()
+		if err != nil {
+			return "", err
+		}
+
+		return projectList.URL().Page(page).Record(project).Build(ctx)
+	}
 }

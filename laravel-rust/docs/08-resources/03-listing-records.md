@@ -183,18 +183,18 @@ For pages registered with `pages_from_extension()`, use `get_table_from_extensio
 
 ## Generating URLs to resource pages
 
-Give each page a name in `pages()`. For example, a custom page can take a record key in its path:
+Give each page a name in `pages()`. For example, a [record page](custom-pages#using-a-resource-record) takes a record key in its path:
 
 ```rust
 use filament::resources::Resource;
-use filament::resources::pages::{ListRecords, Page};
+use filament::resources::pages::{ListRecords, RecordPage};
 
 use crate::models::{Project, User};
 
 fn with_pages(projects: Resource<Project, User>) -> Resource<Project, User> {
     projects.pages([
         ("index", ListRecords::route("/")),
-        ("history", Page::route("/{record}/history")
+        ("history", RecordPage::route("/{record}/history")
             .title("Project history")),
     ])
 }
@@ -225,9 +225,9 @@ fn project_links(panel: &Panel, project_id: u64) -> laravel::Result<Vec<String>>
 }
 ```
 
-`build()` returns an error if the resource doesn't offer the page. Generating a URL doesn't grant access. On a custom page, use the resource's `find()` to check access before displaying a record.
+`build()` returns an error if the resource doesn't offer the page. Generating a URL doesn't grant access.
 
-Passing a model uses its route key, so pass the primary key instead if they differ and your page calls `find()` with the route parameter.
+Passing a model uses its route key. If a plain `Page` calls `find()` with the route parameter instead, pass the primary key when they differ.
 
 ## Linking to another panel or tenant
 

@@ -97,6 +97,7 @@ type Panel struct {
 	sidebarCollapsibleOnDesktop      Prop[bool]
 	sidebarFullyCollapsibleOnDesktop Prop[bool]
 	collapsibleNavigationGroups      Prop[bool]
+	unsavedChangesAlerts             Prop[bool]
 }
 
 // NewPanel returns a panel served at /{id}, with the app's name as its brand
@@ -226,6 +227,15 @@ func (p *Panel) TopNavigation[V bool | func(*Context) (bool, error)](condition V
 	return p
 }
 
+// UnsavedChangesAlerts asks before navigation discards unsaved edits on
+// create and edit pages, and in modals that don't set
+// UnsavedChangesAlert themselves.
+func (p *Panel) UnsavedChangesAlerts[V bool | func(*Context) (bool, error)](condition V) *Panel {
+	p.unsavedChangesAlerts = NewProp[bool](condition)
+
+	return p
+}
+
 // SidebarCollapsibleOnDesktop lets users collapse the desktop sidebar to icons.
 func (p *Panel) SidebarCollapsibleOnDesktop[V bool | func(*Context) (bool, error)](condition V) *Panel {
 	p.sidebarCollapsibleOnDesktop = NewProp[bool](condition)
@@ -294,7 +304,7 @@ func (p *Panel) Resources(resources ...ResourceReader) *Panel {
 		p.resources[slug] = resource
 		p.orderedResources = append(p.orderedResources, resource)
 		if api := resource.resourceAPI(); api.enabled {
-			p.apis = append(p.apis, resourceAPI{resource: resource, API: api, panel: p, actions: resource.apiActions()})
+			p.apis = append(p.apis, resourceAPI{resource: resource, API: api, panel: p, actions: resource.apiActions(), writes: api.writeRoutes(resource)})
 		}
 		if source := resource.resourceDataSource(); source.enabled {
 			p.dataSources = append(p.dataSources, resourceDataSource{resource, source})
@@ -356,6 +366,9 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 	if p.profile && p.auth == nil {
 		return location{"panel", p.id}.problem("Profile requires an explicit CanAccessPanel decision")
 	}
+	if p.verification && p.auth == nil {
+		return location{"panel", p.id}.problem("EmailVerification requires an explicit CanAccessPanel decision")
+	}
 	if p.multiFactor.required && (!p.HasMultiFactorAuthentication() || p.multiFactor.withoutSetup) {
 		return location{"panel", p.id}.problem("required multi-factor authentication needs a provider and a setup page")
 	}
@@ -367,7 +380,7 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 			return err
 		}
 	}
-	if p.login || p.profile || p.HasMultiFactorAuthentication() {
+	if p.login || p.profile || p.verification || p.HasMultiFactorAuthentication() {
 		screens, registerAuthRoutes = p.auth.authScreens(cmp.Or(p.brandName, app.Config().App.Name))
 	}
 	var profileScreen authScreen
@@ -448,7 +461,7 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 		route, path := p.tenantRoutes(route, p.redirectToFirstPage)
 		p.schemaRoutes(route, path, routes)
 		p.dataRoutes(route, path, routes)
-		if p.hasFileActions() {
+		if p.auth != nil {
 			route.Get(strings.TrimSuffix(path, "/")+"/filament-files/download", p.downloadFile).Name(name + ".files.download")
 		}
 		if screen := p.tenancy.profile; screen != nil {
@@ -512,12 +525,52 @@ func (p *Panel) pageRoutes(route *routing.Router, page *Page) *routing.Router {
 	}
 
 	return route.Middleware(web.MiddlewareFunc(func(r *web.Request, next web.Next) *web.Response {
-		if err := page.authorize(p.withMemo(r, page)); err != nil {
+		r, err := p.authorizePage(r, page, nil)
+		if err != nil {
 			return web.Fail(err)
 		}
 
 		return next(r)
 	}))
+}
+
+type pageRecordKey struct{ page *Page }
+
+func (p *Panel) authorizePage(r *web.Request, page *Page, record any) (*web.Request, error) {
+	ctx := p.withMemo(r, page)
+	if err := page.authorize(ctx); err != nil || !page.bindsRecord() {
+		return r, err
+	}
+
+	here := newContext(ctx, nil)
+	if record == nil {
+		var err error
+		record, err = page.resource.resolvePageRecord(here)
+		if err != nil {
+			return nil, err
+		}
+		if record == nil {
+			return nil, auth.DenyAsNotFound()
+		}
+	}
+	here.subject = &subjectScope{subjectType: page.resource.resourceModel(), instance: record, resource: page.resource}
+	var err error
+	switch {
+	case page.viewRecord != nil:
+		err = page.viewRecord.bind(here)
+	case page.editRecord:
+		err = page.resource.action("edit").template.authorizer()(here)
+	default:
+		err = page.resource.authorizeRecordPage(here)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := page.AccessAuthorization(here); err != nil {
+		return nil, err
+	}
+
+	return r.WithContext(context.WithValue(r.Context(), pageRecordKey{page}, here.subject)), nil
 }
 
 // Panel actions have no component method route to handle operations or open surfaces.
@@ -648,6 +701,7 @@ type panelProps struct {
 	TopNavigation                    bool              `json:"topNavigation,omitzero"`
 	SidebarCollapsibleOnDesktop      bool              `json:"sidebarCollapsibleOnDesktop,omitzero"`
 	SidebarFullyCollapsibleOnDesktop bool              `json:"sidebarFullyCollapsibleOnDesktop,omitzero"`
+	UnsavedChangesAlerts             bool              `json:"unsavedChangesAlerts,omitzero"`
 	Navigation                       []navigationGroup `json:"navigation"`
 }
 
@@ -664,6 +718,10 @@ func (p *Panel) renderPage(r *web.Request, page *Page, view pageView) *web.Respo
 		return web.Fail(err)
 	}
 	props.ErrorNotifications, err = errorNotificationProps(ctx, &p.errorNotifications, &page.errorNotifications)
+	if err != nil {
+		return web.Fail(err)
+	}
+	props.UnsavedDataChangesAlert, err = page.hasUnsavedDataChangesAlert(ctx, p)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -699,6 +757,10 @@ func (p *Panel) renderPage(r *web.Request, page *Page, view pageView) *web.Respo
 			if err != nil {
 				return web.Fail(err)
 			}
+		}
+		panel.UnsavedChangesAlerts, err = p.unsavedChangesAlerts.resolve(ctx, nil)
+		if err != nil {
+			return web.Fail(err)
 		}
 		if tenant, ok := ctx.Value(tenantKey{}).(*identifiedTenant); ok && tenant.panel == p {
 			panel.TenantMenu, err = p.tenancy.menuProps(newContext(ctx, nil), view.current, tenant)

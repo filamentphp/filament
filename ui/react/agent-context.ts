@@ -9,6 +9,7 @@ import type {
 } from '../core/contract'
 import { evaluate } from '../core/expression'
 import { ownValue } from '../core/object'
+import { callMethod } from './call-method'
 import { componentProps } from './schema-values'
 
 export interface AgentForm {
@@ -81,3 +82,24 @@ export interface AgentWorkspace {
 }
 
 export const AgentWorkspaceContext = createContext<AgentWorkspace | null>(null)
+
+export async function request<Result>(
+    workspace: AgentWorkspace,
+    method: string,
+    data: Record<string, unknown>,
+    signal?: AbortSignal,
+) {
+    const { result } = await callMethod<Result>(
+        workspace.methodsUrl,
+        {
+            component: 'filament:agent',
+            method,
+            arguments: { ...data, scope: workspace.agent.scope },
+            state: {},
+        },
+        signal,
+        'manual',
+    )
+    if (!result) throw new Error('Missing conversation response.')
+    return result
+}

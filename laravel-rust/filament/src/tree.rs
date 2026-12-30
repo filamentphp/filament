@@ -19,10 +19,10 @@ use serde_json::{Map, Value, json};
 use crate::Subject;
 use crate::context::{BrowserPaths, ItemScope, ItemSelector, ParentRepeater, PersistenceMode};
 #[cfg(feature = "database")]
-use crate::forms::get_path;
+use crate::forms::SelectionKey;
 use crate::forms::{
     AfterStateUpdated, Field, Form, FormState, RESOLVE_LIMIT, ResolvedField, disabled_component,
-    item_keys, join, written_items,
+    get_path, item_keys, join, written_items,
 };
 use crate::infolists::{EntryScope, LazyLoadedState, LoadedState};
 use crate::page::ResourcePage;
@@ -122,7 +122,7 @@ pub(crate) struct Entry {
     /// Whether the components inside it come from a `schema()` callback.
     pub(crate) dynamic: bool,
     /// Whether an enclosing schema callback can replace this component.
-    from_dynamic_schema: bool,
+    pub(crate) from_dynamic_schema: bool,
     /// A restriction inherited by descendants until a new form starts.
     field_restriction: Option<&'static str>,
     #[cfg(feature = "database")]
@@ -501,6 +501,8 @@ impl Entry {
 pub(crate) struct OwnFlags {
     pub(crate) hidden: bool,
     pub(crate) disabled: bool,
+    pub(crate) update_denied: bool,
+    pub(crate) persisted_selection: Option<Arc<Value>>,
     pub(crate) hidden_when: Option<Value>,
     pub(crate) disabled_when: Option<Value>,
 }
@@ -592,6 +594,8 @@ pub(crate) struct Tree {
     by_key: HashMap<String, usize>,
     /// The fields at each state path, in definition order.
     by_path: HashMap<String, Vec<usize>>,
+    /// Fields that can derive their values, in definition order.
+    pub(crate) derived_fields: Vec<usize>,
     pub(crate) paths: Arc<BrowserPaths>,
     /// Collection paths and their optional item selectors, including withheld collections.
     items: Arc<BTreeMap<String, Option<String>>>,
@@ -619,6 +623,7 @@ impl Tree {
     pub(crate) fn at(&self, context: &Context, index: usize) -> Context {
         let entry = &self.entries[index];
         let mut context = self.root(&entry.context(context));
+        context.from_dynamic_schema |= entry.from_dynamic_schema;
         context.component_key = match entry.component.as_ref().map(|component| &*component.0) {
             Some(Inner::Node(node)) if node.kind == "table" => {
                 // Preferences belong to the definition, but a cursor belongs to one item.
@@ -687,11 +692,15 @@ impl Tree {
         index: usize,
         table: Option<Map<String, Value>>,
     ) -> Context {
+        let mut called = self.at(context, index);
+        // A field's table cursors and selection snapshots belong to this field instance.
+        if self.entries[index].field().is_some() {
+            called.component_key = self.entries[index].key.as_deref().map(Arc::from);
+        }
         if let Some(input) = table
             && let Some((owner, node)) = Entry::action_table(&self.entries, index)
             && let Some(table) = &node.table
         {
-            let mut called = self.at(context, index);
             called.table = Some(Arc::new(TableRequest {
                 table: Arc::clone(table),
                 context: self.at(context, owner),
@@ -699,9 +708,8 @@ impl Tree {
                 action: self.entries[index].key.as_deref().map(Arc::from),
                 input,
             }));
-            return called;
         }
-        self.at(context, index)
+        called
     }
 
     /// Whether the action or action group `index` is drawn in a dropdown menu: its group draws
@@ -729,6 +737,20 @@ impl Tree {
         self.at(context, index)
             .with_paths(Arc::clone(&self.items), None)
             .with_subject(self.entries[index].owner(&self.entries, context))
+    }
+
+    #[cfg(feature = "database")]
+    pub(crate) fn allows_field_column(
+        &self,
+        context: &Context,
+        index: usize,
+        field: &dyn Field,
+    ) -> bool {
+        context.form_columns.is_none()
+            || field.base().attribute.as_ref().is_none_or(|attribute| {
+                self.at_owner(context, index)
+                    .allows_form_column(attribute.name())
+            })
     }
 
     /// The context for the form's own settings, which reads the values of fields with items,
@@ -838,21 +860,36 @@ impl Tree {
     /// Place each path once, before its children. Prefer the mapped collection
     /// and its attributes over a helper's rows and defaults.
     pub(crate) fn state_fields(&self) -> impl Iterator<Item = (usize, &dyn Field, &str)> {
-        self.fields().filter_map(|(index, field, path)| {
+        self.fields_for_fill(false)
+    }
+
+    pub(crate) fn fields_for_fill(
+        &self,
+        prefer_collections: bool,
+    ) -> impl Iterator<Item = (usize, &dyn Field, &str)> {
+        self.fields().filter_map(move |(index, field, path)| {
             let indexes = &self.by_path[path];
             if indexes[0] != index {
                 return None;
             }
-            if indexes.len() > 1
-                && let Some((index, field)) = self.fields_at(path).find(|(_, field)| {
+            if indexes.len() == 1 {
+                return Some((index, field, path));
+            }
+            // A helper may share the browser's item keys. Only a collection can fill their children.
+            let collection = prefer_collections && self.items.contains_key(path);
+            let mut candidates = self
+                .fields_at(path)
+                .filter(|(_, field)| !collection || field.item_schema().is_some())
+                .peekable();
+            let first = candidates.peek().copied()?;
+            let (index, field) = candidates
+                .find(|(_, field)| {
                     field.base().has_relationship()
                         || (self.persistent
                             && field.item_schema().is_none()
                             && field.base().has_attribute())
                 })
-            {
-                return Some((index, field, path));
-            }
+                .unwrap_or(first);
             Some((index, field, path))
         })
     }
@@ -869,11 +906,27 @@ impl Tree {
             .filter_map(|index| Some((*index, self.entries[*index].field()?)))
     }
 
+    #[cfg(feature = "database")]
     pub(crate) fn shared_item_paths(&self) -> impl Iterator<Item = &str> {
         self.items
             .keys()
             .map(String::as_str)
             .filter(|path| self.by_path[*path].len() > 1)
+    }
+
+    pub(crate) fn item_paths_to_recheck(&self) -> impl Iterator<Item = &str> {
+        self.items.keys().map(String::as_str).filter(|path| {
+            let indexes = &self.by_path[*path];
+            indexes.len() > 1 || self.entries[indexes[0]].from_dynamic_schema
+        })
+    }
+
+    pub(crate) fn should_defer_dynamic_items(&self) -> bool {
+        self.items.len() > 1
+            && self.fields_for_fill(true).any(|(index, field, path)| {
+                (!self.entries[index].from_dynamic_schema || field.item_schema().is_none())
+                    && get_path(&self.values, path).is_none()
+            })
     }
 
     /// Every field sharing the rows must be able to hold them.
@@ -1146,7 +1199,21 @@ impl Tree {
             ),
             _ => (None, None),
         };
-        if authorized.is_none()
+        #[cfg(feature = "database")]
+        let selection = if let Some(association) = entry
+            .field()
+            .and_then(|field| field.base().association.as_ref())
+        {
+            association
+                .persisted_selection(&self.at_owner(context, index).with_state(state.snapshot()))
+                .await?
+        } else {
+            None
+        };
+        #[cfg(not(feature = "database"))]
+        let selection: Option<Arc<Value>> = None;
+        if selection.is_none()
+            && authorized.is_none()
             && attribute.is_none()
             && let (Some(hidden), Some(disabled)) = (hidden.value(), disabled.value())
         {
@@ -1184,9 +1251,20 @@ impl Tree {
                     _ => hidden.resolve_in(&context, state).await?,
                 },
                 disabled: disabled.resolve_in(&context, state).await?,
+                update_denied: false,
+                persisted_selection: selection,
                 hidden_when: hidden.expression_at(&entry.container),
                 disabled_when: disabled.expression_at(&entry.container),
             };
+            if flags
+                .persisted_selection
+                .as_deref()
+                .is_some_and(Value::is_null)
+            {
+                flags.disabled = true;
+                flags.update_denied = true;
+                flags.disabled_when = None;
+            }
             // The attribute's decisions apply on the server, so an expression can't lift them.
             if let Some(attribute) = attribute {
                 if !attribute.view_access(&context).await?.allowed() {
@@ -1195,6 +1273,7 @@ impl Tree {
                 }
                 if !attribute.update_access(&context).await?.allowed() {
                     flags.disabled = true;
+                    flags.update_denied = true;
                     flags.disabled_when = None;
                 }
             }
@@ -1347,7 +1426,14 @@ impl Tree {
         {
             return Err(laravel::abort(404));
         }
-        Ok(self.at(context, index).with_state(state.snapshot()))
+        let target = self.at(context, index).with_state(state.snapshot());
+        if writes
+            && let Some(field) = self.entries[index].field()
+            && !field.can_upload(&target).await?
+        {
+            return Err(laravel::abort(403));
+        }
+        Ok(target)
     }
 
     /// Whether the value at the state path `path` for `state` is the server's, since the user
@@ -2718,6 +2804,7 @@ pub(crate) async fn resolve<'a>(
     // entries each time.
     let mut by_key = HashMap::new();
     let mut by_path: HashMap<String, Vec<usize>> = HashMap::new();
+    let mut derived_fields = Vec::new();
     let mut items = BTreeMap::new();
 
     for (index, entry) in entries.iter().enumerate() {
@@ -2742,6 +2829,9 @@ pub(crate) async fn resolve<'a>(
             && let Some(path) = &entry.path
         {
             by_path.entry(path.clone()).or_default().push(index);
+            if field.base().derive_using.is_some() {
+                derived_fields.push(index);
+            }
 
             if field.item_schema().is_some() {
                 let selector = items.entry(path.clone()).or_insert(None);
@@ -2752,22 +2842,16 @@ pub(crate) async fn resolve<'a>(
         }
     }
 
-    if matches!(mode, Mode::Live { .. }) {
-        for path in by_path.keys() {
-            let mut parent = path.as_str();
-            while let Some((prefix, _)) = parent.rsplit_once('.') {
-                parent = prefix;
-                if by_path.contains_key(parent) && !items.contains_key(parent) {
+    let (paths, hidden_by_closure) = match mode {
+        Mode::Live { context, state, .. } => {
+            for &index in &derived_fields {
+                let path = entries[index].path.as_deref().expect("field path");
+                if by_path[path].len() > 1 {
                     return Err(laravel::Error::msg(format!(
-                        "the field paths [{parent}] and [{path}] overlap"
+                        "the derived field at [{path}] needs its own state path"
                     )));
                 }
             }
-        }
-    }
-
-    let (paths, hidden_by_closure) = match mode {
-        Mode::Live { context, state, .. } => {
             if let Some(form) = &context.converts_for {
                 context.memo().keep_collections(form, &entries, &by_path);
             }
@@ -2788,6 +2872,7 @@ pub(crate) async fn resolve<'a>(
         roots,
         by_key,
         by_path,
+        derived_fields,
         paths: Arc::new(paths),
         items: Arc::new(items),
         hidden_by_closure,
@@ -2817,6 +2902,29 @@ async fn browser_paths(
     // `hidden()` closures don't run for it.
     if by_path.is_empty() {
         return Ok(Default::default());
+    }
+
+    for (path, indexes) in by_path {
+        let mut formats = indexes
+            .iter()
+            .map(|&index| entries[index].field().and_then(Field::browser_state_format));
+        if let Some(first) = formats.next()
+            && formats.any(|format| format != first)
+        {
+            return Err(laravel::Error::msg(format!(
+                "the fields at [{path}] use different browser state formats; give them separate state paths"
+            )));
+        }
+
+        let mut parent = path.as_str();
+        while let Some((prefix, _)) = parent.rsplit_once('.') {
+            parent = prefix;
+            if by_path.contains_key(parent) && !items.contains_key(parent) {
+                return Err(laravel::Error::msg(format!(
+                    "the field paths [{parent}] and [{path}] overlap"
+                )));
+            }
+        }
     }
 
     let items = Arc::new(items.clone());
@@ -2930,6 +3038,12 @@ async fn settle(
 /// The item keys of the repeater at `path` in `values`. Items a callback set as a list or an
 /// object of their values get keys first, so their fields find their values.
 fn live_items(field: &dyn Field, values: &FormState, path: &str) -> laravel::Result<Vec<String>> {
+    // A scalar array isn't a set of row keys. `fill_missing()` checks both budgets
+    // and restores selectors before the next walk sees the keyed items.
+    if values.has_provisional_array(path) {
+        return Ok(Vec::new());
+    }
+
     if let Some(items) = written_items(field, values.get(path))? {
         values.set(path, items);
     }
@@ -3107,7 +3221,8 @@ fn check_component(
 ) -> laravel::Result<()> {
     let display_only = children.defaults.display_only;
     #[cfg(feature = "database")]
-    if let Inner::Form(_) = &*component.0
+    if let Inner::Form(form) = &*component.0
+        && form.view.is_none()
         && let Mode::Live { context, .. } = mode
         && context.view_display().is_some()
     {
@@ -3649,6 +3764,18 @@ async fn walk_items(
         Mode::Static(_) => vec!["*".to_owned()],
         Mode::Live { state, .. } => live_items(field, state, &path.join("."))?,
     };
+    // A sibling can replace a collection with a stricter one. Don't resolve its rows
+    // over budget, but wait until the schema settles before rejecting the draft.
+    if let Mode::Live { context, .. } = mode
+        && entries[index].from_dynamic_schema
+        && !items.is_empty()
+        && items.len()
+            > field
+                .max_items_for_processing(&entries[index].context(context))
+                .await?
+    {
+        return Ok(());
+    }
     // An opt-in needs the same protected fields during fill, updates and submission.
     let hidden = dynamic
         && !items.is_empty()
@@ -3727,6 +3854,39 @@ type Remembered = (Arc<Map<String, Value>>, Arc<dyn Any + Send + Sync>);
 /// The address of the field that remembers a value, and what it loaded the value for.
 pub(crate) type RememberKey = (usize, String);
 
+#[derive(Clone)]
+pub(crate) struct CachedFill {
+    pub(crate) values: Arc<Map<String, Value>>,
+    dynamic_paths: Option<Arc<BTreeMap<String, bool>>>,
+}
+
+impl CachedFill {
+    pub(crate) fn is_dynamic(&self, mut path: &str) -> bool {
+        let Some(paths) = &self.dynamic_paths else {
+            return false;
+        };
+        // A separate child fill takes precedence over the row that supplied its siblings.
+        loop {
+            if let Some(dynamic) = paths.get(path) {
+                return *dynamic;
+            }
+            let Some((parent, _)) = path.rsplit_once('.') else {
+                return false;
+            };
+            path = parent;
+        }
+    }
+}
+
+impl From<&FormState> for CachedFill {
+    fn from(state: &FormState) -> Self {
+        Self {
+            values: state.snapshot(),
+            dynamic_paths: state.dynamic_paths(),
+        }
+    }
+}
+
 /// What one request worked out about its forms, which it reuses rather than run their
 /// callbacks again, as they may query the database: each form's filled values, and its
 /// components resolved for the values it last needed them for, which the next step of a request
@@ -3735,8 +3895,10 @@ pub(crate) type RememberKey = (usize, String);
 #[derive(Default)]
 pub(crate) struct Memo {
     pub(crate) subjects: Subjects,
+    #[cfg(feature = "database")]
+    pub(crate) selections: Mutex<HashMap<SelectionKey, Arc<Value>>>,
     forms: OnceLock<HashMap<String, bool>>,
-    fills: Mutex<HashMap<String, Arc<Map<String, Value>>>>,
+    fills: Mutex<HashMap<String, CachedFill>>,
     trees: Mutex<HashMap<String, Arc<Tree>>>,
     remembered: Mutex<HashMap<RememberKey, Remembered>>,
     /// The fields with items of each form, by state path, which convert what callbacks read.
@@ -3745,12 +3907,14 @@ pub(crate) struct Memo {
 
 impl Memo {
     /// The filled values of the form whose absolute key is `form`, once loaded.
-    pub(crate) fn fill(&self, form: &str) -> Option<Arc<Map<String, Value>>> {
+    pub(crate) fn fill(&self, form: &str) -> Option<CachedFill> {
         lock(&self.fills).get(form).cloned()
     }
 
-    pub(crate) fn keep_fill(&self, form: &str, values: Arc<Map<String, Value>>) {
-        lock(&self.fills).insert(form.to_owned(), values);
+    pub(crate) fn keep_fill(&self, form: &str, state: &FormState) -> CachedFill {
+        let fill = CachedFill::from(state);
+        lock(&self.fills).insert(form.to_owned(), fill.clone());
+        fill
     }
 
     /// The components of the form whose absolute key is `form`, when they were last resolved
@@ -3880,6 +4044,8 @@ impl Memo {
 
     /// Forgets everything, once a submit succeeded.
     pub(crate) fn forget(&self) {
+        #[cfg(feature = "database")]
+        lock(&self.selections).clear();
         lock(&self.fills).clear();
         lock(&self.trees).clear();
         lock(&self.remembered).clear();

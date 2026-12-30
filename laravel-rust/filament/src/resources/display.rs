@@ -1589,46 +1589,23 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
             async move { Ok(DisplaySubject(Box::new(subject))) }
         })
     }
-}
 
-impl<M: Model + Serialize, A: Authenticatable> Resource<M, A> {
-    // View actions have already resolved and authorized the record through this resource.
-    pub(crate) fn view_subject(&self, record: Arc<M>) -> RecordSubject<M, A> {
+    // The page or action has already resolved and authorized the record through this resource.
+    pub(crate) fn view_subject(
+        &self,
+        record: Arc<M>,
+        caller: ResolveAccess<A>,
+    ) -> RecordSubject<M, A> {
         RecordSubject {
             slug: self.slug.clone(),
             key: None,
-            caller: request_user_access::<A>,
+            caller,
             root: OnceLock::from(record),
             related: Mutex::default(),
             items: Mutex::default(),
             values: None,
             replaces_data: false,
         }
-    }
-
-    pub(crate) async fn view_heading(&self, context: &Context) -> laravel::Result<String> {
-        let mut label = self.title_case_label();
-        if let Some(attribute) = self.record_title_attribute {
-            let record = context.subject::<M>()?.or_abort(404)?;
-            let values = self
-                .view_subject(record)
-                .read(context, Some(&[attribute]))
-                .await?;
-            if let Some(value) = values
-                .as_object()
-                .and_then(|values| get_path(values, attribute.name))
-            {
-                match value {
-                    Value::String(title) if !title.trim().is_empty() => label.clone_from(title),
-                    Value::Number(_) | Value::Bool(_) => label = value.to_string(),
-                    _ => {}
-                }
-            }
-        }
-        Ok(crate::localization::replace(
-            "filament-actions::view.single.modal.heading",
-            &[("label", label)],
-        ))
     }
 }
 

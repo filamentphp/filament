@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Filament\Actions\Action;
+use Filament\Actions\EditAction;
 use Filament\Attribute as AttributeDefinition;
 use Filament\Contracts\HasAttribute;
 use Filament\Contracts\HasLabel;
@@ -25,6 +26,7 @@ use Filament\Resources\Filters\QueryBuilder;
 use Filament\Resources\Filters\SelectFilter;
 use Filament\Resources\Filters\TextFilter;
 use Filament\Resources\InvalidSelection;
+use Filament\Resources\Pages\EditRecord;
 use Filament\Resources\Pages\Page as ResourcePage;
 use Filament\Resources\Record;
 use Filament\Resources\RecordList;
@@ -165,9 +167,9 @@ class ActiveProjectResource extends Resource
         return parent::getEloquentQuery()->where('active', true);
     }
 
-    public function getViewAuthorizationResponse(Model $record): Response
+    public function getViewAuthorizationResponse(Model | Record $record): Response
     {
-        return $record->status === 'open' ? parent::getViewAuthorizationResponse($record) : Response::deny();
+        return $record instanceof Model && $record->status === 'open' ? parent::getViewAuthorizationResponse($record) : Response::deny();
     }
 
     public function configureList(RecordList $list): RecordList
@@ -308,11 +310,14 @@ it('bounds global search before loading records and batches related details', fu
 });
 
 it('checks page and edit access before returning a global search destination', function (): void {
+    $this->actingAs(new GenericUser(['id' => 1]));
+    $this->withHeader('X-Workspace', 'studio');
     $projects = ProjectResource::make()->attributes([Attribute::make('name')->searchable()])->globallySearchable()
-        ->authorizeEditUsing(static fn (Project $record): bool => $record->budget === 30 && request()->route('record') === '5')
+        ->actions([EditAction::make()])
+        ->authorizeEditUsing(static fn (Project $record): bool => $record->budget === 30 && request()->route('record') === '5' && request()->header('X-Workspace') === 'studio')
         ->pages([
             'view' => ResourcePage::route('/{record}')->authorizeAccess(static fn (): Response => request()->route('record') === '1' ? Response::allow() : Response::deny()),
-            'edit' => ResourcePage::route('/{record}/edit'),
+            'edit' => EditRecord::route('/{record}/edit'),
         ]);
     $other = ProjectResource::make()->slug('other')->pages(['view' => ResourcePage::route('/{record}')->authorizeAccess(Response::deny())]);
     $panel = Panel::make('staff')->resources([$projects, $other])->pages([

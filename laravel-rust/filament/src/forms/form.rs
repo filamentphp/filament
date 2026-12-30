@@ -8,7 +8,7 @@ use std::future::Future;
 use std::iter;
 use std::mem;
 use std::ptr;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 #[cfg(feature = "database")]
 use laravel::db::{self, TransactionObserver, TransactionOutcome};
@@ -39,13 +39,15 @@ use crate::persistence::edit::{EditSnapshot, StructureConflict, conflict};
 use crate::persistence::{EditConflict, PersistentForm};
 use crate::props::{Prop, attributes, non_empty};
 use crate::realtime::{Realtime, Subscription};
+#[cfg(feature = "database")]
+use crate::resources::pages::{EditDestination, ViewFill};
 use crate::schemas::{
     Component, CustomComponent, DefaultAction, Dispatch, FooterAction, GridPlacement, GridSetting,
     Inner, Layout, Method, MethodMode, MethodResponse, Modal, Node, ResultSerializationError,
     Surfaces,
 };
 use crate::support::boxed;
-use crate::tree::{self, Mode, Tree};
+use crate::tree::{self, CachedFill, Mode, Tree};
 use crate::upload::UploadMove;
 use crate::{Context, Schema, Subject};
 use hooks::{Changed, last_changes};
@@ -105,6 +107,8 @@ pub struct Form {
     submit_action: DefaultAction,
     success_notification: Feedback,
     failure_notification: Feedback,
+    #[cfg(feature = "database")]
+    pub(crate) edit_page_redirect: Option<Prop<EditDestination>>,
     pub(crate) submits_directly: bool,
     pub(crate) throttles_submission: bool,
     pub(crate) max_items_for_processing: Limit,
@@ -120,9 +124,12 @@ pub struct Form {
     pub(crate) action_persistence: Option<Arc<crate::persistence::model::ActionForm>>,
     #[cfg(feature = "database")]
     pub(crate) action: Option<Arc<ActionForm>>,
+    #[cfg(feature = "database")]
+    pub(crate) view: Option<Arc<ViewFill>>,
     pub(crate) protects_against_conflicts: bool,
     conflict_protection_set: bool,
     opened_from: Option<Arc<Opening>>,
+    pub(crate) opening_argument: Option<String>,
     pub(crate) hidden: Prop<bool>,
     pub(crate) grow: Option<Prop<bool>>,
     pub(crate) disabled: Prop<bool>,
@@ -150,6 +157,8 @@ impl Form {
             submit_action: DefaultAction::Default,
             success_notification: Feedback::Default,
             failure_notification: Feedback::Default,
+            #[cfg(feature = "database")]
+            edit_page_redirect: None,
             submits_directly: false,
             throttles_submission: false,
             max_items_for_processing: Limit::from(DEFAULT_FORM_MAX_ITEMS_FOR_PROCESSING),
@@ -164,9 +173,12 @@ impl Form {
             action_persistence: None,
             #[cfg(feature = "database")]
             action: None,
+            #[cfg(feature = "database")]
+            view: None,
             protects_against_conflicts: false,
             conflict_protection_set: false,
             opened_from: None,
+            opening_argument: None,
             hidden: Prop::fixed(false),
             grow: None,
             disabled: Prop::fixed(false),
@@ -513,6 +525,24 @@ impl Form {
     }
 
     pub(crate) async fn bound(&self, context: &Context, key: &str) -> laravel::Result<Context> {
+        self.bind(context, key, false).await
+    }
+
+    async fn bind(
+        &self,
+        context: &Context,
+        key: &str,
+        #[cfg_attr(
+            not(feature = "database"),
+            expect(
+                unused_variables,
+                reason = "only resource views have open-only fill hooks"
+            )
+        )]
+        opening: bool,
+    ) -> laravel::Result<Context> {
+        #[cfg(feature = "database")]
+        let page_record = context.subject.clone();
         let mut context = context
             .with_subject(None)
             .with_entry_scope(&EntryScope::default());
@@ -523,6 +553,17 @@ impl Form {
         #[cfg(feature = "database")]
         {
             context.form_columns = None;
+            if let Some(view) = &self.view {
+                context.subject = page_record;
+                if opening && let Some(hook) = &view.before {
+                    hook(context.clone()).await?;
+                }
+                // Polling and lazy reads reconstruct disabled fields from this subject too.
+                if let Some(subject) = &view.subject {
+                    return subject.context(&context, key).await;
+                }
+                return Ok(context);
+            }
         }
 
         if let Some(persistence) = &self.persistence {
@@ -873,9 +914,33 @@ impl Form {
             .action
             .as_ref()
             .and_then(|action| action.after_fill.as_ref())
+            .or_else(|| self.view.as_ref()?.after.as_ref().filter(|_| opening))
         {
             hook(context.sharing(&state)).await?;
         }
+        let state = if opening
+            && let Some(name) = &self.opening_argument
+            && !context.disabled_outside()
+        {
+            match context.arguments().get(name) {
+                None | Some(Value::Null) => state,
+                Some(Value::Array(values)) if values.is_empty() => state,
+                Some(Value::Object(values)) if values.is_empty() => state,
+                Some(Value::Object(values)) => {
+                    context.memo().keep_fill(key, &state);
+                    self.submitted_state(
+                        context,
+                        key,
+                        Input::Argument(&FormState::new(values.clone())),
+                        true,
+                    )
+                    .await?
+                }
+                _ => return Err(laravel::abort(422)),
+            }
+        } else {
+            state
+        };
         let tree = self.tree(context, key, &state).await?;
         let displayed = Self::browser_flat(&tree, context, &state).await?;
         if let Some(snapshot) = &context.edit {
@@ -908,30 +973,26 @@ impl Form {
 
     /// The form as the frontend receives it, with its initial values.
     pub(crate) async fn render(&self, context: &Context, key: &str) -> laravel::Result<Node> {
-        let mut bound = boxed(|| self.bound(context, key)).await?;
+        let mut bound = boxed(|| self.bind(context, key, true)).await?;
         let (state, tree, mut displayed, proof) =
             boxed(|| self.refill(&bound, key, true, None)).await?;
         let baseline =
             boxed(|| self.show_opened_draft(&bound, key, proof.is_some(), &mut displayed)).await?;
 
         if let Some(paths) = context.fill_paths.get(key) {
-            for path in paths {
-                let mut allowed = false;
+            'paths: for path in paths {
                 for (index, field) in tree.fields_at(path) {
                     if field.item_schema().is_none()
                         && !tree.identities(index, &state).contains_key(path)
                         && tree.hidden_disabled(index, &bound, &state).await? == (false, false)
                     {
                         tree.reveal_lazy_ancestors(index, &mut bound);
-                        allowed = true;
-                        break;
+                        continue 'paths;
                     }
                 }
-                if !allowed {
-                    return Err(laravel::Error::msg(format!(
-                        "surface fill target `{key}.{path}` must be an editable leaf field"
-                    )));
-                }
+                return Err(laravel::Error::msg(format!(
+                    "surface fill target `{key}.{path}` must be an editable leaf field"
+                )));
             }
         }
 
@@ -948,6 +1009,10 @@ impl Form {
         #[cfg(feature = "database")]
         if self.requires_request_id() {
             props.insert("requiresRequestId".to_owned(), Value::Bool(true));
+        }
+        #[cfg(feature = "database")]
+        if self.edit_page_redirect.is_some() {
+            props.insert("refreshPage".to_owned(), Value::Bool(true));
         }
         for (name, notification, default) in [
             (
@@ -1196,6 +1261,17 @@ impl Form {
         let mut converted = Vec::new();
         // Cache cleanup by component, not path: fields sharing a path can clean it differently.
         let mut cleaned = HashMap::new();
+        // A Builder dialog edits the owner's browser draft, not a server fill.
+        let initial = (!self.schema.edits_draft).then(|| {
+            Arc::new(InitialValues {
+                form: self.clone(),
+                context: context.clone(),
+                key: key.to_owned(),
+                tree: Arc::clone(&tree),
+                state: state.snapshot(),
+                loaded: OnceLock::new(),
+            })
+        });
         #[cfg(feature = "database")]
         let saving = context.edit.as_ref().filter(|edit| edit.locking);
 
@@ -1222,12 +1298,7 @@ impl Form {
 
             // Exclude inaccessible columns before validation and custom save callbacks, too.
             #[cfg(feature = "database")]
-            if context.form_columns.is_some()
-                && let Some(attribute) = &field.base().attribute
-                && !tree
-                    .at_owner(context, index)
-                    .allows_form_column(attribute.name())
-            {
+            if !tree.allows_field_column(context, index, field) {
                 skipped.insert(index);
                 continue;
             }
@@ -1265,8 +1336,9 @@ impl Form {
 
             let resolved = &tree.resolve_field(index, context, state).await?.field;
 
-            if (resolved.disabled || resolved.hidden)
-                && !submitted_anyway(&tree, index, resolved, context, state).await?
+            if resolved.relationship_over_limit()
+                || (resolved.disabled || resolved.hidden)
+                    && !submitted_anyway(&tree, index, resolved, context, state).await?
             {
                 skipped.insert(index);
                 continue;
@@ -1275,6 +1347,13 @@ impl Form {
             // Each callback reads the form's state, in its own copy.
             let at = tree.at(&context.with_state(state.snapshot()), index);
             let mut value = state.get(path);
+            // A draft opened above the limit sends null, not the explicit [] that clears
+            // links. Validate the current selection, but don't synchronize it.
+            let stale_selection = value.is_null() && resolved.persisted_selection.is_some();
+            if stale_selection && let Some(selection) = resolved.persisted_selection.as_deref() {
+                value = field.to_browser(&at, state, selection.clone()).await?;
+                cleaned.insert(index, value.clone());
+            }
             if field.base().has_state_cleanup()
                 && let Value::String(text) = &mut value
             {
@@ -1284,7 +1363,8 @@ impl Form {
 
             // An excluded field can still validate its descendants.
             let outer_left_out = ancestors.iter().any(|outer| left_out.contains(outer));
-            let is_submitted = !outer_left_out && field.is_submitted(&at, state).await?;
+            let is_submitted =
+                !outer_left_out && !stale_selection && field.is_submitted(&at, state).await?;
 
             let validated = should_validate
                 && !ancestors.iter().any(|outer| unvalidated.contains(outer))
@@ -1294,16 +1374,18 @@ impl Form {
                 unvalidated.insert(index);
             }
 
-            // A protected server value normally needs no validation, unless the field needs
-            // to recheck it before submission, such as a reference that may have expired.
+            // Derived values depend on edits. Other protected values only need validation
+            // when the field rechecks them, such as a reference that may have expired.
             if (!in_scope && validated)
                 || (resolved.disabled || resolved.hidden)
+                    && field.base().derive_using.is_none()
                     && !(is_submitted && field.validates_protected_state())
                     && tree.path_from_server(path, context, state).await?
             {
                 converted.push((index, field, path));
             } else if validated {
-                let resolved = field.for_validation(&at, state, resolved).await?;
+                let mut resolved = field.for_validation(&at, state, resolved).await?;
+                resolved.initial = initial.as_ref().map(|initial| (Arc::clone(initial), index));
 
                 if let Some(message) = field.validate_value(&at, &value, state, &resolved).await? {
                     let shows_all = &field.base().show_all_validation_messages;
@@ -1492,6 +1574,14 @@ impl Form {
         submission.form_uploads = uploads.map(Arc::new);
 
         let saves = self.submit_using.is_some() || self.persistence.is_some();
+        let stores_uploads = saves
+            && matches!(
+                submit,
+                Some(Submit::Method {
+                    dispatch: Dispatch::Page,
+                    ..
+                })
+            );
         for (index, field, path) in scalars {
             let at = tree.at(&submission, index);
             let mut value = if let Some(value) = submitted_states.remove(&index) {
@@ -1502,12 +1592,8 @@ impl Form {
                     .submitted_state(&at.with_state(state.snapshot()), value)
                     .await?
             };
-            if saves
-                && let Some(Submit::Method {
-                    dispatch: Dispatch::Page,
-                    moves,
-                    ..
-                }) = &mut submit
+            if stores_uploads
+                && let Some(Submit::Method { moves, .. }) = &mut submit
                 && let Some(store) = &field.base().store_uploads
             {
                 value = Box::pin(store.store_references(
@@ -1518,9 +1604,14 @@ impl Form {
                 ))
                 .await?;
             }
-            let value = field
+            let mut value = field
                 .submit_value(&at.with_state(state.snapshot()), value)
                 .await?;
+            if stores_uploads && field.upload_policy().is_some() {
+                value = field
+                    .save_file_attachments(&at.with_state(state.snapshot()), value)
+                    .await?;
+            }
             let value = field.apply_submit(&at, state, value).await?;
             set_path(&mut values, path, value);
         }
@@ -2132,7 +2223,7 @@ impl Form {
                 context,
                 key,
                 &mut tree,
-                (&updated, &old),
+                (&updated, &input, &old),
                 write,
                 manual.as_mut(),
             )
@@ -2153,8 +2244,16 @@ impl Form {
             return Ok(Some(response));
         }
         #[cfg(feature = "database")]
-        if !saved.is_empty() && bound.form_columns.is_some() {
-            boxed(|| self.resolve_action_columns(&mut bound)).await?;
+        if !saved.is_empty() {
+            // Redirecting after a section save would discard the rest of the draft.
+            if let Some(redirect) = &self.edit_page_redirect
+                && !matches!(redirect.resolve(&bound).await?, EditDestination::Stay)
+            {
+                return Ok(Some(json!({"result":null, "savedWithoutReload":true})));
+            }
+            if bound.form_columns.is_some() {
+                boxed(|| self.resolve_action_columns(&mut bound)).await?;
+            }
         }
         let context = &bound;
         let after = boxed(|| {
@@ -2184,7 +2283,8 @@ impl Form {
             }
             response["savedPaths"] = saved.into();
         }
-        let changes = boxed(|| self.changed_state(context, key, &input, &after)).await?;
+        let (changes, selection_limit_changed) =
+            boxed(|| self.changed_state(context, key, &input, &after)).await?;
 
         if !changes.is_empty() {
             response["state"] = Value::Object(changes.clone());
@@ -2212,6 +2312,7 @@ impl Form {
         let settled = boxed(|| self.tree(context, key, &after)).await?;
         // A dynamic schema can remove or introduce a preview, so check both trees.
         if render_form
+            || selection_limit_changed
             || (collection_write && (tree.has_display_items() || settled.has_display_items()))
         {
             render = Render::Form;
@@ -2286,7 +2387,7 @@ impl Form {
         }
         let fresh = self.initial_state(&context, key).await?;
         let current = self.tree(&context, key, &fresh).await?;
-        context.memo().keep_fill(key, fresh.snapshot());
+        context.memo().keep_fill(key, &fresh);
         let (context, draft, tree) = self.resolve_bound(context, key, &input).await?;
         let refresh = snapshot
             // tenantquery:allow refresh: Merge the saved form values into this draft.
@@ -2399,7 +2500,7 @@ impl Form {
         context: &Context,
         key: &str,
         tree: &mut Arc<Tree>,
-        (updated, old): (&[String], &Map<String, Value>),
+        (updated, input, old): (&[String], &Map<String, Value>, &Map<String, Value>),
         write: Option<Write<'_>>,
         mut manual: Option<&mut ManualInput>,
     ) -> laravel::Result<Option<Changes>> {
@@ -2407,7 +2508,7 @@ impl Form {
         // A field changed more than once counts in the place of its last change.
         let form_hooked = self.after_state_updated.is_some();
         let updated = last_changes(tree, updated, form_hooked)?;
-        let direct = self.run_hooks(&called, key, &updated, old).await?;
+        let direct = self.run_hooks(&called, key, &updated, input, old).await?;
         let mut bubbling: Vec<Changed> = updated.iter().cloned().map(Changed::Path).collect();
         let mut render = Render::after(tree, &updated, &called, form_hooked).await?;
         let mut ran_form = false;
@@ -2898,7 +2999,7 @@ impl Form {
     ) -> laravel::Result<Option<Value>> {
         let snapshot = context.edit.as_ref().expect("protected edit");
         let (fresh, current) = self.edit_state(context, key, draft, tree).await?;
-        context.memo().keep_fill(key, fresh.snapshot());
+        context.memo().keep_fill(key, &fresh);
         snapshot
             .reconcile(
                 self,
@@ -3169,9 +3270,27 @@ impl Form {
         if let Some(close) = close {
             response["completion"] = json!({"close":close});
         }
-        // A committed edit may revoke access. A closing modal needs no new draft.
+        // A committed edit may revoke access. Never refill a draft the user is leaving.
         #[cfg(feature = "database")]
-        if close == Some(true) && self.action.is_some() && self.protects_against_conflicts {
+        if let Some(redirect) = &self.edit_page_redirect
+            && response["actionSuccess"]["redirectUrl"].is_null()
+        {
+            match redirect.resolve(context).await? {
+                EditDestination::Stay => {}
+                EditDestination::Redirect(url) => {
+                    response["actionSuccess"]["redirectUrl"] = url.into();
+                }
+                EditDestination::Unavailable => {
+                    *response = json!({"result":null, "savedWithoutReload":true});
+                    return Ok(());
+                }
+            }
+        }
+        #[cfg(feature = "database")]
+        if (close == Some(true) && self.action.is_some() && self.protects_against_conflicts)
+            || (self.edit_page_redirect.is_some()
+                && response["actionSuccess"]["redirectUrl"].is_string())
+        {
             response["submitted"] = json!({"state":{}, "schema":[]});
             if !self.schema.layout.is_local_with_overrides(&self.layout) {
                 response["schemaLayout"] = Value::Null;
@@ -3399,6 +3518,12 @@ impl Form {
 
             for problem in super::validate_field(&**field).err().unwrap_or_default() {
                 problems.push(format!("field \"{path}\": {problem}"));
+            }
+
+            if field.base().derive_using.is_some() && tree.fields_at(path).nth(1).is_some() {
+                problems.push(format!(
+                    "field \"{path}\": a derived field needs its own state path"
+                ));
             }
 
             for name in field
@@ -3649,6 +3774,70 @@ impl fmt::Debug for WritingForm {
         formatter
             .debug_struct("WritingForm")
             .field("key", &self.key)
+            .finish_non_exhaustive()
+    }
+}
+
+pub(super) struct InitialValues {
+    form: Form,
+    context: Context,
+    key: String,
+    tree: Arc<Tree>,
+    state: Arc<Map<String, Value>>,
+    loaded: OnceLock<CachedFill>,
+}
+
+impl InitialValues {
+    pub(super) async fn value(&self, index: usize, path: &str) -> laravel::Result<Value> {
+        let initial = if let Some(loaded) = self.loaded.get() {
+            loaded
+        } else {
+            // A conflict comparison can cache a dynamic schema's draft controls beside
+            // the stored attributes. Only a fresh server fill can establish their origin.
+            let loaded = if self.context.edit.is_some()
+                && self.form.persistence.is_some()
+                && self.tree.entries.iter().any(|entry| entry.dynamic)
+            {
+                CachedFill::from(&self.form.initial_state(&self.context, &self.key).await?)
+            } else {
+                self.form.cached_fill(&self.context, &self.key).await?
+            };
+            self.loaded.get_or_init(|| loaded)
+        };
+        if let Some(loaded) = values::initial_path(&self.tree, &initial.values, &self.state, path)?
+            && let Some(value) = get_path(&initial.values, &loaded)
+        {
+            return Ok(if initial.is_dynamic(&loaded) {
+                Value::Null
+            } else {
+                value.clone()
+            });
+        }
+
+        // A dynamic schema can choose even a literal default from browser input.
+        let entry = &self.tree.entries[index];
+        let field = entry.field().expect("validated field");
+        let base = field.base();
+        if !(self.context.is_mounted() && self.context.from_dynamic_schema)
+            && !entry.from_dynamic_schema
+            && base.fill_using.is_none()
+            && base.default.as_deref().and_then(Prop::value).is_some()
+        {
+            return field
+                .default(
+                    &self.tree.at(&self.context, index),
+                    &FormState::new(Arc::clone(&initial.values)),
+                )
+                .await;
+        }
+        Ok(Value::Null)
+    }
+}
+
+impl fmt::Debug for InitialValues {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("InitialValues")
             .finish_non_exhaustive()
     }
 }

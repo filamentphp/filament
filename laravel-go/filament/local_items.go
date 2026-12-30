@@ -312,8 +312,9 @@ func (t *itemTemplate) field(branch *itemBranch, field Field, path string, setti
 	}
 
 	support := itemSupport(field)
-	// Modified buttons can depend on position, including the last item's.
-	if len(base.buttons) > 0 || len(base.surfaces) > 0 || !localVisibility(base.hidden, base.disabled) || base.placement.hasCallbacks() || base.itemLayout.hasCallbacks() {
+	// Buttons and default modals can depend on the item's position or siblings.
+	_, hasDefaultActions := field.(HasDefaultActions)
+	if len(base.buttons) > 0 || len(base.surfaces) > 0 || hasDefaultActions || !localVisibility(base.hidden, base.disabled) || base.placement.hasCallbacks() || base.itemLayout.hasCallbacks() {
 		branch.protected = true
 	}
 	if support.Component == nil || base.subject.set || base.relationship != nil || base.grow != nil && base.grow.hasCallback() || HasCallbacks(base.label, base.helperText, base.required, base.trim, base.stripCharacters, base.live, base.liveOnBlur, base.liveDebounce) || base.hasCallbacks() || base.hints.hasCallbacks() || slices.ContainsFunc(base.extraInput, func(setting Prop[map[string]string]) bool { return HasCallbacks(setting) }) {

@@ -6,6 +6,8 @@ title: Overview
 
 A resource describes which records and attributes a caller may read on a panel. For example, staff and customers can use the same `Project` model, while only staff see project budgets.
 
+To manage records from another service without an Eloquent model, [use a data source](data-sources#using-a-source-as-a-resource).
+
 ## Defining a resource class
 
 For an existing `App\Models\Project` model with `name` and `status` columns, create `app/Filament/Resources/Projects/ProjectResource.php`. Extend `Resource` and return the attributes to include alongside the primary key from `getAttributes()`:
@@ -58,6 +60,54 @@ Filament resolves resource classes through Laravel's container. Each call to `re
 To add a navigation item and display the resource's table, [register a list page](listing-records). You may omit pages entirely with `pages([])`. To expose records and shared actions over HTTP, [enable the resource API](api).
 
 Signed-in users with access to the panel and resource can [embed the default table](../schemas/embedding) even without a list page or API. To opt out, call `embeddable(false)` on the table.
+
+## Reusing fields when creating, editing and viewing
+
+To vary the same fields between operations, return them from a method that takes the operation. Pass `'edit'` for the resource form, `'view'` for the infolist and `'create'` for the create action's schema. Here, a project's name can only be set when creating it, and viewing a project leaves out its status:
+
+```php
+use Filament\Actions\CreateAction;
+use Filament\Actions\EditAction;
+use Filament\Forms\Components\TextInput;
+use Filament\Resources\Resource;
+use Filament\Schema;
+
+class ProjectResource extends Resource
+{
+    public function configureForm(Schema $schema): Schema
+    {
+        return $schema->components($this->getFields('edit'));
+    }
+
+    public function configureInfolist(Schema $schema): Schema
+    {
+        return $schema->components($this->getFields('view'));
+    }
+
+    public function getActions(): array
+    {
+        return [
+            CreateAction::make()
+                ->schema($this->getFields('create')),
+            EditAction::make(),
+        ];
+    }
+
+    protected function getFields(string $operation): array
+    {
+        return [
+            TextInput::make('name')
+                ->disabled($operation !== 'create'),
+            TextInput::make('status')
+                ->hidden($operation === 'view'),
+        ];
+    }
+}
+```
+
+The [create](creating-records), [edit](editing-records) and [view](viewing-records) pages and dialogs use these schemas, and viewing disables every field. Without an infolist, viewing uses the resource form with its `'edit'` fields.
+
+Hiding or disabling a field for an operation only changes these forms. To keep users from reading or changing an attribute, [restrict it](attributes#restricting-access-to-an-attribute).
 
 ## Configuring error notifications
 
@@ -127,10 +177,11 @@ The [edit action](../actions/edit) also requires view access. This check doesn't
 To add a restriction on `ProjectResource`, override `getViewAuthorizationResponse()`. Keep any denial returned by the parent:
 
 ```php
+use Filament\Resources\Record;
 use Illuminate\Auth\Access\Response;
 use Illuminate\Database\Eloquent\Model;
 
-public function getViewAuthorizationResponse(Model $record): Response
+public function getViewAuthorizationResponse(Model | Record $record): Response
 {
     $response = parent::getViewAuthorizationResponse($record);
 
@@ -138,7 +189,7 @@ public function getViewAuthorizationResponse(Model $record): Response
         return $response;
     }
 
-    return $record->getAttribute('status') === 'archived' ? Response::denyAsNotFound() : $response;
+    return $record instanceof Model && $record->getAttribute('status') === 'archived' ? Response::denyAsNotFound() : $response;
 }
 ```
 

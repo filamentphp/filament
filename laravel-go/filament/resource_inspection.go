@@ -94,7 +94,9 @@ func (r *Resource[T]) inspectReads(run *inspectionRun, placements *inspectionPla
 		}
 
 		exposed := map[string]any{"route": route, "attributes": reader.inspectAttributes(run, attributes)}
-		if modifier != nil {
+		if modifierSource != "" && r.source.dynamicDefaultList() {
+			exposed["modifyList"] = run.dynamic("data source list callback", nil)
+		} else if modifier != nil {
 			exposed["modifyList"] = run.dynamic(modifierSource, nil)
 		}
 		facts["api"] = exposed
@@ -112,6 +114,9 @@ func (r *Resource[T]) inspectReads(run *inspectionRun, placements *inspectionPla
 		"record": withData(read(recordUI, nil, run.routes.route(slug+".show"), func(ctx context.Context) (map[string]resourceField, error) {
 			return reader.inspectedFields(ctx, intersectAllowed(api.only, api.recordOnly))
 		}, nil, ""), r.inspectData(run, true, "")),
+	}
+	if r.source != nil && !r.source.supportsLists() {
+		return reads
 	}
 	// The attributes a list read may return, without resolving the list, whose
 	// sizes, sort and filters may run callbacks. Only a fixed DefaultList list
@@ -131,7 +136,12 @@ func (r *Resource[T]) inspectReads(run *inspectionRun, placements *inspectionPla
 				read.only = intersectAllowed(read.only, override.only)
 			}
 
-			return reader.inspectedFields(ctx, intersectAllowed(definition.only, read.only))
+			only, err := reader.source.inspectedListOnly(ctx, intersectAllowed(definition.only, read.only))
+			if err != nil {
+				return nil, err
+			}
+
+			return reader.inspectedFields(ctx, only)
 		}
 	}
 	if r.list != nil {
@@ -150,6 +160,30 @@ func (r *Resource[T]) inspectReads(run *inspectionRun, placements *inspectionPla
 	}
 
 	return reads
+}
+
+func (s *DataSource) dynamicDefaultList() bool {
+	return s != nil && s.defaultOverride != nil && !s.defaultFixed
+}
+
+// Provider limits apply to the default and named lists on both interfaces.
+// Inspection may read a fixed snapshot, never a caller's callback.
+func (s *DataSource) inspectedListOnly(ctx context.Context, only []string) ([]string, error) {
+	if s == nil {
+		return only, nil
+	}
+	if s.list != nil {
+		only = intersectAllowed(only, s.list.only)
+	}
+	if s.defaultFixed {
+		override, err := s.defaultOverride(ctx, NewRecordList())
+		if err != nil {
+			return nil, err
+		}
+		only = intersectAllowed(only, override.only)
+	}
+
+	return only, nil
 }
 
 // inspectEmbedded describes the route that serves the resource's table for

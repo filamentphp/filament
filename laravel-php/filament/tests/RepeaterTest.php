@@ -5,6 +5,7 @@ use Filament\Alignment;
 use Filament\Context;
 use Filament\Expression;
 use Filament\Forms\Components\Form;
+use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
@@ -636,6 +637,56 @@ it('caps nested browser items before resolving their schemas and resolves limits
     ]])->assertUnprocessable()->assertJsonPath('errors.state.0', 'The form may not have more than 3 items.');
     expect($resolutions)->toBe(0);
 });
+
+it('reserves the form budget for fixed rows that determine the schema', function (bool $sendNote): void {
+    $submitted = null;
+    Panel::make('admin')->pages([Page::make('settings')->content([
+        Form::make('form')->maxItemsForProcessing(2)->schema([
+            TextInput::make('kind')->live(),
+            Section::make('Format')->schema(static fn (Get $get): array => $get('kind') === 'post' && filled($get('notes.0.text')) ? [TextInput::make('format')] : []),
+            Section::make('Post')->schema(static fn (Get $get): array => [
+                $get('kind') === 'post' && $get('format') !== 'rows'
+                    ? Select::make('tags')->multiple()->options(['one' => 'One', 'two' => 'Two'])->default(['one', 'two'])
+                    : Repeater::make('tags')->defaultItems(0)->simple(TextInput::make('tag')->hidden(static fn (): never => throw new LogicException('Over-budget row expanded.'))),
+            ]),
+            Repeater::make('notes')->defaultItems(1)->schema([TextInput::make('text')->default('Draft')]),
+        ])->submitUsing(static function (array $data) use (&$submitted): void {
+            $submitted = $data;
+        }),
+    ])])->register();
+
+    $state = ['kind' => 'post', 'tags' => ['two', 'one']] + ($sendNote ? ['notes' => ['0'], 'notes.0.text' => 'Edited'] : []);
+    $this->postJson('/admin/settings', [
+        'component' => 'form', 'method' => 'afterStateUpdated', 'updated' => ['kind'], 'state' => $state + ['format' => 'select'],
+    ])->assertOk()->assertJsonPath('schema.2.schema.0.props.multiple', true);
+
+    $request = ['component' => 'form', 'method' => 'submit'];
+    $this->postJson('/admin/settings', $request + ['state' => $state + ['format' => 'rows']])->assertUnprocessable()->assertInvalid('state');
+    expect($submitted)->toBeNull();
+    $this->postJson('/admin/settings', $request + ['state' => $state + ['format' => 'select']])->assertOk();
+    expect($submitted['tags'])->toBe(['two', 'one'])
+        ->and($submitted['notes'])->toBe([['text' => $sendNote ? 'Edited' : 'Draft']]);
+
+    unset($state['tags']);
+    $this->postJson('/admin/settings', $request + ['state' => $state + ['format' => 'rows']])->assertOk();
+    expect($submitted['tags'])->toBe([]);
+})->with([true, false]);
+
+it('fills children and enforces the row limit when a helper shares the repeater path', function (bool $helperFirst): void {
+    $submitted = null;
+    $helper = Section::make('Helper')->schema(static fn (): array => [Hidden::make('members')->key('helper')->submitted(false)]);
+    $rows = Repeater::make('members')->key('rows')->maxItemsForProcessing(1)->schema([TextInput::make('name')->required()]);
+    Panel::make('admin')->pages([Page::make('settings')->content([
+        Form::make('form')->schema($helperFirst ? [$helper, $rows] : [$rows, $helper])->submitUsing(static function (array $data) use (&$submitted): void {
+            $submitted = $data;
+        }),
+    ])])->register();
+
+    $request = ['component' => 'form', 'method' => 'submit'];
+    $this->postJson('/admin/settings', $request + ['state' => ['members' => ['a'], 'members.a.name' => 'Ada']])->assertOk();
+    expect($submitted)->toBe(['members' => [['name' => 'Ada']]]);
+    $this->postJson('/admin/settings', $request + ['state' => ['members' => ['a', 'b']]])->assertUnprocessable()->assertInvalid('members');
+})->with([true, false]);
 
 it('counts shared rows once for the form limit on browser input and add', function (): void {
     Panel::make('admin')->pages([Page::make('settings')->content([

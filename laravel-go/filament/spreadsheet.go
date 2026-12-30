@@ -36,9 +36,14 @@ func protectCSVCell(value string) string {
 	return value
 }
 
-type spreadsheetRows func(write func([]string) error) error
+type spreadsheetCell struct {
+	value       string
+	unprotected bool
+}
 
-func writeSpreadsheet(format ExportFormat, delimiter string, rows spreadsheetRows) (*os.File, error) {
+type spreadsheetRows func(write func([]spreadsheetCell) error) error
+
+func writeSpreadsheet(format ExportFormat, delimiter string, headerOffset int, rows spreadsheetRows) (*os.File, error) {
 	file, err := os.CreateTemp("", "filament-*")
 	if err != nil {
 		return nil, err
@@ -59,10 +64,19 @@ func writeSpreadsheet(format ExportFormat, delimiter string, rows spreadsheetRow
 		}
 		writer := csv.NewWriter(file)
 		writer.Comma = rune(delimiter[0])
-		if err := rows(func(row []string) error {
+		// A blank line wouldn't count as a record when the CSV is imported again.
+		for range headerOffset {
+			if err := writer.Write([]string{"-"}); err != nil {
+				return nil, err
+			}
+		}
+		if err := rows(func(row []spreadsheetCell) error {
 			cells := make([]string, len(row))
-			for index, value := range row {
-				cells[index] = protectCSVCell(value)
+			for index, cell := range row {
+				cells[index] = cell.value
+				if !cell.unprotected {
+					cells[index] = protectCSVCell(cell.value)
+				}
 			}
 
 			return writer.Write(cells)
@@ -92,15 +106,15 @@ func writeWorkbook(destination io.Writer, rows spreadsheetRows) (err error) {
 		return err
 	}
 	number := 0
-	err = rows(func(row []string) error {
+	err = rows(func(row []spreadsheetCell) error {
 		number++
 		cells := make([]any, len(row))
-		for index, value := range row {
-			if utf8.RuneCountInString(value) > excelize.TotalCellChars {
+		for index, cell := range row {
+			if utf8.RuneCountInString(cell.value) > excelize.TotalCellChars {
 				return errors.New("filament: a value exceeds the Excel cell limit")
 			}
 			// Excelize writes strings as inline text, even when they start with '='.
-			cells[index] = value
+			cells[index] = cell.value
 		}
 
 		return writer.SetRow("A"+strconv.Itoa(number), cells)

@@ -191,7 +191,7 @@ trait HasGlobalSearch
 
             $page = $panel->getResourcePage($this, $name);
 
-            if (str_contains($page->getSlug(), '{record}') && $panel->canAccessGlobalSearchPage($page, (string) $key, record: $row)) {
+            if (str_contains($page->getSlug(), '{record}') && $panel->canAccessPageDestination($page, (string) $key, record: $row)) {
                 return $this->getUrl($name, ['record' => $key], isAbsolute: false);
             }
         }

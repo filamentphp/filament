@@ -321,9 +321,9 @@ infolists.NewTextEntry("reference").
 	})
 ```
 
-Escape values you insert into the markup. Filament sanitizes `HTMLString` too, without parsing it as Markdown.
+Filament sanitizes `HTMLString` without parsing it as Markdown. It can include CSS classes and images, so escape interpolated values and check image URLs. Use ordinary strings for user content.
 
-For rich editor content, render the document to HTML in your application first. Filament removes images and inline styles.
+For [rich editor content](../forms/rich-editor#rendering-rich-content), pass the editor's `RichContent` configuration to `RichContent()` to display HTML or a TipTap document with its colors, alignment, grids and tables. Ordinary `HTML()` removes inline styles.
 
 Links inside the content become plain text when the entry has a URL, an action or copying enabled.
 

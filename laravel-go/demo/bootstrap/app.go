@@ -36,6 +36,7 @@ func Options() laravel.Options {
 	projects := filament.NewPage("projects")
 	projectResource := admin.ProjectResource()
 	workspaces := workspace.Panel()
+	countries := workspace.Countries()
 	updates := realtime.New()
 
 	return laravel.Options{
@@ -58,7 +59,7 @@ func Options() laravel.Options {
 					return project.OrganizationID == nil, nil
 				})),
 			admin.Panel(documents, projects, projectResource),
-			apppanel.Panel(workspaces),
+			apppanel.Panel(workspaces, countries),
 			workspaces,
 			account.Panel(),
 		},
@@ -70,7 +71,7 @@ func Options() laravel.Options {
 				route.Get("/two-factor-challenge", func(*web.Request) *web.Response {
 					return web.Redirect("/account/login")
 				}).Name("two-factor.challenge")
-				workspace.Countries().Register(route.Middleware(auth.Authenticate{}))
+				countries.Register(route.Middleware(auth.Authenticate{}))
 			},
 		},
 		Middleware: func(stack *laravel.Middleware, _ *config.Config) {

@@ -37,12 +37,14 @@ use App\Models\ProjectTemplate;
 use App\Models\User;
 use Filament\Actions\Action;
 use Filament\Actions\CreateAction;
+use Filament\Actions\EditAction;
 use Filament\Auth\MultiFactor\App\AppAuthentication;
 use Filament\Facades\FilamentHistory;
 use Filament\Facades\FilamentRealtime;
 use Filament\Forms\Components\TextInput;
 use Filament\Heroicon;
 use Filament\History\Tracking;
+use Filament\Infolists\Components\TextEntry;
 use Filament\Navigation\NavigationGroup;
 use Filament\Page;
 use Filament\Pages\Tenancy\EditTenantProfile;
@@ -51,8 +53,11 @@ use Filament\Resources\Attribute;
 use Filament\Resources\DataSource;
 use Filament\Resources\Filters\SelectFilter;
 use Filament\Resources\Pages\CreateRecord;
+use Filament\Resources\Pages\EditRecord;
 use Filament\Resources\Pages\ListRecords;
 use Filament\Resources\Pages\ListTab;
+use Filament\Resources\Pages\RecordPage;
+use Filament\Resources\Pages\ViewRecord;
 use Filament\Resources\Record;
 use Filament\Resources\RecordList;
 use Filament\Resources\Resource;
@@ -60,6 +65,7 @@ use Filament\Schema;
 use Filament\Schemas\Components\CollaborationCenter;
 use Filament\Schemas\Components\Inbox;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Text;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Illuminate\Container\Attributes\CurrentUser;
@@ -135,6 +141,8 @@ class FilamentServiceProvider extends ServiceProvider
             ->register();
 
         $workspace = Panel::make('workspace');
+        $countries = $this->countries();
+        Route::middleware('auth')->group($countries->register(...));
 
         Panel::make('app')
             ->brandName('App')
@@ -153,6 +161,9 @@ class FilamentServiceProvider extends ServiceProvider
                         ->defaultSort('slug')
                         ->recordUrl(static fn (Record $record): string => $workspace->getResource('projects')->getUrl(tenant: Organization::query()->findOrFail($record->key))))
                     ->pages(['index' => ListRecords::route('/')->subheading('Select a workspace to view its projects.')]),
+                Resource::fromSource($countries)
+                    ->table(Table::make()->columns([TextColumn::make('name'), TextColumn::make('region')])->poll('10s'))
+                    ->pages(['index' => ListRecords::route('/')]),
             ])
             ->pages([Page::make('dashboard'), Posts::class])
             ->register();
@@ -163,6 +174,7 @@ class FilamentServiceProvider extends ServiceProvider
 
         $projects = Resource::make(Project::class)
             ->authorizeCreateUsing(static fn (User $user): bool => $user->is_admin)
+            ->authorizeEditUsing(static fn (User $user): bool => $user->is_admin)
             ->attributes(ProjectAttribute::class)
             ->recordTitleAttribute('name')
             ->relationships(['brief'])
@@ -170,6 +182,12 @@ class FilamentServiceProvider extends ServiceProvider
             ->dataSource(static fn (DataSource $source) => $source
                 ->lists(['briefed'])
                 ->only(['name', 'created_at', 'brief.summary']))
+            ->infolist(Schema::make()->components([
+                Section::make('Project details')->schema([
+                    TextEntry::fromAttribute(ProjectAttribute::Name),
+                    TextEntry::fromAttribute(ProjectAttribute::CreatedAt)->dateTime(),
+                ])->columns(2),
+            ]))
             ->form(Schema::make()->components([
                 TextInput::make('name')->label('Project name')->required()->maxLength(100),
                 Section::make()->relationship('brief')->contained(false)->schema([
@@ -179,12 +197,13 @@ class FilamentServiceProvider extends ServiceProvider
             ->actions([
                 CreateAction::make()
                     ->mutateDataUsing(static fn (array $data, User $user): array => [...$data, 'owner' => (string) $user->id])
-                    ->successRedirectUrl(static fn (Project $record, #[RouteParameter] Organization $tenant): string => route('filament.workspace.pages.projects', ['tenant' => $tenant->slug, 'project' => $record->getKey()]))
                     ->preserveFormDataWhenCreatingAnother(['brief.summary']),
+                EditAction::make(),
             ]);
 
         $workspace->brandName('Workspace')
             ->topNavigation()
+            ->unsavedChangesAlerts()
             ->login(Login::class)
             ->multiFactorAuthentication(AppAuthentication::make()->recoverable())
             ->canAccessPanel(true)
@@ -216,6 +235,26 @@ class FilamentServiceProvider extends ServiceProvider
                                     ->url(static fn (#[RouteParameter] Organization $tenant): string => route('filament.workspace.pages.projects', ['tenant' => $tenant->slug])),
                             ]),
                         'create' => CreateRecord::route('/create'),
+                        'edit' => EditRecord::route('/{record}/edit')->headerActions([
+                            Action::make('refresh')->label('Refresh')->color('gray')->refreshForm('edit'),
+                            Action::make('summary')->label('Summary')->color('gray')
+                                ->url(static fn (Project $record): string => $projects->getUrl('summary', ['record' => $record])),
+                        ]),
+                        'view' => ViewRecord::route('/{record}'),
+                        'brief' => EditRecord::route('/{record}/edit/brief')->form([
+                            Section::make()->relationship('brief')->contained(false)->schema([
+                                TextInput::make('summary')->label('Brief summary')->required()->maxLength(255),
+                            ]),
+                        ]),
+                        'summary' => RecordPage::route('/{record}/summary')
+                            ->headerActions([
+                                Action::make('editBrief')->label('Edit brief')
+                                    ->visible(static fn (Project $record): bool => $projects->canEdit($record))
+                                    ->url(static fn (Project $record): string => $projects->getUrl('brief', ['record' => $record])),
+                            ])
+                            ->content([
+                                Text::make(static fn (Project $record): string => $record->brief?->summary ?? 'This project has no brief yet.'),
+                            ]),
                     ]),
                 $templates,
             ])
@@ -236,31 +275,33 @@ class FilamentServiceProvider extends ServiceProvider
             ->passwordReset()
             ->emailVerification(EmailVerificationPrompt::class)
             ->register();
+    }
 
-        Route::middleware('auth')->group(static function (): void {
-            $countries = [
-                'fr' => ['name' => 'France', 'region' => 'Europe'],
-                'it' => ['name' => 'Italy', 'region' => 'Europe'],
-                'jp' => ['name' => 'Japan', 'region' => 'Asia'],
-                'kr' => ['name' => 'South Korea', 'region' => 'Asia'],
-                'ca' => ['name' => 'Canada', 'region' => 'Americas'],
-                'br' => ['name' => 'Brazil', 'region' => 'Americas'],
-            ];
+    private function countries(): DataSource
+    {
+        $countries = [
+            'fr' => ['name' => 'France', 'region' => 'Europe'],
+            'it' => ['name' => 'Italy', 'region' => 'Europe'],
+            'jp' => ['name' => 'Japan', 'region' => 'Asia'],
+            'kr' => ['name' => 'South Korea', 'region' => 'Asia'],
+            'ca' => ['name' => 'Canada', 'region' => 'Americas'],
+            'br' => ['name' => 'Brazil', 'region' => 'Americas'],
+        ];
 
-            DataSource::make('countries')
-                ->attributes(CountryAttribute::class)
-                ->recordTitleAttribute('name')
-                ->list(RecordList::make()
-                    ->filters([SelectFilter::make('region')->options(['Europe' => 'Europe', 'Asia' => 'Asia', 'Americas' => 'Americas'])])
-                    ->defaultSort('name')
-                    ->paginated([5]))
-                ->records(static fn (array $filters, string $sortDirection, ?string $search, ?array $keys): array => collect($countries)
-                    ->filter(static fn (array $country, string $key): bool => (($filters['region'] ?? $country['region']) === $country['region'])
-                        && (($search === null) || str_contains(mb_strtolower($country['name']), mb_strtolower($search)))
-                        && (($keys === null) || in_array($key, $keys, true)))
-                    ->sortBy('name', descending: $sortDirection === 'desc')
-                    ->all())
-                ->register();
-        });
+        return DataSource::make('countries')
+            ->attributes(CountryAttribute::class)
+            ->recordTitleAttribute('name')
+            ->list(RecordList::make()
+                ->filters([SelectFilter::make('region')->options(['Europe' => 'Europe', 'Asia' => 'Asia', 'Americas' => 'Americas'])])
+                ->searchable(['name'])
+                ->splitSearchTerms(false)
+                ->defaultSort('name')
+                ->paginated([5]))
+            ->records(static fn (array $filters, string $sortDirection, ?string $search, ?string $listSearch, ?array $keys): array => collect($countries)
+                ->filter(static fn (array $country, string $key): bool => (($filters['region'] ?? $country['region']) === $country['region'])
+                    && str_contains(mb_strtolower($country['name']), mb_strtolower($listSearch ?? $search ?? ''))
+                    && (($keys === null) || in_array($key, $keys, true)))
+                ->sortBy('name', descending: $sortDirection === 'desc')
+                ->all());
     }
 }

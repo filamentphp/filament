@@ -8,6 +8,7 @@ use Filament\Actions\ActionInterrupted;
 use Filament\Actions\ActionReceipt;
 use Filament\Actions\ActionReceipts;
 use Filament\Actions\ActionResult;
+use Filament\Actions\ApprovalConflict;
 use Filament\Actions\ResourceAction;
 use Filament\Actions\StaleRecord;
 use Filament\Context;
@@ -80,13 +81,18 @@ trait RunsActions
     /** Evaluates `authorize()` alone, without the checks an action type adds. */
     protected function allowsAuthorization(Context $context): bool
     {
+        return $this->getActionAuthorizationResponse($context)->allowed();
+    }
+
+    protected function getActionAuthorizationResponse(Context $context): Response
+    {
         if (is_string($this->authorization)) {
-            return Gate::forUser(Context::currentUser())->allows($this->authorization, $context->getSubject() ?? $context->getSubjectType() ?? []);
+            return Gate::forUser(Context::currentUser())->inspect($this->authorization, $context->getSubject() ?? $context->getSubjectType() ?? []);
         }
 
         $response = $this->evaluate($this->authorization, $context);
 
-        return $response instanceof Response ? $response->allowed() : $response === true;
+        return $response instanceof Response ? $response : ($response === true ? Response::allow() : Response::deny());
     }
 
     public function isHidden(Context $context): bool
@@ -302,7 +308,7 @@ trait RunsActions
                 ? $action->resolveHandlerRecord($target, null)
                 : null;
 
-            if ($approvalId === null && ! $approval->canRunDirectly($record, $target)) {
+            if ($approvalId === null && (! $approval->canRunDirectly($record, $target) || $approval->isRequiredFor($record, $target, $data))) {
                 // Submitting again replaces the requester's open request, so an earlier approval stops being current.
                 $action->requestApproval($target, $data, $previous === null ? $approval->findOpenRequest($target) : $approval->find($previous), $identifier);
                 Notification::make('filament:approval-requested')->title(Localization::get('filament-actions::approval.notifications.requested.title'))->success()->send();
@@ -372,8 +378,8 @@ trait RunsActions
                 } else {
                     $result = $run($action);
                 }
-            } catch (ActionFailed | StaleRecord $exception) {
-                if ($exception instanceof StaleRecord && ($started || $receipt === null)) {
+            } catch (ActionFailed | ApprovalConflict | StaleRecord $exception) {
+                if (! $exception instanceof ActionFailed && ($started || $receipt === null)) {
                     throw $exception;
                 }
 
@@ -433,7 +439,8 @@ trait RunsActions
                 try {
                     return $result = $run();
                 } catch (Throwable $exception) {
-                    if ($exception instanceof ActionInterrupted && ! $exception->rollBack) {
+                    // A whole selection must roll back together, even on a non-rolling halt.
+                    if ($exception instanceof ActionInterrupted && ! $exception->rollBack && ! ($this->isBulk && $this->bulkHandler !== null)) {
                         return $exception;
                     }
 

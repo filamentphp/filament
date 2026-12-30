@@ -9,12 +9,13 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use filament::actions::Action;
 use filament::expression::{state, when};
 use filament::forms::{
     BoxFuture, Field, FieldBase, FileUpload, Form, Repeater, ResolvedField, TextInput,
 };
 use filament::props::Props;
-use filament::schemas::{CustomComponent, Section};
+use filament::schemas::{CustomComponent, Method, Section};
 use filament::{Context, Page, Panel, Schema, Upload, UploadFile};
 use laravel::config::filesystems::{ReadThroughDisk, S3Disk};
 use laravel::http::client::Attachment;
@@ -241,13 +242,143 @@ impl Field for Editor {
     fn props<'a>(&'a self, context: &'a Context, _: &'a ResolvedField) -> BoxFuture<'a, Props> {
         Box::pin(async move {
             let policy = context.current_upload()?.definition();
-            Ok(Props::new().insert("direct", policy.is_direct()))
+            Ok(Props::new().insert(
+                "fileAttachments",
+                json!({
+                    "acceptedFileTypes": policy.file_types(),
+                    "minSize": policy.size_minimum(),
+                    "maxSize": policy.size_limit(),
+                    "direct": policy.is_direct(),
+                    "chunkSize": policy.chunk_size_kilobytes(),
+                }),
+            ))
         })
     }
 
     fn upload_policy(&self) -> Option<&Upload> {
         Some(&self.attachments)
     }
+
+    fn validates_protected_state(&self) -> bool {
+        true
+    }
+
+    fn validate_state<'a>(
+        &'a self,
+        context: &'a Context,
+        value: &'a Value,
+        _: &'a ResolvedField,
+    ) -> BoxFuture<'a, Option<String>> {
+        Box::pin(async move {
+            let Some(id) = value["id"].as_str() else {
+                return Ok(Some("Missing image.".into()));
+            };
+            match context.current_upload()?.inspect(id).await {
+                Ok(_) => Ok(None),
+                Err(error) if matches!(error.status().as_u16(), 403 | 404 | 422) => {
+                    Ok(Some("Invalid image.".into()))
+                }
+                Err(error) => Err(error),
+            }
+        })
+    }
+
+    fn submit_value<'a>(&'a self, _: &'a Context, value: Value) -> BoxFuture<'a, Value> {
+        Box::pin(async move { Ok(value["id"].clone()) })
+    }
+
+    fn save_file_attachments<'a>(
+        &'a self,
+        context: &'a Context,
+        value: Value,
+    ) -> BoxFuture<'a, Value> {
+        Box::pin(async move {
+            let id = value.as_str().expect("converted image ID");
+            if id.starts_with("tmp:") {
+                context.current_upload()?.store(id).await?;
+                return Ok(json!("saved"));
+            }
+            Ok(value)
+        })
+    }
+}
+
+#[laravel::test]
+async fn custom_fields_validate_attachments_in_drafts_but_only_store_them_on_save() {
+    let submitted = common::Submitted::default();
+    let draft = common::Submitted::default();
+    let editor = Editor {
+        field: FieldBase::new("editor", "attachment"),
+        attachments: upload("documents")
+            .for_attachments()
+            .accepted_file_types(["image/png", "application/pdf", "image/svg+xml"])
+            .min_size(1)
+            .max_size(2048)
+            .get_uploaded_file_name_for_storage_using(|_, _| async { Ok("photo".into()) })
+            .resolve_existing_using(|_, id| async move {
+                Ok((id == "saved").then(|| "uploads/photo.png".to_owned()))
+            }),
+    }
+    .submit_using(|_, value| async move { Ok(json!({"photo":value})) });
+    let preview = Action::new("preview")
+        .validate_parent_form(true)
+        .action(Method::write(|context, _: Value| async move {
+            Ok(context.parent_data().cloned())
+        }));
+    let page = Page::new("settings").content((
+        submitted.form().schema((editor.clone(), preview)),
+        Action::new("draft").schema([draft.form().schema([editor])]),
+    ));
+    let app = common::app([Panel::new("admin").pages([page])]);
+    app.scope(async || {
+        let disk = storage::fake("local").expect("disk");
+        app.get(PAGE).await.assert_inertia().equals(
+            "page.schema.0.schema.0.props.fileAttachments",
+            json!({"acceptedFileTypes":["image/png"], "minSize":1, "maxSize":2048, "direct":false, "chunkSize":null}),
+        );
+        let reference = receive(&app).await;
+        let state = json!({"attachment":{"id":reference}});
+        let request = || app.post(METHODS).header("x-owner", "member");
+        let mut action = common::call("settings.preview", "action", json!({}), state.clone());
+        action["form"] = json!("settings");
+        request()
+            .json(action)
+            .await
+            .assert_ok()
+            .assert_json_path("result.attachment.photo", reference.clone());
+        assert_eq!(submitted.get(), None);
+        disk.assert_missing("uploads/photo.png").await;
+
+        request()
+            .json(common::submit(state))
+            .await
+            .assert_submitted();
+        disk.assert_contents("uploads/photo.png", PNG).await;
+        assert_eq!(
+            submitted.get(),
+            Some(json!({"attachment":{"photo":"saved"}}))
+        );
+
+        let modal = |id: &str| {
+            request().json(json!({
+                "component":"draft", "method":"surface",
+                "arguments":{"surface":"modal", "key":"modal", "request":{
+                    "component":"settings", "method":"submit", "arguments":{},
+                    "state":{"attachment":{"id":id}}
+                }}
+            }))
+        };
+        for denied in [&reference[..], "uploads/photo.png"] {
+            modal(denied)
+                .await
+                .assert_ok()
+                .assert_json_path("result.errors.attachment", "Invalid image.");
+        }
+        assert_eq!(draft.get(), None);
+        modal("saved").await.assert_ok();
+        assert_eq!(draft.get(), submitted.get());
+    })
+    .await;
 }
 
 #[laravel::test]
@@ -1190,7 +1321,10 @@ async fn permanent_names_use_only_known_extensions_from_the_detected_type() {
         (b"GIF89a", "image/gif", ".gif"),
         (b"RIFF0000WEBP", "image/webp", ".webp"),
         (b"%PDF-1.7", "application/pdf", ".pdf"),
-        (b"BM0000", "image/bmp", ""),
+        (b"BM0000", "image/bmp", ".bmp"),
+        (b"\0\0\0\x18ftypavif\0\0\0\0avifmif1", "image/avif", ".avif"),
+        (b"\0\0\x01\0\x01\0", "image/vnd.microsoft.icon", ".ico"),
+        (b"<html><title>Receipt</title></html>", "text/html", ""),
     ];
     let documents =
         upload("documents").accepted_file_types(examples.iter().map(|example| example.1));
@@ -1223,9 +1357,14 @@ async fn permanent_names_use_only_known_extensions_from_the_detected_type() {
             assert_eq!(random.len(), 40);
             assert!(random.bytes().all(|byte| byte.is_ascii_alphanumeric()));
             disk.assert_contents(path, bytes).await;
+            let expected_mime = match extension {
+                "" => None,
+                ".ico" => Some("image/x-icon"),
+                _ => Some(mime_type),
+            };
             assert_eq!(
                 disk.mime_type(path).await.expect("disk MIME").as_deref(),
-                (!extension.is_empty()).then_some(mime_type)
+                expected_mime
             );
         }
     })

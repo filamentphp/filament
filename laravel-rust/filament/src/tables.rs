@@ -45,7 +45,7 @@ pub(crate) use record_actions::{RecordActionRequest, RecordActionSchema};
 pub use search::{IntoSearchable, IntoTableSearchable};
 pub(crate) use table::{ActionTable, TableRequest};
 #[cfg(feature = "database")]
-pub(crate) use table::{Caller, Reordering, ResolveAccess};
+pub(crate) use table::{Caller, Picker, PickerSource, Reordering, ResolveAccess};
 pub use table::{ListOptions, Records, Table};
 pub use text_column::TextColumn;
 

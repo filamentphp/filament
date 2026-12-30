@@ -1,6 +1,7 @@
 import { createToaster } from '@ui-sdk/core/toast'
 
 import type { Notification, TextContent } from '../core/contract'
+import { leavePage } from './unsaved-changes'
 
 export const toaster = createToaster()
 let duration = 6000
@@ -77,6 +78,7 @@ export function redirectWithNotifications(
             // Storage may be disabled. Never block navigation after a write.
         }
     }
+    if (leavesPage) leavePage()
     window.location.assign(url)
     if (!leavesPage) return flash.forEach(sendNotification)
     if (!signal || signal.aborted) return

@@ -32,7 +32,7 @@ import { withTooltip } from './tooltip'
 import { useLocalization } from './translations'
 
 export const modalFieldSelector =
-    ':is(input:not([type="hidden"]), textarea, select, [role="combobox"], [role="radio"][tabindex="0"]):not(:disabled, [aria-disabled="true"], [aria-hidden="true"], [hidden] *)'
+    ':is(input:not([type="hidden"]), textarea, select, [role="combobox"], [role="radio"][tabindex="0"], [role="textbox"][contenteditable="true"], [data-fi-loading-control]):not(:disabled, [aria-disabled="true"], [aria-hidden="true"], [hidden] *)'
 
 /** Marks whether content sits above or below a slide-over's visible area, so its header and footer show a divider only while content scrolls beneath them. */
 function trackScrolledContent(element: HTMLElement | null) {
@@ -63,6 +63,22 @@ function trackScrolledContent(element: HTMLElement | null) {
         // A slide-over that becomes a regular modal keeps this element, so drop its dividers.
         element.removeAttribute('data-fi-content-above')
         element.removeAttribute('data-fi-content-below')
+    }
+}
+
+function trackHeaderHeight(header: HTMLDivElement | null) {
+    const modal = header?.parentElement
+    if (!header || !modal) return
+    const observer = new ResizeObserver(([entry]) => {
+        modal.style.setProperty(
+            '--fi-modal-header-height',
+            `${entry.borderBoxSize[0].blockSize}px`,
+        )
+    })
+    observer.observe(header, { box: 'border-box' })
+    return () => {
+        observer.disconnect()
+        modal.style.removeProperty('--fi-modal-header-height')
     }
 }
 
@@ -205,7 +221,12 @@ export function Modal({
                                     : t('filament::components/modal.details')
                             }
                         >
-                            <div className="fi-modal-header">
+                            <div
+                                className="fi-modal-header"
+                                ref={
+                                    stickyHeader ? trackHeaderHeight : undefined
+                                }
+                            >
                                 <div className="fi-modal-header-content">
                                     {closeButton && (
                                         <Close

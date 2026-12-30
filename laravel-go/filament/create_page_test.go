@@ -29,6 +29,113 @@ type createPageProject struct {
 
 func (createPageProject) TableName() string { return "projects" }
 
+type namedProject project
+
+func (namedProject) TableName() string    { return "projects" }
+func (namedProject) RouteKeyName() string { return "name" }
+
+func TestCreatePageRedirectsOnlyToTheNewRecordsAccessibleEditPage(t *testing.T) {
+	for _, test := range []struct {
+		name, want string
+		create     *filament.Action
+	}{
+		{"atlas", "/app/projects/atlas/edit", actions.NewCreateAction()},
+		{"excluded", "/app/projects", actions.NewCreateAction()},
+		{"denied", "/app/projects", actions.NewCreateAction()},
+		{"private", "/app/projects", actions.NewCreateAction()},
+		{"neither", "", actions.NewCreateAction()},
+		{"custom", "/done", actions.NewCreateAction().SuccessRedirectURL("/done")},
+		{"stay", "", actions.NewCreateAction().WithoutSuccessRedirectURL()},
+		{"another", "", actions.NewCreateAction()},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			edit := actions.NewEditAction().AuthorizeUsing(func(ctx *filament.Context) error {
+				record, err := ctx.Subject[namedProject]()
+				if err != nil {
+					return err
+				}
+
+				return auth.Allow(record.Name != "denied")
+			})
+			projects := filament.NewResource[namedProject]().Slug("projects").
+				ModifyQueryUsing(func(_ context.Context, query *model.Builder[namedProject]) *model.Builder[namedProject] {
+					return query.Where("name", "!=", "excluded")
+				}).
+				Form(filament.NewSchema(forms.NewTextInput("name"))).Actions(test.create, edit).
+				Pages(map[string]*filament.Page{
+					"index":  filament.NewListRecords("/").Content([]string{"Projects"}).AuthorizeAccess(auth.Allow(test.name != "neither")),
+					"create": filament.NewCreateRecord("/new"),
+					"edit": filament.NewEditRecord("/{record}/edit").AuthorizeAccess(func(ctx *filament.Context) error {
+						key := ctx.Request().PathValue("record")
+
+						return auth.Allow(key != "neither" && (key != "private" || ctx.Request().URL.Query().Get("mode") == "manage"))
+					}),
+				})
+			client := newClient(t, filament.NewPanel("app").Resources(projects)).ActingAs(&projectUser{ID: 7})
+			page := client.Get("/app/projects/new?mode=manage").AssertOK()
+			arguments := map[string]any{"requestId": "first", "another": test.name == "another"}
+			response := client.PostJSON(page.Prop[string]("page.methodsUrl"), call("create", "submit", arguments, map[string]any{"name": test.name})).
+				AssertOK().AssertJSONPath("notifications.0.title", "Created")
+			switch test.want {
+			case "":
+				response.AssertJSONMissingPath("actionSuccess.redirectUrl")
+			case "/done":
+				response.AssertJSONPath("actionSuccess.redirectUrl", test.want)
+			default:
+				response.AssertJSONPath("actionSuccess.redirectUrl", page.Request.Root()+test.want)
+				client.Get(test.want).AssertOK()
+			}
+		})
+	}
+}
+
+func TestCreateAndEditPagesAskBeforeLeavingWithUnsavedChangesWhenThePanelEnablesIt(t *testing.T) {
+	projects := filament.NewResource[project]().Slug("projects").
+		Form(filament.NewSchema(forms.NewTextInput("name"))).Actions(actions.NewCreateAction(), actions.NewEditAction()).
+		Pages(map[string]*filament.Page{
+			"index":  filament.NewListRecords("/").Content([]string{"Projects"}),
+			"create": filament.NewCreateRecord("/new"),
+			"edit":   filament.NewEditRecord("/{record}/edit"),
+			"rename": filament.NewEditRecord("/{record}/rename").UnsavedDataChangesAlert(false),
+		})
+	panel := filament.NewPanel("studio").
+		UnsavedChangesAlerts(func(ctx *filament.Context) (bool, error) {
+			return ctx.Request().Header.Get("X-Alerts") != "", nil
+		}).
+		Resources(projects).
+		Pages(filament.NewPage("notes").UnsavedDataChangesAlert(true))
+	client := newClient(t, panel).ActingAs(&projectUser{ID: 7})
+	if err := model.Create(client.Context(), &project{ID: 1, Name: "Atlas"}); err != nil {
+		t.Fatal(err)
+	}
+	assertFlag := func(page *webtest.Response, path string, want bool) {
+		t.Helper()
+		if want {
+			page.AssertProp(path, true)
+		} else {
+			page.AssertPropMissing(path)
+		}
+	}
+
+	for _, enabled := range []bool{true, false} {
+		requests := client
+		if enabled {
+			requests = client.WithHeader("X-Alerts", "1")
+		}
+		for path, want := range map[string]bool{
+			"/studio/projects":          false,
+			"/studio/projects/new":      enabled,
+			"/studio/projects/1/edit":   enabled,
+			"/studio/projects/1/rename": false,
+			"/studio/notes":             true,
+		} {
+			page := requests.Get(path).AssertOK()
+			assertFlag(page, "panel.unsavedChangesAlerts", enabled)
+			assertFlag(page, "page.unsavedDataChangesAlert", want)
+		}
+	}
+}
+
 func TestCreatePageCreatesOncePerSubmissionForEachTenantAndRechecksAccess(t *testing.T) {
 	data, err := os.ReadFile("../../conformance/create-page.json")
 	if err != nil {
@@ -234,7 +341,7 @@ func TestCreatePageRunsTheRegisteredInsertOnceForConcurrentSubmissions(t *testin
 		return model.Create(ctx, record)
 	})
 	projects := filament.NewResource[project]().Form(filament.NewSchema(forms.NewTextInput("name"))).Actions(create)
-	form, err := projects.GetFormContentComponent()
+	form, err := projects.GetCreateFormContentComponent()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -266,7 +373,7 @@ func TestCreatePageRunsTheRegisteredInsertOnceForConcurrentSubmissions(t *testin
 
 func TestCreatePageRejectsDirectSubmission(t *testing.T) {
 	projects := filament.NewResource[project]().Form(filament.NewSchema(forms.NewTextInput("name"))).Actions(actions.NewCreateAction())
-	form, err := projects.GetFormContentComponent()
+	form, err := projects.GetCreateFormContentComponent()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -279,7 +386,7 @@ func TestCreatePageRejectsDirectSubmission(t *testing.T) {
 func TestCreatePageRejectsActionsThatRequireApproval(t *testing.T) {
 	projects := filament.NewResource[project]().Form(filament.NewSchema(forms.NewTextInput("name"))).
 		Actions(actions.NewCreateAction().RequiresApproval(actions.NewApproval()))
-	if _, err := projects.GetFormContentComponent(); err == nil || !strings.Contains(err.Error(), "requires approval") {
+	if _, err := projects.GetCreateFormContentComponent(); err == nil || !strings.Contains(err.Error(), "requires approval") {
 		t.Fatalf("got %v, want create page approval rejection", err)
 	}
 }

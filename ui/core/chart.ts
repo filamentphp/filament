@@ -98,6 +98,12 @@ export function drawChart(
         tension: number('line-tension', 0),
         ...(line && { interaction: { intersect: false } }),
         elements: {
+            ...(line &&
+                setting('fill') && {
+                    line: {
+                        fill: setting('fill') === 'none' ? false : setting('fill'),
+                    },
+                }),
             point: {
                 backgroundColor: options?.borderColor ?? border,
                 pointStyle: setting('point-style') || 'circle',

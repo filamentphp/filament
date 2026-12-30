@@ -2,6 +2,7 @@
 
 namespace Filament\Actions\Files;
 
+use Filament\Actions\ImportAction;
 use Filament\Actions\ResourceAction;
 use Filament\Context;
 use Filament\Page;
@@ -13,13 +14,19 @@ abstract class FileAction extends ResourceAction
     use HandlesFileRows;
 
     /** @return array{self, Context} */
-    public function resolveMountedAction(Context $context, Page $page, string $component): array
+    public static function resolveMountedAction(Context $context, Page $page, string $component, string $name, ?self $registered, bool $import): array
     {
         $tree = new Tree($page->getPageSchema(), $context, $context->state);
         $entry = $tree->find($component) ?? abort(404);
         $action = $entry->component;
 
-        if (! $action instanceof self || $action::class !== static::class || $action->getRegistration() !== $this->getRegistration() || $action->resource() !== $this->resource()) {
+        if (! $action instanceof self || ($action instanceof ImportAction) !== $import) {
+            abort(404);
+        }
+
+        if ($registered === null) {
+            abort_unless($action->isStandaloneImport() && $action->getKey() === $name, 404);
+        } elseif ($action::class !== $registered::class || $action->getRegistration() !== $registered->getRegistration() || $action->resource() !== $registered->resource()) {
             abort(404);
         }
 

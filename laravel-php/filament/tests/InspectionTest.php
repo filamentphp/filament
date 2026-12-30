@@ -286,6 +286,17 @@ it('reports a custom query and a schema built in a callback as unknown', functio
         ->and(Arr::get($facts, 'resources.projects.reads.record.ui.pages'))->toMatchArray(['state' => 'unknown']);
 });
 
+it('reports source list restrictions without evaluating them during inspection', function (): void {
+    $source = DataSource::make('countries')->records(static fn (): array => [])
+        ->defaultList(static fn (RecordList $list, GenericUser $user) => $list->only($user->attributes));
+    $countries = Resource::fromSource($source)->attributes([Attribute::make('name')])->api()->dataSource();
+    Panel::make('staff')->pages([])->resources([$countries])->register();
+
+    $reads = app('filament.panels.staff')->inspect()->toArray()['resources']['countries']['reads'];
+    expect($reads['list']['api']['modifyList']['state'])->toBe('dynamic')
+        ->and($reads['list']['data']['modifyList']['state'])->toBe('dynamic');
+});
+
 it('finds actions in embedded schemas and fields in layouts without running callbacks that need a caller', function (): void {
     config(['auth.providers.users.model' => VerifiedUser::class]);
     Gate::before(static fn (): ?bool => null);

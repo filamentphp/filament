@@ -69,6 +69,12 @@ type Field interface {
 	// BrowserState converts edits and hooks' old values to the type the
 	// field's React component sends back. Unchanged by default.
 	BrowserState(ctx *Context, value any) (any, error)
+	// BrowserStateFormat identifies a specialized browser representation.
+	// Fields sharing a state path must use the same format, even when hidden.
+	BrowserStateFormat() string
+	// ValidateBrowserState rejects malformed browser input before conversion
+	// or update hooks. Server fills and writes aren't browser input.
+	ValidateBrowserState(ctx context.Context, path string, value any) error
 	// SubmittedState converts the cleaned value to the one additional
 	// validation rules receive. Unchanged by default. Handle unvalidated
 	// values too: Distinct also converts siblings when validating one item.
@@ -192,6 +198,11 @@ type ResolvedField struct {
 	// viewDenied and updateDenied are whether the field's attribute refuses
 	// viewing or changing the value, which hidden and disabled include.
 	viewDenied, updateDenied bool
+
+	// ResolveInitialValue loads this field's server fill, never an opening
+	// argument. It is nil outside ValidateState and in dialogs that only
+	// edit a parent draft, where the parent validates against its own fill.
+	ResolveInitialValue func() (any, error) `json:"-"`
 }
 
 // StatePath returns the field's state path in its form, such as
@@ -291,7 +302,9 @@ type fieldSettings struct {
 	validated                Prop[bool]
 	fieldDefault             Prop[any]
 	hasDefault               bool
+	hasFixedItemDefaults     bool
 	fillUsing                func(ctx *Context, value any) (any, error)
+	deriveUsing              func(ctx *Context) (any, error)
 	stripCharacters          Prop[[]string]
 	trim                     Prop[bool]
 	submitUsing              func(ctx *Context, value any) (any, error)
@@ -475,11 +488,23 @@ func (f *fieldSettings) fromAttribute(attributeCase HasAttribute, attribute *Att
 func init() {
 	fields.DefaultLabel = defaultLabel
 	fields.IsLocked = func(field any) bool { return field.(ResolvedField).locked }
+	fields.LinksUnavailable = func(ctx context.Context) bool {
+		where := whereOf(ctx)
+		if where.tree == nil {
+			return false
+		}
+		index := where.tree.indexOf(where.key)
+
+		return index >= 0 && where.tree.entries[index].field != nil && where.tree.entries[index].field.linksUnavailable
+	}
 	fields.DefaultLabelFrom = func(field any, name string) {
 		settings := field.(Field).base()
 		if !settings.hasLabel {
 			settings.label = fixed(defaultLabel(name))
 		}
+	}
+	fields.FixedItemDefaults = func(field any, fixed bool) {
+		field.(Field).base().hasFixedItemDefaults = fixed
 	}
 	fields.DescribeInputUsing = func(field any, schema func(bool) map[string]any, requiresValue, fills func() bool) {
 		field.(Field).base().input = inputHooks{schema: schema, requiresValue: requiresValue, fills: fills}
@@ -681,11 +706,30 @@ func (f *FieldBase[Self]) SubmittedWhenHidden[V bool | func(ctx *Context) (bool,
 // SubmittedWhenDisabled sets whether the field submits while it's disabled,
 // by itself or with a component around it, which leaves it out otherwise,
 // as Required takes it. The user can't change it, so it submits the value
-// the server holds for it, its filled value or its default. Only fields
-// that opt into [Field.ValidatesProtectedState] check that value. Inside
+// the server holds for it, its filled value or its default. Derived values
+// and fields that opt into [Field.ValidatesProtectedState] are validated. Inside
 // a field with items, such as a repeater, that opts in, every field opts in.
 func (f *FieldBase[Self]) SubmittedWhenDisabled[V bool | func(ctx *Context) (bool, error) | Expression[bool]](submitted V) Self {
 	f.submittedDisabled = NewProp[bool](submitted)
+
+	return f.self
+}
+
+// DeriveUsing calculates a disabled field's value on fill and before validation
+// when SubmittedWhenDisabled is enabled. The callback reads an isolated copy
+// of the form state and may run more than once. Calling it again replaces it.
+func (f *FieldBase[Self]) DeriveUsing[T any](deriveUsing func(ctx *Context) (T, error)) Self {
+	if deriveUsing == nil {
+		panic("filament: use WithoutDeriveUsing to remove the calculation")
+	}
+	f.deriveUsing = func(ctx *Context) (any, error) { return deriveUsing(ctx) }
+
+	return f.self
+}
+
+// WithoutDeriveUsing restores the field's ordinary filled value or default.
+func (f *FieldBase[Self]) WithoutDeriveUsing() Self {
+	f.deriveUsing = nil
 
 	return f.self
 }
@@ -966,6 +1010,12 @@ func (f *FieldBase[Self]) FilledState(ctx *Context, value any) (any, error) {
 
 // BrowserState returns value unchanged, as fields do by default.
 func (f *FieldBase[Self]) BrowserState(_ *Context, value any) (any, error) { return value, nil }
+
+// BrowserStateFormat returns an empty string for the default format.
+func (f *FieldBase[Self]) BrowserStateFormat() string { return "" }
+
+// ValidateBrowserState accepts all browser values by default.
+func (f *FieldBase[Self]) ValidateBrowserState(context.Context, string, any) error { return nil }
 
 // SubmittedState returns value unchanged, as fields do by default.
 func (f *FieldBase[Self]) SubmittedState(_ *Context, value any) (any, error) { return value, nil }
@@ -1287,8 +1337,10 @@ func (f *fieldSettings) partiallyRendered(ctx *Context) ([]string, error) {
 type formField struct {
 	Field
 	*fieldSettings
-	itemSchema    *Prop[*Schema]
-	itemsResolved bool
+	itemSchema       *Prop[*Schema]
+	itemsResolved    bool
+	linkedKeys       []any
+	linksUnavailable bool
 }
 
 func (f *formField) ItemSchema() *Prop[*Schema] {
@@ -1311,6 +1363,16 @@ func (f *formField) ItemIdentity() string {
 // field's place in ctx and state. A field with items gets the skeleton of
 // their keys, which their fields fill.
 func (f *formField) toBrowser(ctx context.Context, state *FormState, value any) (any, error) {
+	if f.linksUnavailable {
+		return nil, nil
+	}
+	if value == nil && f.linkedKeys != nil && state.Get(whereOf(ctx).path) == nil {
+		var err error
+		value, err = normalize(f.linkedKeys)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if f.ItemSchema() != nil {
 		return f.itemSkeleton(value), nil
 	}
@@ -1366,6 +1428,10 @@ func (f *formField) fillValue(ctx context.Context, state *FormState, value any) 
 		if err != nil {
 			return nil, err
 		}
+	}
+	// An empty list would clear the links if the selection becomes editable again.
+	if f.linksUnavailable {
+		return nil, nil
 	}
 
 	var err error

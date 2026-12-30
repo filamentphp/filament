@@ -10,12 +10,10 @@ use laravel::validation::{self, InputValue, Rule, RuleError, ValidationRule};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::{BoxFuture, CallbackFuture, Field, FieldBase, FieldName, ResolvedField};
+use super::{BoxFuture, Field, FieldBase, FieldName, ResolvedField};
 use crate::props::{Prop, Props, non_empty};
-use crate::upload::{self, FileName, Store, UploadMove, Url};
+use crate::upload::{self, FileName, SaveFile, Store, UploadMove, Url};
 use crate::{Attributes, Context, Upload, UploadFile};
-
-type SaveFile = Arc<dyn Fn(Context, String) -> CallbackFuture<String> + Send + Sync>;
 
 const IMAGE_TYPES: [&str; 3] = ["image/jpeg", "image/png", "image/webp"];
 const DIMENSIONS_MESSAGE: &str = "filament-forms::validation.file_upload.dimensions";
@@ -465,9 +463,7 @@ impl FileUpload {
         F: Fn(Context, String) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = laravel::Result<String>> + Send + 'static,
     {
-        self.storage.save = Some(Arc::new(move |context, reference| {
-            Box::pin(save(context, reference))
-        }));
+        self.storage.save = Some(SaveFile::new(save));
         self.with_storage()
     }
 
@@ -1058,7 +1054,7 @@ impl Field for FileUpload {
                             Some(bytes.and_then(|bytes| dimensions(&file.mime_type, &bytes)))
                         })
                 } else {
-                    upload.inspect(reference, false).await.map(|_| None)
+                    upload.inspect(reference).await.map(|_| None)
                 };
                 match checked {
                     Ok(None) => {}
@@ -1314,13 +1310,7 @@ impl Storage {
             }
             let upload = context.current_upload()?;
             if let Some(save) = &self.save {
-                let id = save(context.for_upload(), reference.clone()).await?;
-                if id.trim().is_empty() || id.starts_with("tmp:") || id.starts_with("stage:") {
-                    return Err(laravel::Error::msg(
-                        "save_uploaded_file_using() must return a durable file ID",
-                    ));
-                }
-                *reference = id;
+                *reference = save.save(&context, reference).await?;
             } else if move_files {
                 *reference = upload.persist(reference, Store::Stage(moves)).await?;
             } else {

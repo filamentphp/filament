@@ -414,7 +414,7 @@ TextEntry::new("account_owner")
 
 To align the value, use `align_start()` (the default), `align_center()`, `align_end()`, `align_left()`, `align_right()`, `align_justify()` or `align_between()`, or pass an `Alignment` variant to `alignment()`. The shortcuts take no argument, so use `alignment()` for a callback or expression. `open_url_in_new_tab(true)` opens the link in a new tab, and `false` undoes any of these flags.
 
-`url()` links the value or placeholder. The browser allows only relative and HTTP(S) URLs, so check which hosts you link to. Don't put essential information only in a tooltip.
+`url()` links the value or placeholder. The browser allows relative, HTTP(S), `mailto:` and `tel:` links. Check the destination before linking to user-provided URLs. Don't put essential information only in a tooltip.
 
 <DynamicSetting language="rust" methods="label() hidden_label() inline_label() alignment() tooltip() url() open_url_in_new_tab()" expressions="browser" />
 

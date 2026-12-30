@@ -23,7 +23,7 @@ class ActionReceiptIdentity
      */
     public function __construct(
         array $scope,
-        public readonly string $resource,
+        public readonly ?string $resource,
         public readonly string $action,
         public readonly ?string $target,
     ) {

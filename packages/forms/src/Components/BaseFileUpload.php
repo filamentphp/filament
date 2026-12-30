@@ -15,7 +15,9 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use League\Flysystem\CorruptedPathDetected;
 use League\Flysystem\FilesystemException;
+use League\Flysystem\PathTraversalDetected;
 use League\Flysystem\UnableToCheckFileExistence;
 use League\Flysystem\UnableToMoveFile;
 use Livewire\Attributes\Renderless;
@@ -181,13 +183,22 @@ class BaseFileUpload extends Field implements Contracts\HasNestedRecursiveValida
                     return true;
                 }
 
-                try {
-                    return $this->getDisk()->exists($file);
-                } catch (FilesystemException) {
-                    return false;
-                }
+                return ! $this->isStoredFileMissing($file);
             }),
         );
+    }
+
+    protected function isStoredFileMissing(string $file): bool
+    {
+        try {
+            return ! $this->getDisk()->exists($file);
+        } catch (CorruptedPathDetected | PathTraversalDetected) {
+            return true;
+        } catch (FilesystemException) {
+            // The disk could not be reached or refused to answer, so the file may still exist. If it
+            // was treated as missing, saving the form would remove its path from the record.
+            return false;
+        }
     }
 
     /**
@@ -209,7 +220,13 @@ class BaseFileUpload extends Field implements Contracts\HasNestedRecursiveValida
                 $size = $storage->size($file);
                 $type = $storage->mimeType($file);
             } catch (FilesystemException) {
-                return null;
+                if ($this->isStoredFileMissing($file)) {
+                    return null;
+                }
+
+                // FilePond loads the contents of files without a type, or with a previewable image, audio
+                // or video type, before they can be removed, which would fail as well.
+                $type = 'application/octet-stream';
             }
         }
 

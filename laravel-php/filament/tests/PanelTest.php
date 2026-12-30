@@ -340,9 +340,33 @@ it('requires an access decision for built-in login and rejects conflicting page 
         ->toThrow(LogicException::class, 'login()');
     expect(static fn () => Panel::make('staff')->login()->canAccessPanel(true)->pages([Page::make('login')])->register())
         ->toThrow(LogicException::class, 'login');
+
+    foreach (['_files/download', '/_files/download'] as $slug) {
+        expect(static fn () => Panel::make('staff')->pages([Page::make($slug)])->register())
+            ->toThrow(LogicException::class, '_files/');
+    }
+
     expect(static fn () => Panel::make('staff')->login()->canAccessPanel(true)
         ->logoutAction(static fn (Action $action): Action => $action->action(static fn () => null))->register())
         ->toThrow(LogicException::class, 'logoutAction()');
+});
+
+it('requires panel access and a verifiable user model for `emailVerification()` without `login()`', function (): void {
+    config(['auth.providers.users.model' => GenericUser::class]);
+
+    expect(static fn () => Panel::make('staff')->emailVerification()->register())
+        ->toThrow(LogicException::class, 'canAccessPanel()');
+    expect(static fn () => Panel::make('staff')->canAccessPanel(true)->emailVerification()->register())
+        ->toThrow(LogicException::class, 'MustVerifyEmail');
+});
+
+it('still requires `login()` for registration, password resets and the logout action with `emailVerification()`', function (): void {
+    expect(static fn () => Panel::make('staff')->canAccessPanel(true)->emailVerification()->registration()->register())
+        ->toThrow(LogicException::class, 'login()');
+    expect(static fn () => Panel::make('staff')->canAccessPanel(true)->emailVerification()->passwordReset()->register())
+        ->toThrow(LogicException::class, 'login()');
+    expect(static fn () => Panel::make('staff')->canAccessPanel(true)->emailVerification()->logoutAction(static fn (Action $action): Action => $action)->register())
+        ->toThrow(LogicException::class, 'login()');
 });
 
 it('keeps disabled account routes absent and runs application middleware on the remaining routes after caching', function (): void {

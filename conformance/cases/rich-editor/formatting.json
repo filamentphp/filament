@@ -1,0 +1,199 @@
+{
+    "description": "Toolbar changes apply to the resolved groups. The editor and saved post share a palette, and color and grid dialogs return validated settings.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/rich-editor-formatting",
+                "headers": { "X-Inertia": "true" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "schema": [
+                                        {
+                                            "$etc": true,
+                                            "type": "rich-editor",
+                                            "props": {
+                                                "$etc": true,
+                                                "minHeight": "12rem",
+                                                "maxHeight": "28rem",
+                                                "stickyToolbar": true,
+                                                "toolbarButtons": [
+                                                    [
+                                                        {
+                                                            "label": "Style",
+                                                            "buttons": [
+                                                                "paragraph",
+                                                                "h2"
+                                                            ],
+                                                            "textualButtons": true
+                                                        }
+                                                    ],
+                                                    ["textColor", "grid"],
+                                                    ["citation"]
+                                                ],
+                                                "floatingToolbars": [
+                                                    {
+                                                        "node": "paragraph",
+                                                        "buttons": [
+                                                            "bold",
+                                                            "link"
+                                                        ]
+                                                    }
+                                                ],
+                                                "tools": [
+                                                    {
+                                                        "name": "citation",
+                                                        "label": "Cite",
+                                                        "toggle": true,
+                                                        "activeKey": "blockquote"
+                                                    }
+                                                ],
+                                                "textColors": {
+                                                    "brand": {
+                                                        "color": "#123456",
+                                                        "darkColor": "#abcdef"
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    ]
+                                },
+                                {
+                                    "$etc": true,
+                                    "type": "text-entry",
+                                    "props": {
+                                        "$etc": true,
+                                        "state": null,
+                                        "richContent": true,
+                                        "html": true,
+                                        "items": [
+                                            {
+                                                "$etc": true,
+                                                "text": {
+                                                    "html": "<p style=\"text-align: end;\"><span data-color=\"brand\" class=\"color\" style=\"--color: #123456; --dark-color: #abcdef\">News</span></p>",
+                                                    "plain": "News"
+                                                }
+                                            }
+                                        ]
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/rich-editor-formatting",
+                "json": {
+                    "component": "post.body",
+                    "method": "applySurface",
+                    "state": { "body": null },
+                    "arguments": {
+                        "surface": "textColor",
+                        "key": "textColor",
+                        "request": {
+                            "component": "textColor",
+                            "method": "submit",
+                            "arguments": {},
+                            "state": {
+                                "color": null,
+                                "customColor": "#123456;display:none"
+                            }
+                        }
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "result": {
+                        "$etc": true,
+                        "errors": { "customColor": "$any" }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/rich-editor-formatting",
+                "json": {
+                    "component": "post.body",
+                    "method": "applySurface",
+                    "state": { "body": null },
+                    "arguments": {
+                        "surface": "textColor",
+                        "key": "textColor",
+                        "request": {
+                            "component": "textColor",
+                            "method": "submit",
+                            "arguments": {},
+                            "state": {
+                                "color": "brand",
+                                "customColor": "#abcdef"
+                            }
+                        }
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "result": { "$etc": true, "result": { "color": "brand" } }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/rich-editor-formatting",
+                "json": {
+                    "component": "post.body",
+                    "method": "applySurface",
+                    "state": { "body": null },
+                    "arguments": {
+                        "surface": "grid",
+                        "key": "grid",
+                        "request": {
+                            "component": "grid",
+                            "method": "submit",
+                            "arguments": {},
+                            "state": {
+                                "columns": 2,
+                                "fromBreakpoint": "sm",
+                                "isAsymmetric": true,
+                                "startSpan": 1,
+                                "endSpan": 3
+                            }
+                        }
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "result": {
+                        "$etc": true,
+                        "result": { "columns": [1, 3], "fromBreakpoint": "sm" }
+                    }
+                }
+            }
+        }
+    ]
+}

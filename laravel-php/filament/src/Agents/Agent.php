@@ -21,6 +21,9 @@ class Agent
     /** @var list<class-string<Tool>> | Closure */
     protected array | Closure $tools = [];
 
+    /** @var list<View> | Closure */
+    protected array | Closure $views = [];
+
     protected ?Closure $authorizeUsing = null;
 
     protected ?Closure $audienceUsing = null;
@@ -69,7 +72,7 @@ class Agent
             $tool = app($class, ['context' => $context]);
             $name = ToolNameResolver::resolve($tool);
 
-            if (blank($name) || in_array($name, ['readContext', 'suggestChange', 'editDraft'], true) || isset($tools[$name])) {
+            if (blank($name) || in_array($name, ['readContext', 'suggestChange', 'editDraft', 'showView'], true) || isset($tools[$name])) {
                 throw new LogicException("The agent tool name [{$name}] is empty, reserved or already in use.");
             }
 
@@ -77,6 +80,36 @@ class Agent
         }
 
         return $tools;
+    }
+
+    /** @param list<View> | Closure $views */
+    public function views(array | Closure $views): static
+    {
+        $this->views = $views;
+
+        return $this;
+    }
+
+    /** @return array<string, View> */
+    public function getViews(Context $context): array
+    {
+        $definitions = $context->evaluate($this->views);
+
+        if (! is_array($definitions) || ! array_is_list($definitions)) {
+            throw new LogicException('Agent views must be a list of views.');
+        }
+
+        $views = [];
+
+        foreach ($definitions as $view) {
+            if (! $view instanceof View || isset($views[$view->getName()])) {
+                throw new LogicException('Each agent view needs a unique name.');
+            }
+
+            $views[$view->getName()] = $view;
+        }
+
+        return $views;
     }
 
     public function authorizeUsing(?Closure $callback): static

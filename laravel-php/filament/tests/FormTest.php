@@ -1105,6 +1105,42 @@ it('protects hidden and disabled values, including settings dependent on other p
     expect($saved)->toBe(['approved' => null, 'payout' => 'safe', 'trigger' => 'go']);
 });
 
+it('derives item values from protected siblings and current edits before validating and transforming them', function (): void {
+    $saved = [];
+    $unused = static fn (): never => throw new LogicException('An inactive derivation ran.');
+    Panel::make('admin')->pages([Page::make('settings')->content([
+        Form::make('profile')->submitUsing(function (array $data) use (&$saved): void {
+            $saved = $data;
+        })->schema([
+            TextInput::make('region')->disabled()->default('UK')->deriveUsing($unused),
+            TextInput::make('name')->deriveUsing($unused)->deriveUsing(null),
+            Repeater::make('lines')->defaultItems(0)->schema([
+                TextInput::make('code')->disabled()->submittedWhenDisabled()
+                    ->deriveUsing($unused)
+                    ->deriveUsing(static fn (Get $get): string => $get('/region') . '-' . $get('number'))
+                    ->rule('max:5')->submitUsing(static fn (string $state): string => strtolower($state)),
+                TextInput::make('number')->afterStateUpdated(static function (Set $set): void {
+                    $set('code', 'hook');
+                    $set('number', '81');
+                }),
+                TextInput::make('label')->disabled()->submittedWhenDisabled()
+                    ->default(static fn (Get $get): string => 'Code: ' . $get('code')),
+                TextInput::make('price')->default('safe')->submittedWhenDisabled()
+                    ->disabled(static fn (Get $get): bool => $get('code') === 'UK-81'),
+            ]),
+        ]),
+    ])])->register();
+
+    $request = ['component' => 'profile', 'method' => 'submit', 'state' => [
+        'region' => 'US', 'name' => 'Sam', 'lines' => ['new'], 'lines.new.code' => 'bad', 'lines.new.number' => '512',
+        'lines.new.label' => 'bad', 'lines.new.price' => 'forged',
+    ]];
+    $this->postJson('/admin/settings', $request)->assertOk()->assertJsonStructure(['errors' => ['lines.new.code']]);
+    expect($saved)->toBe([]);
+    $this->postJson('/admin/settings', $request + ['updated' => ['lines.new.number']])->assertOk()->assertJsonStructure(['submitted']);
+    expect($saved)->toBe(['name' => 'Sam', 'lines' => [['code' => 'uk-81', 'number' => '81', 'label' => 'Code: UK-81', 'price' => 'safe']]]);
+});
+
 it('computes defaults of omitted fields from restored protected values, never forged ones', function (): void {
     $saved = [];
     $hooked = [];

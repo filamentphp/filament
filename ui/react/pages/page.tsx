@@ -26,6 +26,7 @@ import { PresenceScope } from '../presence'
 import { Schema } from '../schema'
 import { SimpleLayout } from '../simple-layout'
 import { TranslationProvider } from '../translations'
+import { UnsavedChangesAlerts } from '../unsaved-changes'
 
 export interface PageProps {
     panel: Panel
@@ -124,9 +125,11 @@ export default function Page({ panel, page, localization }: PageProps) {
 
     return (
         <PanelIdContext.Provider value={panel.id}>
-            <AgentScope agent={panel.agent} methodsUrl={page.methodsUrl}>
-                {layout}
-            </AgentScope>
+            <UnsavedChangesAlerts panel={panel} page={page}>
+                <AgentScope agent={panel.agent} methodsUrl={page.methodsUrl}>
+                    {layout}
+                </AgentScope>
+            </UnsavedChangesAlerts>
         </PanelIdContext.Provider>
     )
 }

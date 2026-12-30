@@ -405,7 +405,6 @@
                                             "key": "v2",
                                             "action": false,
                                             "applyForm": null,
-                                            "unsavedChangesAlert": false,
                                             "defaultFooter": true,
                                             "closeAfterSubmit": true,
                                             "props": {

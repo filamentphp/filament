@@ -25,7 +25,7 @@ const openAPIPath = "/openapi.json"
 var openAPIParameter = regexp.MustCompile(`\{([^}:]+)(?::[^}]+)?\}`)
 
 func openAPIResponse(r *web.Request, next web.Next) *web.Response {
-	return apiResponse(r.Context(), next(r), "application/json").WithHeader("Cache-Control", "private, no-store")
+	return apiResponse(r.Context(), next(r), "application/json", false).WithHeader("Cache-Control", "private, no-store")
 }
 
 func (p *Panel) openAPIDocument(r *web.Request) *web.Response {
@@ -208,11 +208,11 @@ func (a API) openAPIProperty(ctx context.Context, field resourceField) (any, err
 	if attribute.options != nil {
 		// A form-dependent set of choices can't describe all stored values.
 		options, _ = attribute.options.Value()
-	} else {
+	} else if field.columnType != nil {
 		options = fieldOptions(field.columnType)
 	}
 	if values := openAPIOptionValues(options); len(values) > 0 {
-		if field.columnType.Kind() == reflect.Pointer {
+		if field.columnType != nil && field.columnType.Kind() == reflect.Pointer {
 			values = append(values, nil)
 		}
 		schema["enum"] = values
@@ -319,6 +319,9 @@ func openAPIRequestID() map[string]any {
 }
 
 func openAPIType(field reflect.Type) map[string]any {
+	if field == nil {
+		return map[string]any{}
+	}
 	nullable := field.Kind() == reflect.Pointer
 	if nullable {
 		field = field.Elem()

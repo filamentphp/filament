@@ -4,6 +4,7 @@ namespace Creation;
 
 use Filament\Actions\ActionFailed;
 use Filament\Actions\CreateAction;
+use Filament\Actions\EditAction;
 use Filament\Expression;
 use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Form;
@@ -15,11 +16,13 @@ use Filament\Notifications\Notification;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Resources\Pages\CreateRecord;
+use Filament\Resources\Pages\EditRecord;
 use Filament\Resources\Pages\ListRecords;
 use Filament\Resources\Resource;
 use Filament\Schema;
 use Filament\Upload;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Auth\Access\Response;
 use Illuminate\Auth\GenericUser;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\UploadedFile;
@@ -129,6 +132,57 @@ it('uses the registered action on a custom list and create page', function (): v
     expect(Project::sole()->status)->toBe('pending');
 
     $this->actingAsGuest()->getJson($url)->assertUnauthorized();
+});
+
+it('redirects to the edit page only when the new record is editable and within the resource query', function (): void {
+    (require __DIR__ . '/../database/migrations/2026_12_21_000000_create_filament_action_receipts_table.php')->up();
+    $this->projects->actions([CreateAction::make(), EditAction::make()->authorize(static fn (Project $record): Response => $record->name === 'Locked' ? Response::denyAsNotFound() : Response::allow())])
+        ->modifyQueryUsing(static fn ($query) => $query->where('name', '!=', 'Hidden'))
+        ->pages([
+            'index' => ListRecords::route('/')->content(['Projects']),
+            'create' => CreateRecord::route('/new'),
+            'edit' => EditRecord::route('/{record}/edit')->authorizeAccess(static fn (): Response => request()->route('record') === '4' ? Response::deny() : Response::allow()),
+        ]);
+    Panel::make('studio')->resources([$this->projects])->register();
+
+    foreach (['Atlas' => '/studio/projects/1/edit', 'Locked' => '/studio/projects', 'Hidden' => '/studio/projects', 'Restricted' => '/studio/projects'] as $name => $destination) {
+        page($this, '/studio/projects/new')->fillForm(['name' => $name])->submitForm()->assertHasNoFormErrors()->response
+            ->assertJsonPath('actionSuccess.redirectUrl', url($destination));
+    }
+
+    $this->getJson('/studio/projects/2/edit')->assertNotFound();
+    $this->getJson('/studio/projects/3/edit')->assertNotFound();
+    $this->getJson('/studio/projects/4/edit')->assertForbidden();
+});
+
+it('asks before leaving create and edit pages with unsaved changes when the panel enables it', function (): void {
+    DB::table('projects')->insert(['id' => 1, 'name' => 'Atlas']);
+    $this->projects->actions([CreateAction::make(), EditAction::make()])->pages([
+        'index' => ListRecords::route('/')->content(['Projects']),
+        'create' => CreateRecord::route('/new'),
+        'edit' => EditRecord::route('/{record}/edit'),
+        'rename' => EditRecord::route('/{record}/rename')->unsavedDataChangesAlert(false),
+    ]);
+    Panel::make('studio')->unsavedChangesAlerts(static fn (): bool => request()->hasHeader('X-Alerts'))->resources([$this->projects])
+        ->pages([Page::make('notes')->unsavedDataChangesAlert()])->register();
+
+    foreach ([true, false] as $enabled) {
+        $alerts = [];
+
+        foreach (['/studio/projects', '/studio/projects/new', '/studio/projects/1/edit', '/studio/projects/1/rename', '/studio/notes'] as $url) {
+            $props = $this->get($url, ['X-Inertia' => 'true', ...($enabled ? ['X-Alerts' => '1'] : [])])->assertOk()->json('props');
+            expect($props['panel']['unsavedChangesAlerts'] ?? false)->toBe($enabled);
+            $alerts[$url] = $props['page']['unsavedDataChangesAlert'] ?? false;
+        }
+
+        expect($alerts)->toBe([
+            '/studio/projects' => false,
+            '/studio/projects/new' => $enabled,
+            '/studio/projects/1/edit' => $enabled,
+            '/studio/projects/1/rename' => false,
+            '/studio/notes' => true,
+        ]);
+    }
 });
 
 it('rejects `submitDirectly()` on the create page form', function (): void {

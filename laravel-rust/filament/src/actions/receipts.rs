@@ -44,6 +44,7 @@ pub(crate) struct Pending {
     request_id: Option<String>,
     freshness: Option<(Identity, Scope)>,
     accepted: AtomicBool,
+    write_started: AtomicBool,
 }
 
 impl Pending {
@@ -65,6 +66,7 @@ impl Pending {
             freshness: Some((identity, scope)),
             id: OnceLock::new(),
             accepted: AtomicBool::new(false),
+            write_started: AtomicBool::new(false),
         })
     }
 
@@ -78,6 +80,18 @@ impl Pending {
 
     pub(super) fn accepted(&self) -> bool {
         self.accepted.load(Ordering::Acquire)
+    }
+
+    pub(crate) fn start_write() {
+        let _ = PENDING.try_with(|pending| {
+            if let Some(pending) = pending {
+                pending.write_started.store(true, Ordering::Release);
+            }
+        });
+    }
+
+    pub(super) fn write_started(&self) -> bool {
+        self.write_started.load(Ordering::Acquire)
     }
 
     pub(super) async fn invoke<R: 'static>(
@@ -220,6 +234,16 @@ pub(super) fn key_string(value: Value) -> Option<String> {
     }
 }
 
+pub(super) fn tenant_identity(
+    tenant: Option<&str>,
+) -> laravel::Result<(Option<String>, Option<String>)> {
+    let Some(tenant) = tenant else {
+        return Ok((None, None));
+    };
+    let (table, key): (String, Value) = serde_json::from_str(tenant)?;
+    Ok((Some(table), key_string(key)))
+}
+
 #[derive(Deserialize)]
 struct StoredIdentity {
     #[serde(flatten)]
@@ -325,13 +349,7 @@ impl ActionReceipts {
             return Ok(None);
         };
         let StoredIdentity { identity, scope } = serde_json::from_str(&stored)?;
-        let (tenant_type, tenant_id) = match scope.tenant.as_deref() {
-            Some(tenant) => {
-                let (table, key): (String, Value) = serde_json::from_str(tenant)?;
-                (Some(table), key_string(key))
-            }
-            None => (None, None),
-        };
+        let (tenant_type, tenant_id) = tenant_identity(scope.tenant.as_deref())?;
         Ok(Some(ActionReceiptIdentity {
             requester_type: scope.requester.0,
             requester_id: key_string(scope.requester.1).unwrap_or_default(),
@@ -403,6 +421,15 @@ impl ActionReceipts {
     #[doc(hidden)]
     pub async fn settle_accepted(id: &str, outcome: &str, data: &Data) -> laravel::Result<bool> {
         settle(id, "accepted", outcome, data, None).await
+    }
+
+    // The write also serializes competing deliveries on SQLite, where FOR UPDATE is a no-op.
+    pub(super) async fn lock_accepted(id: &str) -> laravel::Result<bool> {
+        Ok(table()
+            .filter(col("id").eq(id) & col("outcome").eq("accepted"))
+            .update(values! {updated_at: jiff::Timestamp::now()})
+            .await?
+            == 1)
     }
 }
 
@@ -535,6 +562,24 @@ pub struct ResultGuard<A, M> {
     authorize: Box<Authorize<A, M>>,
 }
 
+impl<A: Model + Authenticatable, M: 'static> ResultGuard<A, M> {
+    pub(super) fn new<Marker: 'static>(
+        authorize: impl for<'a> Ability<A, ResultContext<'a, M>, Marker> + 'static,
+    ) -> Self {
+        Self {
+            requester_table: A::META.table,
+            request_scope,
+            deferred_scope: |user| {
+                let user = user.clone();
+                Box::new(move || request_scope(&user, A::META.table))
+            },
+            authorize: Box::new(move |user, context| {
+                Box::pin(authorize.check(Some(user), context))
+            }),
+        }
+    }
+}
+
 impl<A, M> fmt::Debug for ResultGuard<A, M> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
@@ -653,17 +698,7 @@ impl<F, S: Signature> ActionHandle<F, S> {
         S::Record: 'static,
     {
         Arc::make_mut(&mut self.action).result_guard =
-            Some(Arc::new(ResultGuard::<S::User, S::Record> {
-                requester_table: S::User::META.table,
-                request_scope,
-                deferred_scope: |user| {
-                    let user = user.clone();
-                    Box::new(move || request_scope(&user, S::User::META.table))
-                },
-                authorize: Box::new(move |user, context| {
-                    Box::pin(authorize.check(Some(user), context))
-                }),
-            }));
+            Some(Arc::new(ResultGuard::<S::User, S::Record>::new(authorize)));
         self
     }
 
@@ -952,6 +987,15 @@ impl<'a, A: Sync + 'static, M: Model + Serialize> Attempt<'a, A, M> {
     }
 
     pub(super) async fn claim(&self, key: Option<M::Key>, data: Value) -> laravel::Result<Claim> {
+        self.claim_with_mapping(key, data, async |_| Ok(None)).await
+    }
+
+    pub(super) async fn claim_with_mapping(
+        &self,
+        key: Option<M::Key>,
+        data: Value,
+        map: impl AsyncFnOnce(Option<M>) -> laravel::Result<Option<Data>>,
+    ) -> laravel::Result<Claim> {
         let mut identity = Identity {
             resource: self.resource.slug.clone(),
             action: self.action.to_owned(),
@@ -982,20 +1026,26 @@ impl<'a, A: Sync + 'static, M: Model + Serialize> Attempt<'a, A, M> {
         } else if self.approval_id.is_some() {
             return Err(laravel::abort(409));
         } else if self.approval.is_some() {
-            let input = self
-                .approved_input
-                .as_ref()
-                .or_else(|| data.as_object())
-                .or_abort(422)?;
+            // API input isn't handler data until the authorized mapper has run.
+            let input = if self.api {
+                None
+            } else {
+                Some(data.as_object().or_abort(422)?)
+            };
             self.check_direct(&identity.target, record.as_ref(), input)
                 .await?;
         }
         let present = record.is_some();
+        let mapped = map(record).await?;
         let mut stored = serde_json::to_value(&identity)?;
         stored["scope"] = self.scope.clone();
         let stored = serde_json::to_string(&stored)?;
         let request_id = self.request_id.to_owned();
-        let fingerprint = digest((&identity, self.api, data, self.identifier))?;
+        let fingerprint = if let Some(mapped) = mapped {
+            digest((&identity, self.api, data, self.identifier, mapped))?
+        } else {
+            digest((&identity, self.api, data, self.identifier))?
+        };
         if present || identity.target.is_null() {
             // A new attempt needs an unused round. A repeated request ID reads its stored result.
             if let (Some(required), Some(id)) = (&self.approval, &identity.approval)
@@ -1014,6 +1064,7 @@ impl<'a, A: Sync + 'static, M: Model + Serialize> Attempt<'a, A, M> {
                     request_id: Some(request_id),
                     freshness: None,
                     accepted: AtomicBool::new(false),
+                    write_started: AtomicBool::new(false),
                 })));
             }
         }
@@ -1031,14 +1082,16 @@ impl<'a, A: Sync + 'static, M: Model + Serialize> Attempt<'a, A, M> {
         &self,
         target: &Value,
         record: Option<&M>,
-        input: &Data,
+        input: Option<&Data>,
     ) -> laravel::Result<()> {
         match &self.approval {
             Some(Guarded::Record(required)) => {
                 let Some(record) = record else {
                     // A permitted result for a deleted record has a key but no record or data.
                     let key = key_string(target.clone()).or_abort(404)?;
-                    return required.require_direct(self.user, None, Some(&key)).await;
+                    return required
+                        .require_direct(self.user, None, Some(&key), input)
+                        .await;
                 };
                 let action = self
                     .resource
@@ -1050,7 +1103,7 @@ impl<'a, A: Sync + 'static, M: Model + Serialize> Attempt<'a, A, M> {
                     .await
             }
             Some(Guarded::Recordless(required)) => {
-                required.require_direct(self.user, None, None).await
+                required.require_direct(self.user, None, None, input).await
             }
             None => Ok(()),
         }
@@ -1073,7 +1126,7 @@ impl<'a, A: Sync + 'static, M: Model + Serialize> Attempt<'a, A, M> {
         if let (Some(required), Some(id)) = (&self.approval, identity.approval.as_deref()) {
             Box::pin(required.check(self.resource, self.user, id, record.as_ref(), None)).await?;
         } else if fingerprint.is_none() && self.approval.is_some() {
-            self.check_direct(&identity.target, record.as_ref(), &Data::new())
+            self.check_direct(&identity.target, record.as_ref(), None)
                 .await?;
         }
         let mut data = Data::new();
@@ -1206,7 +1259,7 @@ impl<F, A: Authenticatable, M: Model + Serialize, Input, R> ActionHandle<F, ((A,
                                     resource,
                                     user,
                                     &model,
-                                    input.as_object().or_abort(422)?,
+                                    Some(input.as_object().or_abort(422)?),
                                 )
                                 .await?;
                             return approved(&self.action, handler(model)).await;
@@ -1478,9 +1531,11 @@ where
     ) -> laravel::Result<ActionReceipt> {
         let request = self.request(resource, user, request_id)?;
         let data = serde_json::to_value(&input)?;
-        self.execute(request, None, data, async |started| {
+        self.execute(request, None, data.clone(), async |started| {
             if let Some(required) = self.action.approval::<A, ()>()? {
-                required.require_direct(user, None, None).await?;
+                required
+                    .require_direct(user, None, None, Some(data.as_object().or_abort(422)?))
+                    .await?;
             }
             *started = true;
             (self.handler)(user, input).await
@@ -1533,7 +1588,9 @@ where
         let request = self.request(resource, user, request_id)?;
         self.execute(request, None, Value::Object(Data::new()), async |started| {
             if let Some(required) = self.action.approval::<A, ()>()? {
-                required.require_direct(user, None, None).await?;
+                required
+                    .require_direct(user, None, None, Some(&Data::new()))
+                    .await?;
             }
             *started = true;
             (self.handler)(user).await
@@ -1581,6 +1638,7 @@ impl BoundReceipts {
     pub(super) fn file<A: Authenticatable + Model, M: Model + Serialize>(
         resolve: impl Fn(&Context) -> laravel::Result<Arc<Resource<M, A>>> + Send + Sync + 'static,
         name: String,
+        import: bool,
     ) -> Self {
         let resolve = Arc::new(resolve);
         let reader = Arc::clone(&resolve);
@@ -1589,6 +1647,11 @@ impl BoundReceipts {
             let resource = reader(&context);
             let action = action.clone();
             async move {
+                let action = if import {
+                    super::files::import_identity(&context, &action)?
+                } else {
+                    action
+                };
                 let resource = resource?;
                 let user = context.request().user::<A>().await?.or_abort(401)?;
                 let id = arguments
@@ -1613,6 +1676,11 @@ impl BoundReceipts {
             let resource = resolve(context);
             let name = name.clone();
             Box::pin(async move {
+                let name = if import {
+                    super::files::import_identity(context, &name)?
+                } else {
+                    name
+                };
                 let resource = resource?;
                 let user = context.request().user::<A>().await?.or_abort(401)?;
                 resource.tenant_ownership()?;

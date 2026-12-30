@@ -987,6 +987,15 @@ impl Settings {
         if self.key_value.is_some() {
             return KeyValueSettings::normalize(state);
         }
+        if let Some(content) = self.text.as_ref().and_then(|text| text.rich_content.as_ref()) {
+            return Ok(non_empty(
+                content
+                    .renderer(state)
+                    .to_html_with_context(context)
+                    .await?,
+            )
+            .into());
+        }
         let separator = if let Some(color) = &self.color {
             color
                 .separator

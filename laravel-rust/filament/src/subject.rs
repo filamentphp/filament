@@ -271,7 +271,7 @@ struct Configuration {
 
 pub(crate) struct Scope {
     subject_type: TypeId,
-    resource: Option<Arc<()>>,
+    pub(crate) resource: Option<Arc<()>>,
     instance: Mutex<InstanceState>,
     parent: Option<Arc<Scope>>,
 }

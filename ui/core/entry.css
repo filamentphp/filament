@@ -330,40 +330,6 @@
 
     &.fi-prose .fi-in-text-html {
         @apply grid gap-3;
-
-        & :is(h1, h2, h3, h4, h5, h6, p, ul, ol, pre, blockquote) {
-            @apply m-0;
-        }
-
-        & :is(ul, ol) {
-            @apply ps-5;
-        }
-
-        & ul {
-            @apply list-disc;
-        }
-
-        & ol {
-            @apply list-decimal;
-        }
-
-        & :is(h1, h2, h3, h4, h5, h6) {
-            font-weight: var(--font-weight-semibold, 600);
-        }
-
-        & code {
-            font-family: var(
-                --font-mono,
-                ui-monospace,
-                SFMono-Regular,
-                Menlo,
-                Monaco,
-                Consolas,
-                'Liberation Mono',
-                'Courier New',
-                monospace
-            );
-        }
     }
 }
 

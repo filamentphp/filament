@@ -6,23 +6,64 @@ use Closure;
 use Filament\Actions\Action;
 use Filament\Actions\ActionFailed;
 use Filament\Actions\ActionInterrupted;
+use Filament\Actions\ActionReceipt;
+use Filament\Actions\ApprovalConflict;
 use Filament\Actions\ApprovalRequest;
+use Filament\Actions\BulkAction;
+use Filament\Actions\ResourceAction;
 use Filament\Actions\StaleRecord;
+use Filament\Context;
 use Filament\Localization;
 use Filament\Resources\InvalidSelection;
 use Filament\Resources\RecordSelection;
 use Filament\Resources\Resource;
+use Filament\Subject\SubjectScope;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Database\ConnectionInterface;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use LogicException;
+use ReflectionMethod;
+use ReflectionParameter;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 use Throwable;
 
 trait RunsBulkActions
 {
+    private const int MAX_BULK_RECORDS = 250;
+
+    /** @var class-string | null */
+    protected ?string $bulkHandler = null;
+
+    /** @param class-string | null $handler */
+    public function bulkHandler(?string $handler): static
+    {
+        if ($this->ensureRegistered !== null || $this instanceof BulkAction || $this instanceof ResourceAction) {
+            throw new LogicException('Configure `bulkHandler()` on a custom action before registering it on the resource.');
+        }
+
+        if ($handler !== null && (
+            ! method_exists($handler, '__invoke') ||
+            ! array_any(new ReflectionMethod($handler, '__invoke')->getParameters(), static fn (ReflectionParameter $parameter): bool => $parameter->getName() === 'records')
+        )) {
+            throw new LogicException('A bulk handler must accept the selected `$records`.');
+        }
+
+        $this->bulkHandler = $handler;
+
+        return $this;
+    }
+
+    private function checkBulkLimit(RecordSelection $selection, Resource $resource): void
+    {
+        if (count($selection->targets($resource)) > self::MAX_BULK_RECORDS) {
+            throw ValidationException::withMessages(['arguments.selection' => Localization::get('filament-tables::validation.max_selectable_records', ['max' => self::MAX_BULK_RECORDS])]);
+        }
+    }
+
     /**
      * @param  array<string, mixed> | null  $filters
      * @param  Closure(array{key: string, status: string}): bool | null  $continueUsing
@@ -41,15 +82,26 @@ trait RunsBulkActions
             throw new LogicException('Bulk actions must use the registered record handler.');
         }
 
-        $this->ensureRecordHandler();
-        $registered = clone $this;
+        if ($this->bulkHandler === null) {
+            $this->ensureRecordHandler();
+            $registered = clone $this;
+        } else {
+            if ($continueUsing !== null) {
+                throw new LogicException('`continueUsing` requires a per-record handler.');
+            }
+
+            $this->checkBulkLimit($selection, $resource);
+            // A placement can't replace the registered action's record authorization.
+            $registered = $resource->getAction($this->registeredName ?? throw new LogicException('Register the bulk action first.'));
+        }
+
         $registered->isBulk = true;
         $targets = $selection->targets($resource);
 
         $connection = $selection->query($resource, $filters)->getConnection();
 
         if ($connection->transactionLevel() > 0) {
-            throw new LogicException('Run bulk actions outside a transaction so each record can commit independently.');
+            throw new LogicException('Run bulk actions outside a transaction so Filament can confirm the commit.');
         }
 
         $rules = $this->getApproval();
@@ -76,9 +128,71 @@ trait RunsBulkActions
             $rounds->reserve($approval->id);
         }
 
+        $check = static function (Action $action, Model $record, int | string $key) use ($resource, $selection, $data, $rules, $rounds, $snapshot, $approval): void {
+            $currentKey = $record->getKey();
+
+            if ((! is_int($currentKey) && ! is_string($currentKey)) || (string) $currentKey !== (string) $key || Resource::isRecordTrashed($record)) {
+                throw new ModelNotFoundException;
+            }
+
+            $resource->authorizeView($record);
+            $selection->ensureSelectable($record);
+
+            if ($rounds !== null) {
+                $rules->authorizeRequest($record, (string) $key, $snapshot['input']);
+                $rounds->check($approval->id, $snapshot, lock: true, record: $record);
+            } elseif ($rules !== null) {
+                abort_unless($rules->canRunDirectly($record, $key) && ! $rules->isRequiredFor($record, $key, $data), 403);
+            }
+
+            if ($rules !== null) {
+                $action->authorizeRun($record);
+                $action->isApprovedRun = true;
+            }
+        };
+
+        $attempted = false;
+        $results = [];
+
+        try {
+            if ($this->bulkHandler === null) {
+                $results = $registered->runIndividually($selection, $targets, $check, $data, $approval, $continueUsing, $attempted);
+            } elseif ($targets !== []) {
+                try {
+                    $registered->runSelection($resource, $selection, $connection, $check, $data, $approval, $attempted);
+                    $status = 'completed';
+                } catch (Throwable $exception) {
+                    $status = $exception instanceof ApprovalConflict ? 'rejected' : self::bulkExceptionStatus($exception);
+                }
+
+                $results = array_map(static fn (int | string $key): array => ['key' => (string) $key, 'status' => $status], array_keys($targets));
+            }
+
+            return $results;
+        } finally {
+            if ($rounds !== null && $approval !== null) {
+                $statuses = array_column($results, 'status');
+                $rounds->finish($approval->id, match (true) {
+                    ! $attempted => null,
+                    $statuses === [], in_array('unknown', $statuses, true) => 'unknown',
+                    array_diff($statuses, ['completed']) === [] => 'success',
+                    in_array('completed', $statuses, true) => 'partialSuccess',
+                    default => 'failure',
+                });
+            }
+        }
+    }
+
+    /**
+     * @param  array<int|string, array{?string, int|string|null}>  $targets
+     * @param  Closure(Action, Model, int|string): void  $check
+     * @param  Closure(array{key: string, status: string}): bool | null  $continueUsing
+     * @return list<array{key: string, status: string}>
+     */
+    private function runIndividually(RecordSelection $selection, array $targets, Closure $check, mixed $data, ?ApprovalRequest $approval, ?Closure $continueUsing, bool &$attempted): array
+    {
         $results = [];
         $continue = true;
-        $attempted = false;
 
         foreach ($targets as $key => [$identifier, $generation]) {
             if (! $continue) {
@@ -88,67 +202,94 @@ trait RunsBulkActions
             }
 
             try {
-                $registered->ensureRegistered?->__invoke(null);
-                $registered->expectedGeneration = $generation;
-                $registered->withCurrentRecord($key, null, $registered->requiresReadIdentifier ? $identifier : null, static function (Action $action, Model $record) use ($resource, $selection, $key, $data, $rules, $rounds, $snapshot, $approval, &$attempted): void {
-                    $currentKey = $record->getKey();
-
-                    if ((! is_int($currentKey) && ! is_string($currentKey)) || (string) $currentKey !== (string) $key || Resource::isRecordTrashed($record)) {
-                        throw new ModelNotFoundException;
-                    }
-
-                    $resource->authorizeView($record);
-                    $selection->ensureSelectable($record);
-
-                    if ($rules !== null && $rounds !== null && $snapshot !== null && $approval !== null) {
-                        $rules->authorizeRequest($record, (string) $key, $snapshot['input']);
-                        $rounds->check($approval->id, $snapshot, lock: true, record: $record);
-                    } elseif ($rules !== null) {
-                        abort_unless($rules->canRunDirectly($record, $key), 403);
-                    }
-
-                    // A refusal before the handler starts leaves the approval unused.
-                    if ($rules !== null) {
-                        $action->authorizeRun($record);
-                    }
-
+                $this->ensureRegistered?->__invoke(null);
+                $this->expectedGeneration = $generation;
+                $this->withCurrentRecord($key, null, $this->requiresReadIdentifier ? $identifier : null, static function (Action $action, Model $record) use ($check, $key, $data, $approval, &$attempted): void {
+                    $check($action, $record, $key);
                     $attempted = true;
-                    $action->isApprovedRun = $rules !== null;
                     $approval === null
                         ? $action->invokeHandler($key, $data, null)
                         : $action->attributeApprovedRun($approval->id, static fn (): mixed => $action->invokeHandler($key, $data, null));
                 }, $selection);
                 $status = 'completed';
-            } catch (AuthorizationException | InvalidSelection | ModelNotFoundException | StaleRecord | ValidationException) {
-                $status = 'rejected';
-            } catch (ActionFailed) {
-                $status = 'failed';
-            } catch (ActionInterrupted $exception) {
-                $status = $exception->rollBack ? 'rejected' : 'unknown';
             } catch (Throwable $exception) {
-                if ($exception instanceof HttpExceptionInterface && in_array($exception->getStatusCode(), [401, 403, 404, 422], true)) {
-                    $status = 'rejected';
-                } else {
-                    report($exception);
-                    $status = 'unknown';
-                }
+                $status = self::bulkExceptionStatus($exception);
             }
 
             $results[] = $result = ['key' => (string) $key, 'status' => $status];
             $continue = $continueUsing === null ? in_array($status, ['completed', 'rejected'], true) : $continueUsing($result);
         }
 
-        if ($rounds !== null && $approval !== null) {
-            $statuses = array_column($results, 'status');
-            $rounds->finish($approval->id, match (true) {
-                ! $attempted => null,
-                in_array('unknown', $statuses, true) => 'unknown',
-                array_diff($statuses, ['completed']) === [] => 'success',
-                in_array('completed', $statuses, true) => 'partialSuccess',
-                default => 'failure',
-            });
+        return $results;
+    }
+
+    /** @param Closure(Action, Model, int|string): void $check */
+    private function runSelection(Resource $resource, RecordSelection $selection, ConnectionInterface $connection, Closure $check, mixed $data, ?ApprovalRequest $approval, bool &$attempted): void
+    {
+        $this->runInTransaction(function () use ($resource, $selection, $connection, $check, $data, $approval, &$attempted): void {
+            $records = [];
+            $context = app(Context::class, ['request' => request()]);
+
+            foreach ($selection->targets($resource) as $key => [$identifier, $generation]) {
+                $this->ensureRegistered?->__invoke(null);
+                $record = $resource->resolveActionRecord($key, $selection->query($resource), lock: true);
+
+                if ($generation !== $resource->getGeneration($record) || $identifier !== $resource->getReadIdentifier($record) || ($this->requiresReadIdentifier && $identifier === null)) {
+                    throw new StaleRecord(Localization::get('filament-actions::action.errors.stale_record'));
+                }
+
+                $check($this, $record, $key);
+                abort_unless($this->isAuthorized($context->withSubjectScope(new SubjectScope($record::class, $record, resource: $resource))), 403);
+                $records[] = $record;
+            }
+
+            $handler = app($this->bulkHandler ?? throw new LogicException('Missing bulk handler.'));
+
+            if (! is_callable($handler)) {
+                throw new LogicException('A bulk handler must be invokable.');
+            }
+
+            $invoke = function () use ($handler, $records, $data, &$attempted): void {
+                $attempted = true;
+                $result = app()->call($handler, ['records' => new Collection($records), 'data' => $data, 'user' => Context::currentUser(), 'action' => $this]);
+
+                if ($this->feedback?->outcome === 'failure') {
+                    throw new ActionFailed;
+                }
+
+                if ($this->feedback !== null || $result instanceof ActionReceipt) {
+                    throw new ActionInterrupted('unknown', false);
+                }
+            };
+
+            $approval === null ? $invoke() : $this->attributeApprovedRun($approval->id, $invoke);
+
+            if ($connection->transactionLevel() !== 1) {
+                throw new ActionInterrupted('unknown', false);
+            }
+        }, $connection);
+    }
+
+    private static function bulkExceptionStatus(Throwable $exception): string
+    {
+        if (
+            $exception instanceof AuthorizationException || $exception instanceof InvalidSelection ||
+            $exception instanceof ModelNotFoundException || $exception instanceof StaleRecord || $exception instanceof ValidationException ||
+            ($exception instanceof HttpExceptionInterface && in_array($exception->getStatusCode(), [401, 403, 404, 422], true))
+        ) {
+            return 'rejected';
         }
 
-        return $results;
+        if ($exception instanceof ActionFailed) {
+            return 'failed';
+        }
+
+        if ($exception instanceof ActionInterrupted) {
+            return $exception->rollBack ? 'rejected' : 'unknown';
+        }
+
+        report($exception);
+
+        return 'unknown';
     }
 }

@@ -235,8 +235,17 @@ describe('`prefix()` and `suffix()`', function (): void {
         'zero integer' => [0, 'https://0/'],
         'zero string' => ['0', 'https://0/'],
         'zero enum' => [IntegerBackedEnum::Zero, 'https://0/'],
+        'false' => [false, 'https://0/'],
         'enum with a display label' => [NavigationGroupEnum::Users, 'https://users/'],
     ]);
+
+    it('exports `false` as `0` when only a suffix is added', function (): void {
+        $column = FakeStateExportColumn::make('is_active')
+            ->suffix('/')
+            ->fakeState(false);
+
+        expect($column->getFormattedState())->toBe('0/');
+    });
 
     it('does not add the prefix and suffix to a blank state', function (?string $state): void {
         $column = FakeStateExportColumn::make('domain')
@@ -273,6 +282,23 @@ describe('`prefix()` and `suffix()`', function (): void {
 });
 
 describe('state formatting', function (): void {
+    it('exports `false` as `0`, except in a JSON list', function (): void {
+        $column = FakeStateExportColumn::make('is_active')
+            ->fakeState(false);
+
+        expect($column->getFormattedState())->toBe('0');
+
+        $column->fakeState([true, false, null]);
+
+        expect($column->getFormattedState())->toBe('1, 0, ');
+        expect($column->listAsJson()->getFormattedState())->toBe('[true,false,null]');
+
+        // A list that cannot be encoded as JSON is still an empty cell, not `0`.
+        $column->fakeState(["\xB1"])->listAsJson();
+
+        expect($column->getFormattedState())->toBe('');
+    });
+
     it('injects the original item state into limits and affixes in formatting order', function (): void {
         $column = FakeStateExportColumn::make('title')
             ->fakeState(['first', 'second'])

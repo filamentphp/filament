@@ -4,6 +4,8 @@ title: Overview
 
 ## Introduction
 
+If you want to share a callback's records, list choices and access checks with other views or an API, use a [resource backed by a data source](../resources/data-sources#using-a-source-as-a-resource).
+
 A table displays records from a [resource](../resources/overview), a [query](#displaying-records-from-a-query) or a [callback](#supplying-your-own-records). Use `Columns()` to choose which values to display and in which order:
 
 ```go
@@ -906,6 +908,8 @@ tables.NewTextColumn("over_budget").
 Filament omits attributes excluded by the model, the resource's read rules or an explicit `Only()` on the list. Use `WithoutRequires()` to remove the column's additional inputs.
 
 ## Opening records
+
+By default, a resource row opens its [view page](../resources/viewing-records) if the user can view the record. An explicit row action or URL takes precedence.
 
 Use `RecordURL()` to make rows open a fixed URL or a URL calculated from the list record. Filament checks that the record is still on the selected page before calling your callback:
 

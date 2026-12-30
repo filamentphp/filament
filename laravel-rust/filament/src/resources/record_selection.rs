@@ -141,7 +141,7 @@ pub(crate) struct Targets<K> {
 impl<M: Model + Serialize, A: Sync> ListQuery<M, A> {
     pub(crate) async fn collect_targets(
         &self,
-        resource: &Resource<M, A>,
+        resource: Option<&Resource<M, A>>,
         access: &A,
         keys: &HashSet<M::Key>,
         all: bool,
@@ -164,7 +164,12 @@ impl<M: Model + Serialize, A: Sync> ListQuery<M, A> {
             let mut models = matches.lazy_by_id(250);
             while let Some(model) = models.try_next().await? {
                 let key = M::META.key.get(&model);
-                if keys.contains(key) == all || !resource.can_view(access, &model).await? {
+                if keys.contains(key) == all {
+                    continue;
+                }
+                if let Some(resource) = resource
+                    && !resource.can_view(access, &model).await?
+                {
                     continue;
                 }
                 if let Some((context, check)) = selectable {
@@ -177,7 +182,10 @@ impl<M: Model + Serialize, A: Sync> ListQuery<M, A> {
                 if targets.connection.is_none() {
                     targets.connection = model.__connection().name().map(str::to_owned);
                 }
-                let identifier = resource.read_identifier(access, &model)?;
+                let identifier = match resource {
+                    Some(resource) => resource.read_identifier(access, &model)?,
+                    None => None,
+                };
                 targets
                     .keys
                     .insert(key.to_string(), (key.clone(), identifier));
@@ -330,27 +338,69 @@ impl<M: Model + Serialize, A: Authenticatable> RecordSelection<M, A> {
                 },
                 Some(prepared.query.clone()),
                 async |model| {
-                    if M::META.key.get(&model) != key
-                        || model.__connection().name() != self.connection.as_deref()
-                    {
-                        return Err(laravel::abort(404));
-                    }
-                    if !resource.can_view(access, &model).await? {
-                        return Err(laravel::abort(403));
-                    }
-                    if let Some((context, check)) = &self.selectable {
-                        if !check(context.clone(), prepared.selectable_record(&model).await?)
-                            .await?
-                        {
-                            return Err(laravel::abort(403));
-                        }
-                    } else {
-                        prepared.checked(&model)?;
-                    }
+                    self.check(resource, access, &prepared, key, &model).await?;
                     run(model).await
                 },
             )
             .await
+    }
+
+    pub(crate) async fn run_together(
+        &self,
+        resource: &Resource<M, A>,
+        access: &A,
+        required: bool,
+        run: impl AsyncFnOnce(Vec<M>) -> laravel::Result<()>,
+    ) -> laravel::Result<()> {
+        let Some(name) = &self.connection else {
+            return Err(laravel::abort(404));
+        };
+        db::connection(name)?
+            .transaction(async |_| {
+                let prepared = self.query(resource, access, None).await?;
+                let mut models = Vec::with_capacity(self.targets.len());
+                for (key, identifier) in self.targets.values() {
+                    let model = prepared
+                        .query
+                        .clone()
+                        .lock_for_update()
+                        .find_or_fail(key.clone())
+                        .await?;
+                    self.check(resource, access, &prepared, key, &model).await?;
+                    if required || identifier.is_some() {
+                        resource.check_read_identifier(access, &model, identifier.as_deref())?;
+                    }
+                    models.push(model);
+                }
+                run(models).await
+            })
+            .await
+    }
+
+    async fn check(
+        &self,
+        resource: &Resource<M, A>,
+        access: &A,
+        prepared: &ListQuery<M, A>,
+        key: &M::Key,
+        model: &M,
+    ) -> laravel::Result<()> {
+        if M::META.key.get(model) != key
+            || model.__connection().name() != self.connection.as_deref()
+        {
+            return Err(laravel::abort(404));
+        }
+        if !resource.can_view(access, model).await? {
+            return Err(laravel::abort(403));
+        }
+        if let Some((context, check)) = &self.selectable {
+            if !check(context.clone(), prepared.selectable_record(model).await?).await? {
+                return Err(laravel::abort(403));
+            }
+        } else {
+            prepared.checked(model)?;
+        }
+        Ok(())
     }
 }
 
@@ -457,7 +507,14 @@ impl<'a, M: Model + Serialize, A: Authenticatable, const ALL: bool> IntoFuture
                 .selection_query(self.access, self.list.as_deref(), &self.filters)
                 .await?;
             let targets = prepared
-                .collect_targets(self.resource, self.access, &self.keys, ALL, None, None)
+                .collect_targets(
+                    Some(self.resource),
+                    self.access,
+                    &self.keys,
+                    ALL,
+                    None,
+                    None,
+                )
                 .await?;
             Ok(RecordSelection {
                 resource: Arc::clone(&self.resource.identity),

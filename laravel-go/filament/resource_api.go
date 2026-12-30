@@ -22,6 +22,7 @@ type resourceAPI struct {
 	resource ResourceReader
 	panel    *Panel
 	actions  actionRegistry
+	writes   []apiWriteRoute
 	API
 }
 
@@ -39,6 +40,12 @@ func (a resourceAPI) check(panel string) []error {
 		problems = append(problems, at.problem("invalid API resource slug"))
 	}
 	problems = append(problems, a.checkLists(at, a.resource.hasList, "API lists need unique, valid names of registered lists")...)
+	for _, route := range a.writes {
+		template := route.action.template
+		if template == nil || template.resourceAction == nil || template.resourceAction.ability != route.ability {
+			problems = append(problems, at.and("action", route.name).problem("API writes require the corresponding registered built-in action"))
+		}
+	}
 	for name, action := range a.actions {
 		where := at.and("action", name)
 		if !apiSegment.MatchString(name) || action.binding == nil {
@@ -65,8 +72,30 @@ func actionResultsPath(base, name string) string {
 
 func (p *Panel) hasAPIRoutes() bool {
 	return p.hasOpenAPI || slices.ContainsFunc(p.apis, func(api resourceAPI) bool {
-		return len(api.actions) > 0 || len(api.routes()) > 0
+		return len(api.actions) > 0 || len(api.writes) > 0 || len(api.routes()) > 0
 	})
+}
+
+type apiWriteRoute struct {
+	method, path, name string
+	ability            resourceAbility
+	action             registeredAction
+}
+
+func (a API) writeRoutes(resource ResourceReader) []apiWriteRoute {
+	path := "/" + resource.resourceSlug()
+	var routes []apiWriteRoute
+	if a.create {
+		routes = append(routes, apiWriteRoute{http.MethodPost, path, "create", abilityCreate, resource.action("create")})
+	}
+	if a.update {
+		routes = append(routes, apiWriteRoute{http.MethodPatch, path + "/{key}", "edit", abilityEdit, resource.action("edit")})
+	}
+	if a.delete {
+		routes = append(routes, apiWriteRoute{http.MethodDelete, path + "/{key}", "delete", abilityDelete, resource.action("delete")})
+	}
+
+	return routes
 }
 
 func (a resourceAPI) routes() []apiRoute {
@@ -110,14 +139,23 @@ func (p *Panel) registerAPIRoutes(route *routing.Router, routes *inspectedRoutes
 	}
 	reads := protected(jsonAPIResponse)
 	for _, api := range p.apis {
+		slug := api.resource.resourceSlug()
+		registerResult := func(router *routing.Router, name string, action registeredAction) {
+			if action.receipts != nil {
+				path := actionResultsPath("/"+slug, name)
+				routes.add(slug+".results."+name, path, router.Get(path, api.result(action)))
+			}
+		}
+		for _, endpoint := range api.writes {
+			router := protected(writeAPIResponse)
+			routes.add(slug+".actions."+endpoint.name, endpoint.path, router.Match([]string{endpoint.method}, endpoint.path, api.run(endpoint.action)))
+			registerResult(router, endpoint.name, endpoint.action)
+		}
 		for name, action := range api.actions {
 			router := protected(action.template.api.response)
-			slug := api.resource.resourceSlug()
-			path := "/" + slug
-			routes.add(slug+".actions."+name, actionPath(path, name), router.Post(actionPath(path, name), api.run(action)))
-			if action.receipts != nil {
-				routes.add(slug+".results."+name, actionResultsPath(path, name), router.Get(actionResultsPath(path, name), api.result(action)))
-			}
+			path := actionPath("/"+slug, name)
+			routes.add(slug+".actions."+name, path, router.Post(path, api.run(action)))
+			registerResult(router, name, action)
 		}
 		for _, endpoint := range api.routes() {
 			handler := api.list(endpoint.list)

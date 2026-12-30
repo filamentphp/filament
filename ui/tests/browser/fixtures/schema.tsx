@@ -18,8 +18,11 @@ import {
     Pagination,
     type Localization,
     openAction,
+    registerAgentViews,
     registerChartPlugin,
     registerComponents,
+    registerRichEditorExtensions,
+    registerRichEditorTools,
     Schema,
     type SchemaComponent,
     type TextColumnProps,
@@ -28,6 +31,7 @@ import {
     useSchemaVisibility,
 } from '@filament-hq/ui/react'
 import '@filament-hq/ui/theme.css'
+import { Mark } from '@tiptap/core'
 import { type ReactNode, StrictMode, useMemo, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 
@@ -54,6 +58,43 @@ declare global {
 window.openAction = openAction
 configureRealtime(window.realtime)
 if (window.chartPlugin) registerChartPlugin(window.chartPlugin)
+
+registerRichEditorExtensions({
+    keyboard: Mark.create({
+        name: 'keyboard',
+        renderHTML: () => ['kbd', 0],
+        addKeyboardShortcuts() {
+            return {
+                'Mod-Shift-k': () =>
+                    this.editor.commands.toggleMark('keyboard'),
+            }
+        },
+    }),
+})
+
+registerRichEditorTools({
+    keyboard: {
+        run: (editor) => editor.chain().focus().toggleMark('keyboard').run(),
+    },
+    citation: {
+        arguments({ state: { doc, selection } }) {
+            return { author: doc.textBetween(selection.from, selection.to) }
+        },
+        run(editor, result) {
+            if (
+                result &&
+                typeof result === 'object' &&
+                'author' in result &&
+                typeof result.author === 'string'
+            ) {
+                editor.commands.insertContent({
+                    type: 'text',
+                    text: `(${result.author})`,
+                })
+            }
+        },
+    },
+})
 
 timelineRenderers.set('messages', {
     Controls({ component, sourceKey, refresh, disabled }) {
@@ -196,7 +237,71 @@ const orderedList: ComponentRenderer = (_props, { schema, layout }) => (
 )
 orderedList.hideWhenEmpty = true
 
+function ProjectCount({ componentKey }: { componentKey: string }) {
+    const { call } = useComponentMethod(componentKey)
+    const [count, setCount] = useState<number>()
+    return (
+        <button
+            type="button"
+            onClick={async () => {
+                const page = await call<{ total: number }>(
+                    'readData',
+                    { attributes: ['name'], perPage: 1 },
+                    new AbortController().signal,
+                )
+                setCount(page.total)
+            }}
+        >
+            Project count: {count}
+        </button>
+    )
+}
+
+registerAgentViews({
+    projects: ({ direction, owner }) => ({
+        schema: [
+            { type: 'project-count', key: 'count', props: {} },
+            {
+                type: 'table',
+                key: 'projects',
+                lazyLoaded: { target: 'component' },
+                props: {
+                    columns: [
+                        { name: 'name', label: 'Project', sortable: true },
+                    ],
+                    searchable: true,
+                    searchDebounce: 0,
+                    records: [],
+                    appliedFilters: { owner },
+                    filters: [
+                        {
+                            type: 'text-input',
+                            props: { name: 'owner', label: 'Owner', type: 'text' },
+                        },
+                    ],
+                    sort: 'name',
+                    direction: direction === 'desc' ? 'desc' : 'asc',
+                    page: 1,
+                    perPage: 2,
+                    paginationPageOptions: [2],
+                    total: 0,
+                    hasRecordUrl: false,
+                },
+            },
+        ],
+        bindings: {
+            count: { url: '/_data/projects', list: 'recent' },
+            projects: { url: '/_data/projects' },
+        },
+    }),
+    summary: ({ text }) => ({
+        schema: [{ type: 'analysis', props: { text } }],
+    }),
+})
+
 registerComponents({
+    'project-count': (_props, { key }) => <ProjectCount componentKey={key} />,
+    analysis: ({ text }: { text: string }) => <p>{text}</p>,
     'team-picker': (_props, { key }) => <TeamPicker componentKey={key} />,
     'invoice-links': () => <InvoiceLinks />,
     amount: builtInRenderers['text-input'],

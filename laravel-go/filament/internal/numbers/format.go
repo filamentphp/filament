@@ -1,4 +1,5 @@
-package infolists
+// Package numbers formats numbers and money for text entries and stats.
+package numbers
 
 import (
 	"fmt"
@@ -28,8 +29,9 @@ var currencyDecimalPlaces = map[string]int{
 	"CLF": 4, "UYW": 4,
 }
 
-type localizedNumber struct {
-	digits, locale, currency string
+// Localized is rounded, ungrouped decimal text for the browser to localize.
+type Localized struct {
+	Digits, Locale, Currency string
 }
 
 // Round the decimal amount half to even before the browser localizes it.
@@ -85,7 +87,7 @@ func formatMoney(amount *big.Rat, currency string, decimalPlaces *int, locale st
 	}
 	text := formatNumber(amount, places, places, locale == "")
 	if locale != "" {
-		return localizedNumber{digits: text, locale: locale, currency: currency}
+		return Localized{Digits: text, Locale: locale, Currency: currency}
 	}
 	sign := ""
 	if digits, negative := strings.CutPrefix(text, "-"); negative {
@@ -103,9 +105,9 @@ func formatMoney(amount *big.Rat, currency string, decimalPlaces *int, locale st
 	return sign + symbol + text
 }
 
-// formatFloat writes a float as PHP casts it to a string, with 14
+// FormatFloat writes a float as PHP casts it to a string, with 14
 // significant digits and exponent form from 1.0E+14 or below 1.0E-4.
-func formatFloat(value float64) string {
+func FormatFloat(value float64) string {
 	if value == 0 {
 		if math.Signbit(value) {
 			return "-0"

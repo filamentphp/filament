@@ -26,7 +26,8 @@ type Chart struct {
 	empty       chartSetting[bool]
 }
 
-type chartText interface {
+// serverText is plain text or HTML, fixed or read by a callback.
+type serverText interface {
 	string | HTMLString | func(ctx *Context) (string, error) | func(ctx *Context) (HTMLString, error)
 }
 
@@ -43,7 +44,7 @@ func NewChart[V string | func(ctx *Context) (string, error)](chartType V) *Chart
 }
 
 // Heading sets the chart heading.
-func (c *Chart) Heading[V chartText](heading V) *Chart {
+func (c *Chart) Heading[V serverText](heading V) *Chart {
 	c.heading = chartTextProp(heading)
 
 	return c
@@ -57,7 +58,7 @@ func (c *Chart) WithoutHeading() *Chart {
 }
 
 // Description sets the text below the heading.
-func (c *Chart) Description[V chartText](description V) *Chart {
+func (c *Chart) Description[V serverText](description V) *Chart {
 	c.description = chartTextProp(description)
 
 	return c
@@ -122,7 +123,7 @@ func (c *Chart) WithoutOptions() *Chart {
 
 // ChartAssistiveContent replaces the list of values for screen readers with
 // plain text or HTML. A callback may also read the plot's data.
-func (c *Chart) ChartAssistiveContent[V chartText | func(ctx *Context, data map[string]any) (string, error) | func(ctx *Context, data map[string]any) (HTMLString, error)](content V) *Chart {
+func (c *Chart) ChartAssistiveContent[V serverText | func(ctx *Context, data map[string]any) (string, error) | func(ctx *Context, data map[string]any) (HTMLString, error)](content V) *Chart {
 	switch any(content).(type) {
 	case HTMLString, func(*Context) (HTMLString, error), func(*Context, map[string]any) (HTMLString, error):
 		c.assistive = chartSummary[HTMLString](content)
@@ -242,7 +243,7 @@ func (c *Chart) childContext(ctx *Context) *Context {
 	return ctx
 }
 
-func chartTextProp[V chartText](value V) any {
+func chartTextProp[V serverText](value V) any {
 	prop := TextContentProp(value)
 	if text, ok := prop.(Prop[string]); ok {
 		return MapProp(text, wire.TextOrNull)

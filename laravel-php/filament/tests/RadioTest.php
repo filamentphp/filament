@@ -4,6 +4,7 @@ use Filament\Context;
 use Filament\Contracts\HasDescription;
 use Filament\Contracts\HasLabel;
 use Filament\Expression;
+use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\Radio;
 use Filament\Forms\Components\Repeater;
@@ -16,6 +17,7 @@ use Filament\GridDirection;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Schema;
+use Filament\Schemas\Components\Section;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Http\Request;
 use Illuminate\Support\HtmlString;
@@ -125,6 +127,43 @@ it('preserves `Htmlable` descriptions in fixed options, callbacks and both branc
         ->assertJsonPath('props.page.schema.0.schema.2.props.descriptions.0', $expected)
         ->assertJsonPath('props.page.schema.0.schema.2.expressions.descriptions.if.1.value.1', $expected)
         ->assertJsonPath('props.page.schema.0.schema.2.expressions.descriptions.if.2.value.0', $expected);
+});
+
+it('rejects forged radio descriptions in expressions built by a schema callback', function (bool $show): void {
+    Panel::make('admin')->pages([Page::make('settings')->content([
+        Form::make('form')->schema([
+            TextInput::make('name')->live(),
+            Checkbox::make('show'),
+            Section::make('Preview')->schema(static fn (Context $context): array => [
+                Radio::make('owner')->options(['preview' => 'Preview'])->descriptions(Expression::when(
+                    Expression::state('show')->isTrue(),
+                    then: ['preview' => $context->get('name')],
+                    otherwise: [],
+                )),
+            ]),
+        ]),
+    ])])->register();
+
+    $this->postJson('/admin/settings', [
+        'component' => 'form', 'method' => 'afterStateUpdated', 'updated' => ['name'],
+        'state' => ['show' => $show, 'name' => ['html' => '<span class="fi-sr-only">Hidden</span>Visible', 'plain' => 'Different']],
+    ])->assertUnprocessable();
+})->with([true, false]);
+
+it('rejects browser objects in radio description callbacks even with expression options', function (): void {
+    Panel::make('admin')->pages([Page::make('settings')->content([
+        Form::make('form')->schema([
+            TextInput::make('name')->live(),
+            Radio::make('owner')
+                ->options(Expression::when(Expression::state('name')->isFilled(), then: [SelectOption::make('preview', 'Preview')], otherwise: []))
+                ->descriptions(static fn (Context $context): array => ['preview' => (object) $context->get('name')]),
+        ]),
+    ])])->register();
+
+    $this->postJson('/admin/settings', [
+        'component' => 'form', 'method' => 'afterStateUpdated', 'updated' => ['name'],
+        'state' => ['name' => ['html' => '<b>Visible</b>', 'plain' => 'Different']],
+    ])->assertUnprocessable();
 });
 
 it('validates exact enabled values against the current `options()` and `disableOptionWhen()` callbacks', function (): void {

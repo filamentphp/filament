@@ -45,6 +45,7 @@ Filament provides these fields:
 
 - [Text input](text-input)
 - [Textarea](textarea)
+- [Rich editor](rich-editor)
 - [Checkbox](checkbox)
 - [Toggle](toggle)
 - [Radio](radio)
@@ -267,6 +268,29 @@ TextInput::new("slug")
 
 Don't disable a field based on its own value. Read another field or the request instead.
 
+### Deriving a disabled field's value
+
+Use `derive_using()` with `disabled(true)` and `submitted_when_disabled(true)` to calculate a value on the server when the form opens and before validation. Make the source field `live(true)` to update the preview as the user edits it:
+
+```rust
+use filament::forms::TextInput;
+use laravel::str::Str;
+
+[
+    TextInput::new("title")
+        .live(true),
+    TextInput::new("slug")
+        .disabled(true)
+        .submitted_when_disabled(true)
+        .derive_using(|context| async move {
+            Ok(context.get_string("title").unwrap_or_default().slug())
+        })
+        .required(true),
+]
+```
+
+Filament ignores changes to the disabled value from the browser or hooks. The calculation can run more than once, so keep it free of side effects. Use a separate state path for each derived field and derive individual fields inside a repeater, not the list itself. Use `without_derive_using()` to remove the calculation.
+
 ## Hiding a field
 
 You may hide a field using the `hidden()` method, or show it using its opposite, the `visible()` method:
@@ -299,6 +323,8 @@ TextInput::new("company_name")
 A field hidden by a fixed value or a closure submits the value the server has for it, and one that an expression hides submits the browser's value. A field that is both hidden and disabled needs both methods.
 
 [Direct submission](../panels/pages#submitting-a-form-directly) omits controls that an expression hides. Use an ordinary form to keep the user's edits to those fields.
+
+To vary a reusable schema between creating, editing and viewing, return its fields from a function that takes the operation, as [a resource does](../resources/overview#reusing-fields-when-creating-editing-and-viewing).
 
 ## Autofocusing a field when the page loads
 
@@ -543,7 +569,7 @@ Form::new("settings")
 
 After the handler runs, the form shows the values that `fill_using()` loads.
 
-An empty text input, textarea or single select submits `null`, and an empty [multiple select](select#multi-select) submits an empty list. Decode them into an `Option` and a `Vec`, and use `#[serde(default)]` or an `Option` for a field that can be hidden or disabled; values that don't fit your type fail the request with a `500`.
+An empty text input, textarea, rich editor or single select submits `null`, and an empty [multiple select](select#multi-select) submits an empty list. Decode them into an `Option` and a `Vec`, and use `#[serde(default)]` or an `Option` for a field that can be hidden or disabled; values that don't fit your type fail the request with a `500`.
 
 You may read the [submit action's arguments](../actions/modals#customizing-the-footer), which come from the browser, with `context.arguments()`.
 

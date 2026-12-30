@@ -298,6 +298,10 @@ export default function fileUploadFormComponent({
                 imageTransformOutputStripImageHead: false,
                 itemInsertLocation: shouldAppendFiles ? 'after' : 'before',
                 ...(placeholder !== null && { labelIdle: placeholder }),
+                // FilePond marks its file input as invalid while the field shows a
+                // file that failed to load, such as a refused one, even with
+                // `checkValidity` disabled. That silently blocks form submission.
+                labelInvalidField: '',
                 maxFiles,
                 maxFileSize: maxSize,
                 mediaPreviewHeight: imagePreviewHeight,
@@ -558,13 +562,21 @@ export default function fileUploadFormComponent({
                                 !hasFailed(file),
                         )
 
-                // Keep failed files in the field, so their error messages stay visible.
+                // Keep failed files in the field, so their error messages stay visible,
+                // without taking up slots that stored files need. In a single-file
+                // field, FilePond replaces a failed file with the stored one.
                 const updateFiles = (files) => {
+                    const remainingSlots =
+                        isMultiple && maxFiles !== null
+                            ? Math.max(0, maxFiles - files.length)
+                            : undefined
+
                     this.pond.files = [
                         ...files,
                         ...this.pond
                             .getFiles()
                             .filter(hasFailed)
+                            .slice(0, remainingSlots)
                             .map(({ source }) => ({ source })),
                     ]
                 }

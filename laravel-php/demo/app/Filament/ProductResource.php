@@ -8,12 +8,14 @@ use Filament\Actions\Action;
 use Filament\Actions\Approval;
 use Filament\Actions\ExportAction;
 use Filament\Actions\ExportBulkAction;
+use Filament\Actions\ImportAction;
 use Filament\Forms\Components\TextInput;
 use Filament\Resources\Attribute;
 use Filament\Resources\Filters\Filter;
 use Filament\Resources\Resource;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
+use Illuminate\Container\Attributes\CurrentUser;
 use Illuminate\Database\Eloquent\Builder;
 
 class ProductResource extends Resource
@@ -32,6 +34,7 @@ class ProductResource extends Resource
         ])->filters([
             Filter::make('available')->label('In stock')->query(static fn (Builder $query): Builder => $query->where('stock', '>', 0)),
         ])->headerActions([
+            $this->getAction('import'),
             $this->getAction('export'),
         ])->toolbarActions([
             $this->getAction('exportSelected'),
@@ -41,6 +44,7 @@ class ProductResource extends Resource
     public function getActions(): array
     {
         return [
+            ImportAction::make()->importer(ProductImporter::class)->authorize(static fn (#[CurrentUser] User $user): bool => $user->manages_prices),
             ExportAction::make()->exporter(ProductExporter::class),
             ExportBulkAction::make()->exporter(ProductExporter::class),
             Action::make('correct')

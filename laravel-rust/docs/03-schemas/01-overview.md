@@ -24,6 +24,7 @@ Filament provides these components:
 - [Callouts](callouts) highlight instructions or feedback.
 - [Empty states](empty-states) explain why there's no content and what to do next.
 - [Charts](charts) show values and trends across one or more datasets.
+- [Stats](stats) show labelled values with descriptions and small trend charts.
 - [Inbox](inbox) shows outstanding work by person or group.
 - The [collaboration center](collaboration-center) brings page and record discussions together.
 - [Actions](../actions/overview) navigate, run server methods or open modal editors.
@@ -154,7 +155,7 @@ Explicit keys and state paths are independent and take fixed values. A section's
 
 ### Sharing a state path between fields
 
-Two fields may share a state path when their keys differ, such as variants of a field shown one at a time. Components of different types share a schema as a tuple:
+Two fields may share a state path when their keys differ and they use the same browser state format, such as variants of a field shown one at a time. Components of different types share a schema as a tuple:
 
 ```rust
 use filament::Schema;

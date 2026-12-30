@@ -7,6 +7,8 @@ import {
     EmbeddedSchemaContext,
     MethodsUrlContext,
 } from './call-method'
+import { DisabledFieldsetContext } from './disclosure'
+import { FooterContext } from './footer-action'
 import { FormContext, type FormWriteOptions, useFieldState } from './form'
 import { unconfirmed, unknownOutcome } from './method-error'
 import { independentRead, queueRefresh } from './poll'
@@ -171,10 +173,17 @@ export function useComponentTransport(
 export function useField({
     name,
     live,
+    disabled = false,
     extraInputAttributes,
-}: Pick<FieldProps, 'name' | 'live' | 'extraInputAttributes'>) {
+}: Pick<FieldProps, 'name' | 'live' | 'extraInputAttributes'> & {
+    disabled?: boolean
+}) {
     const form = useFieldState()
     const embed = useContext(EmbeddedSchemaContext)
+    const parentDisabled = useContext(DisabledFieldsetContext)
+    const modalPending = useContext(FooterContext)?.busy ?? false
+    const methodsUrl = useContext(MethodsUrlContext)
+    const transport = useContext(MethodTransportContext)
     const generatedId = useId()
     const id = extraInputAttributes?.id
     const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
@@ -205,6 +214,9 @@ export function useField({
         id: typeof id === 'string' && id ? id : generatedId,
         descriptionId: `${generatedId}-description`,
         errorId: `${generatedId}-error`,
+        disabled: disabled || parentDisabled,
+        modalPending,
+        hasMethods: !!(methodsUrl || transport),
         value: ownValue(form.values, name) ?? null,
         error: ownValue(form.errors, name),
         setValue: (value: FormValue) => set(value, false),

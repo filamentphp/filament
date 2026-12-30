@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/forms"
 	"go.laravel.com/auth"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
@@ -268,6 +270,31 @@ func TestGlobalSearchRequiresPageAndEditAccessEvenForCustomDestinations(t *testi
 		AssertJSONPath("result.0.results.0.title", "5")
 }
 
+func TestGlobalSearchChecksTheEditActionWithViewerHeadersAndOnlyTheDestinationQuery(t *testing.T) {
+	edit := actions.NewEditAction().AuthorizeUsing(func(ctx *filament.Context) error {
+		request := ctx.Request()
+
+		return auth.Allow(request.Header.Get("X-Gateway") == "verified" && request.URL.Query().Get("mode") != "blocked")
+	})
+	projects := filament.NewResource[namedProject]().Slug("projects").GloballySearchable(true).
+		Attributes([]filament.ResourceAttribute{filament.NewAttribute("name").Searchable(true)}).
+		Form(filament.NewSchema(forms.NewTextInput("name"))).Actions(edit).
+		Pages(map[string]*filament.Page{"edit": filament.NewEditRecord("/{record}/edit")})
+	client := newClient(t, filament.NewPanel("staff").Resources(projects)).ActingAs(&projectUser{ID: 7})
+	if err := model.Create(client.Context(), &namedProject{ID: 1, Name: "atlas"}); err != nil {
+		t.Fatal(err)
+	}
+	const path = "/staff/dashboard?mode=blocked"
+	const destination = "/staff/projects/atlas/edit"
+	client.PostJSON(path, searchRequest("atlas")).AssertOK().AssertJSONCount("result", 0)
+	verified := client.WithHeader("X-Gateway", "verified")
+	verified.PostJSON(path, searchRequest("atlas")).AssertOK().AssertJSONPath("result.0.results.0.url", destination)
+	projects.GlobalSearchResultURL(destination + "?mode=blocked")
+	verified.PostJSON("/staff/dashboard", searchRequest("atlas")).AssertOK().AssertJSONCount("result", 0)
+	projects.GlobalSearchResultURL(destination + "?mode=manage")
+	verified.PostJSON(path, searchRequest("atlas")).AssertOK().AssertJSONPath("result.0.results.0.url", destination+"?mode=manage")
+}
+
 func TestGlobalSearchAuthorizesTheDestinationRecordAndQueryInsteadOfTheOrigin(t *testing.T) {
 	projects := filament.NewResource[project]().GloballySearchable(true).
 		Attributes([]filament.ResourceAttribute{filament.NewAttribute("name").Searchable(true)}).
@@ -382,7 +409,7 @@ func TestGlobalSearchScopesRecordsAndLinksToEachTenantUnlessShared(t *testing.T)
 	resource := func(slug string) *filament.Resource[tenantProject] {
 		return filament.NewResource[tenantProject]().Slug(slug).GloballySearchable(true).
 			Attributes([]filament.ResourceAttribute{filament.NewAttribute("id").Searchable(true)}).
-			Pages(map[string]*filament.Page{"view": filament.NewResourcePage("/{record}")})
+			Pages(map[string]*filament.Page{"view": filament.NewViewRecord("/{record}")})
 	}
 	var received []int64
 	projects := resource("projects").ModifyQueryUsing(func(ctx context.Context, query *model.Builder[tenantProject]) *model.Builder[tenantProject] {

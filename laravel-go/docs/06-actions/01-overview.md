@@ -424,18 +424,19 @@ actions.NewAction("chooseVisibility").
 
 ### Filling the form on the server
 
-Pass a callback to `FillForm()` to apply the form's normal fill transformations instead of [copying browser values](modals#initializing-from-the-current-owner-draft):
+Pass a callback to `FillForm()` to supply trusted initial values. Filament applies the form's normal fill transformations:
 
 ```go
 import (
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/actions"
 	"github.com/filamentphp/filament-laravel-go/forms"
+	"go.laravel.com/date"
 )
 
-actions.NewAction("copyTitle").
+actions.NewAction("suggestTitle").
 	FillForm(func(ctx *filament.Context) (any, error) {
-		return map[string]any{"title": "Copy of " + ctx.String("title")}, nil
+		return map[string]any{"title": "Annual report " + date.Now(ctx).Format("2006")}, nil
 	}).
 	Schema([]filament.Component{
 		forms.NewTextInput("title").
@@ -450,9 +451,39 @@ actions.NewAction("copyTitle").
 
 Keep the callback read-only since it may run again on later requests. Authorize access before loading records.
 
+Don't return opening arguments or values from the surrounding draft in this callback. Use [a state expression](#collecting-input-before-running-an-action) to copy a draft value or [`FillFormFromArgument()`](#filling-a-form-from-an-argument) for browser input.
+
 If the handler adds repeater items, check the parent's item limit **before writing to the database**. Filament checks the limit after the transaction ends, so retrying a rejected edit could repeat the write.
 
 Without an operation, `Schema()` displays [read-only content](modals#showing-read-only-content). For multiple forms or persistence, [define the forms on the modal](modals#editing-an-isolated-draft-in-a-modal) instead of combining the two schemas.
+
+### Filling a form from an argument
+
+Use `FillFormFromArgument()` when the browser supplies an object of initial values, such as a [custom block's settings](../forms/rich-editor#using-custom-blocks). It requires an action with its own `Schema()` and a writing handler. You can't use it on create, edit or view record forms.
+
+Pass the argument name, not its value:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/forms"
+)
+
+actions.NewAction("editBanner").
+	FillFormFromArgument("config").
+	Schema([]filament.Component{
+		forms.NewTextInput("heading").
+			Required(true),
+	}).
+	Action(filament.NewWriteMethod(func(ctx *filament.Context, data map[string]any) (map[string]any, error) {
+		return data, nil
+	}))
+```
+
+Filament treats the values as edits, including nested repeater rows. Server-hidden and disabled fields keep their server values. The form validates the edits on submit.
+
+`FillFormFromArgument()` and `FillForm()` replace each other. Use `WithoutFillForm()` to clear the prefill.
 
 ## Sharing an action across interfaces
 
@@ -658,6 +689,74 @@ Each result contains a string `Key` and a `Status`:
 Outside `RunBulk()`, an unhandled `filament.ErrActionFailed` causes a server error on a page or in the API. Use `ctx.Failure()` for page feedback without rolling back.
 
 Stopping leaves earlier commits intact. A database rollback can't undo external effects. Check an unknown outcome before retrying.
+
+#### Running one handler for the whole selection
+
+Use `BulkHandler()` on a custom resource action to process up to 250 selected records in one database transaction. Filament passes the locked models to the handler once, as a slice:
+
+```go
+import (
+	"context"
+
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"go.laravel.com/auth"
+	"go.laravel.com/model"
+
+	"app/models"
+)
+
+type Order struct {
+	ID        int64
+	ManagerID int64
+	Status    string
+}
+
+func settleOrders(ctx context.Context, records []*Order) error {
+	for _, order := range records {
+		if order.Status != "paid" {
+			return filament.ErrActionFailed
+		}
+		order.Status = "settled"
+		if err := model.Save(ctx, order); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+var settle = actions.NewAction("settle").
+	AuthorizeUsing(func(ctx *filament.Context) error {
+		order, err := ctx.Subject[Order]()
+		if err != nil {
+			return err
+		}
+
+		return auth.Allow(auth.User[models.User](ctx).ID == order.ManagerID)
+	}).
+	BulkHandler(settleOrders)
+
+var orders = filament.NewResource[Order]().
+	Actions(settle)
+
+func settleSelected(ctx context.Context) ([]filament.BulkActionResult, error) {
+	selection, err := orders.SelectRecords(ctx, []int64{1, 8})
+	if err != nil {
+		return nil, err
+	}
+
+	return settle.RunBulk(ctx, orders, selection)
+}
+```
+
+For every record, Filament checks the registered action's `AuthorizeUsing()` permission, record access, selection rules and any configured freshness or [approval](approvals#approving-an-action-on-selected-records) requirements. If one record fails a check, every key is `rejected` and the handler doesn't run.
+
+Return `filament.ErrActionFailed` to roll back the whole selection and mark every key `failed`. An uncertain outcome is `unknown` for every key.
+
+For shared input, use `BulkHandlerWithInput()` with a third parameter for the typed input and pass it after the selection to `RunBulk()`. To keep a single-record handler, call `RecordHandler()` or `Handler()` before `BulkHandler()`; with `Handler()`, both callbacks take the same input type.
+
+Call `RunBulk()` outside a transaction, without `ContinueUsing()`. Use `WithoutBulkHandler()` before registration to restore per-record processing.
 
 ### Retrying an action safely
 

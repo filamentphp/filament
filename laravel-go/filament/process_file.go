@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"html"
 	"net/http"
 	"net/url"
@@ -21,6 +22,7 @@ import (
 	"go.laravel.com/config"
 	"go.laravel.com/crypt"
 	"go.laravel.com/db"
+	"go.laravel.com/lang"
 	"go.laravel.com/queue"
 	"go.laravel.com/storage"
 	"go.laravel.com/web"
@@ -31,8 +33,10 @@ type processFile struct {
 }
 
 type fileRows struct {
-	chunk   Prop[int]
-	maximum *Prop[int]
+	chunk     Prop[int]
+	maximum   *Prop[int]
+	delimiter *Prop[string]
+	options   Prop[map[string]any]
 }
 
 type fileLimits struct{ ChunkSize, Maximum int }
@@ -74,18 +78,23 @@ type fileRequest struct {
 	ReceiptID, Tenant string
 	Origin            fileOrigin
 	Input             json.RawMessage
+	Import            bool
+	Locale            string
 }
 
 type fileResult struct {
 	file                    *os.File
 	disk, name, title, body string
 	rows                    int
+	failed, skipped         int
+	modifier                importNotificationModifier
 }
 
 type fileDownload struct {
 	Identity   ActionReceiptIdentity
 	Origin     fileOrigin
 	Disk, Path string
+	Import     bool
 }
 
 func startFile(ctx *Context, input any) (ActionReceipt, error) {
@@ -103,8 +112,10 @@ func startFile(ctx *Context, input any) (ActionReceipt, error) {
 	}
 	// Tenant middleware has removed the methods signature from RawQuery, not RequestURI.
 	request := ctx.Request()
+	_, importing := input.(importInput)
 	payload, err := crypt.Encrypt(ctx, fileRequest{
 		ReceiptID: receipt.ID, Tenant: request.PathValue("tenant"), Input: data,
+		Import: importing, Locale: lang.Locale(ctx),
 		Origin: fileOrigin{ComponentOrigin: *origin, RawQuery: request.URL.RawQuery},
 	})
 	if err != nil {
@@ -116,11 +127,19 @@ func startFile(ctx *Context, input any) (ActionReceipt, error) {
 }
 
 func (j processFile) Handle(ctx context.Context) error {
+	input, err := crypt.Decrypt[fileRequest](ctx, j.Payload)
+	if err != nil || input.ReceiptID != j.ReceiptID {
+		_, err = FailActionReceipt(ctx, j.ReceiptID, nil)
+		return err
+	}
+	if input.Import {
+		return j.importFile(lang.WithLocale(db.Writer(ctx), input.Locale), input)
+	}
 	identity, err := AcceptedActionIdentity(ctx, j.ReceiptID)
 	if err != nil || identity == nil {
 		return err
 	}
-	if err := j.process(db.Writer(ctx), *identity); err != nil {
+	if err := j.process(db.Writer(ctx), *identity, input, &fileDownload{}); err != nil {
 		laravel.Report(ctx, err)
 		_, err = FailActionReceipt(ctx, j.ReceiptID, nil)
 
@@ -132,13 +151,50 @@ func (j processFile) Handle(ctx context.Context) error {
 
 func (j processFile) Failed(ctx context.Context, _ error) error {
 	_, err := MarkActionReceiptUnknown(ctx, j.ReceiptID)
+	if input, failure := crypt.Decrypt[fileRequest](ctx, j.Payload); err == nil && failure == nil && input.Import && input.ReceiptID == j.ReceiptID {
+		input.deleteImport(ctx)
+	}
 
 	return err
 }
 
-func (j processFile) process(ctx context.Context, identity ActionReceiptIdentity) error {
-	input, err := crypt.Decrypt[fileRequest](ctx, j.Payload)
-	if err != nil || input.ReceiptID != j.ReceiptID || identity.Target != "" {
+func (j processFile) importFile(ctx context.Context, input fileRequest) error {
+	var download fileDownload
+	_, err := runActionTransaction(ctx, func(ctx context.Context) (struct{}, error) {
+		// Serialize deliveries before the first write, including on SQLite where SELECT FOR UPDATE is a no-op.
+		// tenantquery:allow db.Table: Only the encrypted job can supply this server-issued receipt ID.
+		claimed, err := db.Table(receiptsTable).WhereEq("id", j.ReceiptID).WhereEq("outcome", "accepted").Update(ctx, db.Values{"evidence": "importing"})
+		if err != nil || claimed != 1 {
+			return struct{}{}, err
+		}
+		identity, err := AcceptedActionIdentity(ctx, j.ReceiptID)
+		if err != nil || identity == nil {
+			return struct{}{}, err
+		}
+
+		return struct{}{}, j.process(ctx, *identity, input, &download)
+	})
+	if _, committed := errors.AsType[*db.AfterCommitError](err); err != nil && !committed {
+		// SQL errors and hook errors can contain sensitive values. Only report the type.
+		if _, denied := errors.AsType[*auth.Denial](err); !denied {
+			laravel.Report(ctx, fmt.Errorf("filament: import job failed: %T", err))
+		}
+		rolledBack, err := FailActionReceipt(ctx, j.ReceiptID, nil)
+		if err != nil {
+			return err
+		}
+		// A lost commit acknowledgement must not break an already published failure link.
+		if rolledBack && download.Path != "" {
+			_ = storage.Use(download.Disk).Delete(context.WithoutCancel(ctx), download.Path)
+		}
+	}
+	input.deleteImport(ctx)
+
+	return nil
+}
+
+func (j processFile) process(ctx context.Context, identity ActionReceiptIdentity, input fileRequest, download *fileDownload) error {
+	if identity.Target != "" {
 		return auth.DenyAsNotFound()
 	}
 	registry, ok := optionalServices[*inspectedPanels](ctx)
@@ -171,7 +227,8 @@ func (j processFile) process(ctx context.Context, identity ActionReceiptIdentity
 		}
 		current = current.WithContext(context.WithValue(ctx, tenantKey{}, tenant))
 	}
-	here, registered, err := panel.fileAction(current, identity, input.Origin)
+	*download = fileDownload{Identity: identity, Origin: input.Origin, Import: input.Import}
+	here, registered, err := panel.fileAction(current, *download)
 	if err != nil {
 		return err
 	}
@@ -179,9 +236,12 @@ func (j processFile) process(ctx context.Context, identity ActionReceiptIdentity
 	if err != nil {
 		return err
 	}
-	defer removeTemporaryFile(result.file)
+	if result.file != nil {
+		defer removeTemporaryFile(result.file)
+	}
+	download.Disk = result.disk
 
-	return result.publish(here, j.ReceiptID, user, fileDownload{Identity: identity, Origin: input.Origin, Disk: result.disk})
+	return result.publish(here, j.ReceiptID, user, download)
 }
 
 func (a *PanelLogin[U]) fileRequester(ctx context.Context, identity ActionReceiptIdentity) (context.Context, auth.Authenticatable, error) {
@@ -202,21 +262,9 @@ func (a *PanelLogin[U]) fileRequester(ctx context.Context, identity ActionReceip
 	return auth.WithUser(ctx, user), any(user).(auth.Authenticatable), nil
 }
 
-func (p *Panel) hasFileActions() bool {
-	for _, resource := range p.resources {
-		for _, registered := range resource.registeredActions() {
-			if registered.processFile != nil {
-				return true
-			}
-		}
-	}
-
-	return false
-}
-
-func (p *Panel) fileAction(request *web.Request, identity ActionReceiptIdentity, origin fileOrigin) (*Context, registeredAction, error) {
-	resource := p.resources[identity.Resource]
-	if resource == nil || p.auth == nil || p.id != identity.Panel || auth.ID(request) != identity.RequesterID || receiptModelTable(p.auth.currentUser(request)) != identity.RequesterType {
+func (p *Panel) fileAction(request *web.Request, download fileDownload) (*Context, registeredAction, error) {
+	identity, origin := download.Identity, download.Origin
+	if p.auth == nil || p.id != identity.Panel || auth.ID(request) != identity.RequesterID || receiptModelTable(p.auth.currentUser(request)) != identity.RequesterType {
 		return nil, registeredAction{}, auth.DenyAsNotFound()
 	}
 	tenant, _ := request.Value(tenantKey{}).(*identifiedTenant)
@@ -229,10 +277,6 @@ func (p *Panel) fileAction(request *web.Request, identity ActionReceiptIdentity,
 			return nil, registeredAction{}, auth.DenyAsNotFound()
 		}
 	}
-	registered := resource.action(identity.Action)
-	if registered.processFile == nil {
-		return nil, registeredAction{}, auth.DenyAsNotFound()
-	}
 	bound, err := origin.bindWithQuery(p.withMemo(request, nil), p, origin.RawQuery)
 	if err != nil {
 		return nil, registeredAction{}, err
@@ -241,7 +285,29 @@ func (p *Panel) fileAction(request *web.Request, identity ActionReceiptIdentity,
 		return nil, registeredAction{}, auth.DenyAsNotFound()
 	}
 	action, ok := bound.component.(*Action)
-	if !ok || action.lookup == nil || action.lookup.template != registered.template || action.isRegistered == nil || !action.isRegistered(bound.ctx) {
+	if !ok || (action.imports != nil) != download.Import {
+		return nil, registeredAction{}, auth.DenyAsNotFound()
+	}
+	var registered registeredAction
+	if resource := p.resources[identity.Resource]; resource != nil {
+		registered = resource.action(identity.Action)
+		if registered.processFile == nil || action.lookup == nil || action.lookup.template != registered.template || action.isRegistered == nil || !action.isRegistered(bound.ctx) {
+			return nil, registeredAction{}, auth.DenyAsNotFound()
+		}
+		// A placement can replace the action's settings, but cannot relax the registration's access rules.
+		if download.Import {
+			if err := registered.template.authorizer()(bound.ctx); err != nil {
+				return nil, registeredAction{}, err
+			}
+			for _, restriction := range []Prop[bool]{registered.template.hidden, registered.template.disabled} {
+				if restricted, err := restriction.Resolve(bound.ctx); err != nil || restricted {
+					return nil, registeredAction{}, auth.DenyAsNotFound()
+				}
+			}
+		}
+	} else if identity.Resource == "" && action.standaloneImport() && action.GetKey() == identity.Action {
+		registered = registeredAction{template: action, processFile: action.imports.process}
+	} else {
 		return nil, registeredAction{}, auth.DenyAsNotFound()
 	}
 	tree := bound.ctx.where.tree
@@ -253,7 +319,13 @@ func (p *Panel) fileAction(request *web.Request, identity ActionReceiptIdentity,
 	return bound.ctx, registered, nil
 }
 
-func (f *fileResult) publish(ctx *Context, receiptID string, user auth.Authenticatable, download fileDownload) error {
+func (f *fileResult) publish(ctx *Context, receiptID string, user auth.Authenticatable, download *fileDownload) error {
+	panel := memoOf(ctx).panel
+	notification := NewNotification().Panel(panel).Title(f.title).Body(f.body)
+	if download.Import && f.failed == 0 {
+		_, err := f.notify(ctx, receiptID, user, notification, true)
+		return err
+	}
 	if !privateFileDisk(config.From(ctx).Filesystems, f.disk, 0) || !safeFileName(f.name) {
 		return errors.New("filament: a file requires a private disk and a safe relative path")
 	}
@@ -262,7 +334,7 @@ func (f *fileResult) publish(ctx *Context, receiptID string, user auth.Authentic
 	disk := storage.Use(f.disk)
 	published := false
 	defer func() {
-		if !published {
+		if !published && !download.Import {
 			if err := disk.Delete(context.WithoutCancel(ctx), download.Path); err != nil {
 				laravel.Report(ctx, err)
 			}
@@ -274,27 +346,54 @@ func (f *fileResult) publish(ctx *Context, receiptID string, user auth.Authentic
 	if err := disk.WriteStream(ctx, download.Path, f.file); err != nil {
 		return err
 	}
-	token, err := crypt.Encrypt(ctx, download)
+	token, err := crypt.Encrypt(ctx, *download)
 	if err != nil {
 		return err
 	}
-	panel := memoOf(ctx).panel
 	link := strings.TrimSuffix(panel.requestPath(ctx), "/") + "/filament-files/download?file=" + url.QueryEscape(token)
-	label := localization.Get(ctx, "filament-actions::files.download.label")
+	label := "filament-actions::files.download.label"
+	if download.Import {
+		label = "filament-actions::import.notifications.completed.actions.download_failed_rows_csv.label"
+	}
+	label = localization.Get(ctx, label)
 	body := HTMLString(html.EscapeString(f.body) + ` <a href="` + html.EscapeString(link) + `">` + html.EscapeString(label) + `</a>`)
+	published, err = f.notify(ctx, receiptID, user, notification.Body(body), download.Import)
+
+	return err
+}
+
+func (f *fileResult) notify(ctx context.Context, receiptID string, user auth.Authenticatable, notification *Notification, importing bool) (bool, error) {
+	data := map[string]any{"rows": f.rows}
+	settle := CompleteActionReceipt
+	notification.Success()
+	if importing {
+		data["failed"], data["skipped"] = f.failed, f.skipped
+		if f.failed > 0 && f.rows == 0 {
+			settle = FailActionReceipt
+			notification.Danger()
+		} else if f.failed > 0 {
+			settle = PartialSuccessActionReceipt
+			notification.Warning()
+		}
+		if f.modifier != nil {
+			f.modifier.ModifyCompletedNotification(notification, f.rows, f.failed, f.skipped)
+		}
+	}
 	var won bool
-	err = db.Transaction(ctx, func(ctx context.Context) error {
+	err := db.Transaction(ctx, func(ctx context.Context) error {
 		var err error
-		won, err = CompleteActionReceipt(ctx, receiptID, map[string]any{"rows": f.rows})
+		won, err = settle(ctx, receiptID, data)
+		if importing && err == nil && !won {
+			return errors.New("filament: could not settle the import receipt")
+		}
 		if err != nil || !won {
 			return err
 		}
 
-		return NewNotification().Panel(panel).Success().Title(f.title).Body(body).SendToDatabase(ctx, user)
+		return notification.SendToDatabase(ctx, user)
 	})
-	published = err == nil && won
 
-	return err
+	return err == nil && won, err
 }
 
 func (p *Panel) downloadFile(request *web.Request) *web.Response {
@@ -302,7 +401,7 @@ func (p *Panel) downloadFile(request *web.Request) *web.Response {
 	if err != nil || !strings.HasPrefix(download.Path, "filament-files/") || !safeFileName(download.Path) || !privateFileDisk(config.From(request).Filesystems, download.Disk, 0) {
 		return localization.Abort(request, http.StatusNotFound)
 	}
-	if _, _, err := p.fileAction(request, download.Identity, download.Origin); err != nil {
+	if _, _, err := p.fileAction(request, download); err != nil {
 		return localization.Abort(request, http.StatusNotFound)
 	}
 

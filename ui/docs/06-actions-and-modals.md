@@ -44,6 +44,8 @@ registerComponents({
 
 The second argument holds the arguments the backend receives. Treat them as untrusted input on the server. Pass `trigger` in the third argument to return focus to that control when the modal closes.
 
+To use the value returned by the modal's apply callback, pass `succeeded` in the third argument. Its arguments are whether to skip the redirect, the action's success settings and the result. Check the result's shape before applying it to your control.
+
 `open()` returns `false` when it can't open the modal, such as when it's already open, and throws if the component has no modal with that name. Call `canOpen('details')` first to skip slow work in a click handler.
 
 ## Opening an action by its key

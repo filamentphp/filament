@@ -66,6 +66,26 @@ Base the permission on the `$user`, the `$record` and its `$key`. The callback's
 
 Use `authorizeDirectRunUsing(null)` to require approval again for everyone.
 
+## Requiring approval based on the submitted input
+
+Use `requiredWhen()` to require review even for users who may run the action directly. For example, require approval for refunds of 10,000 cents or more:
+
+```php
+use App\Models\Order;
+use App\Models\User;
+use Filament\Actions\Approval;
+
+Approval::make()
+    ->authorizeRequestUsing(static fn (User $user, Order $record): bool => $user->can('requestRefund', $record))
+    ->authorizeDecisionUsing(static fn (User $user, Order $record): bool => $user->can('approveRefund', $record))
+    ->authorizeDirectRunUsing(static fn (User $user, Order $record): bool => $user->can('refundWithoutApproval', $record))
+    ->requiredWhen(static fn (array $data): bool => $data['amount'] >= 10000);
+```
+
+Returning `false` never grants permission. The condition receives the validated form data or mapped API input, and may also request `$user`, `$record` and `$key`. When calling `run()`, `attempt()` or `runBulk()` yourself, pass validated, normalized data.
+
+Keep the condition and API input mapper read-only. Filament checks the input again before writing and on retries, but not when displaying the action or looking up a result. Use `requiredWhen(null)` to remove the condition.
+
 ## Requesting approval
 
 Pass the record key and the exact input the handler will receive to `requestApproval()`. Filament stores these values with the request, so don't include credentials or other secrets.
@@ -334,7 +354,7 @@ function runRefunds(Resource $orders, ApprovalRequest $approval): void
 
 The approval covers exactly the records selected when it was requested. Selecting more or fewer records needs another review. When you rebuild the selection, records that were deleted or that the requester can no longer view drop out, and records that changed get a new read identifier if the resource uses them. If the rebuilt selection doesn't match the approval, `runBulk()` throws a 409 HTTP exception before any record runs, so request approval again.
 
-Once the run starts, a record that is deleted, or that the requester can no longer access, is reported as `rejected` on its own, and the other records still run.
+By default, a record that becomes unavailable during the run is `rejected` on its own. With a [whole-selection handler](overview#running-one-handler-for-the-whole-selection), any such rejection stops the entire selection and leaves the approval unused if the handler hasn't started.
 
 ## Requesting a standalone decision
 

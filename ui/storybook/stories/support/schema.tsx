@@ -8,6 +8,7 @@ import {
     type FormValue,
     type LocalItems,
     type ModalProps,
+    type Notification,
     Schema,
     type SchemaComponent,
     type SchemaComponentProps,
@@ -104,10 +105,13 @@ export function form(
         key = 'form',
         submitActionLabel = 'Save',
         schemaLayout,
+        successNotification = { title: 'Saved' },
     }: {
         key?: string
         submitActionLabel?: string | null
         schemaLayout?: SchemaLayout
+        /** `null` leaves the notifications to the story's server. */
+        successNotification?: Notification | null
     } = {},
 ): SchemaComponent {
     const localItems = localItemsFor(schema)
@@ -117,7 +121,7 @@ export function form(
         {
             state,
             submitActionLabel,
-            successNotification: { title: 'Saved' },
+            ...(successNotification && { successNotification }),
             ...(localItems && { localItems }),
         },
         { key, schema, schemaLayout },
@@ -707,7 +711,7 @@ export const keyValueEntry = (
 
 /** A formatted value of a `text-entry`'s `items`, with no decorations unless given. */
 export function entryItem(
-    text: string,
+    text: TextEntryItem['text'],
     props: Partial<TextEntryItem> = {},
 ): TextEntryItem {
     return {

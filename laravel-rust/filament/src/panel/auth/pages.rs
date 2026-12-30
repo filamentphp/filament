@@ -344,7 +344,7 @@ impl<User: Authenticatable, Tenant> Panel<User, Tenant> {
         mut self,
         configure: impl FnOnce(AuthPage<Schema, Action>) -> AuthPage<Schema, Action>,
     ) -> Self {
-        self.account_pages_mut().pages.email_verification_prompt = configure(AuthPage::default());
+        self.accounts_mut().pages.email_verification_prompt = configure(AuthPage::default());
         self
     }
 }
@@ -379,6 +379,9 @@ impl<User: Authenticatable> Accounts<User> {
             pages.push((profile.page)(self, panel));
         }
         self.multi_factor.add_pages(&mut pages, panel, self.login);
+        if self.verification.is_some() {
+            pages.push(email_verification_prompt::page(self));
+        }
         if !self.login {
             return pages;
         }
@@ -389,9 +392,6 @@ impl<User: Authenticatable> Accounts<User> {
         if self.recipient.is_some() {
             pages.push(request_password_reset::page(self, panel));
             pages.push(reset_password::page(self, panel));
-        }
-        if self.verification.is_some() {
-            pages.push(email_verification_prompt::page(self));
         }
         pages
     }

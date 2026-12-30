@@ -43,6 +43,12 @@ return [
     'related_item' => 'The related item must be an object.',
     'relationship_list' => 'The relationship must be a list.',
     'relationship_object' => 'The relationship must be an object or null.',
+    'rich_editor' => [
+        'custom_block' => "You can't add or change this block.",
+        'document' => 'The editor value must be a document.',
+        'link' => 'Enter a valid link.',
+        'mention' => "You can't add this mention.",
+    ],
     'schema_key' => 'The schema key must be a string of at most 1024 bytes.',
     'select' => [
         'invalid_option' => 'The selected option is invalid.',
@@ -51,5 +57,6 @@ return [
         'search_required' => 'The search field is required.',
     ],
     'significant_digits' => 'The :attribute field must not have more than :max significant digits.',
+    'tampered_file_path' => 'An image is unavailable. Remove or replace it and try again.',
     'tel' => 'The :attribute field must be a valid phone number.',
 ];

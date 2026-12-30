@@ -23,7 +23,13 @@ test('marks the current child and its group and keeps custom links outside Inert
     const browser = await chromium.launch()
     context.after(() => browser.close())
     const page = await browser.newPage()
-    const { navigation } = fixture.steps[0].response.json.props.panel
+    const navigation = structuredClone(
+        fixture.steps[0].response.json.props.panel.navigation,
+    )
+    navigation[0].items.push(
+        { label: 'Contact', url: 'mailto:team@example.org', custom: true },
+        { label: 'Unsafe', url: 'javascript:alert(1)', custom: true },
+    )
     const data = {
         component: 'filament/Page',
         url: '/shop/orders',
@@ -60,6 +66,11 @@ test('marks the current child and its group and keeps custom links outside Inert
     await expect(help).toHaveAttribute('target', '_blank')
     await expect(help).toHaveAttribute('rel', 'noopener noreferrer')
     await expect(help).toHaveAttribute('data-track', 'help')
+    await expect(page.getByRole('link', { name: 'Contact' })).toHaveAttribute(
+        'href',
+        'mailto:team@example.org',
+    )
+    await expect(page.getByRole('link', { name: 'Unsafe' })).toHaveCount(0)
     const sales = page.getByRole('button', { name: 'Sales' })
     await expect(page.locator('.fi-topbar-item.fi-active')).toHaveText('Sales')
     await sales.press('Enter')

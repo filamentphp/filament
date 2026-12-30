@@ -1,0 +1,172 @@
+{
+    "description": "The rich editor accepts a PNG through the upload policy and edits its alt text and pixel width through an action. Unauthorized IDs cannot be submitted or displayed, even with a supplied URL.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/rich-editor-attachments",
+                "headers": { "X-Inertia": "true" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "schema": [
+                                        {
+                                            "$etc": true,
+                                            "props": {
+                                                "$etc": true,
+                                                "fileAttachments": {
+                                                    "enabled": true,
+                                                    "resizableImages": true,
+                                                    "uploadingFileMessage": "Uploading file...",
+                                                    "acceptedFileTypes": [
+                                                        "image/png"
+                                                    ],
+                                                    "minSize": null,
+                                                    "maxSize": 1,
+                                                    "direct": false,
+                                                    "chunkSize": null
+                                                }
+                                            },
+                                            "surfaces": {
+                                                "$etc": true,
+                                                "attachFiles": {
+                                                    "$etc": true,
+                                                    "applyForm": "attachFiles"
+                                                }
+                                            }
+                                        }
+                                    ]
+                                },
+                                {
+                                    "$etc": true,
+                                    "props": {
+                                        "$etc": true,
+                                        "items": [
+                                            {
+                                                "$etc": true,
+                                                "text": {
+                                                    "html": "<p>Forest</p>",
+                                                    "plain": "Forest"
+                                                }
+                                            }
+                                        ]
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/rich-editor-attachments",
+                "headers": { "X-Filament-Upload": "upload" },
+                "fields": {
+                    "component": "post.body",
+                    "form": "post",
+                    "state": "{\"body\":null}"
+                },
+                "file": {
+                    "name": "tree.png",
+                    "type": "image/png",
+                    "bytes": [
+                        137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72,
+                        68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 4, 0, 0, 0, 181, 28,
+                        12, 2, 0, 0, 0, 11, 73, 68, 65, 84, 120, 218, 99, 100,
+                        248, 15, 0, 1, 5, 1, 1, 39, 24, 227, 102, 0, 0, 0, 0,
+                        73, 69, 78, 68, 174, 66, 96, 130
+                    ]
+                }
+            },
+            "response": { "status": 201 }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/rich-editor-attachments",
+                "headers": { "X-Filament-Upload": "metadata" },
+                "json": {
+                    "component": "post.body",
+                    "form": "post",
+                    "state": { "body": null },
+                    "reference": "$upload"
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "reference": "$upload",
+                    "size": 68,
+                    "mimeType": "image/png",
+                    "previewUrl": "/preview"
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/rich-editor-attachments",
+                "json": {
+                    "component": "post.body",
+                    "method": "applySurface",
+                    "state": { "body": null },
+                    "arguments": {
+                        "surface": "attachFiles",
+                        "key": "attachFiles",
+                        "request": {
+                            "component": "attachFiles",
+                            "method": "submit",
+                            "arguments": {},
+                            "state": { "alt": "Forest", "width": 315 }
+                        }
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "result": {
+                        "$etc": true,
+                        "result": { "alt": "Forest", "width": 315 }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/rich-editor-attachments",
+                "json": {
+                    "component": "post",
+                    "method": "submit",
+                    "state": {
+                        "body": {
+                            "document": "{\"type\":\"doc\",\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"image\",\"attrs\":{\"id\":\"7\",\"src\":\"/fake\",\"alt\":\"Forest\"}}]}]}"
+                        }
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "errors": {
+                        "body": "An image is unavailable. Remove or replace it and try again."
+                    }
+                }
+            }
+        }
+    ]
+}

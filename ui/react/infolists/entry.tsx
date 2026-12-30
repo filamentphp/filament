@@ -2,6 +2,7 @@ import { createContext, type ReactNode, useContext } from 'react'
 
 import type { EntryLabelProps, EntryProps } from '../../core/contract'
 import { ButtonScope } from '../action'
+import { navigationUrl } from '../action-effects'
 import { useFeedbackTooltip } from '../clipboard'
 import { Hint } from '../field-wrapper'
 import { withAttributes } from '../input-attributes'
@@ -12,7 +13,7 @@ export interface EntryComponentProps extends EntryProps {
     slots?: Record<string, ReactNode>
 }
 
-/** Whether a URL is relative or uses HTTP(S), so it can become a link. */
+/** Relative and HTTP(S) URLs only, for resources and Inertia visits. */
 export function isSafeUrl(url: string | null | undefined): url is string {
     const protocol =
         url?.trim() && URL.parse(url, 'https://example.org/')?.protocol
@@ -54,7 +55,7 @@ export function EntryValue({
     const hasContent =
         typeof content === 'string' ? !!content.trim() : content != null
     const hasTooltip = hasContent && !!tooltip?.trim()
-    const link = hasContent && isSafeUrl(url) ? url : null
+    const link = hasContent ? navigationUrl(url) : null
     const links = link !== null
     const acts = hasContent && !links && !!action
     const copies = hasContent && !links && !acts && !!onCopy

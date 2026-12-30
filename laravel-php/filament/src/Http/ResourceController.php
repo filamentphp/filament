@@ -38,14 +38,14 @@ class ResourceController
 
                 $record = $resource->findForApi($api, self::recordKey($resource, $key)) ?? abort(404);
 
-                return response()->json(['data' => $this->record($record, $slug, $fields)]);
+                return response()->json(['data' => self::record($record, $slug, $fields)]);
             }
 
             abort_unless($list === null ? $api->hasDefaultList() : in_array($list, $api->getLists(), true), 404);
             $page = $resource->paginateForApi($api, $list, ...$selection);
 
             return response()->json([
-                'data' => array_map(fn (Record $record): array => $this->record($record, $slug, $fields), $page->items()),
+                'data' => array_map(static fn (Record $record): array => self::record($record, $slug, $fields), $page->items()),
                 'meta' => ListSelection::pagination($page),
             ]);
         } catch (InvalidSelection $exception) {
@@ -66,6 +66,10 @@ class ResourceController
     /** @internal */
     public static function recordKey(Resource $resource, string $key): int | string
     {
+        if ($resource->getSource() !== null) {
+            return $key;
+        }
+
         $model = app($resource->getModel());
 
         if (in_array($model->getKeyType(), ['int', 'integer'], true)) {
@@ -100,7 +104,7 @@ class ResourceController
      * @param  array<string, true> | null  $fields
      * @return array{type: string, id: string, attributes: object, meta?: array{readIdentifier?: string, group?: array{id: string, key: ?string, title: string, description?: string}}}
      */
-    private function record(Record $record, string $slug, ?array $fields): array
+    public static function record(Record $record, string $slug, ?array $fields = null): array
     {
         $attributes = $fields === null ? $record->attributes : array_intersect_key($record->attributes, $fields);
         $meta = [

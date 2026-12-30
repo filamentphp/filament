@@ -62,7 +62,7 @@ Panel::new("projects")
     .can_access_panel::<User>(true)
 ```
 
-You may enable a [profile page](#enabling-a-profile-page) and [multi-factor authentication](multi-factor-authentication) with your application's sign-in. The other account pages and the sign-out action require `login()`.
+You may enable a [profile page](#enabling-a-profile-page), [email verification](#verifying-email-addresses-without-a-login-page) and [multi-factor authentication](multi-factor-authentication) with your application's sign-in.
 
 Guests receive `401` and users denied access receive `403`. To redirect guests to your login page, add your [application's middleware](overview#protecting-a-panel).
 
@@ -200,6 +200,30 @@ Application::configure()
 ```
 
 Keep the verification route in the `web` group. To send signed-out visitors back through the originating panel's login page, let the helper handle guests before redirecting them to an application login page.
+
+### Verifying email addresses without a login page
+
+If your application signs users in, you may use `email_verification()` with `can_access_panel()` without enabling `login()`. Keep the verification handler above:
+
+```rust
+use filament::Panel;
+use filament::auth::PanelAccess;
+use laravel::auth::MustVerifyEmail;
+use laravel::mail::Address;
+
+fn projects<User: MustVerifyEmail>(access: impl PanelAccess<User>) -> Panel<User>
+where
+    for<'a> &'a User: Into<Address>,
+{
+    Panel::new("projects")
+        .can_access_panel::<User>(access)
+        .email_verification()
+}
+```
+
+Users who haven't verified their address can request a link from the verification prompt. They must be signed in to the same account to open the link. Without `login()`, guests receive `401` instead of a redirect to a login page.
+
+The built-in registration, password reset and sign-out features still require `login()`.
 
 ### Making email verification optional
 

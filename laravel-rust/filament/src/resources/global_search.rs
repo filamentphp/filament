@@ -5,6 +5,7 @@ use std::{fmt, mem};
 
 use laravel::auth::Authenticatable;
 use laravel::model::Model;
+use laravel::url::RouteParam;
 use percent_encoding::percent_decode_str;
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -153,7 +154,7 @@ impl<A, K> Default for Settings<A, K> {
     }
 }
 
-impl<M: Model + Serialize, A: Authenticatable> Resource<M, A> {
+impl<M: Model + Serialize + RouteParam, A: Authenticatable> Resource<M, A> {
     /// Includes this resource in global search for authorized, signed-in users.
     #[must_use]
     pub fn globally_searchable(mut self, condition: bool) -> Self {
@@ -469,6 +470,22 @@ impl<M: Model + Serialize, A: Authenticatable> Resource<M, A> {
         Ok(json!({"title": title, "url": url, "details": details}))
     }
 
+    fn search_page_key(&self, page: &Page, model: &M, record: &Record<M::Key>) -> Option<String> {
+        if page.bind_record.is_none() {
+            return Some(record.key.to_string());
+        }
+        // A default record link must not disclose a key hidden by the resource projection.
+        if self.global_search.url.is_none()
+            && M::META.route_key != M::META.key.name()
+            && !M::META.columns.iter().any(|column| {
+                column.name == M::META.route_key && record.attributes.contains_key(column.field)
+            })
+        {
+            return None;
+        }
+        Some(model.to_route_param())
+    }
+
     async fn destination(
         &self,
         context: &Context,
@@ -476,21 +493,23 @@ impl<M: Model + Serialize, A: Authenticatable> Resource<M, A> {
         model: &M,
         record: &Record<M::Key>,
     ) -> laravel::Result<Option<String>> {
-        let key = record.key.to_string();
-        let pages = &context.panel.pages;
-        let allowed = async |page: &Page, query: Option<&str>| {
-            if page
-                .resource
-                .as_ref()
-                .is_some_and(|resource| resource.name == "edit")
+        let allowed = async |page: &Page, key: &str, query: Option<&str>| {
+            if page.bind_record.is_none()
+                && page
+                    .resource
+                    .as_ref()
+                    .is_some_and(|resource| resource.name == "edit")
                 && !self.can_edit(access, model).await?
             {
                 return Ok::<_, laravel::Error>(false);
             }
-            Ok(PageLocation::destination(page, &key, query)
+            let Some((_, bound)) = PageLocation::destination(page, key, query)
                 .bind(context)
                 .await?
-                .is_some())
+            else {
+                return Ok(false);
+            };
+            Ok(page.bind_record.is_none() || bound.matches_page_record(model)?)
         };
         if let Some(resolve) = &self.global_search.url {
             let Some(url) = (resolve.0)(access, record).filter(|url| !url.trim().is_empty()) else {
@@ -514,7 +533,9 @@ impl<M: Model + Serialize, A: Authenticatable> Resource<M, A> {
                     .map(|part| percent_decode_str(part).decode_utf8_lossy())
                     .collect::<Vec<_>>();
                 // Laravel gives static pages priority over a matching record template.
-                let page = pages
+                let page = context
+                    .panel
+                    .pages
                     .iter()
                     .filter(|page| {
                         page.slug().split('/').count() == segments.len()
@@ -526,6 +547,9 @@ impl<M: Model + Serialize, A: Authenticatable> Resource<M, A> {
                     })
                     .min_by_key(|page| page.slug().contains("{record}"));
                 if let Some(page) = page {
+                    let Some(key) = self.search_page_key(page, model, record) else {
+                        return Ok(None);
+                    };
                     if let Some(index) = page.slug().split('/').position(|part| part == "{record}")
                         && (segments[index] != key
                             || page
@@ -535,7 +559,7 @@ impl<M: Model + Serialize, A: Authenticatable> Resource<M, A> {
                     {
                         return Ok(None);
                     }
-                    if !allowed(page, target.query()).await? {
+                    if !allowed(page, &key, target.query()).await? {
                         return Ok(None);
                     }
                 }
@@ -543,12 +567,10 @@ impl<M: Model + Serialize, A: Authenticatable> Resource<M, A> {
             return Ok(Some(url));
         }
         for name in ["view", "edit"] {
-            if let Some(page) = pages.iter().find(|page| {
-                page.resource
-                    .as_ref()
-                    .is_some_and(|resource| resource.slug == self.slug && resource.name == name)
-                    && page.slug().contains("{record}")
-            }) && allowed(page, None).await?
+            if let Some(page) = context.panel.resource_page(&self.slug, name)
+                && page.slug().contains("{record}")
+                && let Some(key) = self.search_page_key(page, model, record)
+                && allowed(page, &key, None).await?
             {
                 return self
                     .url()

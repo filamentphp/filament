@@ -4,6 +4,8 @@ title: Overview
 
 ## Adding actions to a schema
 
+You may also [run create, edit and delete actions directly on a data source](../resources/data-sources#running-an-action-without-a-resource), without a model or a registered resource.
+
 You may add an action to a schema to open a URL, run a server method or display a [modal](modals). Give each action a unique name within its container:
 
 ```rust
@@ -399,7 +401,7 @@ Action::new("chooseVisibility")
 
 ### Filling the form on the server
 
-Pass a callback to `fill_form()` to apply the form's normal fill transformations instead of [copying browser values](modals#initializing-from-the-current-owner-draft):
+Pass a callback to `fill_form()` to supply trusted initial values. Filament applies the form's normal fill transformations:
 
 ```rust
 use filament::Context;
@@ -414,10 +416,9 @@ struct Rename {
     title: String,
 }
 
-Action::new("duplicateTitle")
-    .fill_form(|context: Context| async move {
-        let title = context.get_string("title").unwrap_or_default();
-        Ok(json!({"title": format!("Copy of {title}")}))
+Action::new("suggestTitle")
+    .fill_form(|_: Context| async move {
+        Ok(json!({"title": format!("Annual report {}", laravel::now().year())}))
     })
     .schema([TextInput::new("title")
         .required(true)])
@@ -429,9 +430,34 @@ Action::new("duplicateTitle")
 
 Keep the callback read-only since it may run again on later requests. Authorize access before loading records.
 
+Don't return opening arguments or values from the surrounding draft in this callback. Use [a state expression](#collecting-input-before-running-an-action) to copy a draft value or [`fill_form_from_argument()`](#filling-a-form-from-an-argument) for browser input.
+
 If the handler adds repeater items, check the parent's item limit **before writing to the database**. Filament checks the limit after the transaction ends, so retrying a rejected edit could repeat the write.
 
 Without an operation, `schema()` displays [read-only content](modals#showing-read-only-content). For multiple forms or persistence, [define the forms on the modal](modals#editing-an-isolated-draft-in-a-modal) instead of combining the two schemas.
+
+### Filling a form from an argument
+
+Use `fill_form_from_argument()` when the browser supplies an object of initial values, such as a [custom block's settings](../forms/rich-editor#using-custom-blocks). It requires an action with its own `schema()` and a writing handler. You can't use it on create, edit or view record forms.
+
+Pass the argument name, not its value:
+
+```rust
+use filament::actions::Action;
+use filament::forms::TextInput;
+use filament::schemas::Method;
+use serde_json::Value;
+
+Action::new("editBanner")
+    .fill_form_from_argument("config")
+    .schema([TextInput::new("heading")
+        .required(true)])
+    .action(Method::write(|_, data: Value| async move { Ok(data) }))
+```
+
+Filament treats the values as edits, including nested repeater rows. Server-hidden and disabled fields keep their server values. The form validates the edits on submit.
+
+`fill_form_from_argument()` and `fill_form()` replace each other. Use `without_fill_form()` to clear the prefill.
 
 ## Sharing an action across interfaces
 
@@ -709,6 +735,55 @@ Each result contains a string `key` and a `status` from `filament::actions::Bulk
 Outside `run_bulk()`, an unhandled `ActionFailed` causes a server error on a page or in the API. Use `context.failure()` for page feedback without rolling back.
 
 Stopping leaves earlier commits intact. A database rollback can't undo external effects. Check an unknown outcome before retrying.
+
+#### Running one handler for the whole selection
+
+Use `bulk_handler()` on a custom resource action to process up to 250 selected records in one database transaction. Filament passes the locked models to the handler once, as a `Vec`:
+
+```rust
+use filament::Context;
+use filament::actions::{Action, ActionFailed};
+use filament::resources::Resource;
+
+use crate::models::{Project, User};
+
+async fn settle_projects(_: &User, records: Vec<Project>) -> laravel::Result<()> {
+    for mut project in records {
+        if project.status != "paid" {
+            return Err(ActionFailed.into());
+        }
+
+        project.update().status("settled").await?;
+    }
+
+    Ok(())
+}
+
+let settle = Action::new("settle")
+    .authorize(|context: Context| async move {
+        let user = context.request().user::<User>().await?;
+        let project = context.subject::<Project>()?;
+
+        Ok(user.zip(project).is_some_and(|(user, project)| {
+            user.can_change_totals && user.organization_id == project.organization_id
+        }))
+    })
+    .bulk_handler(settle_projects);
+let projects = Resource::new(Project::query)
+    .actions([&settle]);
+
+let settle_selected = async |user: &User| {
+    let selection = projects.select_records(user, [1, 8]).await?;
+
+    settle.run_bulk(&projects, user, &selection).await
+};
+```
+
+For every record, Filament checks the registered action's `authorize()` permission, record access, selection rules and any configured freshness or [approval](approvals#approving-an-action-on-selected-records) requirements. If one record fails a check, every key is `Rejected` and the handler doesn't run.
+
+The handler may take shared input as a third argument. Return `Err(ActionFailed.into())` to roll back the whole selection and mark every key `Failed`. An uncertain outcome is `Unknown` for every key.
+
+Call `run_bulk()` outside a transaction, without `continue_using()`. To keep a single-record handler, call `record_handler()` or `handler()` before `bulk_handler()`. Use `without_bulk_handler()` before registration to restore per-record processing.
 
 ### Registering an action without a record
 

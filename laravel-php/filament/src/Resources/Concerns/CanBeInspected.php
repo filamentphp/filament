@@ -13,13 +13,13 @@ use Filament\Resources\Api;
 use Filament\Resources\Attribute;
 use Filament\Resources\AttributeGroup;
 use Filament\Resources\DataSource;
+use Filament\Resources\Record;
 use Filament\Resources\Resource;
 use Illuminate\Auth\Access\Gate as AccessGate;
 use Illuminate\Contracts\Auth\Access\Gate as GateContract;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Gate;
-use InvalidArgumentException;
 use ReflectionMethod;
 use ReflectionProperty;
 
@@ -47,7 +47,7 @@ trait CanBeInspected
             'restore' => $this->authorizeRestoreUsing,
             'forceDelete' => $this->authorizeForceDeleteUsing,
         };
-        $policy = Gate::getPolicyFor($this->getModel());
+        $policy = Gate::getPolicyFor($this->source === null ? $this->getModel() : Record::class);
         $sources = array_filter([
             (is_object($policy) && method_exists($policy, $ability)) ? $policy::class . "::{$ability}()" : null,
             $callback === null ? null : 'authorize' . (['viewAny' => 'Resource', 'view' => 'Record', 'update' => 'Edit'][$ability] ?? ucfirst($ability)) . 'Using() callback',
@@ -82,11 +82,11 @@ trait CanBeInspected
     public function getInspectionFacts(Inspection $inspection, Panel $panel, ?Api $api, array $routes, array $ui, ?array $unplaced, ?string $embedded, ?string $data): array
     {
         $facts = [
-            'model' => $this->getModel(),
+            ...($this->source === null ? ['model' => $this->getModel()] : ['source' => $this->source->getName()]),
             'access' => [
                 'viewAny' => $this->inspectAuthorization($inspection, 'viewAny'),
                 'view' => $this->inspectAuthorization($inspection, 'view'),
-                'query' => $this->inspectQuery(),
+                'query' => $this->source === null ? $this->inspectQuery() : $inspection->dynamic('records() callback'),
             ],
         ];
 
@@ -95,7 +95,7 @@ trait CanBeInspected
         }
 
         $facts['reads'] = [];
-        $model = app($this->getModel());
+        $model = $this->source === null ? app($this->getModel()) : null;
         $table = $this->getTableDefinition();
         // A resource table with a default list is served to the panel without a page.
         $embeddable = (($embedded !== null) && ($table->getColumns() !== null)) ? $table->inspectEmbeddable($inspection) : null;
@@ -104,6 +104,7 @@ trait CanBeInspected
 
         foreach ($this->getInspectedReads() as $read => $list) {
             $reads = [];
+            $hasSourceModifier = ($read !== 'record') && $this->source?->hasListModifier(null);
 
             $reads['ui'] = $ui[$read] ?? $unplaced;
 
@@ -119,6 +120,7 @@ trait CanBeInspected
                     'attributes' => $this->attributes instanceof Closure
                         ? Inspection::unknown('attributes() lists the attributes in a callback.')
                         : new ArrayObject($this->withoutTableDefaults(fn (): array => $this->inspectAttributes($inspection, $this->inspectedAttributeNames($model, $api, $read, $list)))),
+                    ...($hasSourceModifier ? ['modifyList' => $inspection->dynamic('data source list callback')] : []),
                     ...((($read !== 'record') && $api->hasListModifier($list)) ? ['modifyList' => $inspection->dynamic('API list callback')] : []),
                 ];
             }
@@ -131,7 +133,7 @@ trait CanBeInspected
                     ($this->relationships instanceof Closure) && array_any(($read === 'record' ? $source->getRecordOnly() : $source->getOnly()) ?? [], static fn (string $path): bool => str_contains($path, '.')) => Inspection::unknown('relationships() lists the relationships in a callback.'),
                     default => new ArrayObject($this->inspectDataAttributes($inspection, $model, $source, $read, $list)),
                 },
-                ...((($read !== 'record') && $source->hasListModifier($list)) ? ['modifyList' => $inspection->dynamic('data source list callback')] : []),
+                ...((($read !== 'record') && ($hasSourceModifier || $source->hasListModifier($list))) ? ['modifyList' => $inspection->dynamic('data source list callback')] : []),
             ] : null;
 
             // Named lists nest under `lists`.
@@ -145,8 +147,8 @@ trait CanBeInspected
             $this->generationUsing !== null => $inspection->dynamic('generationUsing() callback'),
             default => Inspection::none(),
         };
-        $facts['liveUpdates'] = app(Realtime::class)->isObserving($this->getModel()) ? Inspection::fixed(true) : Inspection::none();
-        $tracking = app(History::class)->getTracking($this->getModel());
+        $facts['liveUpdates'] = $model && app(Realtime::class)->isObserving($model::class) ? Inspection::fixed(true) : Inspection::none();
+        $tracking = $model === null ? null : app(History::class)->getTracking($model::class);
         $facts['history'] = $tracking === null ? Inspection::none() : [
             'fields' => $tracking->getFields(),
             'withoutValues' => $tracking->getFieldsWithoutValues(),
@@ -161,13 +163,10 @@ trait CanBeInspected
      */
     private function getInspectedReads(): array
     {
-        $reads = ['record' => null];
+        $reads = $this->source?->hasRecord() === false ? [] : ['record' => null];
 
-        try {
-            $this->resolveList();
+        if ($this->getList() !== null) {
             $reads['list'] = null;
-        } catch (InvalidArgumentException) {
-            // The resource has no default list.
         }
 
         foreach (array_keys($this->getLists()) as $name) {
@@ -191,7 +190,7 @@ trait CanBeInspected
      *
      * @return array<string, array<string, mixed>>
      */
-    private function inspectDataAttributes(Inspection $inspection, Model $model, DataSource $source, string $read, ?string $list): array
+    private function inspectDataAttributes(Inspection $inspection, ?Model $model, DataSource $source, string $read, ?string $list): array
     {
         $only = ($read === 'record') ? $source->getRecordOnly() : $source->getOnly();
         $this->isInspecting = true;
@@ -199,7 +198,7 @@ trait CanBeInspected
         $this->readingTable = $this->getTableDefinition();
 
         try {
-            $names = array_keys($this->dataSourceAttributes($model, $only));
+            $names = array_keys($model === null ? $this->declaredAttributes($only, forRecord: $read === 'record') : $this->dataSourceAttributes($model, $only));
 
             // A data source ignores the selection a list infers from the table.
             if (($read !== 'record') && ($definition = $this->resolveList($list))->hasExplicitOnly()) {
@@ -290,14 +289,14 @@ trait CanBeInspected
      *
      * @return list<string>
      */
-    private function inspectedAttributeNames(Model $model, Api $api, string $read, ?string $list): array
+    private function inspectedAttributeNames(?Model $model, Api $api, string $read, ?string $list): array
     {
         $this->isInspecting = true;
 
         try {
             // Attribute access decisions run the caller's callbacks, so inspection lists attributes before them.
             $only = $read === 'record' ? $api->getRecordOnly() : $this->resolveList($list)->getSourceOnly();
-            $names = array_keys($this->getReadableAttributes($model, $only));
+            $names = array_keys($model === null ? $this->declaredAttributes($only, forRecord: $read === 'record') : $this->getReadableAttributes($model, $only));
 
             if (($read !== 'record') && ($api->getOnly() !== null)) {
                 $names = array_intersect($names, $api->getOnly());

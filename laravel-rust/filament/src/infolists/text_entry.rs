@@ -1,5 +1,4 @@
 mod aggregate;
-mod format;
 
 use std::fmt;
 use std::future::Future;
@@ -9,12 +8,14 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use super::entry::{Settings, item_context};
-use super::{CopySettings, Entry, unless_empty};
-use crate::forms::{CallbackFuture, SelectOption};
+use super::{CopySettings, Entry};
+use crate::forms::{CallbackFuture, RichContent, SelectOption};
 use crate::has_label::{TextStyle, option_for};
-use crate::props::{Prop, Props, non_empty};
+use crate::props::{Prop, Props, non_empty, unless_empty};
+use crate::resources::AttributeName;
 use crate::schemas::{Component, ComponentSchema, CustomComponent};
 use crate::support::date;
+use crate::support::format::{self, FormattedNumber, MoneySettings, NumericSettings};
 use crate::{
     Attributes, Color, Context, FontFamily, FontWeight, HtmlString, IconPosition, TextSize,
 };
@@ -51,7 +52,7 @@ impl TextEntry {
     ///
     /// Panics if any path segment or the generated label is blank.
     #[must_use]
-    pub fn new(path: impl Into<String>) -> Self {
+    pub fn new(path: impl Into<AttributeName<String>>) -> Self {
         Self::custom(path, CustomComponent::new("text-entry", ()))
     }
 
@@ -75,8 +76,8 @@ impl TextEntry {
     ///
     /// Panics if any path segment or the generated label is blank.
     #[must_use]
-    pub fn custom(path: impl Into<String>, component: CustomComponent) -> Self {
-        Self::from_entry(Entry::custom(path, component))
+    pub fn custom(path: impl Into<AttributeName<String>>, component: CustomComponent) -> Self {
+        Self::from_entry(Entry::custom(path.into().name, component))
     }
 
     fn from_entry(mut component: Entry) -> Self {
@@ -466,6 +467,20 @@ impl TextEntry {
         self
     }
 
+    /// Renders HTML or a document with the editor's formatting and safety settings.
+    #[must_use]
+    pub fn rich_content(mut self, content: impl Into<RichContent>) -> Self {
+        self.text().rich_content = Some(content.into());
+        self
+    }
+
+    /// Returns to ordinary text entry formatting.
+    #[must_use]
+    pub fn without_rich_content(mut self) -> Self {
+        self.text().rich_content = None;
+        self
+    }
+
     /// Sets whether the browser converts the text from Markdown and renders it as sanitized HTML.
     #[must_use]
     pub fn markdown(mut self, markdown: impl Into<Prop<bool>>) -> Self {
@@ -566,7 +581,7 @@ impl From<TextEntry> for Component {
 }
 
 /// What a [`TextEntry::format_state_using`] callback returns.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub enum FormattedState {
     /// Text, a number, a boolean, or null.
     Scalar(Value),
@@ -638,24 +653,6 @@ impl DateFormats {
     }
 }
 
-/// The settings `numeric()` reads.
-#[derive(Clone, Debug, Default)]
-struct NumericSettings {
-    locale: Option<Prop<String>>,
-    decimal_places: Option<Prop<usize>>,
-    decimal_separator: Option<Prop<String>>,
-    thousands_separator: Option<Prop<String>>,
-    max_decimal_places: Option<Prop<usize>>,
-}
-
-/// The settings `money()` reads besides its currency.
-#[derive(Clone, Debug)]
-struct MoneySettings {
-    locale: Option<Prop<String>>,
-    divide_by: Prop<u32>,
-    decimal_places: Option<Prop<usize>>,
-}
-
 #[derive(Clone)]
 enum Format {
     Using(FormatFn),
@@ -675,16 +672,6 @@ impl fmt::Debug for Format {
     }
 }
 
-async fn optional<T: Clone + Send + Sync + 'static>(
-    setting: Option<&Prop<T>>,
-    context: &Context,
-) -> laravel::Result<Option<T>> {
-    match setting {
-        Some(setting) => Ok(Some(setting.resolve(context).await?)),
-        None => Ok(None),
-    }
-}
-
 /// The settings a [`TextEntry`] adds to its [`Entry`].
 #[derive(Clone, Debug)]
 pub(super) struct TextSettings {
@@ -701,6 +688,7 @@ pub(super) struct TextSettings {
     prefix: Option<Prop<String>>,
     suffix: Option<Prop<String>>,
     html: Prop<bool>,
+    pub(super) rich_content: Option<RichContent>,
     markdown: Prop<bool>,
     prose: Prop<bool>,
     style: TextStyle,
@@ -724,7 +712,8 @@ pub(super) struct TextSettings {
 impl TextSettings {
     /// Whether the browser can display the state itself, so it can follow a state expression.
     pub(super) fn can_display_state_in_browser(&self) -> bool {
-        self.format.is_none()
+        self.rich_content.is_none()
+            && self.format.is_none()
             && self.separator.is_none()
             && self.limit.is_none()
             && self.words.is_none()
@@ -738,9 +727,7 @@ impl TextSettings {
     pub(super) fn expression_problem(&self) -> Option<&'static str> {
         let text =
             |setting: &Option<Prop<String>>| setting.as_ref().is_some_and(Prop::is_expression);
-        let set = |setting: Option<&Prop<_>>| setting.is_some_and(Prop::is_expression);
         let count = |setting: Option<&Prop<usize>>| setting.is_some_and(Prop::is_expression);
-        let numeric = &self.numeric;
 
         [
             (
@@ -752,17 +739,11 @@ impl TextSettings {
                 "a text entry's date formats take text or a closure, not an expression",
             ),
             (
-                count(numeric.decimal_places.as_ref())
-                    || text(&numeric.locale)
-                    || set(numeric.decimal_separator.as_ref())
-                    || set(numeric.thousands_separator.as_ref())
-                    || count(numeric.max_decimal_places.as_ref()),
+                self.numeric.has_expression(),
                 "a text entry's numeric settings take values or closures, not expressions",
             ),
             (
-                self.money.divide_by.is_expression()
-                    || text(&self.money.locale)
-                    || count(self.money.decimal_places.as_ref()),
+                self.money.has_expression(),
                 "a text entry's money settings take values or closures, not expressions",
             ),
             (
@@ -854,8 +835,11 @@ impl TextSettings {
         let is_list = state.is_array();
         let options = entry.enum_options();
         let option = option_for(options, state);
-        let markdown = self.markdown.resolve(context).await?;
-        let html = self.html.resolve(context).await? || markdown;
+        let markdown = self.rich_content.is_none() && self.markdown.resolve(context).await?;
+        let html = self.rich_content.is_some() || self.html.resolve(context).await? || markdown;
+        if self.rich_content.is_some() {
+            props = props.insert("richContent", true);
+        }
         let list_limit = if is_list {
             self.limit_list.resolve(context).await?
         } else {
@@ -1024,6 +1008,7 @@ impl TextSettings {
     ) -> laravel::Result<TextItem> {
         let mut formatted = match &self.format {
             Some(format) => self.apply(format, context, item).await?,
+            None if self.rich_content.is_some() => HtmlString::new(format::text(item)?).into(),
             None if let Some(option) = option => TextItem::from(option.label().into_owned()),
             None => TextItem::from(format::text(item)?),
         };
@@ -1105,10 +1090,7 @@ impl TextSettings {
         match format {
             Format::Using(callback) => match callback(context.clone(), item.clone()).await? {
                 FormattedState::Scalar(value) => Ok(format::text(&value)?.into()),
-                FormattedState::Html(html) => Ok(TextItem {
-                    text: json!(html),
-                    ..TextItem::default()
-                }),
+                FormattedState::Html(html) => Ok(html.into()),
             },
             Format::Date(date) => match self
                 .format_date(&self.date_formats, *date, context, item)
@@ -1117,70 +1099,15 @@ impl TextSettings {
                 Some(text) => Ok(text.into()),
                 None => Ok(format::text(item)?.into()),
             },
-            Format::Numeric => {
-                let Some(number) = format::decimal(item) else {
-                    return Ok(format::text(item)?.into());
-                };
-                let numeric = &self.numeric;
-                let (minimum, maximum) = match (
-                    optional(numeric.max_decimal_places.as_ref(), context).await?,
-                    optional(numeric.decimal_places.as_ref(), context).await?,
-                ) {
-                    (Some(maximum), _) => (0, maximum),
-                    (None, Some(places)) => (places, places),
-                    (None, None) => (0, 3),
-                };
-                let decimal_separator =
-                    optional(numeric.decimal_separator.as_ref(), context).await?;
-                let thousands_separator =
-                    optional(numeric.thousands_separator.as_ref(), context).await?;
-                if decimal_separator.is_none() && thousands_separator.is_none() {
-                    let locale = optional_text(numeric.locale.as_ref(), context).await?;
-                    return Ok(TextItem {
-                        text: format::digits(&number, minimum, maximum, locale.is_none()).into(),
-                        number_locale: locale,
-                        ..TextItem::default()
-                    });
-                }
-
-                let text = format::digits(&number, minimum, maximum, true);
-                let mut separated = String::with_capacity(text.len());
-                for character in text.chars() {
-                    match character {
-                        ',' => separated.push_str(thousands_separator.as_deref().unwrap_or(",")),
-                        '.' => separated.push_str(decimal_separator.as_deref().unwrap_or(".")),
-                        character => separated.push(character),
-                    }
-                }
-                Ok(separated.into())
-            }
+            Format::Numeric => Ok(match self.numeric.format(item, context).await? {
+                Some(number) => number.into(),
+                None => format::text(item)?.into(),
+            }),
             Format::Money(currency) => {
-                let Some(mut amount) = format::decimal(item) else {
-                    return Ok(format::text(item)?.into());
-                };
-                let mut currency = currency.resolve(context).await?.to_uppercase();
-                if currency.is_empty() {
-                    "USD".clone_into(&mut currency);
-                }
-                let divide_by = self.money.divide_by.resolve(context).await?;
-                if divide_by != 0 {
-                    amount /= divide_by;
-                }
-                let places = optional(self.money.decimal_places.as_ref(), context)
-                    .await?
-                    .unwrap_or_else(|| format::currency_places(&currency));
-                let locale = optional_text(self.money.locale.as_ref(), context).await?;
-                let text = format::digits(&amount, places, places, locale.is_none());
-                if locale.is_some() {
-                    return Ok(TextItem {
-                        text: text.into(),
-                        number_locale: locale,
-                        currency: Some(currency),
-                        ..TextItem::default()
-                    });
-                }
-
-                Ok(format::money(&text, &currency).into())
+                Ok(match self.money.format(currency, item, context).await? {
+                    Some(amount) => amount.into(),
+                    None => format::text(item)?.into(),
+                })
             }
         }
     }
@@ -1194,11 +1121,7 @@ impl Default for TextSettings {
             date_formats: DateFormats::default(),
             tooltip_date_formats: DateFormats::default(),
             numeric: NumericSettings::default(),
-            money: MoneySettings {
-                locale: None,
-                divide_by: 0.into(),
-                decimal_places: None,
-            },
+            money: MoneySettings::default(),
             limit: None,
             limit_end: "...".into(),
             words: None,
@@ -1206,6 +1129,7 @@ impl Default for TextSettings {
             prefix: None,
             suffix: None,
             html: false.into(),
+            rich_content: None,
             markdown: false.into(),
             prose: false.into(),
             style: TextStyle::default(),
@@ -1285,6 +1209,26 @@ impl From<String> for TextItem {
     fn from(text: String) -> Self {
         Self {
             text: text.into(),
+            ..Self::default()
+        }
+    }
+}
+
+impl From<HtmlString> for TextItem {
+    fn from(html: HtmlString) -> Self {
+        Self {
+            text: json!(html),
+            ..Self::default()
+        }
+    }
+}
+
+impl From<FormattedNumber> for TextItem {
+    fn from(number: FormattedNumber) -> Self {
+        Self {
+            text: number.text.into(),
+            number_locale: number.number_locale,
+            currency: number.currency,
             ..Self::default()
         }
     }

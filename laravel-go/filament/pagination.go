@@ -169,11 +169,9 @@ func cursorBinding[T any](field db.Field, encoded jsontext.Value) (any, error) {
 	return value, nil
 }
 
-func (s *resolvedList) loadUncounted[T, R any](ctx context.Context, query *model.Builder[T], key string, load func(*model.Builder[T]) ([]R, error)) ([]R, error) {
+func (s *resolvedList) cursorRanges[T any](ctx context.Context, query *model.Builder[T], key string) ([]*model.Builder[T], error) {
 	ranges := []*model.Builder[T]{query}
-	if s.mode == PaginationModeSimple {
-		ranges[0] = query.Offset((s.options.Page - 1) * s.options.PerPage)
-	} else if len(s.position.Key) != 0 {
+	if len(s.position.Key) != 0 {
 		field, _ := modelKey[T]()
 		boundary, err := cursorBinding[T](field, s.position.Key)
 		if err != nil {
@@ -231,6 +229,17 @@ func (s *resolvedList) loadUncounted[T, R any](ctx context.Context, query *model
 				}))
 			}
 		}
+	}
+	return ranges, nil
+}
+
+func (s *resolvedList) loadUncounted[T, R any](ctx context.Context, query *model.Builder[T], key string, load func(*model.Builder[T]) ([]R, error)) ([]R, error) {
+	ranges, err := s.cursorRanges(ctx, query, key)
+	if err != nil {
+		return nil, err
+	}
+	if s.mode == PaginationModeSimple {
+		ranges[0] = query.Offset((s.options.Page - 1) * s.options.PerPage)
 	}
 	limit := s.options.PerPage + 1
 	var rows []R

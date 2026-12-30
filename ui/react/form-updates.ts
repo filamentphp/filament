@@ -1185,14 +1185,18 @@ export class FormUpdates {
                 !(error instanceof MethodError && error.operationRefused) &&
                 !(component && refusedMethod(error))
 
-            // Request and hook limits reject the batch before any hook runs.
-            // Retain the draft so reducing the list won't skip its hooks.
+            // Request and hook limits reject the whole batch before any hook runs.
+            // Preserve the original values so reverting an edit reduces the batch.
             const plan = this.options.localItems
             const rejectedDraft =
                 error instanceof MethodError &&
-                (error.status === 413 || error.status === 422) &&
-                plan &&
-                updated.some((name) => isCollection(plan, name))
+                (error.status === 413 ||
+                    (error.status === 422 &&
+                        (error.errors?.updated ||
+                            (plan &&
+                                updated.some((name) =>
+                                    isCollection(plan, name),
+                                )))))
             if (this.showsRefusal && !rejectedDraft) {
                 this.serverValues = sent
                 this.initialValues.clear()
@@ -1642,9 +1646,7 @@ export function refused(error: unknown): boolean {
 /**
  * Whether the server refused a component's method for the method's own
  * reasons, rather than for the changes sent with it: the component is
- * disabled (403) or gone (404). A 422 may be about the changes, such as too
- * many of them, which would fail every later request the same way, so it
- * drops them as it does an update's.
+ * disabled (403) or gone (404). A 422 may be about the changes instead.
  */
 function refusedMethod(error: unknown): error is MethodError {
     return (
@@ -1680,6 +1682,12 @@ export function failureMessage(
 
         if (error.status === 403) {
             return t('filament-forms::form.errors.forbidden')
+        }
+
+        if (error.status === 422) {
+            const updated = error.errors?.updated
+            const message = Array.isArray(updated) ? updated[0] : updated
+            if (typeof message === 'string' && message) return message
         }
     }
 

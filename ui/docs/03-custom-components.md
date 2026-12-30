@@ -248,15 +248,25 @@ export function OrderNotes({ content }: { content: TextContent }) {
         return <p>{plain}</p>
     }
 
-    const { html } = sanitizeRichContent(source, { inline: true })
+    const { html } = sanitizeRichContent(source, { inline: true, applicationHtml: true })
 
     return html ? <p dangerouslySetInnerHTML={{ __html: html }} /> : <p>{plain}</p>
 }
 ```
 
-The browser filters HTML with DOMPurify. For Markdown sources, `markdown: true` converts Markdown to HTML with `marked` first. `inline: true` keeps `a`, `b`, `br`, `code`, `em`, `i` and `strong`. Block content also allows `blockquote`, `del`, `div`, `h1` through `h6`, `hr`, `li`, `ol`, `p`, `pre`, `s`, `span`, `sub`, `sup`, `table`, `tbody`, `td`, `tfoot`, `th`, `thead`, `tr`, `u` and `ul`.
+The browser filters HTML with DOMPurify. For Markdown sources, `markdown: true` converts Markdown to HTML with `marked` first. It preserves list numbering, shows task states as `[x]` and `[ ]`, and shows image descriptions instead of loading images.
 
-Only links keep an attribute, `href`, for HTTP, HTTPS or relative URLs. Use `links: false` inside another control to keep link text without adding a second interactive element. Your app must authorize the content, escape interpolated data and decide which destinations to allow.
+By default, `inline: true` keeps `a`, `b`, `br`, `code`, `em`, `i` and `strong`. The only attribute kept by default is `href` on relative, HTTP(S), `mailto:` and `tel:` links. Use `links: false` inside a control to keep the text without nesting interactive elements.
+
+Use `applicationHtml: true` only for explicit HTML from your application, such as a view with escaped values. It keeps CSS classes on supported elements and allows inline formatting such as `span`, `mark` and `kbd`. Block content also supports images, table headers and `data-*` attributes. Never enable this option for a stored string or from a value the browser sends.
+
+For HTML from the backend's [rich editor](custom-fields#reusing-the-rich-editor) renderer, use `sanitizeRichContent(source, { richContent: true })` to preserve supported colors, alignment, grids, table spans, images and new-tab links. This option has no effect with `inline: true` or `markdown: true`.
+
+Pass the renderer's output, never the stored document. Only the server can authorize attachment IDs. The browser keeps relative and HTTP(S) image URLs, alternative text and a display width, and includes alternative text in `plain`.
+
+For plugins and [custom blocks](custom-fields#registering-custom-blocks), the rich editor also supports `details`, `summary`, `aside`, `section`, `article`, `figure`, `figcaption`, `mark`, `small`, `ins`, `kbd`, `abbr`, `time`, `cite` and `q`. To keep classes and data attributes, pass `applicationHtml: true` on the server renderer's output as `TextEntry` does. Treat the values of document attributes as untrusted data, even after filtering.
+
+Your app must authorize the content, escape interpolated data and decide which destinations to allow.
 
 Use `content.plain` for a copy button's label and clipboard value. `sanitizeRichContent()` also returns `plain` for sources such as Markdown, joining blocks and line breaks with spaces and collapsing whitespace. Without browser DOM support, the function returns two empty strings, so you can fall back to `content.plain`.
 
@@ -375,6 +385,56 @@ The method runs after the user's pending changes, then the form applies the new 
 
 Outside a form, `write()` sends empty state and doesn't update other components, so handle its errors in your component.
 
+## Rendering conversation views
+
+Use `registerAgentViews()` to render the views you offer in [Laravel PHP](../../laravel-php/docs/02-panels/10-agents.md#offering-views), [Laravel Rust](../../laravel-rust/docs/02-panels/10-agents.md#offering-views) or [Laravel Go](../../laravel-go/docs/02-panels/10-agents.md#offering-views). Return a [browser-built schema](02-pages-and-schemas.md#building-a-schema-in-the-browser) with built-in or custom components:
+
+```tsx
+import { registerAgentViews, registerComponents } from '@filament-hq/ui/react'
+
+registerComponents({
+    'project-summary': ({ text }: { text: string }) => <p dir="auto">{text}</p>,
+})
+
+registerAgentViews({
+    projects: ({ direction }) => ({
+        schema: [{
+            type: 'table',
+            key: 'projects',
+            lazyLoaded: { target: 'component' },
+            props: {
+                columns: [{ name: 'name', label: 'Project', sortable: true }],
+                searchable: true,
+                searchPlaceholder: 'Search projects',
+                records: [],
+                filters: [],
+                sort: 'name',
+                direction: direction === 'desc' ? 'desc' : 'asc',
+                page: 1,
+                perPage: 5,
+                paginationPageOptions: [5, 10],
+                total: 0,
+                hasRecordUrl: false,
+            },
+        }],
+        bindings: { projects: { url: '/admin/_data/projects' } },
+    }),
+    summary: ({ text }) => ({
+        schema: [{ type: 'project-summary', props: { text } }],
+    }),
+})
+```
+
+Publish a searchable list with a sortable `name` attribute. On a tenant panel, pass the current tenant's data source path from your server, such as `/workspace/north/_data/projects`, instead of `/admin/_data/projects`. See how to generate the path in [Laravel PHP](../../laravel-php/docs/08-resources/04-data-sources.md), [Laravel Rust](../../laravel-rust/docs/08-resources/04-data-sources.md) or [Laravel Go](../../laravel-go/docs/08-resources/04-data-sources.md).
+
+Use `bindings` for live reads. Filament checks the saved view before each read. Authorize every request at the data source.
+
+In a custom component, use the [bound method](02-pages-and-schemas.md#building-a-schema-in-the-browser) `call('readData', …)`. Calling `readData()` directly skips the conversation check.
+
+Treat inputs as untrusted data. Choose the component, attributes and data source in your application. Never run code, render HTML or fetch a URL supplied by the model.
+
+Omit `bindings` for an assistant result. Filament displays it separately because it can't refresh from the records. Keep renderers read-only: reopening a conversation can mount them again.
+
 ## Replacing the assistant
 
 Register `agent` to replace the topbar assistant. You may wrap the built-in `Agent` to add help text or supply your own interface:
@@ -397,6 +457,7 @@ Use `useComponentMethod('filament:agent')` in the topbar. Pass the current `scop
 
 - `call('list', { scope, page }, signal)` returns up to 25 conversations and `hasMore`. Pages start at `1`. Each item includes `id`, `title`, `preview`, `shared` and `updatedAt`.
 - `call<AgentConversation>('open', { scope, id }, signal)` checks access and returns the conversation without prompting the agent. Reopen it before displaying messages or applying a suggestion.
+- `call('view', { scope, id, message, view }, signal)` must return `{ available: true }` before each live read. Pass the zero-based positions in `messages` and `views`. Hide the view if the check fails or the entry is `null`. An entry with `result: true` is a saved analysis, not a live view.
 - `write('send', { scope, source: source.key, question })` starts a private conversation. To continue, include its `id` and `revision`. Use the returned `result` as the next `AgentConversation`. Never resend automatically after an error.
 
 `source` is optional. Without it, users can still open history and continue an accessible conversation by omitting `source`, but can't start one or add context from the current page.

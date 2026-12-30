@@ -426,6 +426,232 @@ return [
             'item' => 'العنصر :position',
         ],
     ],
+    'rich_editor' => [
+        'actions' => [
+            'apply' => [
+                'label' => 'تطبيق',
+            ],
+            'attach_files' => [
+                'modal' => [
+                    'form' => [
+                        'alt' => [
+                            'label' => 'النص البديل',
+                        ],
+                        'width' => [
+                            'label' => 'العرض بالبكسل',
+                        ],
+                    ],
+                    'heading' => 'تعديل الصورة',
+                ],
+            ],
+            'close_panel' => ['label' => 'إغلاق اللوحة'],
+            'custom_block' => [
+                'modal' => [
+                    'actions' => [
+                        'insert' => ['label' => 'إدراج'],
+                        'save' => ['label' => 'حفظ'],
+                    ],
+                ],
+            ],
+            'grid' => [
+                'modal' => [
+                    'form' => [
+                        'columns' => [
+                            'label' => 'الأعمدة',
+                        ],
+                        'end_span' => [
+                            'label' => 'امتداد النهاية',
+                        ],
+                        'from_breakpoint' => [
+                            'label' => 'من نقطة التوقف',
+                            'options' => [
+                                'default' => 'الكل',
+                                'sm' => 'صغير',
+                                'md' => 'متوسط',
+                                'lg' => 'كبير',
+                                'xl' => 'كبير جدًا',
+                                '2xl' => 'كبير جدًا جدًا',
+                            ],
+                        ],
+                        'is_asymmetric' => [
+                            'label' => 'عمودان غير متماثلين',
+                        ],
+                        'preset' => [
+                            'label' => 'نمط جاهز',
+                            'options' => [
+                                'two' => 'عمودان',
+                                'three' => 'ثلاثة أعمدة',
+                                'four' => 'أربعة أعمدة',
+                                'five' => 'خمسة أعمدة',
+                                'two_start_third' => 'عمودان (الثلث في البداية)',
+                                'two_end_third' => 'عمودان (الثلث في النهاية)',
+                                'two_start_fourth' => 'عمودان (الربع في البداية)',
+                                'two_end_fourth' => 'عمودان (الربع في النهاية)',
+                            ],
+                            'placeholder' => 'بدون',
+                        ],
+                        'start_span' => [
+                            'label' => 'امتداد البداية',
+                        ],
+                    ],
+                    'heading' => 'شبكة',
+                ],
+            ],
+            'link' => [
+                'modal' => [
+                    'form' => [
+                        'should_open_in_new_tab' => [
+                            'label' => 'فتح في تبويب جديد',
+                        ],
+                        'url' => [
+                            'label' => 'الرابط',
+                        ],
+                    ],
+                    'heading' => 'رابط',
+                ],
+            ],
+            'text_color' => [
+                'modal' => [
+                    'form' => [
+                        'color' => [
+                            'label' => 'اللون',
+                            'options' => [
+                                'slate' => 'إردوازي',
+                                'gray' => 'رمادي',
+                                'zinc' => 'زنك',
+                                'neutral' => 'حيادي',
+                                'stone' => 'حجري',
+                                'mauve' => 'موف',
+                                'olive' => 'زيتوني',
+                                'mist' => 'ضبابي',
+                                'taupe' => 'رمادي داكن',
+                                'red' => 'أحمر',
+                                'orange' => 'برتقالي',
+                                'amber' => 'كهرماني',
+                                'yellow' => 'أصفر',
+                                'lime' => 'ليموني',
+                                'green' => 'أخضر',
+                                'emerald' => 'زمردي',
+                                'teal' => 'أزرق مخضر',
+                                'cyan' => 'سماوي (سيان)',
+                                'sky' => 'سماوي',
+                                'blue' => 'أزرق',
+                                'indigo' => 'نيلي',
+                                'violet' => 'بنفسجي',
+                                'purple' => 'أرجواني',
+                                'fuchsia' => 'فوشيا',
+                                'pink' => 'وردي',
+                                'rose' => 'وردي جوري',
+                            ],
+                        ],
+                        'custom_color' => [
+                            'label' => 'لون مخصص',
+                        ],
+                    ],
+                    'heading' => 'لون النص',
+                ],
+            ],
+        ],
+        'custom_blocks' => [
+            'actions' => [
+                'clear_search' => ['label' => 'مسح البحث'],
+                'delete' => ['label' => 'حذف الكتلة'],
+                'edit' => ['label' => 'تعديل الكتلة'],
+                'move_down' => ['label' => 'نقل الكتلة لأسفل'],
+                'move_up' => ['label' => 'نقل الكتلة لأعلى'],
+            ],
+            'no_search_results_message' => 'لا توجد كتل تطابق بحثك.',
+            'preview_failed' => 'تعذّر تحميل معاينة الكتلة.',
+            'search_label' => 'البحث في الكتل',
+            'search_prompt' => 'البحث في الكتل',
+            'unavailable' => 'الكتلة غير متاحة',
+        ],
+        'details' => [
+            'collapse' => 'طي محتوى التفاصيل',
+            'expand' => 'توسيع محتوى التفاصيل',
+        ],
+        'image_unavailable' => 'الصورة غير متاحة',
+        'mentions' => [
+            'label' => 'الإشارات',
+            'no_options_message' => 'لا توجد خيارات متاحة.',
+            'no_search_results_message' => 'لا توجد نتائج تتطابق مع بحثك.',
+            'search_failed' => 'تعذر تحميل الإشارات. حاول مرة أخرى.',
+            'search_prompt' => 'ابدأ بالكتابة للبحث',
+            'searching_message' => 'جارٍ البحث…',
+        ],
+        'no_merge_tag_search_results_message' => 'لا توجد حقول دمج تتطابق مع بحثك.',
+        'toolbar' => [
+            'contextual_label' => 'التنسيق السياقي',
+            'label' => 'التنسيق',
+        ],
+        'tools' => [
+            'align_center' => 'محاذاة للوسط',
+            'align_end' => 'محاذاة للنهاية',
+            'align_justify' => 'ضبط النص',
+            'align_start' => 'محاذاة للبداية',
+            'attach_files' => 'إرفاق ملفات',
+            'blockquote' => 'اقتباس',
+            'bold' => 'عريض',
+            'bullet_list' => 'قائمة نقطية',
+            'clear_formatting' => 'مسح التنسيق',
+            'code' => 'شيفرة برمجية مضمنة',
+            'code_block' => 'كتلة شيفرة برمجية',
+            'custom_blocks' => 'الكتل',
+            'details' => 'التفاصيل',
+            'edit_image' => 'تعديل الصورة',
+            'grid' => 'إدراج شبكة',
+            'grid_add_column_after' => 'إضافة عمود بعد',
+            'grid_add_column_before' => 'إضافة عمود قبل',
+            'grid_delete' => 'حذف الشبكة',
+            'grid_delete_column' => 'حذف العمود',
+            'h1' => 'عنوان 1',
+            'h2' => 'عنوان 2',
+            'h3' => 'عنوان 3',
+            'h4' => 'عنوان 4',
+            'h5' => 'عنوان 5',
+            'h6' => 'عنوان 6',
+            'highlight' => 'تظليل',
+            'horizontal_rule' => 'خط أفقي',
+            'italic' => 'مائل',
+            'lead' => 'نص بارز',
+            'link' => 'رابط',
+            'merge_tags' => 'حقول الدمج',
+            'ordered_list' => 'قائمة مرقمة',
+            'paragraph' => 'فقرة',
+            'redo' => 'إعادة',
+            'replace_image' => 'استبدال الصورة',
+            'small' => 'نص صغير',
+            'strike' => 'يتوسطه خط',
+            'subscript' => 'نص سفلي',
+            'superscript' => 'نص علوي',
+            'table' => 'إدراج جدول',
+            'table_add_column_after' => 'إضافة عمود بعد',
+            'table_add_column_before' => 'إضافة عمود قبل',
+            'table_add_row_after' => 'إضافة صف بعد',
+            'table_add_row_before' => 'إضافة صف قبل',
+            'table_delete' => 'حذف الجدول',
+            'table_delete_column' => 'حذف العمود',
+            'table_delete_row' => 'حذف الصف',
+            'table_merge_cells' => 'دمج الخلايا',
+            'table_split_cell' => 'تقسيم الخلية',
+            'table_toggle_header_cell' => 'تبديل خلية الترويسة',
+            'table_toggle_header_row' => 'تبديل صف الترويسة',
+            'text_color' => 'لون النص',
+            'underline' => 'تسطير',
+            'undo' => 'تراجع',
+        ],
+        'uploading_file_message' => 'جارٍ رفع الملف...',
+    ],
+    'modal_table_select' => [
+        'actions' => [
+            'select' => [
+                'label' => 'تحديد',
+                'actions' => [
+                    'select' => ['label' => 'تحديد'],
+                ],
+            ],
+        ],
+    ],
     'select' => [
         'actions' => [
             'clear' => [
@@ -490,6 +716,7 @@ return [
         'no_search_results_message' => 'لا توجد خيارات مطابقة لبحثك.',
         'page_down' => 'Page Down',
         'placeholder' => 'اختر خيارًا',
+        'relationship_limit_message' => 'لا يمكنك تعديل أكثر من :limit رابط هنا. ستبقى هذه الروابط كما هي عند حفظ التغييرات الأخرى.',
         'search_failed' => 'فشل البحث.',
         'search_label' => 'البحث في :label',
         'search_placeholder' => 'بحث…',

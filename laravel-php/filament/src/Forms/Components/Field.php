@@ -224,6 +224,9 @@ abstract class Field extends Component implements RendersDisabledState
     protected ?Closure $fillUsing = null;
 
     /** @var Closure(mixed ...): mixed | null */
+    protected ?Closure $deriveUsing = null;
+
+    /** @var Closure(mixed ...): mixed | null */
     protected ?Closure $submitUsing = null;
 
     /** @var bool | Closure(mixed ...): bool */
@@ -286,7 +289,13 @@ abstract class Field extends Component implements RendersDisabledState
 
     public function isDisabled(Context $context): bool
     {
-        return parent::isDisabled($context) || $this->getAttributeUpdateResponse($context)->denied();
+        return parent::isDisabled($context) || $this->isUpdateRestricted($context);
+    }
+
+    /** @internal */
+    public function isUpdateRestricted(Context $context): bool
+    {
+        return $this->getAttributeUpdateResponse($context)->denied();
     }
 
     public function statePath(?string $path): static
@@ -496,7 +505,13 @@ abstract class Field extends Component implements RendersDisabledState
     /** @internal Whether the default is a fixed value, which no browser input can change. */
     public function hasConstantDefault(): bool
     {
-        return $this->fillUsing === null && ! $this->default instanceof Closure;
+        return ! $this->hasFillCallback() && ! $this->default instanceof Closure && ! $this->default instanceof Expression;
+    }
+
+    /** @internal */
+    public function hasFillCallback(): bool
+    {
+        return $this->fillUsing !== null;
     }
 
     /** Whether adding, cloning or removing a sibling item requires rendering this field again. */
@@ -531,6 +546,13 @@ abstract class Field extends Component implements RendersDisabledState
     public function fillValue(Context $context, mixed $value): mixed
     {
         $value = $this->fillUsing === null ? $value : $this->evaluate($this->fillUsing, $context, ['state' => $value, 'rawState' => $value]);
+
+        return $this->toFilledState($context, $this->prepareItems($value));
+    }
+
+    /** @internal */
+    public function prepareItems(mixed $value): mixed
+    {
         $value = $this->getFilledItems($value);
 
         if (($name = $this->getSimpleItem()) !== null) {
@@ -541,7 +563,7 @@ abstract class Field extends Component implements RendersDisabledState
             }
         }
 
-        return $this->toFilledState($context, $value);
+        return $value;
     }
 
     protected function toFilledState(Context $context, mixed $value): mixed
@@ -605,6 +627,23 @@ abstract class Field extends Component implements RendersDisabledState
     public function isSubmittedWhenDisabled(Context $context): bool
     {
         return $this->evaluateBoolean($this->isSubmittedWhenDisabled, $context);
+    }
+
+    public function deriveUsing(?Closure $callback): static
+    {
+        $this->deriveUsing = $callback;
+
+        return $this;
+    }
+
+    public function hasDerivedState(): bool
+    {
+        return $this->deriveUsing !== null;
+    }
+
+    public function getDerivedState(Context $context): mixed
+    {
+        return $this->toBrowser($context, $this->evaluate($this->deriveUsing, $context));
     }
 
     public function submitUsing(Closure $callback): static
@@ -673,13 +712,30 @@ abstract class Field extends Component implements RendersDisabledState
 
     public function submitValue(Context $context, mixed $value): mixed
     {
+        if ($context->pendingUploadMoves !== null) {
+            $value = $this->saveFileAttachments($context, $value);
+        }
+
         return $this->submitUsing === null ? $value : $this->evaluate($this->submitUsing, $context, ['state' => $value]);
+    }
+
+    protected function saveFileAttachments(Context $context, mixed $value): mixed
+    {
+        return $value;
     }
 
     public function toBrowser(Context $context, mixed $value): mixed
     {
         return $value;
     }
+
+    public function getBrowserStateFormat(): ?string
+    {
+        return null;
+    }
+
+    /** Reject malformed wire values before conversion or update hooks. */
+    public function validateBrowserState(string $path, mixed $value): void {}
 
     /** @param bool | Expression<bool> | Closure $condition */
     public function rule(mixed $rule, bool | Expression | Closure $condition = true): static

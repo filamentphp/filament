@@ -37,7 +37,7 @@ struct BelongsTo<M: Model> {
 
 // Laravel exposes the native owner-key setter on creates. Both builders accept the
 // same Fill assignments, so move just that setter's values to the locked row's update.
-struct LinkValues<'a, M: Model>(&'a mut Assignments<M>);
+pub(crate) struct LinkValues<'a, M: Model>(pub(crate) &'a mut Assignments<M>);
 
 impl<M: Model> Fill<M> for LinkValues<'_, M> {
     fn __fill(self, values: &mut Assignments<M>) {

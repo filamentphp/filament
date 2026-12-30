@@ -524,10 +524,13 @@ export function toSingle(value: string | string[] | null | undefined) {
 
 /** A newly visible select may inherit another field's representation. */
 export function convertSelectValue(
-    _previous: SelectFieldProps,
-    next: SelectFieldProps,
+    _previous: Pick<SelectFieldProps, 'multiple' | 'disabled'>,
+    next: Pick<SelectFieldProps, 'multiple' | 'disabled'>,
     value: FormValue,
 ): FormValue {
+    // A disabled relationship may withhold its links. An empty list would clear them.
+    if (next.disabled && value === null) return null
+
     if (next.multiple && (typeof value === 'string' || value === null)) {
         return toList(value)!
     }

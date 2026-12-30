@@ -4,6 +4,7 @@ namespace Filament\Actions;
 
 use ArrayObject;
 use Closure;
+use Filament\Actions\Concerns\EncodesActionData;
 use Filament\Actions\Concerns\HasActionReceipts;
 use Filament\Actions\Concerns\HasWizard;
 use Filament\Actions\Concerns\RequiresApproval;
@@ -15,6 +16,8 @@ use Filament\Forms\Components\Field;
 use Filament\Inspection;
 use Filament\Localization;
 use Filament\Notifications\Notification;
+use Filament\Resources\Api;
+use Filament\Resources\Record;
 use Filament\Resources\RecordSelection;
 use Filament\Resources\Resource;
 use Filament\Schema;
@@ -39,6 +42,7 @@ use Throwable;
 
 class Action extends ActionTrigger
 {
+    use EncodesActionData;
     use HasActionReceipts;
     use HasWizard;
     use RequiresApproval;
@@ -52,6 +56,8 @@ class Action extends ActionTrigger
 
     /** @var array<string, mixed> | Closure(mixed ...): array<string, mixed> | null */
     protected array | Closure | null $fillForm = null;
+
+    protected ?string $fillFormFromArgument = null;
 
     /** @var bool | Expression<bool> | Closure(mixed ...): bool | null */
     protected bool | Expression | Closure | null $requiresConfirmation = null;
@@ -101,7 +107,7 @@ class Action extends ActionTrigger
 
     private string | int | null $expectedGeneration = null;
 
-    protected ?Model $checkedRecord = null;
+    protected Model | Record | null $checkedRecord = null;
 
     protected ?string $repeaterOperation = null;
 
@@ -327,10 +333,61 @@ class Action extends ActionTrigger
         return $this;
     }
 
+    public function hasActionSchema(): bool
+    {
+        return $this->actionSchema !== null;
+    }
+
+    public function getActionFormModal(?Context $context): Modal | false | null
+    {
+        if ($this->shouldValidateParentForm()) {
+            throw new LogicException('An embedded action cannot use validateParentForm().');
+        }
+
+        if ($context !== null && ($this->isHidden($context) || $this->isDisabled($context))) {
+            return false;
+        }
+
+        $action = $this;
+
+        if (! $this->hasActionSchema()) {
+            $requiresConfirmation = $context === null
+                ? $this->requiresConfirmation === true
+                : $this->evaluateBoolean($this->requiresConfirmation ?? false, $context, 'requiresConfirmation');
+
+            if (! $requiresConfirmation) {
+                return null;
+            }
+
+            $action = (clone $this)->schema([]);
+        }
+
+        if (! $action->action?->isWriting()) {
+            throw new LogicException('An embedded action form requires a writing action.');
+        }
+
+        $modal = $action->getSurfaces($context)['modal'] ?? null;
+
+        if (! $modal instanceof Modal) {
+            throw new LogicException('An embedded action form requires a modal.');
+        }
+
+        return $modal;
+    }
+
     /** @param array<string, mixed> | Closure | null $data */
     public function fillForm(array | Closure | null $data): static
     {
         $this->fillForm = $data;
+        $this->fillFormFromArgument = null;
+
+        return $this;
+    }
+
+    public function fillFormFromArgument(?string $name): static
+    {
+        $this->fillForm = null;
+        $this->fillFormFromArgument = $name;
 
         return $this;
     }
@@ -351,6 +408,10 @@ class Action extends ActionTrigger
 
         if ($this->fillForm !== null && ($this->actionSchema === null || ! $this->action?->isWriting())) {
             throw new LogicException('fillForm() requires an action schema and a writing action.');
+        }
+
+        if ($this->fillFormFromArgument !== null && (blank($this->fillFormFromArgument) || $this->actionSchema === null || ! $this->action?->isWriting())) {
+            throw new LogicException('fillFormFromArgument() requires an argument name, an action schema and a writing action.');
         }
 
         if (! $this->hasModal()) {
@@ -386,6 +447,7 @@ class Action extends ActionTrigger
                 $schema,
                 $this->fillForm,
                 $this->actionMethod(),
+                $this->fillFormFromArgument,
             );
         } elseif ($this->hasOperation()) {
             $modal = $modal->withOperation();
@@ -558,13 +620,31 @@ class Action extends ActionTrigger
     /** @internal */
     public function bindRegistration(Closure $ensureRegistered, ?Resource $resource): static
     {
+        if ($this->ensureRegistered === null && $this->resource !== null) {
+            throw new LogicException('Set the source on the resource instead of its registered action.');
+        }
+
+        if ($resource?->getSource() !== null && ($this->approval !== null || $this->isRetryable())) {
+            throw new LogicException('Approvals and retryable actions require a model-backed resource.');
+        }
+
         $this->ensureRegistered = $ensureRegistered;
         $this->registeredHandler = $this->handler;
         $this->resource = $resource;
         $this->registeredName = $this->getKey();
 
+        if ($this->bulkHandler !== null) {
+            if ($resource === null || $this->approval?->isAppliedByReviewer()) {
+                throw new LogicException('A bulk handler requires a resource action without reviewer-applied changes.');
+            }
+
+            if ($this->requiresReadIdentifier && ! $resource->hasReadIdentifier()) {
+                throw new LogicException('Configure `readIdentifierUsing()` on the resource.');
+            }
+        }
+
         // An approved request runs outside the page that requested it.
-        if ($this->approval !== null && $this->handler === null) {
+        if ($this->approval !== null && $this->handler === null && ($this->bulkHandler === null || $this->action !== null)) {
             throw new LogicException("Action [{$this->key}] needs a handler class to require approval.");
         }
 
@@ -609,6 +689,10 @@ class Action extends ActionTrigger
     /** @internal */
     public function prepareRecordAction(): void
     {
+        if ($this->bulkHandler !== null && $this->handler === null && $this->api === null) {
+            return;
+        }
+
         $this->ensureRecordHandler();
 
         if ($this->api !== null) {
@@ -720,20 +804,52 @@ class Action extends ActionTrigger
      *
      * @internal
      */
-    public function runForApi(Context $context, int | string $key, array $input, ?string $identifier, ?string $requestId = null, ?string $approvalId = null, bool &$started = false): mixed
+    public function runForApi(Context $context, int | string | null $key, array $input, ?string $identifier, ?string $requestId = null, ?string $approvalId = null, bool &$started = false, ?Api $write = null): mixed
     {
         $started = false;
         $this->ensureRegistered?->__invoke($context);
-        $api = $this->api ?? abort(404);
+        $api = $write ?? $this->api ?? abort(404);
+
+        if ($this instanceof ResourceAction) {
+            $this->apiWriteContext = $write === null ? null : $context;
+        }
+
+        abort_if($key === null && (! $this instanceof CreateAction || $identifier !== null), 400);
         abort_if($this->isRetryable() !== ($requestId !== null), 400);
         $receipt = null;
 
         throw_if($this->approval !== null && $approvalId === null && ! $this->approval->hasDirectRunAuthorization(), ApprovalConflict::class, Localization::get('filament-actions::approval.errors.required'));
         abort_if($this->approval === null && $approvalId !== null, 409);
         $approved = $approvalId === null ? null : $this->getApproval()?->rounds()->snapshot($approvalId)['input'];
+        $expected = null;
+        $map = static function (Action $action, Model | Record | null $record) use ($api, $context, $input, $requestId, &$expected): mixed {
+            // Input validation can disclose the record's relationships.
+            if ($api instanceof Api && $action instanceof ResourceAction) {
+                if ($record === null) {
+                    $action->authorizeWrite($context, null);
+                }
+
+                $data = $action->validateWrite($context, $api, $record, $input);
+            } else {
+                if ($action instanceof ResourceAction) {
+                    $action->authorizeRun($record);
+                }
+
+                $data = $api instanceof ActionApi && $record !== null ? $api->validateInput($context, $action, $record, $action->actionSchema, $input) : abort(404);
+            }
+
+            if ($requestId !== null && $action->approval?->hasInputCondition() && is_array($data)) {
+                // Revalidate under the lock, but never write different data under the claimed fingerprint.
+                $mapped = $action->encode($data);
+                throw_if($expected !== null && $expected !== $mapped, ApprovalConflict::class, Localization::get('filament-actions::approval.errors.changed'));
+                $expected = $mapped;
+            }
+
+            return $data;
+        };
 
         if ($requestId !== null) {
-            [$receipt, $fresh] = $this->claimReceipt($key, $input, $requestId, $identifier, api: true, approvalId: $approvalId, mapped: $approved);
+            [$receipt, $fresh] = $this->claimReceipt($key, $input, $requestId, $identifier, $approvalId, $approved, $map);
 
             if (! $fresh) {
                 return null;
@@ -741,36 +857,34 @@ class Action extends ActionTrigger
         }
 
         try {
-            $map = static function (Action $action, Model $record) use ($api, $context, $input): mixed {
-                // Input validation can disclose the record's relationships.
-                if ($action instanceof ResourceAction) {
-                    $action->authorizeRun($record);
+            $run = static function (Action $action, mixed $data) use ($key, $receipt, $write, &$started): mixed {
+                if ($write !== null && $action instanceof ResourceAction) {
+                    return $action->invokeHandler($key, $data, null, $receipt, $started);
                 }
 
-                return $api->validateInput($context, $action, $record, $action->actionSchema, $input);
-            };
-            $run = static function (Action $action, mixed $data) use ($key, $receipt, &$started): mixed {
                 $started = true;
 
                 return $action->invokeHandler($key, $data, null, $receipt);
             };
-            $result = $this->approval === null
-                ? $this->withCurrentRecord($key, null, $identifier, static fn (Action $action, Model $record): mixed => $run($action, $map($action, $record)))
-                : $this->runApproved($key, $approved ?? $input, $identifier, $approvalId, $run, $map);
-
-            if ($receipt === null) {
-                return $result;
-            }
-
-            if (! ($result instanceof ActionReceipt && $result->outcome === 'accepted')) {
-                $this->finishReceipt($receipt, $result, $this->apiResult($context, $result, $approvalId)['outcome']);
-            }
+            $execute = static fn (Action $action, Model | Record | null $record): mixed => $run($action, $map($action, $record));
+            $result = match (true) {
+                $this->approval !== null => $this->runApproved($key, $approved ?? $input, $identifier, $approvalId, $run, $map),
+                $key === null => $execute(clone $this, null),
+                default => $this->withCurrentRecord($key, null, $identifier, $execute),
+            };
         } catch (Throwable $exception) {
             if ($receipt === null) {
                 throw $exception;
             }
 
-            if (! $started) {
+            $rejected = match (true) {
+                $write === null => ! $started,
+                $exception instanceof ActionFailed => true,
+                $started => false,
+                default => $exception instanceof StaleRecord || in_array(self::approvalExceptionOutcome($exception), ['failure', 'halt', 'cancel'], true),
+            };
+
+            if ($rejected) {
                 app(ActionReceipts::class)->settle($receipt->id, 'failure');
 
                 throw $exception;
@@ -779,7 +893,22 @@ class Action extends ActionTrigger
             throw new LogicException('Check the result before continuing.', previous: $exception);
         }
 
-        return null;
+        if ($receipt === null || ($result instanceof ActionReceipt && $result->outcome === 'accepted')) {
+            return $result;
+        }
+
+        // A result callback can fail after the action has committed. Never report that as a rejection.
+        try {
+            $outcome = $write === null ? $this->apiResult($context, $result, $approvalId)['outcome'] : 'success';
+
+            if (! $this->finishReceipt($receipt, $result, $outcome)) {
+                return null;
+            }
+
+            return $write === null ? null : $result;
+        } catch (Throwable $exception) {
+            throw new LogicException('Check the result before continuing.', previous: $exception);
+        }
     }
 
     /**
@@ -836,7 +965,7 @@ class Action extends ActionTrigger
      * Describes the restrictions each interface applies to this registered action, without running it.
      *
      * @param  array<string, mixed> | null  $ui
-     * @param  array{route?: string, results?: string} | null  $api
+     * @param  array{route?: string, results?: string, write?: string} | null  $api
      * @param  list<Action>  $placements
      * @return array<string, mixed>
      *
@@ -882,7 +1011,7 @@ class Action extends ActionTrigger
 
         if ($api !== null) {
             $configuration = $this->api ?? ActionApi::make();
-            $input = $configuration->getInputSchema($this);
+            $input = isset($api['route']) ? $configuration->getInputSchema($this) : null;
 
             $facts['api'] = [
                 ...array_intersect_key($api, ['route' => true]),
@@ -909,9 +1038,32 @@ class Action extends ActionTrigger
                     'authorize' => $inspection->dynamic('authorizeResultUsing() callback'),
                 ]] : []),
             ];
+
+            if (isset($api['write'])) {
+                $write = [
+                    ...$facts['api'],
+                    'route' => $api['write'],
+                    'input' => $this instanceof DeleteAction ? Inspection::none() : $inspection->dynamic('Attribute update access'),
+                    'authorize' => $this->inspectAuthorization($inspection, $inspection->context()),
+                    'readIdentifier' => $this instanceof CreateAction ? Inspection::none() : $facts['api']['readIdentifier'],
+                ];
+                $facts['api'] = isset($api['route']) ? [...$facts['api'], 'write' => $write] : $write;
+            }
         }
 
         return $facts;
+    }
+
+    /** @return array<string, mixed> */
+    private function inspectAuthorization(Inspection $inspection, Context $context): array
+    {
+        return match (true) {
+            // A resource action's ability takes the record or model it runs on, which inspection doesn't have.
+            is_string($this->authorization) => $inspection->dynamic("Gate ability [{$this->authorization}]", $this->resource === null ? fn (): bool => $this->allowsAuthorization($context) : null),
+            $this->authorization instanceof Closure => $inspection->dynamic('authorize() callback', fn (): bool => $this->allowsAuthorization($context)),
+            $this->authorization === true => Inspection::none(),
+            default => Inspection::fixed(false),
+        };
     }
 
     /** @return array<string, mixed> */
@@ -920,13 +1072,7 @@ class Action extends ActionTrigger
         $confirmation = $this->requiresConfirmation;
 
         return [
-            'authorize' => match (true) {
-                // A resource action's ability takes the record or model it runs on, which inspection doesn't have.
-                is_string($this->authorization) => $inspection->dynamic("Gate ability [{$this->authorization}]", $this->resource === null ? fn (): bool => $this->allowsAuthorization($context) : null),
-                $this->authorization instanceof Closure => $inspection->dynamic('authorize() callback', fn (): bool => $this->allowsAuthorization($context)),
-                $this->authorization === true => Inspection::none(),
-                default => Inspection::fixed(false),
-            },
+            'authorize' => $this->inspectAuthorization($inspection, $context),
             'hidden' => $inspection->setting($this->isHidden, 'hidden()', fn (): bool => $this->evaluateBoolean($this->isHidden, $context)),
             'disabled' => $inspection->setting($this->isDisabled, 'disabled()', fn (): bool => $this->evaluateBoolean($this->isDisabled, $context)),
             'confirmation' => match (true) {
@@ -949,6 +1095,10 @@ class Action extends ActionTrigger
     /** @return array<string, mixed> */
     protected function inspectHandler(): array
     {
+        if ($this->bulkHandler !== null) {
+            return Inspection::unknown("[{$this->bulkHandler}] runs its own checks and writes for the selection.");
+        }
+
         if ($this->handler === null) {
             return $this->action === null ? Inspection::none() : Inspection::unknown('The action() callback runs its own checks and writes.');
         }
@@ -1013,6 +1163,10 @@ class Action extends ActionTrigger
     {
         $this->ensureRegistered?->__invoke(null);
 
+        if ($this->bulkHandler !== null && $this->handler === null) {
+            throw new LogicException('Use `runBulk()` with a record selection for this action.');
+        }
+
         if ($this->approval !== null) {
             if (! is_array($data)) {
                 abort(422);
@@ -1037,6 +1191,20 @@ class Action extends ActionTrigger
     {
         Context::currentUser() ?? throw new AuthenticationException;
         $resource = $this->resource ?? throw new LogicException('Read identifiers require a resource action.');
+
+        if ($this instanceof ResourceAction && ($source = $resource->getSource()) !== null) {
+            $resource = $this->resource();
+            $subject = $context?->getSubject();
+            $key = $subject instanceof Record ? $subject->key : $key;
+            $resource->authorizeViewAny();
+            $record = $source->find($key ?? abort(404), $resource->getSourceTenant()) ?? abort(404);
+
+            // The provider must compare this version atomically when applying the write.
+            $this->authorizeWrite($context ?? $this->apiWriteContext ?? app(Context::class, ['request' => request()]), $record);
+
+            return $this->runWithRecord($resource, $record, $identifier, $run);
+        }
+
         $query = $selection?->query($resource) ?? $resource->scopedQuery(withTrashed: $this->requiresTrashedRecord);
 
         $result = $this->runInTransaction(function () use ($resource, $query, $key, $context, $identifier, $run, $selection): mixed {
@@ -1045,17 +1213,12 @@ class Action extends ActionTrigger
 
             abort_if($this->approval !== null && Resource::isRecordTrashed($record) !== $this->requiresTrashedRecord, 404);
 
-            if (
-                ($this->expectedGeneration !== null && $resource->getGeneration($record) !== $this->expectedGeneration) ||
-                ($check && ($identifier === null || ($current = $resource->getReadIdentifier($record)) === null || ! hash_equals($current, $identifier)))
-            ) {
-                throw new StaleRecord(Localization::get('filament-actions::action.errors.stale_record'));
+            // A stale response would confirm that an inaccessible record exists.
+            if ($this instanceof ResourceAction && $this->apiWriteContext !== null) {
+                $this->authorizeWrite($this->apiWriteContext, $record);
             }
 
-            $action = clone $this;
-            $action->checkedRecord = $record;
-
-            return $run($action, $record);
+            return $this->runWithRecord($resource, $record, $identifier, $run);
         }, $query->getConnection());
 
         if ($result instanceof ActionInterrupted) {
@@ -1063,6 +1226,21 @@ class Action extends ActionTrigger
         }
 
         return $result;
+    }
+
+    private function runWithRecord(Resource $resource, Model | Record $record, ?string $identifier, Closure $run): mixed
+    {
+        if (
+            ($this->expectedGeneration !== null && $resource->getGeneration($record) !== $this->expectedGeneration) ||
+            (($this->requiresReadIdentifier || $identifier !== null) && ($identifier === null || ($current = $resource->getReadIdentifier($record)) === null || ! hash_equals($current, $identifier)))
+        ) {
+            throw new StaleRecord(Localization::get('filament-actions::action.errors.stale_record'));
+        }
+
+        $action = clone $this;
+        $action->checkedRecord = $record;
+
+        return $run($action, $record);
     }
 
     private function hasRecordParameter(): bool
@@ -1164,8 +1342,8 @@ class Action extends ActionTrigger
         }
 
         $accepted = null;
-        $target = $record?->getKey();
-        $this->acceptWork = $this->isBulk ? static fn (): never => throw new LogicException('Bulk actions can\'t accept background work.') : function () use ($receipt, $target, $record, &$accepted): ActionReceipt {
+        $target = $record instanceof Record ? $record->key : $record?->getKey();
+        $this->acceptWork = $this->isBulk ? static fn (): never => throw new LogicException('Bulk actions can\'t accept background work.') : function () use ($receipt, $target, $record, $context, &$accepted): ActionReceipt {
             $receipts = app(ActionReceipts::class);
 
             if ($receipt !== null) {
@@ -1180,8 +1358,7 @@ class Action extends ActionTrigger
                 throw new LogicException('Use `attempt()` to accept retryable work.');
             }
 
-            $resource = $this->receiptResource();
-            $identity = $this->receiptIdentity($resource);
+            $identity = $this->receiptIdentity($this->isStandaloneImport() ? null : $this->receiptResource(), $context);
 
             if ($this->approvalId !== null) {
                 $identity['approval'] = $this->approvalId;
@@ -1334,6 +1511,10 @@ class Action extends ActionTrigger
                     abort(422);
                 }
 
+                if ($this->isStandaloneImport()) {
+                    return $this->standaloneImportResult($context, $arguments['requestId']);
+                }
+
                 if ($context->getResolvedComponent()?->isRecordAction()) {
                     return $this->resolveResult($arguments['requestId'], null, $context);
                 }
@@ -1349,7 +1530,9 @@ class Action extends ActionTrigger
     {
         $props = parent::getProps($context);
 
-        if ($this->handler !== null && $this->requiresReadIdentifier && $this->resource !== null && ($subject = $context->getSubject()) instanceof Model) {
+        $subject = $context->getSubject();
+
+        if ($this->handler !== null && $this->requiresReadIdentifier && $this->resource !== null && ($subject instanceof Model || $subject instanceof Record)) {
             $props['arguments'] = (object) [...(array) ($props['arguments'] ?? []), 'readIdentifier' => $this->resource->getReadIdentifier($subject)];
         }
 

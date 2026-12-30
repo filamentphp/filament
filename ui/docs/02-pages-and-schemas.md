@@ -18,6 +18,8 @@ When you navigate to another page within a panel, including with Back and Forwar
 
 Components [call methods](custom-components#calling-methods-on-the-server) at `methodsUrl` and forms [sync changes](custom-fields#sending-changes-to-the-server) with the server by default.
 
+For a resource table, `hasRecordUrl` on the table enables navigation for every row. A row may also set `hasRecordUrl: true` individually when the user can open its view page. Call `openRecord` with the row key and current table selection to resolve the destination.
+
 Filament renders `panel.actions` in the topbar or below a simple page. Panel actions only support URLs, not server methods, form submissions or modals. With `postToUrl: true`, a panel action such as Sign out posts to its same-origin `url` through Inertia in the current tab.
 
 ### Rendering panel navigation
@@ -36,7 +38,7 @@ Use `TopbarItem`, `SidebarItem` or `NavigationMenuItem` from `@filament-hq/ui/re
 
 For your own renderer, show the optional `icon`, `badge`, `badgeColor` and `badgeTooltip`. A badge of `"0"` is visible. A parent can omit `url`.
 
-Only link to relative or HTTP(S) URLs. Render `custom` links as ordinary anchors with their `extraAttributes`, and use `target="_blank"` and `rel="noopener noreferrer"` when `openUrlInNewTab` is set. Use Inertia for page links.
+Render `custom` links as ordinary anchors with their `extraAttributes`, and use `target="_blank"` and `rel="noopener noreferrer"` when `openUrlInNewTab` is set. Allow relative, HTTP(S), `mailto:` and `tel:` links. Use Inertia only for page links.
 
 ### Translating browser controls
 
@@ -154,6 +156,25 @@ export function Workspace({ panel, page, children }: { panel: Panel; page: Page;
     )
 }
 ```
+
+### Asking before leaving with unsaved changes
+
+When `page.unsavedDataChangesAlert` is set, the page's forms ask the user to confirm before an Inertia visit or a page load discards their edits. `panel.unsavedChangesAlerts` does the same for open modals that don't set their own `unsavedChangesAlert`. In a custom layout, wrap the page content in `UnsavedChangesAlerts`:
+
+```tsx
+import { UnsavedChangesAlerts, type Panel, type Page } from '@filament-hq/ui/react'
+import type { ReactNode } from 'react'
+
+export function Workspace({ panel, page, children }: { panel: Panel; page: Page; children: ReactNode }) {
+    return (
+        <UnsavedChangesAlerts panel={panel} page={page}>
+            {children}
+        </UnsavedChangesAlerts>
+    )
+}
+```
+
+A form counts as unchanged when its values match those it loaded, refreshed or last saved. Back and Forward ask too. Partial reloads, prefetches, submissions to the current page and state-preserving visits to the current URL don't ask, and nor does a redirect after a save or an action.
 
 ### Rendering page headers
 
@@ -545,7 +566,11 @@ For a table bound to a searchable list, set `searchable: true` and `searchPlaceh
 
 For a list with numbered or simple pagination, add the source's [grouping choices](custom-columns#grouping-rows) to `groups`. `dataMethods()` uses the source's default grouping and direction unless you set `grouping` and `groupingDirection`. Set `grouping: ''` to start ungrouped.
 
-Place selects in a `form` and give them their absolute key, such as `assignment.project` inside the form keyed `assignment`. A `table` shows each value as text. Use `readData()` for any other read, such as one record for an infolist. It throws a `MethodError` with the status when the source rejects the request:
+Place selects in a `form` and give them their absolute key, such as `assignment.project` inside the form keyed `assignment`. A `table` shows each value as text.
+
+For a custom component, bind its key to a source and use [`useComponentMethod()`](custom-components#calling-methods-on-the-server) to `call('readData', { attributes: ['name'], perPage: 5 }, signal)`. The binding chooses the source and list.
+
+Outside a bound component, use `readData()` directly, for example to read one record for an infolist. It throws a `MethodError` with the status when the source rejects the request:
 
 ```tsx
 import { readData } from '@filament-hq/ui/react'

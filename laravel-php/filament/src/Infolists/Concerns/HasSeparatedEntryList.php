@@ -4,7 +4,6 @@ namespace Filament\Infolists\Concerns;
 
 use Closure;
 use Filament\Context;
-use LogicException;
 
 trait HasSeparatedEntryList
 {
@@ -17,18 +16,6 @@ trait HasSeparatedEntryList
         $this->separator = $separator;
 
         return $this;
-    }
-
-    /** @param array<string, mixed> $parameters */
-    protected function evaluateString(string | Closure | null $setting, Context $context, array $parameters): ?string
-    {
-        $value = $this->evaluate($setting, $context->inside(''), $parameters);
-
-        if (($value !== null) && (! is_string($value))) {
-            throw new LogicException('An entry setting expected a string.');
-        }
-
-        return $value;
     }
 
     protected function splitState(mixed $state, Context $context): mixed

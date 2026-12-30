@@ -56,6 +56,7 @@ Filament provides these fields:
 
 - [Text input](text-input)
 - [Textarea](textarea)
+- [Rich editor](rich-editor)
 - [Checkbox](checkbox)
 - [Toggle](toggle)
 - [Select](select)
@@ -252,7 +253,7 @@ forms.NewTextInput("site_name").
 	Default("Acme Inc.")
 ```
 
-Text inputs and textareas take a `string`, [checkboxes](checkbox) and [toggles](toggle) take a `bool`, [radio groups](radio) take a `string` or `bool`, and selects take a `string` or `[]string`. A [repeater](repeater#setting-default-items) takes its starting items and a [key-value field](key-value#setting-default-values) its starting rows. Custom fields with items don't accept a default yet. To show an existing [file upload](file-upload), fill the form with an authorized application ID.
+Text inputs and textareas take a `string`, [rich editors](rich-editor) take HTML or a TipTap document, [checkboxes](checkbox) and [toggles](toggle) take a `bool`, [radio groups](radio) take a `string` or `bool`, and selects take a `string` or `[]string`. A [repeater](repeater#setting-default-items) takes its starting items and a [key-value field](key-value#setting-default-values) its starting rows. Custom fields with items don't accept a default yet. To show an existing [file upload](file-upload), fill the form with an authorized application ID.
 
 ## Disabling a field
 
@@ -282,6 +283,32 @@ forms.NewTextInput("slug").
 ```
 
 Don't disable a field based on its own value. Read another field or the request instead.
+
+### Deriving a disabled field's value
+
+Use `DeriveUsing()` with `Disabled(true)` and `SubmittedWhenDisabled(true)` to calculate a value on the server when the form opens and before validation. Make the source field `Live(true)` to update the preview as the user edits it:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"go.laravel.com/str"
+)
+
+filament.NewSchema(
+	forms.NewTextInput("title").
+		Live(true),
+	forms.NewTextInput("slug").
+		Disabled(true).
+		SubmittedWhenDisabled(true).
+		DeriveUsing(func(ctx *filament.Context) (string, error) {
+			return str.Slug(ctx.String("title")), nil
+		}).
+		Required(true),
+)
+```
+
+Filament ignores changes to the disabled value from the browser or hooks. The calculation can run more than once, so keep it free of side effects. Use a separate state path for each derived field and derive individual fields inside a repeater, not the list itself. Use `WithoutDeriveUsing()` to remove the calculation.
 
 ## Hiding a field
 
@@ -319,6 +346,8 @@ forms.NewTextInput("company_name").
 A field hidden by a fixed value or a callback submits the value the server has for it, and one that an expression hides submits the browser's value. A field that is both hidden and disabled needs both methods.
 
 [Direct submission](../panels/pages#submitting-a-form-directly) omits controls that an expression hides. Use an ordinary form to keep the user's edits to those fields.
+
+To vary a reusable schema between creating, editing and viewing, return its fields from a function that takes the operation, as [a resource does](../resources/overview#reusing-fields-when-creating-editing-and-viewing).
 
 ## Autofocusing a field when the page loads
 
@@ -577,7 +606,7 @@ forms.NewForm("settings").
 
 After the handler runs, the form shows the values that `FillUsing()` loads.
 
-An empty text input, textarea or single select submits `null`, and an empty [multiple select](select#multi-select) submits an empty list. In a struct, use a pointer for an optional field, and for a field that may be left out of the submission, such as a hidden one; a value that doesn't fit the type fails the request with a `500`.
+An empty text input, textarea, rich editor or single select submits `null`, and an empty [multiple select](select#multi-select) submits an empty list. In a struct, use a pointer for an optional field, and for a field that may be left out of the submission, such as a hidden one; a value that doesn't fit the type fails the request with a `500`.
 
 You may read the [submit action's arguments](../actions/modals#customizing-the-footer), which come from the browser, with `ctx.MountArguments()`.
 

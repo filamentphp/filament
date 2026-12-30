@@ -24,6 +24,8 @@ import (
 
 type relationshipOptions struct {
 	association     *filament.Association
+	load            func(*filament.Context, optionLookup) ([]SelectOption, error)
+	nonPrimaryKey   bool
 	picker          *fields.RecordSelect
 	bindOption      func(*filament.Action, string)
 	canEdit         func(*filament.Context, string) (bool, error)
@@ -41,6 +43,7 @@ type relationshipOptions struct {
 }
 
 type optionLookup struct {
+	table    *fields.TablePicker
 	search   *string
 	skip     int
 	limit    int
@@ -54,13 +57,14 @@ type optionLookup struct {
 // Relationship uses the parent's belongs_to or belongs_to_many relationship
 // for options, selected labels and persistence. Set AuthorizeOptionUsing even
 // when the relationship has a scope. The title column can vary by context.
-func (s *Select) Relationship[Parent, Related any, V string | func(*filament.Context) (string, error)](name string, title V) *Select {
+func (s *selectField[Self]) Relationship[Parent, Related any, V string | func(*filament.Context) (string, error)](name string, title V) Self {
 	name = db.ColumnName(cmp.Or(name, s.stateName))
-	fields.DefaultLabelFrom(s, name)
+	fields.DefaultLabelFrom(s.self, name)
 	r := &s.relationship
 	r.title = filament.NewProp[string](title)
 	r.modify, r.ignoreRecord = nil, false
 	metadata, setupError := describeRelationship[Parent, Related](name, r.picker)
+	r.nonPrimaryKey = metadata.key.Column != metadata.primaryKey
 	if !s.hasMultiple {
 		s.multiple = filament.NewProp[bool](setupError == nil && metadata.foreignKey == "")
 	}
@@ -104,7 +108,7 @@ func (s *Select) Relationship[Parent, Related any, V string | func(*filament.Con
 	labels := func(ctx *filament.Context, values []string) ([]SelectOption, error) {
 		return load(ctx, optionLookup{values: values})
 	}
-	s.optionLabels, r.customLabels = labels, false
+	s.optionLabels, r.customLabels, r.load = labels, false, load
 	if r.picker != nil {
 		bindRecordSelect[Parent, Related](s, metadata, load)
 		return s.relationshipPages(load)
@@ -171,13 +175,16 @@ func (s *Select) Relationship[Parent, Related any, V string | func(*filament.Con
 	r.association = &filament.Association{
 		Name: name, ForeignKey: metadata.foreignKey,
 		LinkedKeys: func(ctx *filament.Context) ([]any, error) {
-			options, err := load(ctx, optionLookup{linked: true})
+			options, err := load(ctx, optionLookup{linked: true, limit: maxLabels + 1})
+			if err != nil || len(options) > maxLabels {
+				return nil, err
+			}
 			linked := make([]any, len(options))
 			for index, option := range options {
 				linked[index] = option.Key()
 			}
 
-			return linked, err
+			return linked, nil
 		},
 		AuthorizedKeys: func(ctx *filament.Context, value any) ([]any, error) {
 			return s.authorizedKeys(ctx, value, labels)
@@ -197,7 +204,7 @@ func (s *Select) Relationship[Parent, Related any, V string | func(*filament.Con
 	return s.relationshipPages(load)
 }
 
-func (s *Select) relationshipPages(load func(*filament.Context, optionLookup) ([]SelectOption, error)) *Select {
+func (s *selectField[Self]) relationshipPages(load func(*filament.Context, optionLookup) ([]SelectOption, error)) Self {
 	return s.Options(func(ctx *filament.Context, search *string, page, perPage int) (SelectOptionPage, error) {
 		if search != nil && *search == "" {
 			search = nil
@@ -224,38 +231,38 @@ func (s *Select) relationshipPages(load func(*filament.Context, optionLookup) ([
 
 // RelationshipWithoutTitle uses GetOptionLabelFromRecordUsing for labels and
 // the related key for default ordering and searching.
-func (s *Select) RelationshipWithoutTitle[Parent, Related any](name string) *Select {
+func (s *selectField[Self]) RelationshipWithoutTitle[Parent, Related any](name string) Self {
 	return s.Relationship[Parent, Related](name, "")
 }
 
 // Association supplies ModelPersistence with this field's link mapping.
-func (s *Select) Association() *filament.Association { return s.relationship.association }
+func (s *selectField[Self]) Association() *filament.Association { return s.relationship.association }
 
 // AuthorizeOptionUsing checks each related record. Return an auth.Denial to
 // omit the option. Other errors abort the request.
-func (s *Select) AuthorizeOptionUsing[T any](authorize func(ctx *filament.Context, record *T) error) *Select {
+func (s *selectField[Self]) AuthorizeOptionUsing[T any](authorize func(ctx *filament.Context, record *T) error) Self {
 	s.relationship.authorize = authorize
 
-	return s
+	return s.self
 }
 
 // RelationshipModifyQueryUsing filters or orders the scoped related models.
 // The search text is nil outside a search.
-func (s *Select) RelationshipModifyQueryUsing[T any](modify func(ctx *filament.Context, query *model.Builder[T], search *string) *model.Builder[T]) *Select {
+func (s *selectField[Self]) RelationshipModifyQueryUsing[T any](modify func(ctx *filament.Context, query *model.Builder[T], search *string) *model.Builder[T]) Self {
 	s.relationship.modify = modify
 
-	return s
+	return s.self
 }
 
 // RelationshipIgnoreRecord excludes the current record from a self-relationship.
-func (s *Select) RelationshipIgnoreRecord(ignore bool) *Select {
+func (s *selectField[Self]) RelationshipIgnoreRecord(ignore bool) Self {
 	s.relationship.ignoreRecord = ignore
 
-	return s
+	return s.self
 }
 
 // GetOptionLabelFromRecordUsing replaces the title column with a label from the related record.
-func (s *Select) GetOptionLabelFromRecordUsing[T any, V string | filament.HTMLString](label func(ctx *filament.Context, record *T) (V, error)) *Select {
+func (s *selectField[Self]) GetOptionLabelFromRecordUsing[T any, V string | filament.HTMLString](label func(ctx *filament.Context, record *T) (V, error)) Self {
 	s.relationship.label = func(ctx *filament.Context, value any) (SelectOption, error) {
 		record, ok := value.(*T)
 		if !ok {
@@ -266,14 +273,14 @@ func (s *Select) GetOptionLabelFromRecordUsing[T any, V string | filament.HTMLSt
 		return NewSelectOption("", text), err
 	}
 
-	return s
+	return s.self
 }
 
 // WithoutGetOptionLabelFromRecordUsing restores the title column as the label.
-func (s *Select) WithoutGetOptionLabelFromRecordUsing() *Select {
+func (s *selectField[Self]) WithoutGetOptionLabelFromRecordUsing() Self {
 	s.relationship.label = nil
 
-	return s
+	return s.self
 }
 
 // Preload shows the first authorized options before the user searches.
@@ -292,7 +299,7 @@ func (s *Select) ForceSearchCaseInsensitive[V bool | func(*filament.Context) (bo
 }
 
 // PivotData writes additional values on new and retained join rows.
-func (s *Select) PivotData[V db.Values | map[string]any | func(*filament.Context) (db.Values, error) | func(*filament.Context) (map[string]any, error)](data V) *Select {
+func (s *selectField[Self]) PivotData[V db.Values | map[string]any | func(*filament.Context) (db.Values, error) | func(*filament.Context) (map[string]any, error)](data V) Self {
 	switch value := any(data).(type) {
 	case map[string]any:
 		s.relationship.pivot = filament.NewProp[db.Values](db.Values(maps.Clone(value)))
@@ -304,7 +311,7 @@ func (s *Select) PivotData[V db.Values | map[string]any | func(*filament.Context
 		s.relationship.pivot = filament.NewProp[db.Values](data)
 	}
 
-	return s
+	return s.self
 }
 
 func (r *relationshipOptions) configuredSetting() string {
@@ -335,10 +342,10 @@ func (r *relationshipOptions) configuredSetting() string {
 	return ""
 }
 
-func (s *Select) relationshipSearchable(ctx *filament.Context) (bool, error) {
+func (s *selectField[Self]) relationshipSearchable(ctx *filament.Context) (bool, error) {
 	// The options and both search flags must change together on a live render.
 	key := struct {
-		field          *Select
+		field          *selectField[Self]
 		repeater, item string
 	}{s, ctx.ParentRepeaterStatePath(), ctx.ParentRepeaterItemKey()}
 	enabled, err := fields.Remember(ctx, key, func() (any, error) {
@@ -355,7 +362,7 @@ func (s *Select) relationshipSearchable(ctx *filament.Context) (bool, error) {
 	return enabled.(bool), nil
 }
 
-func (s *Select) authorizedKeys(ctx *filament.Context, value any, labels func(*filament.Context, []string) ([]SelectOption, error)) ([]any, error) {
+func (s *selectField[Self]) authorizedKeys(ctx *filament.Context, value any, labels func(*filament.Context, []string) ([]SelectOption, error)) ([]any, error) {
 	invalid := filament.ErrInvalidOption
 	multiple, err := s.multiple.Resolve(ctx)
 	if err != nil || value == nil {
@@ -628,11 +635,17 @@ func relationshipChoices[Parent, Related any](ctx *filament.Context, settings *r
 			return nil, fmt.Errorf("filament: no relationship title column %q", title)
 		}
 	}
-	listing := !lookup.linked && lookup.values == nil
+	listing := !lookup.linked && lookup.values == nil && lookup.table == nil
 	searching := lookup.search != nil && *lookup.search != ""
 	if settings.modify != nil && (!listing || searching) {
 		// Match Chunk's primary key tie-breaker so every lookup uses the same window.
 		base = base.WhereIn(key, optionKeys(query.OrderBy(title).OrderBy(metadata.primaryKey)))
+	}
+	if lookup.table != nil {
+		lookup.table.Query = base
+		lookup.table.DefaultQuery = func(table any) { table.(*filament.Table).Query[Related](base) }
+
+		return nil, nil
 	}
 	if !listing {
 		// Keep the tenant and exact selectors outside even a replacement query or UNION.

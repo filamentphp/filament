@@ -1,3 +1,5 @@
+mod writes;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::sync::Arc;
@@ -12,8 +14,8 @@ use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 
 use super::approval::{
-    ApprovalConflict, Guarded, Snapshot, direct_outcome, ensure_approved, request_approval_first,
-    run_approved,
+    ApprovalConflict, Guarded, Snapshot, conflict, direct_outcome, ensure_approved,
+    request_approval_first, run_approved,
 };
 use super::handle::UiHandler;
 use super::receipts::{Attempt, Claim, Pending, Target, settle, valid_id};
@@ -21,7 +23,7 @@ use super::{Action, ActionHandle, ActionReceipt, ActionReceipts};
 use crate::context::ActionStop;
 use crate::forms::{BoxFuture, CallbackFuture, Form};
 use crate::models::TenantOwnership;
-use crate::resources::{MEDIA_TYPE, RecordCheck, Resource};
+use crate::resources::{MEDIA_TYPE, RecordCheck, Resource, ResourceRecord, Write};
 use crate::schemas::Inner;
 use crate::tables::ResolveAccess;
 use crate::tree::lock;
@@ -279,18 +281,7 @@ impl<I, R> ActionApi<I, R> {
     fn respond(&self, result: laravel::Result<Value>) -> laravel::Result<Response> {
         match result {
             Ok(meta) => Ok(response(200, json!({"meta":meta}))),
-            Err(error) if error.is::<StaleRecord>() => Ok(response(
-                409,
-                json!({
-                    "meta": {"outcome": "rejected"},
-                    "errors": [{"status": "409", "code": "stale", "detail": StaleRecord.to_string()}]
-                }),
-            )),
-            Err(ref error) if let Some(invalid) = error.downcast_ref::<InvalidInput>() => {
-                Ok(self.invalid(invalid))
-            }
-            Err(error) if error.status().is_client_error() => Err(error),
-            Err(error) => Ok(unknown(error)),
+            Err(error) => failure(error, "/meta/input", self.fields.as_ref()),
         }
     }
 
@@ -338,28 +329,50 @@ impl<I, R> ActionApi<I, R> {
         }
         Ok(())
     }
+}
 
-    fn invalid(&self, invalid: &InvalidInput) -> Response {
+fn failure(
+    error: laravel::Error,
+    prefix: &str,
+    fields: Option<&BTreeMap<String, String>>,
+) -> laravel::Result<Response> {
+    if error.is::<StaleRecord>() {
+        return Ok(response(
+            409,
+            json!({
+                "meta": {"outcome": "rejected"},
+                "errors": [{"status": "409", "code": "stale", "detail": StaleRecord.to_string()}]
+            }),
+        ));
+    }
+    if let Some(invalid) = error.downcast_ref::<InvalidInput>() {
         let mut errors = Vec::new();
         for (field, messages) in invalid.errors() {
-            let name = match &self.fields {
+            let name = match fields {
                 Some(fields) => fields
                     .iter()
                     .find(|(_, target)| *target == field)
                     .map(|(name, _)| name),
-                None => Some(field),
+                None => (!field.is_empty()).then_some(field),
             };
             for message in messages {
                 let mut error = json!({"status":"422", "detail":message});
                 if let Some(name) = name {
                     let name = name.replace('~', "~0").replace('/', "~1");
-                    error["source"] = json!({"pointer":format!("/meta/input/{name}")});
+                    error["source"] = json!({"pointer":format!("{prefix}/{name}")});
                 }
                 errors.push(error);
             }
         }
-        response(422, json!({"meta":{"outcome":"rejected"},"errors":errors}))
+        return Ok(response(
+            422,
+            json!({"meta":{"outcome":"rejected"},"errors":errors}),
+        ));
     }
+    if error.status().is_client_error() {
+        return Err(error);
+    }
+    Ok(unknown(error))
 }
 
 /// What the `OpenAPI` document says about an exposed action, independent of its input and
@@ -418,7 +431,7 @@ impl Description {
     }
 }
 
-pub(crate) struct Exposed<M: Model, A> {
+pub(crate) struct Exposed<M: ResourceRecord, A> {
     pub(crate) endpoint: Endpoint<M, A>,
     pub(crate) description: Description,
 }
@@ -445,7 +458,7 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Exposed<M, A> {
             Box::pin(async move {
                 let user = resolve(context).await?;
                 let key = context.request().route_as("key")?;
-                let request = document(context, false, false)?;
+                let request = document(context, false, false, None)?;
                 resource.authorize_view_any(&user).await?;
                 let result = resource
                     .with_action_record(
@@ -564,7 +577,7 @@ impl<F, A: Send + Sync + 'static, M: Model + Serialize, Args, R: Send + 'static>
                         return respond(attempt.read(None).await?);
                     }
                     let key: M::Key = request.route_as("key")?;
-                    let document = document(context, action.retryable, required.is_some())?;
+                    let document = document(context, action.retryable, required.is_some(), None)?;
                     let mut started = false;
                     rejected(
                         async {
@@ -591,46 +604,65 @@ impl<F, A: Send + Sync + 'static, M: Model + Serialize, Args, R: Send + 'static>
                                 }
                                 _ => None,
                             };
-                            let direct_input = if request_id.is_some()
-                                && approval_id.is_none()
-                                && let Some(rules) = &required
-                                && rules.reviewer_applies()
-                                && let Some(record) = resource
-                                    .scoped(&access, Some(&key))?
-                                    .use_write_connection()
-                                    .find(key.clone())
-                                    .await?
-                            {
-                                resource.authorize_view_any(&access).await?;
-                                resource.authorize_view(&access, &record).await?;
-                                let mapped = api
-                                    .validate(
-                                        context.for_record(Some(record)),
-                                        form.as_ref(),
-                                        input.clone(),
-                                    )
-                                    .await?;
-                                Some(rules.input(&mapped)?)
-                            } else {
-                                None
-                            };
+                            let mut mapped_input = None;
                             let pending = if let Some(request_id) = &request_id {
                                 let attempt = api_attempt(resource, &access, action, request_id)?
                                     .with_identifier(identifier.as_deref())
                                     .with_approval(
                                         required.clone().map(Guarded::Record),
                                         approval_id.as_deref(),
-                                        approved
-                                            .as_ref()
-                                            .map(|(_, input)| input.clone())
-                                            .or(direct_input),
+                                        approved.as_ref().map(|(_, input)| input.clone()),
                                     );
-                                match attempt
-                                    .claim(Some(key.clone()), Value::Object(input.clone()))
-                                    .await?
-                                {
-                                    Claim::Replay(receipt) => return respond(receipt),
-                                    Claim::New(pending) => Some(pending),
+                                let map = async |record: Option<M>| {
+                                    let Some(rules) = &required else {
+                                        return Ok(None);
+                                    };
+                                    if !rules.has_input_condition()
+                                        && !(rules.reviewer_applies()
+                                            && approved.is_none()
+                                            && record.is_some())
+                                    {
+                                        return Ok(None);
+                                    }
+                                    let record = record.or_abort(404)?;
+                                    let bound = context.for_record(Some(record.clone()));
+                                    let mapped =
+                                        api.validate(bound, form.as_ref(), input.clone()).await?;
+                                    let data = rules.input(&mapped)?;
+                                    if let Some((_, expected)) = &approved {
+                                        if *expected != data {
+                                            return Err(conflict(
+                                                "filament-actions::approval.errors.changed",
+                                            ));
+                                        }
+                                    } else {
+                                        action.check_review_fields(Some(&data))?;
+                                        if rules.requires_review(
+                                            &access,
+                                            Some(&record),
+                                            Some(&key.to_string()),
+                                            &data,
+                                        ) {
+                                            return Err(request_approval_first());
+                                        }
+                                    }
+                                    if rules.has_input_condition() {
+                                        mapped_input = Some(data);
+                                    }
+                                    Ok(mapped_input.clone())
+                                };
+                                let claim = attempt.claim_with_mapping(
+                                    Some(key.clone()),
+                                    Value::Object(input.clone()),
+                                    map,
+                                );
+                                match claim.await {
+                                    Err(error) if error.is::<InvalidInput>() => {
+                                        return api.respond(Err(error));
+                                    }
+                                    Err(error) => return Err(error),
+                                    Ok(Claim::Replay(receipt)) => return respond(receipt),
+                                    Ok(Claim::New(pending)) => Some(pending),
                                 }
                             } else if action.result_guard.is_some() {
                                 let scope = (action.guard::<A, M>()?.deferred_scope)(&access);
@@ -691,7 +723,10 @@ impl<F, A: Send + Sync + 'static, M: Model + Serialize, Args, R: Send + 'static>
                                         RecordCheck {
                                             required: action.requires_read_identifier,
                                             identifier: identifier.as_deref(),
-                                            lock: action.requires_record_lock,
+                                            lock: action.requires_record_lock
+                                                || required.as_ref().is_some_and(|rules| {
+                                                    rules.has_input_condition()
+                                                }),
                                         },
                                         None,
                                         async |model| {
@@ -699,13 +734,24 @@ impl<F, A: Send + Sync + 'static, M: Model + Serialize, Args, R: Send + 'static>
                                             let input =
                                                 api.validate(bound, form.as_ref(), input).await?;
                                             if let Some(rules) = &required {
+                                                let data = rules.input(&input)?;
+                                                // A fresh write must use exactly the data that claimed its receipt.
+                                                if rules.has_input_condition()
+                                                    && mapped_input
+                                                        .as_ref()
+                                                        .is_some_and(|expected| *expected != data)
+                                                {
+                                                    return Err(conflict(
+                                                        "filament-actions::approval.errors.changed",
+                                                    ));
+                                                }
                                                 rules
                                                     .direct_record(
                                                         action,
                                                         resource,
                                                         &access,
                                                         &model,
-                                                        &rules.input(&input)?,
+                                                        Some(&data),
                                                     )
                                                     .await?;
                                                 return super::approval::approved(
@@ -814,7 +860,12 @@ struct Document {
     approval_id: Option<String>,
 }
 
-fn document(context: &Context, retryable: bool, approval: bool) -> laravel::Result<Document> {
+fn document(
+    context: &Context,
+    retryable: bool,
+    approval: bool,
+    write: Option<(Write, &str)>,
+) -> laravel::Result<Document> {
     let request = context.request();
     let kind = request
         .headers()
@@ -822,19 +873,59 @@ fn document(context: &Context, retryable: bool, approval: bool) -> laravel::Resu
         .and_then(|header| header.to_str().ok())
         .and_then(|kind| kind.split(';').next())
         .unwrap_or_default();
-    if !kind.trim().eq_ignore_ascii_case(MEDIA_TYPE) {
-        return Err(laravel::abort(415));
-    }
-    let mut body: Map<String, Value> = serde_json::from_slice(request.content().or_abort(400)?)
-        .map_err(|_| laravel::abort(400))?;
-    let Some(Value::Object(mut meta)) = body.remove("meta") else {
-        return Err(laravel::abort(400));
+    let bytes = request.content().map_or_default(AsRef::as_ref);
+    let mut body: Map<String, Value> =
+        if matches!(write, Some((Write::Delete, _))) && bytes.is_empty() {
+            Map::new()
+        } else {
+            if !kind.trim().eq_ignore_ascii_case(MEDIA_TYPE) {
+                return Err(laravel::abort(415));
+            }
+            serde_json::from_slice(bytes).map_err(|_| laravel::abort(400))?
+        };
+    let mut meta = match body.remove("meta") {
+        Some(Value::Object(meta)) => meta,
+        None if write.is_some() => Map::new(),
+        _ => return Err(laravel::abort(400)),
     };
-    let Some(Value::Object(input)) = meta.remove("input") else {
-        return Err(laravel::abort(400));
+    let input = match write {
+        None => match meta.remove("input") {
+            Some(Value::Object(input)) => input,
+            _ => return Err(laravel::abort(400)),
+        },
+        Some((Write::Delete, _)) => Map::new(),
+        Some((operation, slug)) => {
+            let Some(Value::Object(mut data)) = body.remove("data") else {
+                return Err(laravel::abort(400));
+            };
+            let (Some(Value::String(kind)), Some(Value::Object(input))) =
+                (data.remove("type"), data.remove("attributes"))
+            else {
+                return Err(laravel::abort(400));
+            };
+            if kind != slug {
+                return Err(laravel::abort(409));
+            }
+            if operation == Write::Update {
+                let Some(Value::String(id)) = data.remove("id") else {
+                    return Err(laravel::abort(400));
+                };
+                if id != request.route("key").or_abort(404)? {
+                    return Err(laravel::abort(409));
+                }
+            }
+            if !data.is_empty()
+                || input
+                    .keys()
+                    .any(|name| name.trim().is_empty() || name.trim().parse::<f64>().is_ok())
+            {
+                return Err(laravel::abort(400));
+            }
+            input
+        }
     };
     let identifier = match meta.remove("readIdentifier") {
-        Some(Value::String(value)) => Some(value),
+        Some(Value::String(value)) if !matches!(write, Some((Write::Create, _))) => Some(value),
         None => None,
         _ => return Err(laravel::abort(400)),
     };

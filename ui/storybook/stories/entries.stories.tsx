@@ -51,6 +51,25 @@ type Story = StoryObj<typeof meta>
 /** A labelled read-only value. Change its props in Controls. */
 export const Playground: Story = {}
 
+export const RichContent: Story = {
+    render: () => (
+        <SchemaStory
+            schema={[
+                textEntry('Saved post', null, {
+                    html: true,
+                    richContent: true,
+                    items: [
+                        entryItem({
+                            html: '<h2>Studio hours</h2><p>Our <span class="color" data-color="brand" style="--color: #4338ca; --dark-color: #a5b4fc">summer timetable</span> starts on 1 May.</p><div class="grid-layout" data-cols="2" data-from-breakpoint="sm"><div class="grid-layout-col" data-col-span="1"><p><strong>Weekdays</strong></p><p>8 am to 6 pm</p></div><div class="grid-layout-col" data-col-span="1"><p><strong>Saturday</strong></p><p>10 am to 4 pm</p></div></div><details><summary>Getting here</summary><div data-type="detailsContent"><p>Use the entrance on King Street. <a href="https://example.com/directions">Get directions</a></p></div></details>',
+                            plain: 'Studio hours Our summer timetable starts on 1 May. Weekdays 8 am to 6 pm Saturday 10 am to 4 pm Getting here Use the entrance on King Street. Get directions',
+                        }),
+                    ],
+                }),
+            ]}
+        />
+    ),
+}
+
 export const Formatting: Story = {
     render: () => (
         <SchemaStory

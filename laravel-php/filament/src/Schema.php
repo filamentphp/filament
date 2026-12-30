@@ -223,6 +223,14 @@ class Schema
     }
 
     /** @internal */
+    public function inheritSubject(): static
+    {
+        $this->subjectBinding = null;
+
+        return $this;
+    }
+
+    /** @internal */
     public function scopeContext(Context $context, string $address, string $container, ?Item $item = null): Context
     {
         if ($this->subjectBinding !== null) {

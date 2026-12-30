@@ -3,6 +3,8 @@ mod cursor;
 mod grouping;
 #[cfg(feature = "database")]
 mod model_groups;
+#[cfg(feature = "database")]
+mod source;
 
 #[cfg(feature = "database")]
 use std::any::Any;
@@ -21,6 +23,8 @@ use std::sync::Arc;
 use laravel::db::{self, Builder, Condition};
 #[cfg(feature = "database")]
 use laravel::model::Model;
+#[cfg(feature = "database")]
+use laravel::stream::TryStreamExt;
 use laravel::validation::InvalidInput;
 #[cfg(feature = "database")]
 use serde::Serialize;
@@ -38,12 +42,12 @@ use super::{AttributeName, IntoAttributeNames, IntoItems, Rule, invalid_selectio
 #[cfg(feature = "database")]
 use super::{
     Attributes, DisplayPlan, DisplaySource, Pagination, Record, RecordPage, Resource,
-    SelectedField, matches_keys, project,
+    ResourceRecord, SelectedField, matches_keys, project,
 };
 use crate::Context;
 use crate::tables::{Column, Direction, PaginationMode};
 #[cfg(feature = "database")]
-use crate::tables::{Reordering, Table};
+use crate::tables::{Picker, Reordering, Table};
 use grouping::{DefaultGroup, Groups};
 pub(crate) use grouping::{Grouping, GroupingRequest};
 pub use grouping::{IntoDefaultGroup, IntoGroups};
@@ -1186,7 +1190,7 @@ pub(super) struct DataListSelection {
 
 #[cfg(feature = "database")]
 #[derive(Debug)]
-pub(crate) enum ListSource<'a, M: Model, A> {
+pub(crate) enum ListSource<'a, M: ResourceRecord, A> {
     Resource(&'a Resource<M, A>),
     Query {
         table: &'a Table<A>,
@@ -1201,7 +1205,7 @@ pub(crate) enum ListSource<'a, M: Model, A> {
 #[cfg(feature = "database")]
 #[derive(Debug)]
 #[must_use = "the query only runs when awaited"]
-pub struct Paginate<'a, M: Model, A> {
+pub struct Paginate<'a, M: ResourceRecord, A> {
     source: ListSource<'a, M, A>,
     access: &'a A,
     list: Option<String>,
@@ -1226,12 +1230,12 @@ pub struct Paginate<'a, M: Model, A> {
 /// How a data source reads a resource list.
 #[cfg(feature = "database")]
 #[derive(Debug)]
-pub(super) struct DataSelection<'a, M: Model, A> {
+pub(super) struct DataSelection<'a, M: ResourceRecord, A> {
     pub declared: &'a BTreeSet<&'static str>,
     /// The attributes offered instead of the resource's, without the selection a table infers.
     pub attributes: &'a Attributes<A>,
     /// Only these records.
-    pub keys: Option<Vec<M::Key>>,
+    pub keys: Option<Vec<M::Id>>,
     /// Orders by this field first and, with a search, matches it.
     pub title: Option<(&'static str, Option<String>)>,
     /// Option and label reads always use numbered lookahead, regardless of list mode.
@@ -1239,7 +1243,7 @@ pub(super) struct DataSelection<'a, M: Model, A> {
 }
 
 #[cfg(feature = "database")]
-impl<'a, M: Model, A> Paginate<'a, M, A> {
+impl<'a, M: ResourceRecord, A> Paginate<'a, M, A> {
     pub(crate) fn new(source: ListSource<'a, M, A>, access: &'a A) -> Self {
         Self {
             source,
@@ -1372,7 +1376,10 @@ impl<'a, M: Model, A> Paginate<'a, M, A> {
         self.per_page = Some(size);
         self
     }
+}
 
+#[cfg(feature = "database")]
+impl<M: Model, A> Paginate<'_, M, A> {
     fn query(
         &self,
         mut query: Builder<M>,
@@ -1928,7 +1935,7 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
         display: Option<&DisplayPlan<'_, M>>,
     ) -> laravel::Result<(RecordPage<M::Key>, ListQuery<M, A>, Vec<M>)> {
         let prepared = self.prepare_page(display).await?;
-        self.read_prepared(prepared, display, false).await
+        self.read_prepared(prepared, display, false, None).await
     }
 
     pub(crate) async fn read_prepared(
@@ -1936,6 +1943,7 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
         prepared: ListQuery<M, A>,
         display: Option<&DisplayPlan<'_, M>>,
         controls_only: bool,
+        picker: Option<&Picker>,
     ) -> laravel::Result<(RecordPage<M::Key>, ListQuery<M, A>, Vec<M>)> {
         let size = prepared.list.size;
         if controls_only {
@@ -1973,7 +1981,7 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
                 }
             }
         }
-        let (models, pagination) = self.read_models(&mut prepared).await?;
+        let (models, pagination) = self.read_models(&mut prepared, picker).await?;
 
         let checked = |model: &M| -> laravel::Result<_> {
             let mut record = prepared.checked(model)?;
@@ -2028,9 +2036,66 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
         ))
     }
 
+    // Per-record policies can't run in SQL. Count and skip only eligible records, keeping
+    // just the requested page in memory and stopping at the lookahead for uncounted reads.
+    async fn picker_window(
+        &self,
+        picker: &Picker,
+        prepared: &ListQuery<M, A>,
+        query: Builder<M>,
+        skip: u64,
+        limit: u64,
+        count: bool,
+    ) -> laravel::Result<(Vec<M>, u64)> {
+        let ListSource::Query {
+            table, resource, ..
+        } = &self.source
+        else {
+            unreachable!("pickers are table reads")
+        };
+        let mut batches = query.chunk(100);
+        let mut models = Vec::new();
+        let mut total = 0;
+        while let Some(batch) = batches.try_next().await? {
+            let keys = batch
+                .iter()
+                .map(|model| M::META.key.get(model).to_string())
+                .collect();
+            let labels = (picker.labels)(keys).await?;
+            for model in batch {
+                if !labels.contains_key(&M::META.key.get(&model).to_string()) {
+                    continue;
+                }
+                if let Some(resource) = resource
+                    && !resource.can_view(self.access, &model).await?
+                {
+                    continue;
+                }
+                if let Some(check) = table.selectable_check()
+                    && !check(
+                        self.context.expect("picker context").clone(),
+                        prepared.selectable_record(&model).await?,
+                    )
+                    .await?
+                {
+                    continue;
+                }
+                total += 1;
+                if total > skip && (models.len() as u64) < limit {
+                    models.push(model);
+                }
+                if !count && models.len() as u64 == limit {
+                    return Ok((models, total));
+                }
+            }
+        }
+        Ok((models, total))
+    }
+
     async fn read_models(
         &self,
         prepared: &mut ListQuery<M, A>,
+        picker: Option<&Picker>,
     ) -> laravel::Result<(Vec<M>, Pagination)> {
         let size = prepared.list.size;
         if let Some(reorder) = self.reordering {
@@ -2047,6 +2112,26 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
                 return Ok((models, Pagination::Counted(total)));
             }
         }
+        if let Some(picker) = picker
+            && prepared.mode != PaginationMode::Cursor
+        {
+            let count = prepared.mode == PaginationMode::Default;
+            let skip = self.page.saturating_sub(1).saturating_mul(size);
+            let limit = size.saturating_add(u64::from(!count));
+            let (mut models, total) = self
+                .picker_window(picker, prepared, prepared.query.clone(), skip, limit, count)
+                .await?;
+            let pagination = if count {
+                Pagination::Counted(total)
+            } else {
+                let more = models.len() as u64 > size;
+                if more {
+                    models.pop();
+                }
+                Pagination::Simple(more)
+            };
+            return Ok((models, pagination));
+        }
         match prepared.mode {
             PaginationMode::Default => {
                 let page = prepared.query.paginate(size).page(self.page).await?;
@@ -2058,7 +2143,7 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
                 let more = page.has_more_pages();
                 Ok((page.into_items(), Pagination::Simple(more)))
             }
-            PaginationMode::Cursor => self.cursor_page(prepared).await,
+            PaginationMode::Cursor => self.cursor_page(prepared, picker).await,
         }
     }
 }

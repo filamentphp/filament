@@ -122,11 +122,17 @@ trait CanBeInspected
 
             foreach ($resource->getRegisteredActionNames() as $name) {
                 $action = $resource->getAction($name);
-                $exposed = isset($this->apiActions[$slug][$name]);
+                $prefix = "filament.{$this->id}.api.{$slug}";
+                $operation = array_find_key($this->apiWrites[$slug] ?? [], static fn (Action $write): bool => $write->getKey() === $name);
+                $routes = array_filter([
+                    'route' => $this->describeRoute("{$prefix}.actions.{$name}"),
+                    'results' => $this->describeRoute("{$prefix}.results.{$name}"),
+                    'write' => $operation === null ? null : $this->describeRoute("{$prefix}.{$operation}"),
+                ]);
                 $actions[$name] = $action->getInspectionFacts(
                     $inspection,
                     $this->uiPlacementFact($placements, $placements['actions'][$slug][$name] ?? null),
-                    $exposed ? array_filter(['route' => $this->describeRoute("filament.{$this->id}.api.{$slug}.actions.{$name}"), 'results' => $this->describeRoute("filament.{$this->id}.api.{$slug}.results.{$name}")]) : null,
+                    $routes ?: null,
                     $placements['controls'][$slug][$name] ?? [],
                 );
             }

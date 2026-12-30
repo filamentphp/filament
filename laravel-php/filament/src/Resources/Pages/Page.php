@@ -36,6 +36,10 @@ class Page extends BasePage
 
         $slug = $this->getSlug();
 
+        if ($this instanceof RecordPage && ! str_contains($slug, '{record}')) {
+            throw new LogicException('A record page path must include `{record}`.');
+        }
+
         if (! preg_match('~\A[\w-]+(?:/(?:[\w-]+|\{record\}))*\z~', $slug) || (substr_count($slug, '{record}') > ($name === 'index' ? 0 : 1))) {
             throw new LogicException("Invalid resource page path [{$slug}].");
         }

@@ -84,6 +84,13 @@ class ActionReceipts
         return [$this->receipt($row), $this->decode($row->identity)];
     }
 
+    /** @internal */
+    public function lockAccepted(string $id): void
+    {
+        // Take a write lock before reading the identity, including on SQLite where `FOR UPDATE` is ignored.
+        $this->table()->where('id', $id)->where('outcome', 'accepted')->update(['updated_at' => now()]);
+    }
+
     public function acceptedIdentity(string $id): ?ActionReceiptIdentity
     {
         /** @var string | null $identity */

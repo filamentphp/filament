@@ -43,7 +43,7 @@ pub(super) struct RecordActions {
     position: Option<Prop<RecordActionsPosition>>,
     alignment: Option<Prop<Alignment>>,
     label: Option<TextSetting>,
-    target: Option<Prop<Option<String>>>,
+    pub(super) target: Option<Prop<Option<String>>>,
 }
 
 impl RecordActions {

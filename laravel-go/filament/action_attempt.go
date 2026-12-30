@@ -115,6 +115,7 @@ type receiptBinding[Input, Result any] struct {
 	row      *recordActionTarget
 	guard    func(context.Context, ActionRequest[Input]) (bool, error)
 	project  func(Result) map[string]any
+	mapAPI   func(context.Context, any, map[string]any) (Input, error)
 	load     func(context.Context, any, ActionRequest[Input], *string, *approvedRun) (func(context.Context) (Result, error), error)
 	approval *boundApproval
 }
@@ -122,6 +123,9 @@ type receiptBinding[Input, Result any] struct {
 func (h *recordHandler[T, Input, Result]) binding(resource *Resource[T]) receiptBinding[Input, Result] {
 	binding := receiptBinding[Input, Result]{
 		template: h.template, resource: resource, project: h.project, approval: bindApproval(h.template, resource),
+		mapAPI: func(ctx context.Context, record any, raw map[string]any) (Input, error) {
+			return actionInput[T, Input](ctx, record.(*T), h.template, cloneValue(raw).(map[string]any))
+		},
 		load: func(ctx context.Context, key any, request ActionRequest[Input], identifier *string, approved *approvedRun) (func(context.Context) (Result, error), error) {
 			record, err := resource.actionRecord(ctx, key, h.template, identifier)
 			if err != nil {
@@ -147,20 +151,24 @@ func (h *recordHandler[T, Input, Result]) binding(resource *Resource[T]) receipt
 		},
 	}
 	if h.guard != nil {
-		binding.guard = func(ctx context.Context, request ActionRequest[Input]) (bool, error) {
-			record, err := resource.findModel(ctx, request.Key, false)
-			if _, missing := errors.AsType[*db.NotFoundError](err); missing {
-				return true, h.guard(ctx, nil, request)
-			}
-			if err != nil {
-				return false, err
-			}
-
-			return false, h.guard(ctx, &record, request)
-		}
+		binding.guard = recordReceiptGuard(resource, h.guard)
 	}
 
 	return binding
+}
+
+func recordReceiptGuard[T, Input any](resource *Resource[T], guard func(context.Context, *T, ActionRequest[Input]) error) func(context.Context, ActionRequest[Input]) (bool, error) {
+	return func(ctx context.Context, request ActionRequest[Input]) (bool, error) {
+		record, err := resource.findModel(ctx, request.Key, false)
+		if _, missing := errors.AsType[*db.NotFoundError](err); missing {
+			return true, guard(ctx, nil, request)
+		}
+		if err != nil {
+			return false, err
+		}
+
+		return false, guard(ctx, &record, request)
+	}
 }
 
 func (h *inputHandler[Input, Result]) binding(resource ResourceReader) receiptBinding[Input, Result] {
@@ -195,6 +203,7 @@ type receiptScope struct {
 type receiptIdentity struct {
 	Scope            receiptScope
 	Resource, Action string
+	Page             string `json:",omitempty"`
 	Target           *string
 	Approval         string `json:",omitempty"`
 }
@@ -230,11 +239,16 @@ func (b receiptBinding[Input, Result]) identity(ctx context.Context) (receiptIde
 
 func registeredReceiptIdentity(ctx context.Context, resource ResourceReader, template *Action) (receiptIdentity, error) {
 	var identity receiptIdentity
-	if err := checkAction(ctx, resource, template); err != nil {
-		return identity, err
-	}
-	if _, err := resource.verifiedTenant(ctx); err != nil {
-		return identity, err
+	if resource != nil {
+		if err := checkAction(ctx, resource, template); err != nil {
+			return identity, err
+		}
+		if _, err := resource.verifiedTenant(ctx); err != nil {
+			return identity, err
+		}
+		identity.Resource = resource.resourceSlug()
+	} else if !template.standaloneImport() {
+		return identity, auth.DenyAsNotFound()
 	}
 	scope := receiptScope{Requester: auth.ID(ctx)}
 	if strings.TrimSpace(scope.Requester) == "" {
@@ -260,8 +274,14 @@ func registeredReceiptIdentity(ctx context.Context, resource ResourceReader, tem
 		scope.Tenant = key
 		scope.TenantType = receiptModelTable(tenant.record)
 	}
+	if resource == nil {
+		if panel == nil || panel.auth == nil || memo == nil || memo.page == nil {
+			return identity, auth.DenyAsNotFound()
+		}
+		identity.Page = memo.page.slug
+	}
 	if panel != nil {
-		if panels := resource.resourcePanels(); len(panels) > 0 && !slices.Contains(panels, panel) {
+		if resource != nil && len(resource.resourcePanels()) > 0 && !slices.Contains(resource.resourcePanels(), panel) {
 			return identity, auth.DenyAsNotFound()
 		}
 		if panel.HasTenancy() && scope.Tenant == "" {
@@ -277,7 +297,9 @@ func registeredReceiptIdentity(ctx context.Context, resource ResourceReader, tem
 		}
 	}
 
-	return receiptIdentity{Scope: scope, Resource: resource.resourceSlug(), Action: template.GetKey()}, nil
+	identity.Scope, identity.Action = scope, template.GetKey()
+
+	return identity, nil
 }
 
 func (b receiptBinding[Input, Result]) result(ctx context.Context, id string) (ActionReceipt, error) {
@@ -317,7 +339,7 @@ func (b receiptBinding[Input, Result]) visibleReceipt(ctx context.Context, ident
 	if err := json.Unmarshal([]byte(row.Identity), &stored); err != nil {
 		return ActionReceipt{}, err
 	}
-	if stored.Scope != identity.Scope || stored.Action != identity.Action || stored.Resource != identity.Resource {
+	if stored.Scope != identity.Scope || stored.Action != identity.Action || stored.Resource != identity.Resource || stored.Page != identity.Page {
 		return ActionReceipt{}, web.Errorf(http.StatusNotFound, "%s", localization.Get(ctx, "filament::errors.not_found"))
 	}
 	if b.row != nil && (stored.Target == nil || *stored.Target != b.row.key) {
@@ -406,6 +428,7 @@ func (b receiptBinding[Input, Result]) prepare(ctx context.Context, target any, 
 		return nil, err
 	}
 	var approved *approvedRun
+	var record any
 	switch {
 	case b.approval == nil && approvalID != "":
 		return nil, errApprovalNotRequired(ctx)
@@ -413,7 +436,7 @@ func (b receiptBinding[Input, Result]) prepare(ctx context.Context, target any, 
 		if approved, err = b.approval.directRun(ctx, identity.Target, identifier); err != nil {
 			return nil, err
 		}
-		if err := b.approval.checkDirect(ctx, request.Key); err != nil {
+		if record, err = approved.precheck(ctx); err != nil {
 			return nil, err
 		}
 	case b.approval != nil:
@@ -425,7 +448,7 @@ func (b receiptBinding[Input, Result]) prepare(ctx context.Context, target any, 
 		if approved, err = b.approval.prepareTarget(ctx, approvalID, identity.Target, input, identifier); err != nil {
 			return nil, err
 		}
-		if err := approved.precheck(ctx); err != nil {
+		if record, err = approved.precheck(ctx); err != nil {
 			return nil, err
 		}
 		// A used approval can only replay the attempt that used it, so a new request ID stores nothing.
@@ -443,7 +466,34 @@ func (b receiptBinding[Input, Result]) prepare(ctx context.Context, target any, 
 		identity.Approval = approvalID
 		identifier = approved.snapshot.ReadIdentifier
 	}
-	row, fresh, err := claimReceipt(ctx, key, identity, []any{request.Input, request.APIInput, identifier}, "unknown", missing)
+	fingerprint := []any{request.Input, request.APIInput, identifier}
+	if approved != nil && b.approval.definition.requiredWhen.call != nil {
+		input := request.Input
+		if request.APIInput != nil {
+			// The same wire input may map to different handler data on a retry.
+			mapped, err := b.mapAPI(ctx, record, request.APIInput)
+			if err != nil {
+				return nil, err
+			}
+			input = &mapped
+			approved.snapshot.Input, err = approvalInput(ctx, mapped)
+			if err != nil {
+				return nil, err
+			}
+			fingerprint = append(fingerprint, approved.snapshot.Input)
+			if !approved.direct {
+				if err := b.approval.checkRound(ctx, approvalID, &approved.snapshot, false, record); err != nil {
+					return nil, err
+				}
+			}
+		}
+		if approved.direct {
+			if err := b.approval.checkInput(ctx, record, *input); err != nil {
+				return nil, err
+			}
+		}
+	}
+	row, fresh, err := claimReceipt(ctx, key, identity, fingerprint, "unknown", missing)
 	if err != nil {
 		return nil, err
 	}
@@ -569,6 +619,7 @@ func (b receiptBinding[Input, Result]) attempt(ctx context.Context, target any, 
 type receiptMethods struct {
 	prepare, result Method
 	read            func(context.Context, string) (ActionReceipt, error)
+	prepareWrite    func(context.Context, any, ActionRequest[map[string]any], *string, string) (*actionAttempt, error)
 }
 
 func (b receiptBinding[Input, Result]) methods(target func(*Context) (any, error)) *receiptMethods {

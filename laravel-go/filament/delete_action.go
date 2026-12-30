@@ -46,6 +46,14 @@ func (r *Resource[T]) bindDelete(template *Action) registeredAction {
 
 	return r.bindResourceAction(template, r.AuthorizeDelete, Method{writes: true, call: func(ctx *Context, _ map[string]any) (any, error) {
 		record := ctx.subject.instance.(*T)
+		if r.source != nil {
+			here, err := r.sourceContext(ctx)
+			if err != nil {
+				return nil, err
+			}
+
+			return nil, r.source.delete(here, any(record).(*Record))
+		}
 		if using != nil {
 			return nil, using(ctx, record)
 		}

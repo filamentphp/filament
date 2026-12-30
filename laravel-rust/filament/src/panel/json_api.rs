@@ -10,13 +10,16 @@ use crate::resources::{InvalidSelection, MEDIA_TYPE};
 
 #[middleware]
 pub(super) async fn document(request: Request, next: Next) -> Response {
-    json_response(next.run(request).await)
+    json_response(next.run(request).await, false)
         .with_header(header::CONTENT_TYPE, "application/json")
         .with_header(header::CACHE_CONTROL, "private, no-store")
 }
 
 #[middleware]
 pub(super) async fn negotiate(request: Request, next: Next) -> Response {
+    let write = request.method() == "PATCH"
+        || request.method() == "DELETE"
+        || (request.method() == "POST" && request.route("key").is_none());
     let response = if !supported_content_type(&request) {
         Response::default().with_status(StatusCode::UNSUPPORTED_MEDIA_TYPE)
     } else if !acceptable(&request) {
@@ -24,20 +27,20 @@ pub(super) async fn negotiate(request: Request, next: Next) -> Response {
     } else {
         next.run(request).await
     };
-    json_response(response).with_header(header::CONTENT_TYPE, MEDIA_TYPE)
+    json_response(response, write).with_header(header::CONTENT_TYPE, MEDIA_TYPE)
 }
 
-fn json_response(mut response: Response) -> Response {
+fn json_response(mut response: Response, write: bool) -> Response {
     if (response.status().is_client_error() || response.status().is_server_error())
         && response.extensions().get::<ActionResponse>().is_none()
     {
         // Laravel has already reported and rendered the error. Keep its headers and extensions,
         // but never forward the rendered body, which can include debugging information.
-        let error = error_object(&response);
-        *response.body_mut() = Json(json!({"errors": [error]}))
-            .into_response()
-            .into_http()
-            .into_body();
+        let mut body = json!({"errors": [error_object(&response)]});
+        if write {
+            body["meta"] = json!({"outcome": if response.status().is_client_error() { "rejected" } else { "unknown" }});
+        }
+        *response.body_mut() = Json(body).into_response().into_http().into_body();
         for header in [
             header::CONTENT_LENGTH,
             header::CONTENT_ENCODING,

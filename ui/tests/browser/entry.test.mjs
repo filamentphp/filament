@@ -286,6 +286,147 @@ test('`IconEntry` aligns wrapped rows and different-sized stacked icons in both 
     }
 })
 
+test('entry views keep their styling, while stored HTML and Markdown cannot supply it', async (context) => {
+    const html = `<div class="paid"><strong>Paid</strong><img src="/receipt.png" alt="Receipt" onerror="alert(1)"></div>
+        <a href="tel:123">Call</a><a href="javascript:alert(1)">Unsafe</a><script>ignored()</script>`
+    const page = await renderEntries(context, [
+        entry('View', null, { items: [{ text: { html, plain: 'Paid' } }] }),
+        entry('Stored', html, { html: true }),
+        entry('Formatted string', null, {
+            richContent: true,
+            items: [{ text: html }],
+        }),
+        entry('Citation', null, {
+            richContent: true,
+            items: [
+                {
+                    text: {
+                        html: '<cite class="reference" data-ref="ABC/123&quot; onmouseover=&quot;attack()">Source</cite>',
+                        plain: 'Source',
+                    },
+                },
+            ],
+        }),
+        entry(
+            'Steps',
+            '4. Prepare\n5. Publish\n\n- [x] Reviewed\n- [ ] Approved\n\n![Map of exits](/exits.png)\n\n<span class="paid">Note</span>',
+            { markdown: true },
+        ),
+        entry('Contact', 'Email', { url: 'mailto:help@example.org' }),
+    ])
+    const view = page.getByRole('group', { name: 'View' })
+    await expect(view.locator('.paid strong')).toHaveText('Paid')
+    await expect(view.getByRole('img', { name: 'Receipt' })).toHaveAttribute(
+        'src',
+        '/receipt.png',
+    )
+    await expect(
+        page.locator(
+            '.fi-in-text-html [onerror], .fi-in-text-html script, a[href^="javascript:"]',
+        ),
+    ).toHaveCount(0)
+    await expect(page.locator('.paid')).toHaveCount(1)
+    await expect(page.locator('.fi-in-text-html img')).toHaveCount(1)
+    const reference = page.locator('cite.reference')
+    await expect(reference).toHaveAttribute(
+        'data-ref',
+        'ABC/123" onmouseover="attack()',
+    )
+    await expect(reference).not.toHaveAttribute('onmouseover')
+    await expect(view.getByRole('link', { name: 'Call' })).toHaveAttribute(
+        'href',
+        'tel:123',
+    )
+    await expect(page.getByRole('link', { name: 'Email' })).toHaveAttribute(
+        'href',
+        'mailto:help@example.org',
+    )
+    const steps = page.getByRole('group', { name: 'Steps' })
+    await expect(steps.locator('ol')).toHaveAttribute('start', '4')
+    await expect(steps.locator('ul li')).toHaveText([
+        '[x] Reviewed',
+        '[ ] Approved',
+    ])
+    await expect(steps).toContainText('Map of exits')
+    await expect(steps.locator('input')).toHaveCount(0)
+})
+
+test('`TextEntry` only keeps editor formatting for rich content and discards unrelated styles', async (context) => {
+    const markup = `
+        <div class="grid-layout" data-cols="3" data-from-breakpoint="default" style="position:fixed">
+            <div class="grid-layout-col" data-col-span="2"><p style="text-align: center; opacity: 0">
+                <span class="color" data-color="ocean" style="--color:#0369a1;--dark-color:#7dd3fc;display:none">News</span>
+                <span class="color" data-color="fake" style="--color:var(--secret);--dark-color:red">Today</span>
+            </p></div>
+            <div class="grid-layout-col" data-col-span="1"><details><summary>More</summary><p><mark>Extra</mark></p></details></div>
+        </div>
+        <aside class="notice" data-kind="tip">Press <kbd>Enter</kbd></aside>
+        <p>See <a href="/coast"><img src="/preview?id=7" alt="Coast" width="321" srcset="/other" onerror="alert(1)"></a>.</p>
+        <img src="data:image/png;base64,AA==" alt="Missing">
+        <table><tr><td colspan="2" data-colwidth="120,80">Total</td></tr></table>
+        <a href="/schedule" target="_blank">Schedule</a><a href="javascript:alert(1)">Unsafe</a>`
+    const page = await renderEntries(context, [
+        entry('Divider', '<hr>', { richContent: true }),
+        entry('Decoration', '<img src="/background" alt="">', {
+            richContent: true,
+        }),
+        entry('Post', markup, { richContent: true }),
+        entry(
+            'Topics',
+            '<span class="color" data-color="ocean" style="--color:#0369a1;--dark-color:#7dd3fc">Travel</span>',
+            { richContent: true, bulleted: true },
+        ),
+        entry('Caption', markup, { html: true, prose: true }),
+    ])
+    await expect(page.getByRole('separator')).toBeVisible()
+    await expect(page.getByRole('listitem').getByText('Travel')).toHaveCSS(
+        'color',
+        'rgb(3, 105, 161)',
+    )
+    const post = page
+        .locator('.fi-in-text-html')
+        .filter({ has: page.locator('aside') })
+    const caption = page.locator('.fi-in-text-html').last()
+    await expect(page.locator('img[alt=""]')).toHaveAttribute(
+        'src',
+        '/background',
+    )
+    await expect(post.locator('img')).toHaveCount(1)
+    await expect(post.getByRole('link', { name: 'Coast' })).toHaveAttribute(
+        'href',
+        '/coast',
+    )
+    const image = post.getByRole('img', { name: 'Coast' })
+    await expect(image).toHaveAttribute('src', '/preview?id=7')
+    await expect(image).toHaveAttribute('width', '321')
+    await expect(image).not.toHaveAttribute('srcset')
+    await expect(image).not.toHaveAttribute('onerror')
+    await expect(post).toContainText('Missing')
+    await expect(caption.locator('img')).toHaveCount(0)
+    await expect(post.locator('aside kbd')).toHaveText('Enter')
+    await expect(post.locator('aside')).not.toHaveAttribute('data-kind')
+    await expect(post.locator('aside')).not.toHaveAttribute('class')
+    await expect(post.locator('.grid-layout')).toHaveCSS('display', 'grid')
+    await expect(post.locator('p').first()).toHaveCSS('text-align', 'center')
+    await expect(post.getByText('News')).toHaveCSS('color', 'rgb(3, 105, 161)')
+    await expect(post.getByText('Today')).not.toHaveAttribute('style')
+    await expect(
+        post.locator('[style*=opacity], [style*=position], [style*=display]'),
+    ).toHaveCount(0)
+    await expect(post.getByRole('link', { name: 'Schedule' })).toHaveAttribute(
+        'rel',
+        'noopener noreferrer',
+    )
+    await expect(post.locator('td')).toHaveAttribute('colspan', '2')
+    await expect(post.locator('td')).toHaveAttribute('style', /width: 200px/)
+    await post.locator('summary').click()
+    await expect(post.locator('mark')).toBeVisible()
+    await expect(
+        caption.locator('[class], [style], [target], [colspan], details, mark'),
+    ).toHaveCount(0)
+    await expect(caption).toContainText('Extra')
+})
+
 test('`TextEntry` names and copies the displayed plain value, including formatted custom entries', async (context) => {
     const page = await renderEntries(
         context,
@@ -1357,6 +1498,7 @@ test('entries show hints, helper text and an empty tooltip, and an action runs f
     await expect(summaryButton.locator('h2, ul')).toHaveCount(0)
     await expect(summary.getByRole('heading', { name: 'Launch' })).toBeVisible()
     await expect(summary.getByRole('listitem')).toHaveText(['Ship', 'Review'])
+    await expect(summary.getByRole('list')).toHaveCSS('list-style-type', 'disc')
     await summaryButton.focus()
     await expect(summaryButton).toHaveAccessibleDescription('Edit the summary')
     const summaryRun = page.waitForRequest(

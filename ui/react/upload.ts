@@ -14,12 +14,13 @@ import { FormContext } from './form'
 import { OperationScopeContext } from './operation-scope'
 import { MethodTransportContext } from './surface-context'
 
-export function useUploadTarget(component: string) {
+export function useUploadTarget(component: string, uploadTarget?: string) {
     const pageUrl = useContext(MethodsUrlContext)
     // A modal draft has its own schema. Never address a page field with its local key.
-    const methodsUrl = useContext(MethodTransportContext) ? null : pageUrl
+    const methodsUrl =
+        useContext(MethodTransportContext) && !uploadTarget ? null : pageUrl
     const context = useContext(FormContext)
-    const form = context?.componentKey
+    const form = uploadTarget ? undefined : context?.componentKey
     const currentValues = context?.currentValues
     // A reload can give an old item key to a different row. Live reorders keep their owners.
     const { lifetime } = useContext(OperationScopeContext)
@@ -27,12 +28,14 @@ export function useUploadTarget(component: string) {
     return useMemo(
         () => ({
             methodsUrl,
-            component,
+            component: uploadTarget ?? component,
             form,
             revision,
-            state: currentValues ?? (() => ({})),
+            state: uploadTarget
+                ? () => undefined
+                : (currentValues ?? (() => ({}))),
         }),
-        [methodsUrl, component, form, revision, currentValues],
+        [methodsUrl, component, uploadTarget, form, revision, currentValues],
     )
 }
 

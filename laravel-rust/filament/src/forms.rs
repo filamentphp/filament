@@ -10,7 +10,7 @@
 /// Adds the builder methods that every field has to the [`Field`] type `$field`, which keeps
 /// what they set in its [`FieldBase`]: `key()`, `id()`, `without_id()`, `default()`, `column_span()`, `column_span_full()`,
 /// `column_start()`, `column_order()`, `grid_container()`, `label()`, `helper_text()`, `required()`,
-/// `disabled()`, `hidden()`, `visible()`, `submitted()`, `fill_using()`, `submit_using()`,
+/// `disabled()`, `hidden()`, `visible()`, `submitted()`, `fill_using()`, `derive_using()`, `submit_using()`,
 /// `after_state_updated()`, `live()`, the partial renders, `max_items_for_processing()`, `validated()`, `rules()`,
 /// `validation_attribute()`, `validation_messages()`, the hint, label and attribute settings, and
 /// the content slots, `above_label()` to `below_error_message()`. Value settings take a fixed value,
@@ -23,6 +23,14 @@
 macro_rules! field_builders {
     ($field:ty) => {
         $crate::field_builders!($field, own_default);
+        $crate::field_builders!(@default $field);
+    };
+    // A field can use `json()` for its storage format instead of the text validation shortcut.
+    ($field:ty, own_json) => {
+        $crate::field_builders!(@common $field);
+        $crate::field_builders!(@default $field);
+    };
+    (@default $field:ty) => {
         impl $field {
             /// Sets the value the field starts with when the form has none: a value, or a
             /// closure that works it out from the [`Context`]($crate::Context), such as from the
@@ -36,6 +44,13 @@ macro_rules! field_builders {
     };
     // For a field with its own typed `default()`, such as a text input's.
     ($field:ty, own_default $(, $binding:ident)?) => {
+        $crate::field_builders!(@common $field $(, $binding)?);
+        $crate::__rule_shortcut_builders!(@fixed $field;
+            /// Requires text that holds valid JSON, with Laravel's `json` rule.
+            json,
+        );
+    };
+    (@common $field:ty $(, $binding:ident)?) => {
         $crate::__persistence_field_builders!($field $(, $binding)?);
         $crate::__rule_shortcut_builders!($field);
         impl $field {
@@ -170,6 +185,31 @@ macro_rules! field_builders {
             {
                 $crate::forms::Field::base_mut(&mut self).fill_using =
                     Some($crate::__private::FieldTransform::new(fill));
+                self
+            }
+
+            /// Calculates a disabled field's value on fill and before validation when it opts
+            /// into `submitted_when_disabled()`. The callback may run more than once and reads
+            /// an isolated, scoped [`Context`]($crate::Context). The last call replaces it.
+            #[must_use]
+            pub fn derive_using<T, F, Fut>(mut self, derive: F) -> Self
+            where
+                T: Into<$crate::__private::serde_json::Value>,
+                F: Fn($crate::Context) -> Fut + Send + Sync + 'static,
+                Fut: std::future::Future<Output = $crate::__private::laravel::Result<T>> + Send + 'static,
+            {
+                $crate::forms::Field::base_mut(&mut self).derive_using =
+                    Some(Box::new($crate::props::Prop::from(move |context| {
+                        let value = derive(context);
+                        async move { Ok(value.await?.into()) }
+                    })));
+                self
+            }
+
+            /// Restores the field's usual filled value or default while disabled.
+            #[must_use]
+            pub fn without_derive_using(mut self) -> Self {
+                $crate::forms::Field::base_mut(&mut self).derive_using = None;
                 self
             }
 
@@ -608,8 +648,8 @@ macro_rules! field_builders {
             /// Sets whether the field submits while it's disabled, by itself or with a component
             /// around it, which leaves it out otherwise, as [`submitted()`](Self::submitted)
             /// takes it. The user can't change it, so it submits the value the server holds for
-            /// it, its filled value or its default, whatever the browser sends. Only fields that
-            /// opt into validating protected state, such as file uploads, validate it. Inside a
+            /// it, whatever the browser sends. Derived fields and fields that opt into
+            /// validating protected state, such as file uploads, validate it. Inside a
             /// field with items, such as a repeater, that opts in, every field opts in.
             #[must_use]
             pub fn submitted_when_disabled(
@@ -833,6 +873,7 @@ mod limit;
 mod option_disabling;
 mod radio;
 mod repeater;
+mod rich_editor;
 mod rule_shortcut;
 mod select;
 mod state;
@@ -879,6 +920,12 @@ pub use limit::Limit;
 pub use option_disabling::DisableOptionWhen;
 pub use radio::Radio;
 pub use repeater::{IntoRepeaterLabel, Repeater};
+pub use rich_editor::{
+    CustomBlock, CustomBlockData, MentionItems, MentionProvider, MentionProviders, MergeTagValue,
+    MergeTags, RichContent, RichContentCustomBlock, RichContentCustomBlocks, RichContentPlugin,
+    RichContentPlugins, RichContentRenderer, RichEditor, RichEditorTool, TextColor,
+    TipTapExtension, ToolbarButton, ToolbarButtonGroup,
+};
 pub use rule_shortcut::DateComparison;
 #[doc(hidden)]
 pub use rule_shortcut::RuleShortcut;
@@ -886,9 +933,9 @@ pub use rule_shortcut::RuleShortcut;
 #[doc(hidden)]
 pub use rule_shortcut::{DatabaseRuleSettings, ModifyQuery, ModifyRule};
 #[cfg(feature = "database")]
-pub use select::Association;
+pub use select::{Association, ModalTableSelect, TableConfiguration};
 #[cfg(feature = "database")]
-pub(crate) use select::RecordSelect;
+pub(crate) use select::{RecordSelect, SelectionKey};
 pub use select::{
     Select, SelectActionCustomizer, SelectDefault, SelectOption, SelectOptionLabel,
     SelectOptionPage, SelectOptions, SelectSearch,

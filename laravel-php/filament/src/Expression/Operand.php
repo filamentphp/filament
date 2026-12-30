@@ -13,6 +13,9 @@ use stdClass;
 /** @template-covariant TValue = mixed */
 class Operand
 {
+    /** @var array<array-key, class-string> */
+    protected array $literalItemTypes = [];
+
     /**
      * @param  'state' | 'value' | 'if' | 'switch' | 'all' | 'any' | 'eq' | 'in' | 'gt' | 'lt' | 'filled' | 'not'  $operation
      * @param  list<self<mixed>>  $arguments

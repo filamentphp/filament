@@ -71,6 +71,12 @@ export interface AgentProps {
     }
 }
 
+export interface AgentView {
+    name: string
+    inputs: Record<string, string>
+    result: boolean
+}
+
 export interface AgentConversation {
     id: string
     revision: number
@@ -88,6 +94,7 @@ export interface AgentConversation {
             ran?: boolean
         })[]
         suggestions?: AgentSuggestion[]
+        views?: (AgentView | null)[]
     }[]
 }
 
@@ -134,6 +141,8 @@ export interface Panel {
     topNavigation?: boolean
     sidebarCollapsibleOnDesktop?: boolean
     sidebarFullyCollapsibleOnDesktop?: boolean
+    /** Open dialogs that don't choose ask before navigation discards their edits. */
+    unsavedChangesAlerts?: boolean
     /** Ungrouped pages first, then each group in the order of its first page. */
     navigation: NavigationGroup[]
 }
@@ -292,6 +301,8 @@ export interface Page {
     title: string
     /** The schema fills the page without the panel's navigation and header. */
     simple?: boolean
+    /** The page's forms ask before navigation discards their edits. */
+    unsavedDataChangesAlert?: boolean
     heading: string
     headingSchema?: SchemaComponent[]
     headingLayout?: SchemaLayout
@@ -470,6 +481,7 @@ export interface SchemaComponentProps {
     section: SectionProps
     chart: ChartProps
     'chart-plot': ChartPlotProps
+    stat: StatProps
     wizard: WizardProps
     'wizard-step': WizardStepProps
     inbox: InboxProps
@@ -523,12 +535,14 @@ export interface SchemaComponentProps {
     'date-time-picker': DateTimePickerFieldProps
     'date-range-picker': DateRangePickerFieldProps
     textarea: TextareaFieldProps
+    'rich-editor': RichEditorFieldProps
     hidden: FieldProps
     checkbox: CheckboxFieldProps
     toggle: ToggleFieldProps
     radio: RadioFieldProps
     'file-upload': FileUploadFieldProps
     select: SelectFieldProps
+    modalTableSelect: ModalTableSelectFieldProps
     'rule-builder': RuleBuilderProps
     'collection-item': CollectionItemProps
     repeater: RepeaterFieldProps
@@ -1019,6 +1033,36 @@ export interface ChartDataProps {
 
 export type ChartPlotProps = ChartDataProps | { emptyStateHeading: string }
 
+/** A labelled value with an optional description and trend. */
+export interface StatProps {
+    extraAttributes?: ExtraAttributes
+    label: TextContent
+    /** Null when the value is blank, so the placeholder shows instead. Zero is a value. */
+    value: TextContent | null
+    /** Localize already rounded, ungrouped decimal `value` text in the browser. */
+    numberLocale?: string
+    /** ISO 4217 code for a localized monetary amount. */
+    currency?: string
+    /** Shown before the value, and only with a value. */
+    prefix: string | null
+    /** Shown after the value, and only with a value. */
+    suffix: string | null
+    placeholder: TextContent
+    icon?: string | null
+    /** The developer's description, or a translated summary of the trend. */
+    description: TextContent | null
+    descriptionIcon: string | null
+    descriptionIconPosition: 'before' | 'after'
+    /** The developer's description color, or else the stat's color. */
+    descriptionColor: Color | null
+    /** The trend's points in order, with labels when the developer keyed them. */
+    chart: { values: (number | null)[]; labels: string[] | null } | null
+    /** The developer's chart color, or else the stat's color. */
+    chartColor: Color | null
+    url: string | null
+    openUrlInNewTab: boolean
+}
+
 /** An `empty-state` can put actions and other components in its `footer` slot. */
 export interface EmptyStateProps {
     extraAttributes?: ExtraAttributes
@@ -1095,6 +1139,8 @@ export interface ModalProps {
 export interface SurfaceContent {
     /** Server-resolved heading at the time the modal opens. */
     heading?: string
+    /** Submit label resolved with the opening arguments. */
+    submitActionLabel?: string
     schema: SchemaComponent[]
     schemaLayout?: SchemaLayout
     /** Opening-time browser-value overlays, by exact local form key and field state path. */
@@ -1109,7 +1155,8 @@ export interface SurfaceResponse extends MethodResponse<unknown> {
 export interface ModalSurfaceDefinition extends PreparedProps<ModalProps> {
     key: string
     applyForm: string | null
-    unsavedChangesAlert: boolean
+    /** Ask before closing or navigation discards edits. Absent follows the panel, for navigation only. */
+    unsavedChangesAlert?: boolean
     /** The opening button has an operation to run on agreement. */
     action?: boolean
     defaultFooter?: boolean
@@ -1379,6 +1426,8 @@ export interface TextEntryProps extends EntryProps {
     wrap?: boolean
     /** Sanitizes the text and renders it as HTML. */
     html?: boolean
+    /** Preserves supported editor formatting in server-rendered content. */
+    richContent?: boolean
     /** Converts the text from Markdown before sanitizing it. Comes with `html`. */
     markdown?: boolean
     prose?: boolean
@@ -1553,11 +1602,15 @@ export type TableProps = Pagination & {
         selectable?: boolean
         selected?: true
         recordActions?: SchemaComponent[]
+        /** The resource View page is available for this record. */
+        hasRecordUrl?: true
         /** The absolute key of the action activated by the row. */
         recordAction?: string
     }[]
     maxSelectableRecords?: number
     selectsCurrentPageOnly?: true
+    /** Present only in a picker. Includes chosen options on other pages, in selection order. */
+    selectedOptions?: SelectOption[]
     /** Only present for a nonempty selection. The token identifies the server's snapshot. */
     recordSelection?: {
         token: string
@@ -1705,6 +1758,8 @@ export interface FormProps {
     baselineState?: Record<string, FormValue>
     /** The form owns its subscription so a refresh cannot replace the editor. */
     realtime?: RealtimeSubscription
+    /** Refresh the surrounding page after saving or refreshing this record. */
+    refreshPage?: true
     submitActionLabel: string | null
     /** The popup after a successful submission, with the success status unless it sets one. Absent means none. */
     successNotification?: Notification
@@ -1934,6 +1989,10 @@ export type UploadFileSize = number
 
 /** The `props` of a `file-upload` component. Only references and optional display names enter form state. */
 export interface FileUploadFieldProps extends FieldProps {
+    /** Absolute key of the page action that accepts uploads without the modal's form state. */
+    uploadTarget?: string
+    /** Downloadable CSV text, including its byte order mark. */
+    exampleCsv?: string
     direct: boolean
     acceptedFileTypes: string[]
     mimeTypeMap: Record<string, string>
@@ -2060,6 +2119,86 @@ export type DateTimePickerFieldProps =
       })
     | (CustomPickerProps & { displayValue: string | null })
 
+export interface ToolbarButtonGroup {
+    label: string
+    buttons: string[]
+    icon?: string
+    textualButtons?: boolean
+    extraAttributes?: ExtraAttributes
+}
+
+export interface RichEditorTool {
+    name: string
+    label: string
+    icon?: string
+    iconAlias?: string
+    action?: string
+    activeKey?: string
+    activeOptions?: Record<string, unknown>
+    toggle?: boolean
+    disabledWhenNotActive?: boolean
+    activeStyling?: boolean
+    hiddenLabel?: boolean
+    extraAttributes?: ExtraAttributes
+}
+
+/** The `props` of a `rich-editor` component. */
+export interface RichEditorFieldProps extends FieldProps {
+    placeholder: string | null
+    loadingPlaceholder: string
+    linkProtocols: string[]
+    minHeight: string | null
+    maxHeight: string | null
+    stickyToolbar: boolean
+    stickyPanels?: boolean
+    activePanel?: string | null
+    customBlocks?: {
+        label: string
+        blocks: {
+            id: string
+            label: string
+            icon: string | null
+            action?: string
+            confirmationOnly?: boolean
+        }[]
+    }[]
+    customBlocksGrid?: boolean
+    searchableCustomBlocks?: boolean
+    minimalCustomBlockControls?: boolean
+    mergeTags?: { id: string; label: string }[]
+    noMergeTagSearchResultsMessage?: TextContent
+    mentions?: {
+        triggerCharacter: string
+        items: { id: string; label: string }[]
+        isSearchable: boolean
+        hasDynamicLabels?: boolean
+        extraAttributes?: ExtraAttributes
+        noOptionsMessage: string
+        noSearchResultsMessage: string
+        searchPrompt: string
+        searchingMessage: string
+    }[]
+    toolbarButtons: (string | ToolbarButtonGroup)[][]
+    floatingToolbars: {
+        node: string
+        buttons: (string | ToolbarButtonGroup)[]
+    }[]
+    textColors: Record<string, { color: string; darkColor: string }>
+    fileAttachments?: {
+        enabled: boolean
+        resizableImages: boolean
+        uploadingFileMessage: string
+        previews?: Record<string, string>
+        acceptedFileTypes: string[]
+        minSize: number | null
+        maxSize: number
+        direct: boolean
+        chunkSize: UploadChunkSize | null
+    }
+    tools?: RichEditorTool[]
+    extensions?: string[]
+}
+
 /** The `props` of a `textarea` component. */
 export interface TextareaFieldProps extends FieldProps {
     placeholder: string | null
@@ -2170,6 +2309,17 @@ export interface SelectOption {
 export interface SelectOptionGroup {
     label: string
     options: SelectOption[]
+}
+
+/** The `modalTableSelect` field reads a table on open and rechecks its selection on confirmation. */
+export interface ModalTableSelectFieldProps extends FieldProps {
+    multiple: boolean
+    placeholder: string | null
+    optionLabels: Record<string, TextContent>
+    badge: boolean
+    badgeColor: Color | null
+    selectAction?: ActionTriggerProps
+    modal?: ModalProps
 }
 
 /** The `props` of a `select` component. */

@@ -78,6 +78,8 @@ const components = { rating }
 `useField()` returns:
 
 - `value`, the field's value at its state path, or `null`.
+- `disabled`, whether the field or its enclosing fieldset is disabled, and `modalPending`, whether the enclosing modal is busy. Use both to lock controls that a disabled fieldset doesn't affect, such as editable content.
+- `hasMethods`, whether a methods URL or transport is available for component requests.
 - `error`, its validation message, if any, or a list of messages for a field that shows every failing rule's message. `FieldWrapper` renders either.
 - `id`, `descriptionId` and `errorId`, unique IDs for the control, its helper text and its error.
 - `setValue()`, `commit()` and `blurred()`, which [send changes to the server](#sending-changes-to-the-server).
@@ -186,6 +188,116 @@ Use `null` for an empty field. A date uses `2026-10-14`, a time uses `09:30` or 
 
 For the JavaScript picker, send the current value as `displayValue` and its formatted label as `displayText`. Provide a `format` method that takes `{ value }` and returns the new label after an edit. Validate the value on submission, including both endpoints and any disabled days between them.
 
+## Reusing the rich editor
+
+Render `builtInRenderers['rich-editor']` with `RichEditorFieldProps` and the renderer's context. In addition to `FieldProps`, supply:
+
+- `placeholder` and `loadingPlaceholder` for the empty editor and its loading message. Use `null` for no placeholder.
+- `linkProtocols`, the allowed URL schemes, such as `['https', 'mailto']`.
+- `minHeight` and `maxHeight` as CSS lengths or `null`, and `stickyToolbar` as a boolean.
+- `toolbarButtons`, an array of button groups, such as `[['bold', 'italic'], ['undo', 'redo']]`.
+- `floatingToolbars`, an ordered array of `{ node, buttons }` objects, such as `[{ node: 'paragraph', buttons: ['bold', 'link'] }]`. Use `[]` for no floating toolbars.
+- `textColors`, a map of preset names to `{ color, darkColor }` pairs.
+
+Pass `null` or `{ document: JSON.stringify(content) }` as the field value, where `content` is a TipTap document normalized by the backend's renderer. The form submits HTML or a decoded document according to the field's storage setting.
+
+To enable **Link**, register a `link` modal on the field and provide a methods URL or transport. The modal receives `url` and `shouldOpenInNewTab` and returns `{ url: string | null, shouldOpenInNewTab: boolean }` to [the `succeeded` callback](actions-and-modals#opening-a-modal-from-a-custom-component) after validation. A `null` URL removes the link.
+
+The `grid` modal returns `{ columns: number[], fromBreakpoint: string }`, where each number is a column span. The `textColor` modal receives and returns `{ color: string | null }`, where `null` removes the color.
+
+For images, supply `fileAttachments` with the [upload policy](uploads)'s `acceptedFileTypes`, `minSize`, `maxSize`, `direct` and `chunkSize`, plus `enabled`, `resizableImages` and `uploadingFileMessage`. Uploads require the page's methods URL.
+
+The `attachFiles` toolbar button opens the picker. Selecting an image offers **Replace image** through the same picker and **Edit image** through the `attachFiles` modal. Pressing **F2** on a selected image opens the modal even without a toolbar button.
+
+The modal receives `{ alt: string }` and returns `{ alt: string | null }`. When `resizableImages` is enabled, the modal also receives and returns `width: number | null`. Return `null` to restore the original size.
+
+Place an `image` node inside a paragraph or other inline content with `attrs: { id: string, alt: string, width?: number }`. Alternative text can contain up to 1,000 characters. The width is an integer from 1 to 10,000 pixels.
+
+The `image` node is reserved. Use the upload policy to resolve image URLs instead of replacing the TipTap extension or storing a `src` attribute.
+
+Modal drafts can preview and edit existing images only. When uploads are disabled, supply `fileAttachments.previews` with authorized URLs keyed by existing ID to avoid calling the upload endpoint. Keep the built-in renderer's `canCloneValue` when wrapping it so a repeater item can't copy another item's temporary upload.
+
+To display stored content in a custom component, use the backend's renderer and [sanitize the resulting HTML](custom-components#rendering-formatted-content) with `richContent: true`. To keep a registered block's CSS classes and data attributes, use `applicationHtml: true` on the renderer's output instead. Never pass stored HTML directly to this option.
+
+### Registering custom blocks
+
+Supply `customBlocks` as an array of groups with a `label` and a `blocks` array. Use an empty label for ungrouped blocks. Each block has a stable `id`, a `label`, an `icon` name or `null`, and optionally an `action` naming a modal on the field.
+
+Add `customBlocks` to `toolbarButtons`. Set `activePanel: 'customBlocks'` to start with the panel open. `customBlocksGrid`, `searchableCustomBlocks`, `stickyPanels` and `minimalCustomBlockControls` default to `false`.
+
+The modal receives `{ mode: 'insert' | 'edit', config }` and returns the validated configuration object. Set `confirmationOnly: true` for a dialog that confirms insertion without offering an edit button. Without an action, the editor inserts the block immediately. Store only `{ type: 'customBlock', attrs: { id, config } }` in the document.
+
+Implement `getCustomBlockPreviewsForJs` as a read method. It receives `customBlocks`, a list of up to 100 `{ key, id, config }` objects. Return `{ key, label, preview, shouldApplyProseStylingToPreview }` for each available block, keeping the numeric key from the request. Use `null` for a label-only preview.
+
+Treat `config` as untrusted input. Only return preview HTML from a registered application renderer that escapes user values and checks access to any records it loads. Use `sanitizeRichContent(preview, { applicationHtml: true, links: false })` to keep the block's CSS classes without interactive links in the editor.
+
+### Registering merge tags
+
+Supply `mergeTags` as an ordered array of `{ id, label }` strings and `noMergeTagSearchResultsMessage` as text or `{ html, plain }`. Users can type `{{` to search by ID or label. Add `mergeTags` to `toolbarButtons` to offer a panel as well, and set `activePanel: 'mergeTags'` to open it by default.
+
+Store only `{ type: 'mergeTag', attrs: { id } }` in the document. Supply replacement values to the backend renderer, not the editor.
+
+### Registering mentions
+
+Supply `mentions` as an array of providers. Give each provider a unique `triggerCharacter`, an ordered `items` array of `{ id, label }` strings, and an `isSearchable` boolean. Merge tags reserve `{{` when enabled. Supply `noOptionsMessage`, `noSearchResultsMessage`, `searchPrompt` and `searchingMessage` in the user's language. Use `extraAttributes` to style the provider's mentions.
+
+The editor filters local labels as the user types. With `isSearchable: true`, implement the `getMentionSearchResultsForJs` read method. It receives `{ triggerCharacter, search }` and returns an ordered array of `{ id, label }` objects.
+
+For remote providers and IDs missing from `items`, implement `getMentionLabelsForJs`. Set `hasDynamicLabels: true` to look up current labels even for local suggestions. The method receives `mentions`, a list of up to 100 distinct `{ triggerCharacter, id }` pairs. Return labels keyed by trigger and then by ID, such as `{ '@': { '01': 'Ana' } }`.
+
+Check access in both methods and keep IDs as strings. Store only `{ type: 'mention', attrs: { id, char } }`, where `char` is the exact trigger. Unavailable mentions display the trigger and ID without a link.
+
+### Registering rich editor tools
+
+Register tools in your app's entry point before rendering the first editor. Use the same name as the backend tool. `run()` receives the TipTap editor and, for a tool with an action, the validated dialog result:
+
+```ts
+import { registerRichEditorTools } from '@filament-hq/ui/react'
+
+registerRichEditorTools({
+    title: {
+        run: (editor) => editor.chain().focus().toggleHeading({ level: 2 }).run(),
+    },
+    citation: {
+        run(editor, result) {
+            if (result && typeof result === 'object' && 'author' in result && typeof result.author === 'string') {
+                editor.chain().focus().insertContent({ type: 'text', text: `(${result.author})` }).run()
+            }
+        },
+    },
+})
+```
+
+Use `arguments(editor)` to supply initial dialog values, `isActive(editor)` to indicate the current formatting and `isDisabled(editor)` to prevent a command. The field restores the selection before calling `run()`. Pass user input as text instead of an HTML string.
+
+### Registering rich editor extensions
+
+Use `registerRichEditorExtensions()` to make a TipTap extension available to plugins. Each field loads the registered names in its `extensions` prop. Register a matching server extension to import and render the same content:
+
+```ts
+import { registerRichEditorExtensions, registerRichEditorTools } from '@filament-hq/ui/react'
+import { Mark } from '@tiptap/core'
+
+registerRichEditorExtensions({
+    keyboard: Mark.create({
+        name: 'keyboard',
+        parseHTML: () => [{ tag: 'kbd' }],
+        renderHTML: () => ['kbd', 0],
+        addKeyboardShortcuts() {
+            return { 'Mod-Shift-k': () => this.editor.commands.toggleMark('keyboard') }
+        },
+    }),
+})
+
+registerRichEditorTools({
+    keyboard: {
+        run: (editor) => editor.chain().focus().toggleMark('keyboard').run(),
+    },
+})
+```
+
+Use the [same TipTap packages](overview#installing-the-frontend) as the editor. Validate stored attributes before writing them to the DOM. Send only registration names in field settings, never executable code.
+
 ## Reusing a select
 
 If your custom field sends `SelectFieldProps`, [reuse the select renderer](custom-components#reusing-a-built-in-renderer). It binds the selection to the form, calls the field's `search` or `optionsPage` method for remote options and displays its create and edit actions:
@@ -203,6 +315,14 @@ For a standalone control, use `Select` with `value` and `onValueChange`, or `def
 Pass the backend's option `label` and selected `optionLabels` through unchanged. Filament renders strings literally, sanitizes HTML without interactive links, and uses the accompanying plain text for filtering and accessible names. Keep both search results and selected labels restricted to records the user may see.
 
 An option's `description` appears below its label in the JavaScript control. Supplying a description enables that control automatically. The selected value still displays only the label.
+
+### Selecting records from a table in a modal
+
+Use `builtInRenderers.modalTableSelect` with `ModalTableSelectFieldProps`. Provide both `selectAction` and `modal` to let users open the picker. Omit `selectAction.trigger` to switch from a link to an icon button when a single choice is filled.
+
+Opening the modal calls `getRecords` with `{ initialize: true }`. Return the table props with `selectable: true` on eligible rows, `selected: true` on chosen rows and `selectedOptions` for the entire selection, including choices on other pages. For a nonempty selection, include `recordSelection: { token, count, all: false, excluded: 0 }`.
+
+The table sends the token as `selection` on subsequent reads and sends an array of keys as `select` or `deselect` to update the draft. On `{ confirm: true }`, recheck the selection and return `{ selectedOptions }` with the same keys and up-to-date labels. The renderer commits a single key or `null`, or a list of keys for `multiple`. Canceling discards the draft.
 
 ### Paginating options
 
@@ -338,6 +458,8 @@ Use `form: true` for the enclosing form or pass a form key such as `form: 'conta
 An action with `refreshForm` or a form with `realtime` uses the same queue as the form's writes. Filament keeps pending edits for the next write.
 
 `filament:refreshForm` sends the draft, pending paths and `editBaseline` without running pending update hooks. A successful refresh returns `state`, `schema` and a new `editBaseline`.
+
+On a resource edit page, `FormProps.refreshPage` tells Filament to refresh the heading and page actions after a refresh, a section save or a full save without a redirect. The form stays mounted so newer edits remain in the draft.
 
 ### Saving part of a form
 

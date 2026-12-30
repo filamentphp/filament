@@ -36,6 +36,7 @@ use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Storage;
 use LogicException;
 use OpenSpout\Reader\CSV\Reader as CsvReader;
+use OpenSpout\Reader\XLSX\Options as XlsxOptions;
 use OpenSpout\Reader\XLSX\Reader as XlsxReader;
 
 class Customer extends User
@@ -115,6 +116,19 @@ class OrderOptionsExporter extends OrderExporter
     }
 }
 
+class MachineOrderExporter extends Exporter
+{
+    public static function getColumns(): array
+    {
+        return [
+            ExportColumn::make('id'),
+            ExportColumn::make('reference')->state('+44 1234')->preventFormulaInjection(false),
+            ExportColumn::make('number')->prefix('@')->preventFormulaInjection(false)->preventFormulaInjection(null),
+            ExportColumn::make('notes')->state('@support')->preventFormulaInjection(static fn (Order $record): bool => $record->id === 1),
+        ];
+    }
+}
+
 beforeEach(function (): void {
     $this->cases = json_decode(file_get_contents(__DIR__ . '/../../../conformance/exports.json'), true, flags: JSON_THROW_ON_ERROR);
     (require __DIR__ . '/../database/migrations/2026_12_21_000000_create_filament_action_receipts_table.php')->up();
@@ -146,11 +160,17 @@ beforeEach(function (): void {
     ]];
 });
 
-it('exports the filtered table in chunks through a tracked action', function (string $format): void {
+it('exports the filtered table in chunks through a tracked action', function (string $format, string $expected): void {
     ($this->register)();
     $this->postJson('/staff/reports', ['component' => 'orders.toolbarActions.export', 'method' => 'prepareSurface', 'table' => $this->cases['table'], 'arguments' => ['surface' => 'modal']])
         ->assertOk()->assertSee('Order status')->assertDontSee('secret');
     $this->requestBody['arguments']['request']['state']['format'] = $format;
+
+    if ($expected === 'notesOnly') {
+        foreach (['number', 'status', 'items_count', 'reference'] as $column) {
+            $this->requestBody['arguments']['request']['state']["columnMap.{$column}.isEnabled"] = false;
+        }
+    }
     $response = $this->postJson('/staff/reports', $this->requestBody)->assertOk()->assertJsonPath('result.outcome', 'accepted');
     expect(DB::table('notifications')->count())->toBe(0)->and($this->disk->allFiles())->toBe([]);
     Queue::pop()->fire();
@@ -159,7 +179,7 @@ it('exports the filtered table in chunks through a tracked action', function (st
     expect(DB::table('notifications')->count())->toBe(1);
     $path = $this->disk->allFiles()[0];
     expect($path)->toEndWith("/orders.{$format}");
-    $reader = $format === 'csv' ? new CsvReader : new XlsxReader;
+    $reader = $format === 'csv' ? new CsvReader : new XlsxReader(new XlsxOptions(SHOULD_PRESERVE_EMPTY_ROWS: true));
     $reader->open($this->disk->path($path));
     $rows = [];
 
@@ -169,8 +189,19 @@ it('exports the filtered table in chunks through a tracked action', function (st
         }
     }
     $reader->close();
-    expect($rows)->toBe($this->cases[$format]);
-})->with(['csv', 'xlsx']);
+    expect($rows)->toBe($this->cases[$expected]);
+})->with([['csv', 'csv'], ['xlsx', 'xlsx'], ['xlsx', 'notesOnly']]);
+
+it('only disables CSV protection for opted-out data cells, keeping renamed headings protected', function (): void {
+    $this->action->exporter(MachineOrderExporter::class);
+    ($this->register)();
+    $this->requestBody['arguments']['request']['state']['columnMap.reference.label'] = '=Reference';
+    $this->postJson('/staff/reports', $this->requestBody)->assertOk()->assertJsonPath('result.outcome', 'accepted');
+    Queue::pop()->fire();
+    $file = $this->disk->get($this->disk->allFiles()[0]);
+    expect(array_map(static fn (string $line): array => str_getcsv($line, escape: ''), explode("\n", trim(substr($file, 3)))))
+        ->toBe($this->cases['machineCsv']);
+});
 
 it('keeps both applied searches when the export runs on the queue', function (): void {
     ($this->register)();

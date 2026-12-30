@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"math"
 	"reflect"
@@ -49,6 +50,7 @@ type RecordList struct {
 	modifiers        []any
 	only             []string
 	filters          []ListFilter
+	filterOptions    map[string]context.Context
 	inheritedFilters *RecordList
 	restrictFilters  bool
 	amend            func(context.Context, []ListFilter) ([]ListFilter, error)
@@ -556,6 +558,7 @@ type listRead struct {
 	unpaginated   bool
 	describe      bool
 	fromAPI       bool
+	sourceList    bool
 	optionRead    bool
 	activeFilters map[string]listCondition
 	resetFilters  map[string]bool
@@ -578,6 +581,7 @@ type resolvedList struct {
 	canReorder         bool
 	reordering         *tableReordering
 	tableRecords       tableRecords
+	pickerTable        *Table
 	activeFilters      map[string]listCondition
 	fields             map[string]resourceField
 	columns            *columnManager
@@ -628,7 +632,10 @@ func (r *RecordList) resolve(ctx context.Context, request ListOptions, fields ma
 			return nil, err
 		}
 	}
-	if read.bulkActions || read.unpaginated {
+	if read.table != nil && read.table.picker != nil {
+		selection.pickerTable = read.table
+	}
+	if read.bulkActions || read.unpaginated || selection.pickerTable != nil {
 		selection.activeFilters = map[string]listCondition{}
 		read.activeFilters = selection.activeFilters
 		read.describe = true
@@ -718,6 +725,9 @@ func (r *RecordList) resolvePage(ctx context.Context, selection *resolvedList, o
 }
 
 func (s *resolvedList) filterContext(ctx context.Context, filter ListFilter) context.Context {
+	if s.definition != nil && s.definition.filterOptions[filter.Name()] != nil {
+		return s.definition.filterOptions[filter.Name()]
+	}
 	field := s.fields[filter.Column()].columnType
 	if field == nil || filterAttributeCase(filter) == nil {
 		return ctx
@@ -1034,22 +1044,29 @@ func (r *RecordList) resolveOrder(ctx context.Context, selection *resolvedList, 
 	options.Direction = direction.String()
 	if read.table != nil {
 		for binding := range read.table.bindings {
-			if _, custom := selection.sortable[binding.name]; custom || read.hiddenColumns[binding.name] || !read.controls && binding.name != requestedSort {
+			if _, custom := selection.sortable[binding.name]; custom || read.hiddenColumns[binding.name] || !read.sourceList && !read.controls && binding.name != requestedSort {
 				continue
 			}
 			field, readable := fields[binding.name]
 			if !readable {
+				if read.sourceList && binding.sortable != nil && !read.declared[binding.name] {
+					return fmt.Errorf("filament: unknown data source sort %q", binding.name)
+				}
 				continue
 			}
 			allowed, err := r.canSort(ctx, field.attribute)
 			if err != nil {
 				return err
 			}
-			if allowed && binding.sortable != nil && field.attribute != binding {
-				allowed, err = binding.sortable(ctx)
+			if (allowed || read.sourceList) && binding.sortable != nil && field.attribute != binding {
+				requested, err := binding.sortable(ctx)
 				if err != nil {
 					return err
 				}
+				if requested && !allowed {
+					return fmt.Errorf("filament: the data source does not support sorting by %q", binding.name)
+				}
+				allowed = requested
 			}
 			selection.sortable[binding.name] = allowed
 		}
@@ -1100,12 +1117,8 @@ func (r *RecordList) canSort(ctx context.Context, attribute *Attribute) (bool, e
 	return attribute.sortable(ctx)
 }
 
-// List modifiers are applied by the resource's tenant-aware query.
 func (s *resolvedList) filteredQuery[T any](ctx context.Context, query *model.Builder[T], key string, mode PaginationMode) (*model.Builder[T], error) {
-	query, err := applyListConditions(ctx, query, s.definition.conditions)
-	if err != nil {
-		return nil, err
-	}
+	var err error
 	// Keep joins on the builder passed to the grouped conditions. Scope
 	// groups WHERE clauses but a union can still add rows, so intersect
 	// keys on the unmodified outer query as well.
@@ -1158,12 +1171,14 @@ func (s *resolvedList) filteredQuery[T any](ctx context.Context, query *model.Bu
 	return query, err
 }
 
-func (s *resolvedList) pageQuery[T any](ctx context.Context, query *model.Builder[T], key string) (*model.Builder[T], error) {
+// listQuery applies fixed restrictions before the user's filters and search.
+// Keep the outer tenant scope separate so filters can still use the source joins.
+func (s *resolvedList) listQuery[T any](ctx context.Context, query *model.Builder[T], key string) (*model.Builder[T], *model.Builder[T], error) {
 	var outer *model.Builder[T]
 	if s.standaloneQuery {
 		ownership, err := scopedOwnership[T](ctx)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if ownership != nil || len(s.definition.modifiers) > 0 || s.reordering != nil {
 			// WhereGroup starts a clean builder retaining On and With. Keep the
@@ -1185,17 +1200,32 @@ func (s *resolvedList) pageQuery[T any](ctx context.Context, query *model.Builde
 				for _, modifier := range s.definition.modifiers {
 					modify, ok := modifier.(func(context.Context, *model.Builder[T]) *model.Builder[T])
 					if !ok {
-						return nil, errors.New("filament: list query must use the table model")
+						return nil, nil, errors.New("filament: list query must use the table model")
 					}
 					scope := modify(ctx, allowed)
 					if scope == nil {
-						return nil, errors.New("filament: expected a list query, not nil")
+						return nil, nil, errors.New("filament: expected a list query, not nil")
 					}
 					outer = restrictQuery(outer, scope.Reorder().Select(key), key, s.mode)
 				}
 			}
 		}
 	}
+	query, err := applyListConditions(ctx, query, s.definition.conditions)
+
+	return query, outer, err
+}
+
+func (s *resolvedList) pageQuery[T any](ctx context.Context, query *model.Builder[T], key string) (*model.Builder[T], error) {
+	query, outer, err := s.listQuery(ctx, query, key)
+	if err != nil {
+		return nil, err
+	}
+
+	return s.filteredPageQuery(ctx, query, outer, key)
+}
+
+func (s *resolvedList) filteredPageQuery[T any](ctx context.Context, query, outer *model.Builder[T], key string) (*model.Builder[T], error) {
 	query, err := s.filteredQuery(ctx, query, key, s.mode)
 	if err != nil {
 		return nil, err

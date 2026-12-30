@@ -20,6 +20,7 @@ import (
 type Agent struct {
 	advisor   ai.Definition[string]
 	tools     func(*Context) ([]ai.Tool, error)
+	views     func(*Context) ([]*AgentView, error)
 	authorize func(*Context, any) error
 	audience  func(*Context) ([]string, error)
 }
@@ -42,6 +43,32 @@ func (a *Agent) Tools[V []ai.Tool | func(ctx *Context) ([]ai.Tool, error)](tools
 	a.tools = agentSetting[[]ai.Tool](tools, "Tools")
 
 	return a
+}
+
+// Views offers live views and saved results in private conversations on the original page.
+func (a *Agent) Views[V []*AgentView | func(ctx *Context) ([]*AgentView, error)](views V) *Agent {
+	if fixed, ok := any(views).([]*AgentView); ok {
+		views = any(slices.Clone(fixed)).(V)
+	}
+	a.views = agentSetting[[]*AgentView](views, "Views")
+
+	return a
+}
+
+func (a *Agent) agentViews(ctx *Context) (map[string]*AgentView, error) {
+	definitions, err := resolveAgentSetting(ctx, a.views)
+	if err != nil || len(definitions) == 0 {
+		return nil, err
+	}
+	views := make(map[string]*AgentView, len(definitions))
+	for _, view := range definitions {
+		if view == nil || view.name == "" || views[view.name] != nil {
+			return nil, errors.New("filament: each agent view needs a unique name")
+		}
+		views[view.name] = view
+	}
+
+	return views, nil
 }
 
 // agentTools returns the offered tools by SDK name.
@@ -413,7 +440,7 @@ func (c *AgentContext) draft(form string) *agentDraft {
 type agentResource interface {
 	agentRegistration() agentRegistration
 	agentModel() reflect.Type
-	agentRecord(ctx *Context, key string) (*agentRecord, error)
+	agentRecord(ctx *Context, page *Page) (*agentRecord, error)
 	agentSelection(ctx *Context, keys []any, attributes []string) ([]Record, error)
 	agentAllows(ctx context.Context, record any) (bool, error)
 }
@@ -429,14 +456,25 @@ func (r *Resource[T]) agentRegistration() agentRegistration { return r.agent }
 
 func (r *Resource[T]) agentModel() reflect.Type { return reflect.TypeFor[T]() }
 
-func (r *Resource[T]) agentRecord(ctx *Context, key string) (*agentRecord, error) {
-	record, err := r.findViewableRecord(ctx, key)
+func (r *Resource[T]) agentRecord(ctx *Context, page *Page) (*agentRecord, error) {
+	var record *T
+	var err error
+	if page.bindsRecord() {
+		// The route key can be another record's primary key.
+		record, err = page.recordContext(ctx).Subject[T]()
+	} else {
+		record, err = r.findViewableRecord(ctx, ctx.Request().PathValue("record"))
+	}
 	if err != nil || record == nil {
 		return nil, err
 	}
 	here := recordContext(ctx, record)
 	identity, err := here.CollaborationScope(true, "")
 	if err != nil || identity == "" {
+		return nil, err
+	}
+	key, err := r.actionSubjectKey(here)
+	if err != nil {
 		return nil, err
 	}
 

@@ -89,6 +89,10 @@ import {
 import { unknownOutcome } from './method-error'
 import { closeNotification, sendNotification } from './notification-queue'
 import { useTranslations } from './translations'
+import {
+    guardUnsavedChanges,
+    UnsavedChangesAlertsContext,
+} from './unsaved-changes'
 import { SurfaceOwner } from './use-surface'
 import {
     MethodTransportContext,
@@ -104,7 +108,8 @@ interface DetachedDraft {
 
 // Keep the rendered representation, including masking and visibility.
 // A disabled fieldset prevents keyboard copying but not content editing.
-function readOnlyDraft(container: HTMLDivElement) {
+function readOnlyDraft(container: HTMLElement | null) {
+    if (!container) return
     const lockControls = () => {
         for (const control of container.querySelectorAll<HTMLElement>(
             'input, textarea, select, button, [contenteditable]',
@@ -565,6 +570,23 @@ function FormContent({
     )
 }
 
+// Values of an item added since loading are discarded along with the item.
+function withoutAddedItems(baseline: Record<string, FormValue>) {
+    // A repeater's list holds its item keys. Multiple values have no paths beneath them.
+    const lists = Object.entries(baseline).filter(
+        (entry): entry is [string, FormValue[]] => Array.isArray(entry[1]),
+    )
+    return Object.fromEntries(
+        Object.entries(baseline).filter(([path]) =>
+            lists.every(
+                ([list, items]) =>
+                    !path.startsWith(`${list}.`) ||
+                    items.includes(path.slice(list.length + 1).split('.')[0]),
+            ),
+        ),
+    )
+}
+
 /**
  * A form from a page's schema, addressed by its absolute key `componentKey`: it
  * holds its fields' values by state path, sends their changes to the server
@@ -575,6 +597,7 @@ export function Form({
     componentKey,
     submitDirectly: direct,
     requiresRequestId,
+    refreshPage,
     extraAttributes,
     state,
     editBaseline,
@@ -614,12 +637,29 @@ export function Form({
     const submissionBlock = detached
         ? { message: undefined }
         : getBlock(componentKey)
+    const element = useRef<HTMLFormElement>(null)
+    const [closing, setClosing] = useState(false)
+    useLayoutEffect(() => {
+        if (closing) return readOnlyDraft(element.current)
+    }, [closing])
+    const cancelReload = useRef<(() => void) | undefined>(undefined)
+    useEffect(() => () => cancelReload.current?.(), [])
+    const reloadPage = useCallback(() => {
+        if (!panel || !refreshPage) return
+        cancelReload.current?.()
+        router.reload({
+            only: ['page'],
+            onCancelToken: ({ cancel }) => {
+                cancelReload.current = cancel
+            },
+        })
+    }, [panel, refreshPage])
     const send = useMemo<FormTransport>(
         () =>
             inheritedTransport ??
-            (async (request, signal, _, repeat) => {
+            (async (request, signal, _, repeat, unsavedDraft) => {
                 const deferNotifications =
-                    !!requiresRequestId &&
+                    (!!requiresRequestId || !!refreshPage) &&
                     request.method === 'submit' &&
                     !repeat
                 const response = await callMethod(
@@ -634,26 +674,51 @@ export function Form({
                 if (!deferNotifications) return response
 
                 const url = navigationUrl(response.actionSuccess?.redirectUrl)
-                if (
-                    !url ||
-                    !response.submitted ||
-                    response.replacement ||
-                    !isSubmitResponse(response)
-                ) {
+                const saved =
+                    response.submitted &&
+                    !response.replacement &&
+                    isSubmitResponse(response)
+                if (!url || !saved) {
                     response.notifications?.forEach(sendNotification)
+                    if (saved && !signal?.aborted) reloadPage()
                     return response
                 }
 
-                await redirectWithNotifications(
-                    url,
-                    response.notifications,
-                    signal,
-                )
+                if (refreshPage && unsavedDraft?.(response)) {
+                    response.notifications?.forEach(sendNotification)
+                    if (response.submitted?.editBaseline) reloadPage()
+                } else {
+                    // The old document stays interactive until the destination loads.
+                    const form = refreshPage && element.current
+                    const lock = form && !form.inert
+                    if (lock) form.inert = true
+                    try {
+                        await redirectWithNotifications(
+                            url,
+                            response.notifications,
+                            signal,
+                        )
+                        // The notification handoff can time out before navigation finishes.
+                        if (lock && !signal?.aborted) setClosing(true)
+                    } finally {
+                        if (lock) form.inert = false
+                    }
+                }
+
+                // If navigation didn't happen, never replace the draft with a closing editor's empty refill.
+                if (refreshPage && !response.submitted?.editBaseline)
+                    return { result: response.result, savedWithoutReload: true }
                 return { ...response, actionSuccess: undefined }
             }),
-        [inheritedTransport, methodsUrl, componentKey, requiresRequestId],
+        [
+            inheritedTransport,
+            methodsUrl,
+            componentKey,
+            requiresRequestId,
+            refreshPage,
+            reloadPage,
+        ],
     )
-    const element = useRef<HTMLFormElement>(null)
     const [values, setValuesState] = useState(state)
     const [errors, setErrors] = useState<
         Partial<Record<string, string | string[]>>
@@ -837,19 +902,35 @@ export function Form({
     // update can't apply to a form that's gone.
     const updates = useRef<FormUpdates | null>(null)
 
+    const dirty = useCallback(
+        () =>
+            !sameValue(
+                latestValues.current,
+                withoutAddedItems(baseline.current),
+            ),
+        [],
+    )
     useEffect(() => {
         if (unavailable) {
             activity?.unavailable()
             return
         }
-        activity?.dirty(
-            baseline,
-            () => !sameValue(latestValues.current, baseline.current),
-        )
+        activity?.dirty(baseline, dirty)
         return () => {
             activity?.dirty(baseline, null)
         }
-    }, [activity, componentKey, unavailable])
+    }, [activity, componentKey, dirty, unavailable])
+
+    const alerts = useContext(UnsavedChangesAlertsContext)
+    const guarded = alerts.page && !activity && !detached
+    useEffect(() => {
+        if (!guarded) return
+        return guardUnsavedChanges(dirty, () =>
+            latestTranslate.current(
+                'filament-panels::unsaved-changes-alert.body',
+            ),
+        )
+    }, [dirty, guarded])
 
     const busy = reviewing || status === 'saving'
     useLayoutEffect(() => {
@@ -881,11 +962,13 @@ export function Form({
                 baseline: () => baseline.current,
                 onSaved: (next) => {
                     baseline.current = next
+                    reloadPage()
                 },
                 hasChildDraft: () =>
                     uploads.current > 0 ||
                     [...childDrafts].some((dirty) => dirty()),
                 onRefreshed: (sent, returned, only) => {
+                    reloadPage()
                     baseline.current = advanceBaseline(
                         baseline.current,
                         sent,
@@ -939,11 +1022,7 @@ export function Form({
                             setResetVersion((version) => version + 1)
                             setSubscription(response.submitted.realtime)
                             setStale(undefined)
-                        } else if (
-                            response?.editBaseline !== undefined &&
-                            !response.savedPaths &&
-                            response.state
-                        )
+                        } else if (!response?.savedPaths && response?.state)
                             // Only newly revealed paths get an original value.
                             baseline.current = {
                                 ...response.state,
@@ -1044,6 +1123,7 @@ export function Form({
         submitDirectly,
         unavailable,
         refreshers,
+        reloadPage,
     ])
 
     const { channel, scope } = subscription ?? {}

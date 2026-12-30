@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
-use filament::actions::{Action, ActionFailed, CreateAction};
+use filament::actions::{Action, ActionFailed, CreateAction, EditAction, ViewAction};
 use filament::expression::{state, value};
-use filament::forms::{Form, Repeater, TextInput};
+use filament::forms::{Form, Repeater, RichEditor, TextInput};
 use filament::notifications::Notification;
 use filament::resources::Resource;
 use filament::schemas::{Method, Modal, Step};
@@ -310,6 +310,25 @@ async fn create_prefills_read_the_opening_parent_for_browser_bindings_and_server
 }
 
 #[laravel::test]
+async fn record_forms_reject_opening_argument_fills_at_startup() {
+    let resource =
+        projects().actions([&CreateAction::new(), &EditAction::new(), &ViewAction::new()]);
+    for name in ["create", "edit", "view"] {
+        let action = resource
+            .action(name)
+            .unwrap()
+            .fill_form_from_argument("config");
+        let app =
+            common::app([Panel::new("studio").pages([Page::new("projects").content([action])])]);
+        let error = app.boot().await.expect_err("unsupported record prefill");
+        assert!(
+            error.to_string().contains("fill_form_from_argument()"),
+            "{name}: {error}"
+        );
+    }
+}
+
+#[laravel::test]
 async fn create_placements_reject_hooks_and_conflicting_modal_handlers_at_startup() {
     let create = CreateAction::new().using(insert);
     let resource = projects().actions([&create]);
@@ -490,6 +509,30 @@ async fn a_slide_over_can_override_the_schema_and_use_the_default_insert() {
         assert!(project.active);
     })
     .await;
+}
+
+#[laravel::test]
+async fn a_dotted_rich_editor_fill_takes_precedence_over_a_dynamic_repeater_default() {
+    let html = r#"<div data-type="customBlock" data-id="archived"></div>"#;
+    let create = CreateAction::new()
+        .schema([Repeater::new("items")
+            .default(move |_: Context| async move { Ok(json!([{"summary":html}])) })
+            .schema([RichEditor::new("body"), RichEditor::new("summary")])])
+        .fill_form(move |_: Context| async move { Ok(json!({"items.0.body":html})) });
+    let app = app(projects(), &create);
+    let content = prepare(&app).await;
+    let state = &content["result"]["schema"][0]["props"]["state"];
+    assert!(state["items.0.body"]["document"].is_string());
+    assert_eq!(state["items.0.body"], state["items.0.summary"]);
+    let mut request = submit("Atlas", false);
+    request["arguments"]["request"]["state"] = state.clone();
+    let response = app.post(LIST).acting_as(&editor()).json(request).await;
+    let errors = &response.assert_ok().json()["result"]["errors"];
+    assert!(errors.get("items.0.body").is_none(), "{errors}");
+    assert_eq!(
+        errors["items.0.summary"],
+        "You can't add or change this block."
+    );
 }
 
 #[laravel::test]

@@ -4,6 +4,7 @@ namespace Filament\Panel\Concerns;
 
 use Closure;
 use Filament\Actions\Action;
+use Filament\Actions\ResourceAction;
 use Filament\Http\ActionController;
 use Filament\Http\AuthenticatePanel;
 use Filament\Http\JsonApi;
@@ -28,6 +29,9 @@ trait HasResourceApi
 
     /** @var array<string, array<string, Action>> */
     private array $apiActions = [];
+
+    /** @var array<string, array<string, ResourceAction>> */
+    private array $apiWrites = [];
 
     /** @var list<string> */
     private array $browserPathsUnderApi = [];
@@ -86,6 +90,21 @@ trait HasResourceApi
     private function registerResourceApi(string $slug, Resource $resource): void
     {
         $api = $resource->resolveApi();
+        $source = $resource->getSource();
+
+        if ($api->isEnabled() && $source !== null) {
+            foreach (array_keys($api->getWriteRoutes()) as $operation) {
+                $source->requireWrite($operation);
+            }
+
+            if (! $source->hasRecord()) {
+                $api->record(false);
+            }
+
+            if (! $source->hasDefaultList()) {
+                $api->defaultList(false);
+            }
+        }
 
         foreach ($resource->getRegisteredActionNames() as $name) {
             $action = $resource->getAction($name);
@@ -125,12 +144,23 @@ trait HasResourceApi
         }
 
         if (! $resource->hasDeclaredAttributes()) {
-            $api->record(false)->defaultList(false)->lists([])->only([]);
+            $api->record(false)->defaultList(false)->lists([])->only([])->create(false)->update(false);
         } elseif ($api->hasDefaultList() && ($resource->withoutTableDefaults($resource->getList(...)) === null)) {
             $api->defaultList(false);
         }
 
-        if (($api->getRoutes() !== []) || isset($this->apiActions[$slug])) {
+        foreach ($api->getWriteRoutes() as $operation => $route) {
+            $class = $route['action'];
+            $action = $resource->getAction($class::getDefaultName());
+
+            if (! $action instanceof $class) {
+                throw new LogicException("The [{$operation}] route on [{$slug}] requires [{$class}].");
+            }
+
+            $this->apiWrites[$slug][$operation] = $action;
+        }
+
+        if (($api->getRoutes() !== []) || isset($this->apiActions[$slug]) || isset($this->apiWrites[$slug])) {
             $this->resourceApis[$slug] = $api;
         }
     }
@@ -219,9 +249,10 @@ trait HasResourceApi
             $api = $this->resourceApis[$resource] ?? null;
 
             if ($api && match (true) {
-                $key === null => $api->hasDefaultList(),
-                $list === null => $api->hasRecord(),
-                $key === 'actions' && preg_match('~^([^/]+)/results/[^/]+$~', $list, $matches) === 1 => ($this->apiActions[$resource][$matches[1]] ?? null)?->hasResultAuthorization(),
+                $key === null => $api->hasDefaultList() || isset($this->apiWrites[$resource]['create']),
+                $list === null => $api->hasRecord() || isset($this->apiWrites[$resource]['update']) || isset($this->apiWrites[$resource]['delete']),
+                $key === 'actions' && preg_match('~^([^/]+)/results/[^/]+$~', $list, $matches) === 1 => ($this->apiActions[$resource][$matches[1]] ?? null)?->hasResultAuthorization()
+                    || array_any($this->apiWrites[$resource] ?? [], static fn (ResourceAction $action): bool => $action->getKey() === $matches[1] && $action->hasResultAuthorization()),
                 str_starts_with($list, 'actions/') => isset($this->apiActions[$resource][substr($list, 8)]),
                 default => ($key === 'lists') && in_array($list, $api->getLists(), true),
             }) {
@@ -250,6 +281,12 @@ trait HasResourceApi
     public function getApiAction(string $slug, string $name): Action
     {
         return ($this->apiActions[$slug][$name] ?? abort(404))->copyForConfiguration();
+    }
+
+    /** @internal */
+    public function getApiWriteAction(string $slug, string $operation): ResourceAction
+    {
+        return ($this->apiWrites[$slug][$operation] ?? abort(404))->copyForConfiguration();
     }
 
     private function registerResourceApiRoutes(): void
@@ -281,6 +318,19 @@ trait HasResourceApi
                     foreach ($api->getRoutes() as $name => $route) {
                         Route::get($route['path'], ['uses' => ResourceController::class, 'as' => $name])
                             ->setDefaults(isset($route['list']) ? [...$defaults, 'filamentList' => $route['list']] : $defaults);
+                    }
+
+                    foreach ($api->getWriteRoutes() as $operation => $route) {
+                        $action = $this->apiWrites[$slug][$operation];
+                        Route::match([$route['method']], $route['path'], ['uses' => ActionController::class, 'as' => $operation])
+                            ->setDefaults([...$defaults, 'filamentWrite' => $operation]);
+
+                        $name = $action->getKey();
+
+                        if ($action->hasResultAuthorization() && ! isset($this->apiActions[$slug][$name])) {
+                            Route::get('actions/' . $name . '/results/{requestId}', ['uses' => ActionController::class, 'as' => 'results.' . $name])
+                                ->setDefaults([...$defaults, 'filamentWrite' => $operation]);
+                        }
                     }
 
                     foreach ($this->apiActions[$slug] ?? [] as $name => $action) {

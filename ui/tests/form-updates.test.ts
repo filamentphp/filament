@@ -2069,6 +2069,30 @@ test('`FormUpdates.write()` drops the pending changes when the server refuses th
 })
 
 for (const status of [413, 422]) {
+    test(`retrying a scalar batch rejected by a ${status} limit keeps its pending hooks and original values`, async () => {
+        const form = harness({ first: 'one', second: 'two' })
+        form.set('first', 'changed')
+        form.set('second', 'changed')
+        const submit = form.updates.submit()
+        await tick()
+        const error = new MethodError('Rejected', status, {
+            errors:
+                status === 422
+                    ? { updated: ['Too many fields changed at once.'] }
+                    : undefined,
+        })
+        form.requests[0].reject(error)
+        await assert.rejects(submit, error)
+
+        form.set('second', 'two')
+        const retry = form.updates.submit()
+        await tick()
+        assert.deepEqual(form.requests[1].request.updated, ['first'])
+        assert.deepEqual(form.requests[1].request.old, { first: 'one' })
+        form.requests[1].resolve({ result: null, savedWithoutReload: true })
+        await retry
+    })
+
     test(`a local draft rejected with ${status} still sends its hooks after the user reduces the batch`, async () => {
         const list = {
             type: 'list',

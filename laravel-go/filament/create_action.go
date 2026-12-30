@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/filamentphp/filament-laravel-go/internal/localization"
+	"go.laravel.com/auth"
 )
 
 type createSettings struct {
@@ -29,6 +30,9 @@ func (r *Resource[T]) AuthorizeCreateUsing(authorize func(context.Context) error
 
 // AuthorizeCreate returns the policy's denial or error, allowing creation by default.
 func (r *Resource[T]) AuthorizeCreate(ctx context.Context) error {
+	if r.source != nil && !r.source.supports(abilityCreate) {
+		return auth.Allow(false)
+	}
 	if r.authorizeCreate == nil {
 		return nil
 	}
@@ -115,8 +119,8 @@ func (a *Action) GetCreateAnotherAction() *Action {
 	return configureFooterAction(button, settings.configureAnother)
 }
 
-// GetFormContentComponent builds the registered create form for a custom create page layout.
-func (r *Resource[T]) GetFormContentComponent() (*Form, error) {
+// GetCreateFormContentComponent builds the registered create form for a custom create page layout.
+func (r *Resource[T]) GetCreateFormContentComponent() (*Form, error) {
 	action, err := LookupAction(r, "create")
 	if err != nil || action.create == nil {
 		return nil, fmt.Errorf("filament: register actions.NewCreateAction() on resource %q to use its create page", r.slug)
@@ -126,18 +130,26 @@ func (r *Resource[T]) GetFormContentComponent() (*Form, error) {
 	}
 	action.retryable = true
 	action.receipts = &receiptMethods{prepare: Method{call: r.prepareCreateAttempt}}
-	index := func(ctx *Context) (string, error) {
-		if !r.HasPage("index") {
-			return "", nil
-		}
-
-		return r.URL().Build(ctx)
-	}
 	if action.options["successRedirectUrl"] == nil {
-		action.SuccessRedirectURL(index)
+		action.SuccessRedirectURL(func(ctx *Context) (string, error) {
+			if edit := r.pages["edit"]; edit != nil && edit.editRecord {
+				record, _, err := r.accessibleEditRecord(ctx, "edit")
+				if err != nil {
+					return "", err
+				}
+				if record != nil {
+					return r.URL().Page("edit").Record(record).Build(ctx)
+				}
+			}
+			if allowed, err := canAccessIndex(ctx); err != nil || !allowed {
+				return "", err
+			}
+
+			return r.URL().Build(ctx)
+		})
 	}
-	cancel := NewAction("cancel").Label(translated("filament-panels::resources/pages/create-record.form.actions.cancel.label")).Color(ColorGray).URL(index).
-		Visible(func(*Context) (bool, error) { return r.HasPage("index"), nil })
+	cancel := NewAction("cancel").Label(translated("filament-panels::resources/pages/create-record.form.actions.cancel.label")).Color(ColorGray).
+		Visible(canAccessIndex).URL(func(ctx *Context) (string, error) { return r.URL().Build(ctx) })
 
 	return action.inlineForm(cancel).SubmitActionLabel(translated("filament-panels::resources/pages/create-record.form.actions.create.label")), nil
 }

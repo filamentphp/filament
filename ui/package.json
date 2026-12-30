@@ -27,6 +27,16 @@
     },
     "peerDependencies": {
         "@inertiajs/react": "^3.8.0",
+        "@tiptap/core": "3.35.1",
+        "@tiptap/extension-details": "3.35.1",
+        "@tiptap/extension-highlight": "3.35.1",
+        "@tiptap/extension-subscript": "3.35.1",
+        "@tiptap/extension-superscript": "3.35.1",
+        "@tiptap/extension-table": "3.35.1",
+        "@tiptap/extension-text-align": "3.35.1",
+        "@tiptap/pm": "3.35.1",
+        "@tiptap/react": "3.35.1",
+        "@tiptap/starter-kit": "3.35.1",
         "@ui-sdk/core": "0.1.0-beta.24",
         "@ui-sdk/react": "0.1.0-beta.24",
         "chart.js": "^4.6.4",
@@ -39,14 +49,14 @@
         "tailwindcss": "^4.1.0"
     },
     "devDependencies": {
-        "@types/node": "26.6.11",
-        "@types/react": "19.3.3",
+        "@types/node": "26.6.12",
+        "@types/react": "19.3.4",
         "@types/react-dom": "19.3.0",
         "axe-core": "4.14.1",
         "heroicons": "2.2.0",
         "pusher-js": "^8.6.0",
         "stylelint": "18.2.0",
-        "typescript": "7.0.2",
-        "vite-plus": "1.8.0"
+        "typescript": "7.1.2",
+        "vite-plus": "1.12.0"
     }
 }

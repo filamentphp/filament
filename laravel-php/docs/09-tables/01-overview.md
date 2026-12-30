@@ -758,6 +758,8 @@ Filament omits attributes excluded by the model, the resource's read rules or an
 
 ## Opening records
 
+By default, a resource row opens its [view page](../resources/viewing-records) if the user can view the record. An explicit row action or URL takes precedence.
+
 `recordUrl()` resolves the URL when the user opens a record. Filament checks that the record still belongs to the selected page. Authorize the destination independently.
 
 ```php
@@ -817,6 +819,8 @@ Use `defaultSort()` instead of ordering the query. Leave limits and offsets to t
 Calling `query()` again replaces the previous query. Use `query(null)` or `records(null)` to clear an existing source before switching to another.
 
 ## Supplying your own records
+
+To share a callback's records, list choices and access checks with other views or an API, use a [resource backed by a data source](../resources/data-sources#using-a-source-as-a-resource).
 
 Use `records()` instead of `resource()` or `query()` to supply records from your application. Return authorized attribute arrays indexed by stable record keys, never by their position on the current page. Filament calls the provider again when opening a record.
 

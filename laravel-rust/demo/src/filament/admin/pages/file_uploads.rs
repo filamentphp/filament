@@ -1,9 +1,9 @@
 use filament::forms::{FileUpload, Form};
 use filament::schemas::Section;
-use filament::{Context, Page, Upload, UploadFile};
-use laravel::storage;
-use laravel::time::ToSpan;
+use filament::{Page, Upload};
 use serde::{Deserialize, Serialize};
+
+use crate::filament::signed_url;
 
 #[derive(Deserialize, Serialize)]
 struct NamedFile {
@@ -54,17 +54,6 @@ fn session_upload(name: &'static str) -> Upload {
         .disk("local")
         .directory(name)
         .preview_url_using(signed_url)
-}
-
-async fn signed_url(context: Context, file: UploadFile) -> laravel::Result<Option<String>> {
-    let disk = storage::disk(&file.disk)?;
-    let url = disk.temporary_url(&file.path, 5.minutes()).await?;
-    Ok(Some(
-        url.strip_prefix(&context.request().origin())
-            .filter(|path| path.starts_with('/'))
-            .unwrap_or(&url)
-            .to_owned(),
-    ))
 }
 
 pub fn page(upload_documents_to_s3: bool) -> Page {

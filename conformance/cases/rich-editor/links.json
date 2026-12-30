@@ -1,0 +1,148 @@
+{
+    "description": "The link dialog applies only validated drafts under the editor's protocol policy. Clearing a URL removes the link.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/rich-editor",
+                "json": {
+                    "component": "post.summary",
+                    "method": "prepareSurface",
+                    "state": { "body": null, "summary": null },
+                    "arguments": {
+                        "surface": "link",
+                        "mount": { "url": "/hours", "shouldOpenInNewTab": true }
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "result": {
+                        "$etc": true,
+                        "schema": [
+                            {
+                                "$etc": true,
+                                "type": "form",
+                                "key": "link",
+                                "props": {
+                                    "$etc": true,
+                                    "state": {
+                                        "url": "/hours",
+                                        "shouldOpenInNewTab": true
+                                    }
+                                }
+                            },
+                            "$any"
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/rich-editor",
+                "json": {
+                    "component": "post.summary",
+                    "method": "applySurface",
+                    "state": { "body": null, "summary": null },
+                    "arguments": {
+                        "surface": "link",
+                        "key": "link",
+                        "request": {
+                            "component": "link",
+                            "method": "submit",
+                            "arguments": {},
+                            "state": {
+                                "url": "http://example.com",
+                                "shouldOpenInNewTab": false
+                            }
+                        }
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "result": {
+                        "$etc": true,
+                        "result": null,
+                        "errors": { "url": "$any" }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/rich-editor",
+                "json": {
+                    "component": "post.summary",
+                    "method": "applySurface",
+                    "state": { "body": null, "summary": null },
+                    "arguments": {
+                        "surface": "link",
+                        "key": "link",
+                        "request": {
+                            "component": "link",
+                            "method": "submit",
+                            "arguments": {},
+                            "state": {
+                                "url": " https://example.com ",
+                                "shouldOpenInNewTab": true
+                            }
+                        }
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "result": {
+                        "$etc": true,
+                        "completion": { "close": true },
+                        "result": {
+                            "url": "https://example.com",
+                            "shouldOpenInNewTab": true
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/rich-editor",
+                "json": {
+                    "component": "post.body",
+                    "method": "applySurface",
+                    "state": { "body": null, "summary": null },
+                    "arguments": {
+                        "surface": "link",
+                        "key": "link",
+                        "request": {
+                            "component": "link",
+                            "method": "submit",
+                            "arguments": {},
+                            "state": { "url": "", "shouldOpenInNewTab": false }
+                        }
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "result": {
+                        "$etc": true,
+                        "result": { "url": null, "shouldOpenInNewTab": false }
+                    }
+                }
+            }
+        }
+    ]
+}

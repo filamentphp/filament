@@ -33,9 +33,28 @@
     "results": [{ "value": "2", "label": "Grace (navy@example.test)" }],
     "pivotData": { "role": "editor" },
     "optionForm": { "create": "Lin", "edit": "Lina" },
+    "picker": {
+        "initial": ["1"],
+        "page": 2,
+        "choose": ["3"],
+        "search": "Blue",
+        "columnSearches": { "name": "Blu" },
+        "review": [
+            { "value": "1", "label": "Amber" },
+            { "value": "3", "label": "Coral" }
+        ],
+        "confirmed": [{ "value": "3", "label": "Coral" }]
+    },
     "create": { "author_id": "1", "tags": ["1", "2"] },
     "edit": { "author_id": "2", "tags": ["2", "3"] },
     "clear": { "author_id": null, "tags": [] },
+    "oversized": {
+        "count": 101,
+        "state": null,
+        "helperText": "You can’t edit more than 100 links here. Saving other changes leaves these links unchanged.",
+        "forged": { "title": "Changed", "tags": ["1"] },
+        "remaining": 100
+    },
     "protectedTags": [4, 5],
     "invalid": [
         { "author_id": "3", "tags": ["2"] },

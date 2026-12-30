@@ -966,7 +966,7 @@ func (f *formSettings) restoreManualDraft(ctx *Context, key string, state *FormS
 		if err != nil {
 			return nil, nil, err
 		}
-		resolved, err = f.tree(ctx, key, state)
+		resolved, err = f.browserTree(ctx, key, state, request.State)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -1033,7 +1033,7 @@ func (f *formSettings) refreshEdit(ctx *Context, key string, draft *FormState, r
 	if err != nil {
 		return response, true, err
 	}
-	current, err := f.tree(ctx, key, state)
+	current, err := f.browserTree(ctx, key, state, request.State)
 	if err != nil {
 		return response, true, err
 	}

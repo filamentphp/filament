@@ -22,6 +22,7 @@ use Illuminate\Http\Request;
 use Illuminate\Pagination\Paginator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\HtmlString;
+use Illuminate\Validation\ValidationException;
 
 class SelectTestAuthor extends Model {}
 
@@ -143,8 +144,68 @@ it('derives plain labels from `Htmlable` options in groups and expressions', fun
     $this->get('/admin/settings', ['X-Inertia' => 'true'])->assertOk()
         ->assertJsonPath('props.page.schema.0.schema.1.props.options.0.options.0.label.plain', 'Ada R&D')
         ->assertJsonPath('props.page.schema.0.schema.1.props.optionLabels.1.html', '<strong>Ada</strong><br>R&amp;D')
+        ->assertJsonPath('props.page.schema.0.schema.1.expressions.options.if.1.value.0.options.0.label', ['html' => '<strong>Ada</strong><br>R&amp;D', 'plain' => 'Ada R&D'])
         ->assertJsonPath('props.page.schema.0.schema.1.props.native', true)
         ->assertJsonPath('props.page.schema.0.schema.1.props.loadingPlaceholder', null);
+});
+
+it('rejects forged option labels in expressions built by a schema callback', function (string $mode): void {
+    Panel::make('admin')->pages([Page::make('settings')->content([
+        Form::make('form')->schema([
+            TextInput::make('name')->live(),
+            TextInput::make('mode'),
+            Section::make('Preview')->schema(static fn (Context $context): array => [
+                Select::make('owner')->options(Expression::switch(Expression::state('mode'), cases: [
+                    ['show', [['value' => 'preview', 'label' => $context->get('name')]]],
+                ], otherwise: [SelectOption::make('default', new HtmlString('<b>Default</b>'))])),
+            ]),
+        ]),
+    ])])->register();
+
+    $request = ['component' => 'form', 'method' => 'afterStateUpdated', 'updated' => ['name']];
+    $html = '<b>Ada</b> &amp; Eve';
+    $this->postJson('/admin/settings', $request + ['state' => ['mode' => $mode, 'name' => $html]])
+        ->assertOk()
+        ->assertJsonPath('schema.2.schema.0.expressions.options.cases.0.1.value.0.label', $html)
+        ->assertJsonPath('schema.2.schema.0.expressions.options.otherwise.value.0.label', ['html' => '<b>Default</b>', 'plain' => 'Default']);
+
+    $this->postJson('/admin/settings', $request + ['state' => ['mode' => $mode, 'name' => ['html' => $html, 'plain' => 'Different']]])
+        ->assertUnprocessable();
+})->with(['show', 'hide']);
+
+it('rejects serialized labels inside untyped option groups in an expression', function (): void {
+    $option = ['value' => '1', 'label' => ['html' => '<b>Ada</b>', 'plain' => 'Ada']];
+
+    foreach ([[$option], ['label' => 'Members', 'options' => [$option]]] as $group) {
+        $options = Expression::when(Expression::all(), then: [SelectOption::make('2', new HtmlString('<b>Grace</b>')), $group], otherwise: []);
+        expect(static fn () => Select::make('owner')->options($options)->getOptions(new Context(Request::create('/'))))
+            ->toThrow(ValidationException::class);
+    }
+});
+
+it('rejects browser objects masquerading as `Htmlable` option labels', function (): void {
+    Panel::make('admin')->pages([Page::make('settings')->content([
+        Form::make('form')->schema([
+            TextInput::make('name')->live(),
+            Select::make('owner')->options(static fn (Context $context): array => [
+                ['value' => 'preview', 'label' => $context->get('name')],
+                SelectOption::make(1, new HtmlString('<strong>Ada</strong> &amp; Eve')),
+            ])->disableOptionWhen(static fn (string $label): bool => $label === 'Ada & Eve'),
+        ]),
+    ])])->register();
+
+    $request = ['component' => 'form', 'method' => 'afterStateUpdated', 'updated' => ['name']];
+    $html = '<span class="fi-sr-only">Hidden</span>Visible';
+    $this->postJson('/admin/settings', $request + ['state' => ['name' => $html, 'owner' => 'preview']])
+        ->assertOk()
+        ->assertJsonPath('schema.1.props.options.0.label', $html)
+        ->assertJsonPath('schema.1.props.optionLabels.preview', $html)
+        ->assertJsonPath('schema.1.props.options.1.label', ['html' => '<strong>Ada</strong> &amp; Eve', 'plain' => 'Ada & Eve'])
+        ->assertJsonPath('schema.1.props.options.1.disabled', true);
+
+    $this->postJson('/admin/settings', $request + ['state' => ['name' => ['html' => $html, 'plain' => 'Different'], 'owner' => 'preview']])
+        ->assertJsonMissingPath('schema.1.props.options.0.label.html')
+        ->assertUnprocessable();
 });
 
 it('rejects children and schema callbacks on selects without evaluating them', function (): void {

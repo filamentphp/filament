@@ -72,7 +72,7 @@ class RecordSelection
      *
      * @internal
      */
-    public static function collectTargets(Resource $resource, Builder $query, array $keys, bool $all, ?Closure $selectable = null, ?int $maximum = null): array
+    public static function collectTargets(?Resource $resource, Builder $query, array $keys, bool $all, ?Closure $selectable = null, ?int $maximum = null): array
     {
         $requested = array_fill_keys($keys, true);
         $targets = [];
@@ -88,11 +88,11 @@ class RecordSelection
                     throw new InvalidSelection('key');
                 }
 
-                if (isset($requested[$key]) === $all || ! $resource->canView($record) || ($selectable && ! $selectable($record))) {
+                if (isset($requested[$key]) === $all || ($resource && ! $resource->canView($record)) || ($selectable && ! $selectable($record))) {
                     continue;
                 }
 
-                $targets[$key] = [$resource->getReadIdentifier($record), $resource->getGeneration($record)];
+                $targets[$key] = [$resource?->getReadIdentifier($record), $resource?->getGeneration($record)];
 
                 if ($maximum !== null && count($targets) > $maximum) {
                     break 2;

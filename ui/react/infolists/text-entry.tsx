@@ -38,6 +38,7 @@ export function TextEntry({
     lineClamp,
     wrap = true,
     html = false,
+    richContent = false,
     markdown = false,
     prose = false,
     copyable = false,
@@ -83,14 +84,22 @@ export function TextEntry({
             }
 
             if (typeof text !== 'string') {
-                displayed = sanitizeRichContent(text.html, { links })
+                displayed = sanitizeRichContent(text.html, {
+                    links,
+                    applicationHtml: true,
+                })
             } else if (numberLocale) {
                 displayed = {
                     plain: localizeNumber(text, numberLocale, currency),
                     html: null,
                 }
-            } else if (html || markdown) {
-                displayed = sanitizeRichContent(text, { markdown, links })
+            } else if (html || markdown || richContent) {
+                displayed = sanitizeRichContent(text, {
+                    markdown,
+                    links,
+                    // Formatters can return ordinary strings even on a rich entry.
+                    richContent: richContent && !items,
+                })
             } else {
                 displayed = { plain: text, html: null }
             }
@@ -106,7 +115,13 @@ export function TextEntry({
                 tooltip: value.tooltip ?? tooltip,
             }
         })
-        .filter((value) => value.plain.trim())
+        .filter(
+            (value) =>
+                value.plain.trim() ||
+                /<img\b/.test(value.text.html ?? '') ||
+                (richContent &&
+                    /<(hr|table|details)\b/.test(value.text.html ?? '')),
+        )
     const item = (value: (typeof values)[number]) => (
         <TextEntryValue
             {...value}
@@ -134,7 +149,7 @@ export function TextEntry({
         badge && 'fi-in-text-has-badges',
         hasLineBreaks && values.length > 1 && 'fi-in-text-has-line-breaks',
         bulleted && 'fi-bulleted',
-        (prose || markdown) && 'fi-prose',
+        (prose || markdown || richContent) && 'fi-prose',
         lineClamp !== undefined && 'fi-in-text-line-clamped',
     ]
         .filter(Boolean)
@@ -143,6 +158,11 @@ export function TextEntry({
         lineClamp === undefined
             ? undefined
             : ({ '--line-clamp': lineClamp } as CSSProperties)
+    const attributes = {
+        className,
+        style,
+        'data-rich-content': richContent || undefined,
+    }
     const hiddenCount =
         moreListItemsCount ?? (hasLineBreaks ? 0 : values.length - shown.length)
     const moreListItems = hiddenCount ? (
@@ -171,14 +191,14 @@ export function TextEntry({
         )
     } else if (values.length === 1 && !bulleted) {
         value = (
-            <div className={className} style={style}>
+            <div {...attributes}>
                 {item(values[0])}
                 {moreListItems}
             </div>
         )
     } else if (!isList) {
         value = (
-            <div className={className} style={style}>
+            <div {...attributes}>
                 <div>
                     {shown.map((value, index) => (
                         <span key={index}>
@@ -192,7 +212,7 @@ export function TextEntry({
         )
     } else {
         value = (
-            <div className={className} style={style}>
+            <div {...attributes}>
                 <ul id={listId}>
                     {shown.map((value, index) => (
                         <li key={index}>{item(value)}</li>
@@ -254,7 +274,11 @@ export function TextEntry({
     )
 }
 
-function localizeNumber(text: string, locale: string, currency?: string) {
+export function localizeNumber(
+    text: string,
+    locale: string,
+    currency?: string,
+) {
     const places = text.split('.')[1]?.length ?? 0
 
     try {
@@ -346,6 +370,9 @@ function TextEntryValue({
     if (badge) {
         content = <Badge color={color ?? 'primary'}>{content}</Badge>
     }
+
+    // A standalone divider or table has no text to name a link or button.
+    if (!plain.trim()) return content
 
     return (
         <span

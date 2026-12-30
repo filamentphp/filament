@@ -3,6 +3,8 @@ import {
     type AgentProps,
     AgentScope,
     type AgentSuggestion,
+    registerAgentViews,
+    registerComponents,
     type TableProps,
 } from '@filament-hq/ui/react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
@@ -247,6 +249,132 @@ const meta = {
 } satisfies Meta
 
 export default meta
+
+export const InteractiveViews: StoryObj<typeof meta> = {
+    beforeEach() {
+        const url = '/__storybook/data/recent-projects'
+        registerComponents({
+            'project-summary': ({ text }: { text: string }) => (
+                <p dir="auto">{text}</p>
+            ),
+        })
+        registerAgentViews({
+            projects: ({ direction }) => ({
+                schema: [
+                    component(
+                        'table',
+                        {
+                            columns: [
+                                {
+                                    name: 'name',
+                                    label: 'Project',
+                                    sortable: true,
+                                },
+                            ],
+                            searchable: true,
+                            searchPlaceholder: 'Search projects',
+                            records: [],
+                            filters: [textInput('owner', 'Owner')],
+                            sort: 'name',
+                            direction: direction === 'asc' ? 'asc' : 'desc',
+                            page: 1,
+                            perPage: 2,
+                            paginationPageOptions: [2, 5],
+                            total: 0,
+                            hasRecordUrl: false,
+                        },
+                        {
+                            key: 'projects',
+                            lazyLoaded: { target: 'component' },
+                        },
+                    ),
+                ],
+                bindings: { projects: { url } },
+            }),
+            summary: ({ text }) => ({
+                schema: [{ type: 'project-summary', props: { text } }],
+            }),
+        })
+        conversations.clear()
+        const thread = reply({
+            question: 'Show recent projects and group my notes.',
+        })
+        thread.messages[0] = {
+            question: thread.messages[0].question,
+            answer: 'Here are the projects and my analysis of your notes.',
+            coverage: [],
+            views: [
+                {
+                    name: 'projects',
+                    inputs: { direction: 'asc' },
+                    result: false,
+                },
+                {
+                    name: 'summary',
+                    inputs: {
+                        text: 'Two notes mention lighting. One mentions step-free access.',
+                    },
+                    result: true,
+                },
+            ],
+        }
+        const previous = window.fetch
+        window.fetch = async (input, init) => {
+            if (input !== url) return previous(input, init)
+            const { page, perPage, direction, search, filters } = JSON.parse(
+                init?.body as string,
+            )
+            const names = [
+                ['Bridge repairs', 'Sam'],
+                ['Market square', 'Maya'],
+                ['North platform', 'Sam'],
+                ['Station entrance', 'Maya'],
+                ['West concourse', 'Sam'],
+            ]
+                .filter(
+                    ([name, owner]) =>
+                        name
+                            .toLowerCase()
+                            .includes(search?.toLowerCase() ?? '') &&
+                        owner
+                            .toLowerCase()
+                            .includes(filters.owner?.toLowerCase() ?? ''),
+                )
+                .map(([name]) => name)
+            if (direction === 'desc') names.reverse()
+            return Response.json({
+                page,
+                perPage,
+                total: names.length,
+                records: names
+                    .slice((page - 1) * perPage, page * perPage)
+                    .map((name) => ({ key: name, attributes: { name } })),
+            })
+        }
+        return () => {
+            window.fetch = previous
+        }
+    },
+    parameters: {
+        server: (request: MethodRequest) =>
+            request.method === 'view'
+                ? { result: { available: true } }
+                : server(request),
+    },
+    play: async ({ canvas, canvasElement, userEvent }) => {
+        await userEvent.click(
+            canvas.getByRole('tab', { name: 'Conversations' }),
+        )
+        await userEvent.click(
+            await canvas.findByRole('button', { name: /Station entrance/ }),
+        )
+        await within(canvasElement.ownerDocument.body).findByText(
+            'Bridge repairs',
+            {},
+            { timeout: 5000 },
+        )
+    },
+}
 
 export const ManageContext: StoryObj<typeof meta> = {
     play: async ({ canvas, canvasElement, userEvent }) => {

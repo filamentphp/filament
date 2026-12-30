@@ -24,6 +24,7 @@ class RecordList
 {
     use Concerns\EvaluatesResourceCallbacks;
     use Concerns\GroupsRecords;
+    use Concerns\NarrowsSourceList;
 
     private ?RecordList $defaults = null;
 
@@ -127,6 +128,11 @@ class RecordList
     /** @return list<string> | null */
     public function getOnly(): ?array
     {
+        // Option label lookups use this projection without selecting a page.
+        if ($this->isSourceList && ($this->only !== null) && (($allowed = $this->defaults?->getOnly()) !== null)) {
+            return $this->narrowChoices('attribute', $this->only, $allowed);
+        }
+
         return $this->only ?? $this->defaults?->getOnly();
     }
 
@@ -209,8 +215,12 @@ class RecordList
         return $this->searchUsing ?? $this->defaults?->getSearchUsing();
     }
 
-    /** @param array<string, Attribute> $attributes */
-    private function resolveSearch(array $attributes): ListSearch
+    /**
+     * @internal
+     *
+     * @param  array<string, Attribute>  $attributes
+     */
+    public function resolveSearch(array $attributes): ListSearch
     {
         $available = array_filter($attributes, static fn (Attribute $attribute): bool => ! str_contains($attribute->getName(), '.'));
         $source = $this->isNarrowed ? $this->defaults : $this;
@@ -221,6 +231,11 @@ class RecordList
         $global = $names === null
             ? array_keys(array_filter($available, static fn (Attribute $attribute): bool => $attribute->isSearchable()))
             : array_intersect($names, array_keys($available));
+
+        if ($this->isSourceList && $names !== null) {
+            $inferred = $this->sourceLists()[0]->getSearchableAttributes() === null;
+            $global = array_filter($global, static fn (string $name): bool => $available[$name]->allowsListSearch($inferred));
+        }
 
         if ($this->isNarrowed && $source !== null) {
             $global = array_intersect($global, $this->searchable ?? $global);
@@ -270,13 +285,22 @@ class RecordList
 
     public function getPaginationMode(): PaginationMode
     {
+        if ($this->isSourceList && ! $this->overrides('getPaginationMode')) {
+            return $this->sourcePaginationMode();
+        }
+
+        return $this->configuredPaginationMode() ?? $this->defaults?->getPaginationMode() ?? PaginationMode::Default;
+    }
+
+    private function configuredPaginationMode(): ?PaginationMode
+    {
         $mode = $this->paginationMode instanceof Closure ? $this->evaluate($this->paginationMode) : $this->paginationMode;
 
         if (($mode !== null) && ! $mode instanceof PaginationMode) {
             throw new LogicException('Return a pagination mode or null.');
         }
 
-        return $mode ?? $this->defaults?->getPaginationMode() ?? PaginationMode::Default;
+        return $mode;
     }
 
     /** @param array<int, mixed> | Closure $condition */
@@ -318,6 +342,10 @@ class RecordList
     /** @return non-empty-list<positive-int> */
     public function getPaginationPageOptions(): array
     {
+        if ($this->isSourceList && ! $this->overrides('getPaginationPageOptions')) {
+            return $this->sourcePageOptions();
+        }
+
         $options = $this->configuredPageOptions();
 
         if ($options === null) {
@@ -364,7 +392,9 @@ class RecordList
 
     final public function getDefaultPaginationPageOption(): int
     {
-        return $this->resolvePageSize($this->validatePageOptions($this->getPaginationPageOptions()), null);
+        $options = $this->isSourceList ? $this->sourcePageOptions() : $this->validatePageOptions($this->getPaginationPageOptions());
+
+        return $this->resolvePageSize($options, null);
     }
 
     protected function getConfiguredDefaultPaginationPageOption(): ?int
@@ -449,20 +479,25 @@ class RecordList
     }
 
     /** @internal */
-    public function narrowedBy(Closure $modify): self
+    public function narrowedBy(Closure $modify, bool $forProvider = false): self
     {
-        $list = self::make()->withDefaults($this);
+        $list = ($forProvider || $this->isSourceList) ? self::make()->forSource($this) : self::make()->withDefaults($this);
+        $list->isProviderOverride = $forProvider;
         $result = $this->evaluate($modify, ['list' => $list]);
 
         if (($result !== null) && ($result !== $list)) {
             throw new LogicException('Modify the supplied API list instead of replacing it.');
         }
 
-        $list->isNarrowed = true;
-
         if ($list->sortQueries !== []) {
             throw new LogicException('Define named sorts on the source list. Use `sorts()` to limit them.');
         }
+
+        if ($list->isSourceList) {
+            return $list;
+        }
+
+        $list->isNarrowed = true;
 
         if (($list->sorts !== null) && (($allowed = $this->getSorts()) !== null)) {
             $list->sorts = array_values(array_intersect($list->sorts, $allowed));
@@ -523,6 +558,10 @@ class RecordList
      */
     private function selectionFilters(): array
     {
+        if ($this->isSourceList) {
+            return [$this->sourceFilters(), []];
+        }
+
         if ((! $this->isNarrowed) || (($this->filters ?? $this->inheritedFilters) === null) || (! $this->defaults?->hasExplicitFilters())) {
             return [$this->getFilters(), []];
         }
@@ -634,7 +673,7 @@ class RecordList
         bool $forOptions = false,
         array $related = [],
     ): ListSelection {
-        $options = $this->validatePageOptions($this->getPaginationPageOptions());
+        $options = $this->isSourceList ? $this->sourcePageOptions() : $this->validatePageOptions($this->getPaginationPageOptions());
         $perPage = $this->resolvePageSize($options, $perPage);
 
         if (($page < 1) || ($page > intdiv(PHP_INT_MAX, $perPage))) {
@@ -662,16 +701,34 @@ class RecordList
             }
         }
 
-        if (($sort === null) || ($only !== null) || $this->isNarrowed) {
+        $defaultSort = null;
+
+        if (($sort === null) || ($only !== null) || $this->isNarrowed || $this->isSourceList) {
             [$defaultSort, $defaultDirection] = $this->getDefaultSort();
 
-            if (($defaultSort !== null) && ! isset($attributes[$defaultSort]) && ! array_key_exists($defaultSort, $queries)) {
+            if (! $this->isSourceList && ($defaultSort !== null) && ! isset($attributes[$defaultSort]) && ! array_key_exists($defaultSort, $queries)) {
                 throw new InvalidArgumentException('Invalid default sort.');
             }
         }
 
+        if ($this->isSourceList) {
+            $declared += array_fill_keys(array_keys($attributes), true);
+        }
+
         // The caller can't list, sort or filter by an attribute they may not view without a record.
         $attributes = array_filter($attributes, static fn (Attribute $attribute): bool => $attribute->canViewAttribute());
+
+        if ($this->isSourceList) {
+            // Select options use numbered lookups even for cursor lists.
+            $mode = $forOptions ? PaginationMode::Simple : $this->sourcePaginationMode();
+            $sourceSorts = $this->validateSourceCapabilities($attributes, $declared, $queries, $defaultSort, $mode, $columns, $table);
+
+            if (($listOnly = $this->getOnly()) !== null) {
+                $attributes = array_intersect_key($attributes, array_flip($listOnly));
+            }
+        } else {
+            $mode = $this->getPaginationMode();
+        }
 
         if ($only !== null) {
             $attributes = array_intersect_key($attributes, array_flip($only));
@@ -682,7 +739,6 @@ class RecordList
         }
 
         $sorts = [];
-        $mode = $this->getPaginationMode();
         $allowed = $this->getSorts();
         $attributeSorts = array_diff_key($attributes, $queries, $hiddenColumns);
 
@@ -727,7 +783,7 @@ class RecordList
                     continue;
                 }
 
-                if ((($allowed === null) || in_array($name, $allowed, true)) && $attribute->isSortable($column, $table) && (($tableContext === null) || ($table && $column?->allowsSort($attribute, $table)))) {
+                if ((($allowed === null) || in_array($name, $allowed, true)) && ($sourceSorts[$name] ?? $attribute->isSortable($column, $table)) && (($tableContext === null) || ($table && $column?->allowsSort($attribute, $table)))) {
                     $sorts[] = $name;
                 }
             }
@@ -753,6 +809,10 @@ class RecordList
                 }
 
                 continue;
+            }
+
+            if ($this->isSourceList && ! $filter instanceof Filter && ! isset($declared[$filter->getAttribute()])) {
+                throw new LogicException("Filter [{$filter->getName()}] must use a data source attribute.");
             }
 
             // A filter built from an attribute also needs the caller to view it without a record.
@@ -834,7 +894,7 @@ class RecordList
         $selection->hiddenColumns = $hiddenColumns;
 
         if (! $forOptions) {
-            $this->selectGrouping($selection, $grouping, $groupingDirection, $groupAttributes, $only);
+            $this->selectGrouping($selection, $grouping, $groupingDirection, $groupAttributes, $only, $declared);
         }
 
         if (isset($relatedSorts[$sort])) {

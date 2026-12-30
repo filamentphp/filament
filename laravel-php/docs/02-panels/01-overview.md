@@ -194,6 +194,33 @@ class Reports extends Page
 }
 ```
 
+## Warning about unsaved changes
+
+You may ask users to confirm before they leave a page with unsaved changes. This applies to [create](../resources/creating-records) and [edit](../resources/editing-records) pages and to open [action modals](../actions/modals). To turn it on, use `unsavedChangesAlerts()`:
+
+```php
+use Filament\Panel;
+
+Panel::make('admin')
+    ->unsavedChangesAlerts()
+    ->register();
+```
+
+<DynamicSetting language="php" methods="unsavedChangesAlerts()" expressions="none" />
+
+Closing the tab or reloading the page shows the browser's own warning. The alert never saves a draft.
+
+To change the alert for a single page, use `unsavedDataChangesAlert()` on the page. `false` turns it off on a create or edit page, and `true` turns it on for the forms on any other page:
+
+```php
+use Filament\Page;
+
+Page::make('settings')
+    ->unsavedDataChangesAlert();
+```
+
+To change it for one action, see [asking before discarding edits](../actions/modals#asking-before-discarding-edits).
+
 ## Calling component methods
 
 Each ordinary panel page has a `GET` route that renders it and a `POST` route at the same path, named `filament.{id}.pages.{slug}.methods`, that runs component methods, [direct submissions](pages#submitting-a-form-directly) and [uploads](../forms/upload-policies#understanding-request-and-validation-limits). The shared frontend calls it for you.

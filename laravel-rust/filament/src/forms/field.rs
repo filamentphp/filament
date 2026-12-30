@@ -9,7 +9,9 @@ use laravel_core::lang;
 use serde_json::{Map, Value, json};
 
 use super::file_upload::Storage;
+use super::form::InitialValues;
 use super::rule_shortcut::SiblingValues;
+use super::select::MAX_LABELS;
 use super::{
     AfterStateUpdated, BoxFuture, CallbackFuture, ContentSlot, FieldName, FormState, Limit,
     RuleShortcut, item_keys, set_path, skeleton,
@@ -215,6 +217,23 @@ pub trait Field: fmt::Debug + Send + Sync + 'static {
         self.browser_state(context, value)
     }
 
+    /// Fields sharing a state path must use the same browser format, even when hidden.
+    /// `None` is the ordinary format.
+    fn browser_state_format(&self) -> Option<&'static str> {
+        None
+    }
+
+    /// Rejects malformed browser input, including a hook's `old` value, before conversion.
+    /// Filled values and writes from application code need not use the browser format.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error at `path` if the value does not match the browser format.
+    fn validate_browser_state(&self, path: &str, value: &Value) -> laravel::Result<()> {
+        let _ = (path, value);
+        Ok(())
+    }
+
     /// A value written by a hook or method, or a hook's `old` value, converted to the type the field's
     /// React component sends back, such as a number to the text a text input holds. Unchanged
     /// by default.
@@ -234,6 +253,18 @@ pub trait Field: fmt::Debug + Send + Sync + 'static {
     /// Converts a validated scalar field's value before `submit_using()`. Unchanged by
     /// default. Use this when validation needs the option value rather than its stored type.
     fn submit_value<'a>(&'a self, context: &'a Context, value: Value) -> BoxFuture<'a, Value> {
+        let _ = context;
+        Box::pin(async { Ok(value) })
+    }
+
+    /// Replaces temporary references with permanent IDs after `submit_value()` and before
+    /// `submit_using()`. Only called for scalar fields with an upload policy when the page
+    /// form submits to a handler or saves through persistence, never for validation alone.
+    fn save_file_attachments<'a>(
+        &'a self,
+        context: &'a Context,
+        value: Value,
+    ) -> BoxFuture<'a, Value> {
         let _ = context;
         Box::pin(async { Ok(value) })
     }
@@ -320,6 +351,12 @@ pub trait Field: fmt::Debug + Send + Sync + 'static {
     /// The policy authorizing uploads and metadata on this field. No uploads by default.
     fn upload_policy(&self) -> Option<&Upload> {
         None
+    }
+
+    /// Whether the field accepts new files, independently of reads of existing files.
+    /// The upload policy and the field's visibility and disabled checks still apply.
+    fn can_upload<'a>(&'a self, _context: &'a Context) -> BoxFuture<'a, bool> {
+        Box::pin(async { Ok(true) })
     }
 
     /// The components inside each of the field's items, for a field whose value is a list of
@@ -443,6 +480,7 @@ pub trait Field: fmt::Debug + Send + Sync + 'static {
 impl<F: Field> From<F> for Component {
     fn from(mut field: F) -> Self {
         field.configure();
+        field.base_mut().surfaces.apply_fixed_defaults();
         Component(Arc::new(Inner::Field(Arc::new(field))))
     }
 }
@@ -492,6 +530,10 @@ pub(crate) fn validate_field(field: &dyn Field) -> Result<(), Vec<String>> {
     let mut problems = field.validate().err().unwrap_or_default();
     let base = field.base();
     problems.extend(base.relationship_problems());
+    if base.derive_using.is_some() && field.item_schema().is_some() {
+        problems
+            .push("use derive_using() on fields inside an item, not on the collection".to_owned());
+    }
     #[cfg(feature = "database")]
     if let Some(attribute) = &base.attribute
         && let Some(problem) = attribute.problem()
@@ -589,6 +631,8 @@ pub struct FieldBase {
     pub trim: Prop<bool>,
     #[doc(hidden)]
     pub fill_using: Option<FieldTransform>,
+    #[doc(hidden)]
+    pub derive_using: Option<Box<Prop<Value>>>,
     #[doc(hidden)]
     pub submit_using: Option<FieldTransform>,
     pub(super) store_uploads: Option<Arc<Storage>>,
@@ -750,6 +794,12 @@ impl FieldBase {
     #[doc(hidden)]
     pub fn surface(&mut self, name: String, modal: Option<Modal>) {
         self.surfaces.set(name, modal);
+    }
+
+    /// Replaces the field's default modals. Explicit `surface()` declarations take precedence.
+    /// A callback receives the field's context at render time and on each surface request.
+    pub fn default_actions(&mut self, defaults: impl Into<Prop<BTreeMap<String, Modal>>>) {
+        self.surfaces.defaults(defaults.into());
     }
 
     /// Replaces the content slot `name`, such as `aboveLabel`, keeping its place among the
@@ -934,6 +984,7 @@ impl FieldBase {
             strip_characters: None,
             trim: Prop::fixed(false),
             fill_using: None,
+            derive_using: None,
             submit_using: None,
             store_uploads: None,
             saves_file_ids: false,
@@ -1117,7 +1168,10 @@ impl FieldBase {
             return Ok(None);
         }
         if let Some(association) = &self.association {
-            return association.read(context).await;
+            return Ok(association
+                .read(context)
+                .await?
+                .map(|value| association.fill_value(value)));
         }
         self.attribute
             .as_ref()
@@ -1209,6 +1263,8 @@ pub struct ResolvedField {
     /// The browser can unlock a disabled field only if this expression is present.
     pub(crate) disabled_when: Option<Value>,
     pub(crate) hidden: bool,
+    pub(crate) persisted_selection: Option<Arc<Value>>,
+    pub(super) initial: Option<(Arc<InitialValues>, usize)>,
     /// The field's `validation_attribute()`, worked out only while the form validates.
     pub(crate) validation_attribute: Option<String>,
     /// The field's `validation_messages()`, worked out only while the form validates.
@@ -1216,11 +1272,26 @@ pub struct ResolvedField {
 }
 
 impl ResolvedField {
+    pub(crate) fn relationship_over_limit(&self) -> bool {
+        self.persisted_selection
+            .as_deref()
+            .is_some_and(Value::is_null)
+    }
+
     /// The field's state path in its form, such as `address.city`, which the browser holds its
     /// value at.
     #[must_use]
     pub fn state_path(&self) -> &str {
         &self.path
+    }
+
+    /// Loads this field's server fill or default, never opening arguments or earlier edits.
+    /// Available during `validate_state()` except when editing a parent form's draft.
+    /// A field without a filled value or default resolves to `null`.
+    #[must_use]
+    pub fn initial_value(&self) -> Option<BoxFuture<'_, Value>> {
+        let (initial, index) = self.initial.as_ref()?;
+        Some(Box::pin(initial.value(*index, &self.path)))
     }
 
     /// The field's label.
@@ -1370,6 +1441,8 @@ impl dyn Field {
             disabled: inherited.disabled || own.disabled,
             disabled_when: None,
             hidden: inherited.hidden || own.hidden,
+            persisted_selection: own.persisted_selection.clone(),
+            initial: None,
             validation_attribute: None,
             validation_messages: BTreeMap::new(),
         })
@@ -1610,8 +1683,11 @@ impl dyn Field {
             )));
         }
 
-        self.validate_state(&context.with_state(state.snapshot()), value, resolved)
-            .await
+        let mut context = context.with_state(state.snapshot());
+        if self.upload_policy().is_some() && (resolved.hidden || resolved.disabled) {
+            context = context.disabled_around(true);
+        }
+        self.validate_state(&context, value, resolved).await
     }
 
     /// The field as the frontend receives it, with the settings in `resolution`, without the
@@ -1685,6 +1761,16 @@ impl dyn Field {
                     })
                 }),
             );
+
+        if resolved.relationship_over_limit() {
+            shared = shared.insert(
+                "helperText",
+                crate::localization::replace(
+                    "filament-forms::components.select.relationship_limit_message",
+                    &[("limit", MAX_LABELS.to_string())],
+                ),
+            );
+        }
 
         if let Some(identity) = self.item_identity() {
             shared = shared.insert("itemIdentity", identity);

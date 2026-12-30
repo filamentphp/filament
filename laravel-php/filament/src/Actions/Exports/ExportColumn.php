@@ -41,6 +41,8 @@ class ExportColumn
 
     protected bool | Closure $isEnabledByDefault = true;
 
+    protected bool | Closure | null $shouldPreventFormulaInjection = null;
+
     protected bool $hasState = false;
 
     protected mixed $state = null;
@@ -107,6 +109,18 @@ class ExportColumn
     public function getRecord(): ?Model
     {
         return $this->getExporter()?->getRecord();
+    }
+
+    public function preventFormulaInjection(bool | Closure | null $condition = true): static
+    {
+        $this->shouldPreventFormulaInjection = $condition;
+
+        return $this;
+    }
+
+    public function shouldPreventFormulaInjection(Context $context): bool
+    {
+        return $context->evaluate($this->shouldPreventFormulaInjection, parameters: $this->parameters()) !== false;
     }
 
     /** @return array<string, mixed> */

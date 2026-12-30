@@ -337,7 +337,7 @@ impl<M: Model + Serialize, const BULK: bool> Export<M, BULK> {
         defaults.primary_submit_for_gray_trigger = true;
         action.prebuilt = Some(Box::new(defaults));
         let name = self.action.name().to_owned();
-        let receipts = BoundReceipts::file(resolve.clone(), name.clone());
+        let receipts = BoundReceipts::file(resolve.clone(), name.clone(), false);
         let worker = self.clone();
         let owner = resolve.clone();
         let file = FileAction {
@@ -725,9 +725,9 @@ impl<M: Model + Serialize, const BULK: bool> Export<M, BULK> {
         let headings = resolved
             .columns
             .iter()
-            .map(|column| input.headers[column.name()].clone())
+            .map(|column| (column, Some(input.headers[column.name()].clone())))
             .collect();
-        writer.write(0, headings)?;
+        writer.write(&context, 0, headings).await?;
         let mut rows = 0;
         let mut chunks = query.chunk(input.limits.size.try_into()?);
         while let Some(chunk) = chunks.try_next().await? {
@@ -759,9 +759,9 @@ impl<M: Model + Serialize, const BULK: bool> Export<M, BULK> {
                 let mut row = Vec::with_capacity(resolved.columns.len());
                 for column in &resolved.columns {
                     let value = record.attributes.remove(column.name());
-                    row.push(column.formatted(&current, &model, value).await?);
+                    row.push((column, column.formatted(&current, &model, value).await?));
                 }
-                writer.write(rows, row)?;
+                writer.write(&current, rows, row).await?;
             }
         }
         writer.finish(&file)?;

@@ -9,6 +9,7 @@ export function OptionLabel({ label }: { label: TextContent }) {
     const { html } = sanitizeRichContent(label.html, {
         inline: true,
         links: false,
+        applicationHtml: true,
     })
 
     return html ? (

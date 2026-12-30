@@ -140,6 +140,10 @@ class Radio extends Field
     /** @param array<array-key, string | Htmlable> | Arrayable<*, covariant string | Htmlable> | Expression<mixed> | Closure $descriptions */
     public function descriptions(array | Arrayable | Expression | Closure $descriptions): static
     {
+        if ($descriptions instanceof Expression) {
+            $descriptions->checkUntypedResultItems(Htmlable::class, fn (): never => throw $this->invalidOptionException());
+        }
+
         $this->descriptions = $descriptions instanceof Expression || $descriptions instanceof Closure
             ? $descriptions
             : $this->normalizeDescriptions($descriptions);
@@ -159,14 +163,19 @@ class Radio extends Field
         $descriptions = $this->descriptions;
 
         if ($descriptions instanceof Expression) {
-            $descriptions = $descriptions->mapResults(fn (mixed $value): object => (object) $this->normalizeDescriptions($value, $context));
+            $descriptions = $descriptions->mapResults(fn (mixed $value): object => (object) $this->normalizeDescriptions($value, $context, fromExpression: true));
         }
 
-        return $this->normalizeDescriptions($context->prop('descriptions', $descriptions, $this), $context);
+        $resolved = $context->prop('descriptions', $descriptions, $this);
+
+        // Fixed descriptions were normalized in `descriptions()`. An empty map can still inherit enum descriptions.
+        return is_array($descriptions) && $descriptions !== []
+            ? $descriptions
+            : $this->normalizeDescriptions($resolved, $context, fromExpression: $descriptions instanceof Expression);
     }
 
     /** @return array<array-key, string | array{html: string, plain: string}> */
-    protected function normalizeDescriptions(mixed $descriptions, ?Context $context = null): array
+    protected function normalizeDescriptions(mixed $descriptions, ?Context $context = null, bool $fromExpression = false): array
     {
         if ($descriptions instanceof Arrayable) {
             $descriptions = $descriptions->toArray();
@@ -181,7 +190,7 @@ class Radio extends Field
         $result = [];
 
         foreach ($descriptions as $value => $description) {
-            $result[$value] = $this->normalizeOptionText($description);
+            $result[$value] = $this->normalizeOptionText($description, fromExpression: $fromExpression);
         }
 
         if ($result === [] && $context !== null && $this->enum !== null && ($enum = $this->getEnum($context)) !== null && is_a($enum, HasDescription::class, allow_string: true)) {

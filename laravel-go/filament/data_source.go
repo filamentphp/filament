@@ -24,6 +24,9 @@ type DataSource struct {
 	titleAttribute string
 	list           *RecordList
 	records        func(*Context, DataSourceOptions) ([]Record, RecordPaginator, error)
+	create         func(*Context, map[string]any) (Record, error)
+	update         func(*Context, *Record, map[string]any) (Record, error)
+	delete         func(*Context, *Record) error
 }
 
 // DataSourceOptions requests records from a standalone data source. Filament
@@ -42,6 +45,20 @@ func NewDataSource() *DataSource {
 	return &DataSource{readNarrowing: newReadNarrowing()}
 }
 
+func (s *DataSource) supportsLists() bool {
+	return s.defaultList && s.records != nil
+}
+
+func (s *DataSource) restrictReads(reads *readNarrowing) {
+	reads.record = reads.record && s.record && s.records != nil
+	if !s.supportsLists() {
+		reads.defaultList = false
+		reads.lists = nil
+	}
+	reads.only = intersectAllowed(reads.only, s.only)
+	reads.recordOnly = intersectAllowed(reads.recordOnly, s.recordOnly)
+}
+
 // Name identifies a standalone source in its URL, POST /_data/{name}. A
 // resource names its own source.
 func (s *DataSource) Name(name string) *DataSource {
@@ -50,8 +67,7 @@ func (s *DataSource) Name(name string) *DataSource {
 	return s
 }
 
-// Attributes declares the cases a standalone source may return. Set them on
-// the resource instead for a resource data source.
+// Attributes declares the cases the source may return.
 func (s *DataSource) Attributes(cases []HasAttribute) *DataSource {
 	s.attributes = attributesFromCases(cases)
 
@@ -85,6 +101,57 @@ func (s *DataSource) Records[F recordProvider[DataSourceOptions]](load F) *DataS
 	s.records = func(ctx *Context, options DataSourceOptions) ([]Record, RecordPaginator, error) {
 		return loadRecords(ctx, options, load)
 	}
+
+	return s
+}
+
+// CreateUsing returns the saved record, including the key assigned by the provider.
+func (s *DataSource) CreateUsing(create func(*Context, map[string]any) (Record, error)) *DataSource {
+	if create == nil {
+		panic("filament: use WithoutCreateUsing to disable creation")
+	}
+	s.create = create
+
+	return s
+}
+
+// WithoutCreateUsing disables creation without changing the other writes.
+func (s *DataSource) WithoutCreateUsing() *DataSource {
+	s.create = nil
+
+	return s
+}
+
+// UpdateUsing receives the current record and returns the saved record with the same key.
+func (s *DataSource) UpdateUsing(update func(*Context, *Record, map[string]any) (Record, error)) *DataSource {
+	if update == nil {
+		panic("filament: use WithoutUpdateUsing to disable updates")
+	}
+	s.update = update
+
+	return s
+}
+
+// WithoutUpdateUsing disables updates without changing the other writes.
+func (s *DataSource) WithoutUpdateUsing() *DataSource {
+	s.update = nil
+
+	return s
+}
+
+// DeleteUsing deletes the current record.
+func (s *DataSource) DeleteUsing(remove func(*Context, *Record) error) *DataSource {
+	if remove == nil {
+		panic("filament: use WithoutDeleteUsing to disable deletion")
+	}
+	s.delete = remove
+
+	return s
+}
+
+// WithoutDeleteUsing disables deletion without changing the other writes.
+func (s *DataSource) WithoutDeleteUsing() *DataSource {
+	s.delete = nil
 
 	return s
 }
@@ -197,10 +264,7 @@ func (s *DataSource) read(ctx context.Context, request dataRequest) (any, error)
 	if err != nil {
 		return nil, err
 	}
-	offered := make(map[string]resourceField, len(attributes))
-	for order, attribute := range attributes {
-		offered[attribute.name] = resourceField{attribute: attribute, order: order}
-	}
+	offered := sourceFields(attributes)
 
 	if request.lookup {
 		if !s.record {
@@ -210,7 +274,7 @@ func (s *DataSource) read(ctx context.Context, request dataRequest) (any, error)
 		if err != nil {
 			return nil, err
 		}
-		page, err := s.fetch(ctx, offered, DataSourceOptions{ListOptions: ListOptions{Direction: "asc", Page: 1, PerPage: 1}, Keys: []string{request.key}}, nil)
+		page, err := s.load(ctx, DataSourceOptions{ListOptions: ListOptions{Direction: "asc", Page: 1, PerPage: 1}, Keys: []string{request.key}}, nil, nil)
 		if err != nil {
 			return nil, err
 		}
@@ -218,7 +282,12 @@ func (s *DataSource) read(ctx context.Context, request dataRequest) (any, error)
 			return nil, errNotFound
 		}
 
-		return dataRecordResponse{dataRow(page.items[0].Key, page.items[0].Attributes, names)}, nil
+		row, err := sourceRow(ctx, page.items[0], offered)
+		if err != nil {
+			return nil, err
+		}
+
+		return dataRecordResponse{dataRow(row.Key, row.Attributes, names)}, nil
 	}
 
 	if !s.defaultList {
@@ -249,14 +318,23 @@ func (s *DataSource) read(ctx context.Context, request dataRequest) (any, error)
 	// Labels only show a title the list offers, including a default list override's selection.
 	title := dataTitle(selection.fields, s.titleAttribute, read.only)
 
+	return s.readList(ctx, request, selection, title, nil)
+}
+
+func (s *DataSource) readList(ctx context.Context, request dataRequest, selection *resolvedList, title string, resource *Resource[Record]) (any, error) {
 	if request.optionLabels != nil {
 		perPage := slices.Max(selection.sizes)
 		if len(request.optionLabels) > perPage {
 			return nil, InvalidSelection("optionLabels")
 		}
-		page, err := s.fetch(ctx, offered, DataSourceOptions{ListOptions: ListOptions{Direction: "asc", Page: 1, PerPage: perPage}, Keys: request.optionLabels}, nil)
+		page, err := s.load(ctx, DataSourceOptions{ListOptions: ListOptions{List: request.list, Direction: "asc", Page: 1, PerPage: perPage}, Keys: request.optionLabels}, nil, resource)
 		if err != nil {
 			return nil, err
+		}
+		for index, row := range page.items {
+			if page.items[index], err = sourceRow(ctx, row, selection.fields); err != nil {
+				return nil, err
+			}
 		}
 
 		return dataLabels(page.items, title), nil
@@ -269,16 +347,22 @@ func (s *DataSource) read(ctx context.Context, request dataRequest) (any, error)
 	if err != nil {
 		return nil, err
 	}
-	if err := selection.resolveCursor(ctx, []any{"source", s.name}); err != nil {
+	if err := selection.resolveCursor(ctx, []any{"source", s.name, selection.source}); err != nil {
 		return nil, err
 	}
 	options := DataSourceOptions{ListOptions: selection.options, Search: request.optionSearch}
+	fields := selection.fields
 	if request.options {
 		selection = nil
 	}
-	page, err := s.fetch(ctx, offered, options, selection)
+	page, err := s.load(ctx, options, selection, resource)
 	if err != nil {
 		return nil, err
+	}
+	for index, row := range page.items {
+		if page.items[index], err = sourceRow(ctx, row, fields); err != nil {
+			return nil, err
+		}
 	}
 
 	if request.options {
@@ -291,15 +375,25 @@ func (s *DataSource) read(ctx context.Context, request dataRequest) (any, error)
 	return dataPageResponse(page.items, names, selection, page.total), nil
 }
 
-// Each row keeps only the offered values the caller may view for it.
-func (s *DataSource) fetch(ctx context.Context, offered map[string]resourceField, options DataSourceOptions, selection *resolvedList) (*RecordPage, error) {
+func (s *DataSource) load(ctx context.Context, options DataSourceOptions, selection *resolvedList, resource *Resource[Record]) (*RecordPage, error) {
+	if s.records == nil {
+		return nil, errors.New("filament: a data source needs Records to read records")
+	}
 	options.PaginationMode = PaginationModeSimple
 	if selection != nil {
 		options.Cursor, options.PaginationMode = selection.position.Native, selection.mode
 	} else {
 		options.GroupingDirection = "asc"
 	}
-	results, paginator, err := s.records(newContext(ctx, nil), options)
+	here := newContext(ctx, nil)
+	if resource != nil {
+		var err error
+		here, err = resource.sourceContext(here)
+		if err != nil {
+			return nil, err
+		}
+	}
+	results, paginator, err := s.records(here, options)
 	if err != nil {
 		return nil, err
 	}
@@ -315,22 +409,19 @@ func (s *DataSource) fetch(ctx context.Context, offered map[string]resourceField
 		if options.Keys != nil && !slices.Contains(options.Keys, key) {
 			continue
 		}
-		viewable := make(map[string]any, len(row.Attributes))
-		for name, value := range row.Attributes {
-			field, ok := offered[name]
-			if !ok {
-				continue
-			}
-			// The check gets the whole row as its record.
-			allowed, err := resourceAllowed(field.attribute.ViewAuthorization(ctx, row.Attributes))
+		if resource != nil {
+			allowed, err := resource.CanView(ctx, &row)
 			if err != nil {
 				return nil, err
 			}
-			if allowed {
-				viewable[name] = value
+			if !allowed {
+				if paginator != nil {
+					return nil, errors.New("filament: restrict data source records to the caller before paginating")
+				}
+				continue
 			}
 		}
-		rows = append(rows, Record{Key: row.Key, Attributes: viewable})
+		rows = append(rows, Record{Key: row.Key, Attributes: row.Attributes})
 	}
 	if paginator == nil {
 		// Without a paginator, the callback returned every matching record.

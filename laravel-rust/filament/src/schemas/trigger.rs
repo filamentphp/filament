@@ -331,6 +331,10 @@ impl fmt::Debug for Triggers {
 }
 
 impl Triggers {
+    pub(crate) fn is_configured(&self) -> bool {
+        self.explicit.is_some() || self.default.is_some() || !self.callbacks.is_empty()
+    }
+
     pub(crate) fn configure(&mut self, change: TriggerChange) {
         match change.0 {
             Change::Replace(trigger) => {

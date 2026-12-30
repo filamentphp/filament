@@ -13,6 +13,7 @@ use super::Source;
 use super::prompt::{Coverage, Prompt, Read};
 use super::source::Choice;
 use super::store::Store;
+use super::view::ViewRequest;
 use crate::collaboration::audience::Participant;
 use crate::collaboration::directory::directory;
 use crate::panel::MethodRequest;
@@ -22,6 +23,13 @@ use crate::panel::tenancy::Verified;
 use crate::{Context, Page};
 
 const PAGE_SIZE: usize = 25;
+
+#[derive(Deserialize)]
+struct ViewReference {
+    id: Uuid,
+    message: usize,
+    view: usize,
+}
 
 #[derive(Deserialize)]
 struct Input {
@@ -133,6 +141,8 @@ struct Message {
     coverage: Vec<Coverage>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     suggestions: Vec<Value>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    views: Vec<ViewRequest>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -183,6 +193,7 @@ impl Thread {
         }
         let current = conversations.current.as_ref().map(|source| &source.key);
         let origin = &sources[0];
+        let views = self.readers.is_empty().then_some(&origin.views);
         self.choices.clone_from(&input.choices);
         let mut reads = Vec::new();
         let mut coverage = Vec::new();
@@ -272,6 +283,7 @@ impl Thread {
             text: input.question.clone().or_abort(422)?,
             targets,
             editable,
+            views: views.cloned().unwrap_or_default(),
             reads,
             coverage,
         })
@@ -400,6 +412,32 @@ impl<'a> Conversations<'a> {
         Ok(json!({"items":items, "hasMore":false}))
     }
 
+    async fn load(
+        &self,
+        id: Uuid,
+        include_shared: bool,
+    ) -> laravel::Result<(Thread, Vec<Arc<Source>>, i32)> {
+        let row = self.store.find(id, include_shared).await?;
+        let thread: Thread = serde_json::from_str(&row.context)?;
+        let sources = thread.sources(self.context).await?.or_abort(404)?;
+        Ok((thread, sources, row.revision))
+    }
+
+    async fn view(&self, arguments: Map<String, Value>) -> laravel::Result<Value> {
+        let reference: ViewReference =
+            serde_json::from_value(Value::Object(arguments)).map_err(|_| laravel::abort(422))?;
+        let (thread, sources, _) = self.load(reference.id, false).await?;
+        let view = thread
+            .messages
+            .get(reference.message)
+            .and_then(|message| message.views.get(reference.view))
+            .or_abort(404)?;
+        if !thread.readers.is_empty() || view.result || !view.available(&sources[0].views) {
+            return Err(laravel::abort(404));
+        }
+        Ok(json!({"available":true}))
+    }
+
     async fn handle(self, request: MethodRequest) -> laravel::Result<Value> {
         let arguments = request.arguments.or_abort(404)?;
         if arguments.get("scope").and_then(Value::as_str) != Some(&self.scope) {
@@ -407,23 +445,22 @@ impl<'a> Conversations<'a> {
         }
         let open = match request.method.as_str() {
             "list" => return self.list(&arguments).await,
+            "view" => return self.view(arguments).await,
             "open" => true,
             "send" => false,
             _ => return Err(laravel::abort(404)),
         };
         let input = Input::parse(arguments, open)?;
         let (mut thread, mut sources, revision) = if let Some(id) = input.id {
-            let row = self.store.find(id, open).await?;
-            let thread: Thread = serde_json::from_str(&row.context)?;
-            let sources = thread.sources(self.context).await?.or_abort(404)?;
+            let (thread, sources, revision) = self.load(id, open).await?;
             if open {
-                return Ok(self.present(&thread, &sources, row.revision));
+                return Ok(self.present(&thread, &sources, revision));
             }
             // The directory still holds the last verified turns while the SDK may be ahead.
-            if input.revision != Some(row.revision) {
+            if input.revision != Some(revision) {
                 return Err(laravel::abort(409));
             }
-            (thread, sources, row.revision)
+            (thread, sources, revision)
         } else {
             let current = self.current.as_ref().or_abort(404)?;
             if input.source.as_ref() != Some(&current.key)
@@ -466,6 +503,7 @@ impl<'a> Conversations<'a> {
             answer: answer.text,
             coverage: answer.coverage,
             suggestions: answer.suggestions.into_values().collect(),
+            views: answer.views,
         });
         self.store.save(&thread, revision + 1).await?;
 
@@ -497,18 +535,23 @@ impl<'a> Conversations<'a> {
             }
         }
         let read_only = thread.owner != self.store.viewer;
-        let messages = if read_only {
-            Value::Array(
-                thread
-                    .messages
-                    .iter()
-                    .map(|message| json!({"answer":message.answer,"coverage":[]}))
-                    .collect(),
-            )
-        } else {
-            json!(thread.messages)
-        };
         let origin = &sources[0];
+        let messages: Vec<_> = thread
+            .messages
+            .iter()
+            .map(|message| {
+                if read_only {
+                    return json!({"answer":message.answer,"coverage":[]});
+                }
+                let mut presented = json!(message);
+                for (index, view) in message.views.iter().enumerate() {
+                    if !view.available(&origin.views) {
+                        presented["views"][index] = Value::Null;
+                    }
+                }
+                presented
+            })
+            .collect();
         let mut result = json!({"id":thread.id,"revision":revision,"origin":origin.key,"title":origin.title,"attached":attached,"messages":messages});
         if !thread.readers.is_empty() {
             result["readOnly"] = json!(read_only);

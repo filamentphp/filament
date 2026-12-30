@@ -19,6 +19,7 @@ type ExportColumn struct {
 	attribute                          *Attribute
 	label                              Prop[string]
 	hidden, visible, enabled, distinct Prop[bool]
+	preventFormulaInjection            Prop[bool]
 	state, fallback                    Prop[any]
 	aggregate                          *columnAggregate
 	separator, prefix, suffix          Prop[string]
@@ -38,7 +39,7 @@ func NewExportColumn(name string) *ExportColumn {
 		panic("filament: an export column needs a name")
 	}
 
-	return (&ExportColumn{name: name, visible: fixed(true), enabled: fixed(true)}).WithoutLabel()
+	return (&ExportColumn{name: name, visible: fixed(true), enabled: fixed(true), preventFormulaInjection: fixed(true)}).WithoutLabel()
 }
 
 // NewExportColumnFromAttribute uses the attribute's label, options and read permissions.
@@ -109,6 +110,17 @@ func (c *ExportColumn) EnabledByDefault[V bool | func(*Context) (bool, error)](e
 
 // IsEnabledByDefault reports the column's default regardless of table visibility.
 func (c *ExportColumn) IsEnabledByDefault(ctx *Context) (bool, error) { return c.enabled.Resolve(ctx) }
+
+// PreventFormulaInjection protects formula-like CSV values by default. Headings are always protected.
+func (c *ExportColumn) PreventFormulaInjection[V bool | func(*Context) (bool, error)](condition V) *ExportColumn {
+	c.preventFormulaInjection = NewProp[bool](condition)
+	return c
+}
+
+// ShouldPreventFormulaInjection resolves CSV protection for the current record.
+func (c *ExportColumn) ShouldPreventFormulaInjection(ctx *Context) (bool, error) {
+	return c.preventFormulaInjection.Resolve(ctx)
+}
 
 // State supplies a fixed or calculated value instead of reading the record or an aggregate.
 func (c *ExportColumn) State(state any) *ExportColumn {
@@ -306,18 +318,18 @@ func (c *ExportColumn) allowed(ctx *Context, record any) (bool, error) {
 	return resourceAllowed(c.attribute.ViewAuthorization(ctx, record))
 }
 
-func (c *ExportColumn) formatted(ctx *Context, state any) (string, error) {
+func (c *ExportColumn) formatted(ctx *Context, state any) (any, error) {
 	var err error
 	if c.hasState() {
 		state, err = c.state.Resolve(ctx)
 		if err != nil {
-			return "", err
+			return nil, err
 		}
 	}
 	if text, ok := state.(string); ok && !blank(text) {
 		separator, err := c.separator.Resolve(ctx)
 		if err != nil {
-			return "", err
+			return nil, err
 		}
 		if separator != "" {
 			state = strings.Split(text, separator)
@@ -326,30 +338,25 @@ func (c *ExportColumn) formatted(ctx *Context, state any) (string, error) {
 	if blank(state) {
 		state, err = c.fallback.Resolve(ctx)
 		if err != nil {
-			return "", err
+			return nil, err
 		}
 	}
 	var labels map[string]string
 	if state != nil && c.attribute != nil && c.format == nil {
 		options, err := c.attribute.GetOptions(ctx, ctx.subjectInstance())
 		if err != nil {
-			return "", err
+			return nil, err
 		}
 		labels = map[string]string{}
 		exportLabels(labels, options)
 	}
 	value := reflect.ValueOf(state)
 	if value.Kind() != reflect.Slice && value.Kind() != reflect.Array {
-		item, err := c.formatItem(ctx, state, labels)
-		if err != nil {
-			return "", err
-		}
-
-		return exportText(item)
+		return c.formatItem(ctx, state, labels)
 	}
 	distinct, err := c.distinct.Resolve(ctx)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	var seen []any
 	items := make([]any, 0, value.Len())
@@ -363,7 +370,7 @@ func (c *ExportColumn) formatted(ctx *Context, state any) (string, error) {
 		}
 		formatted, err := c.formatItem(ctx, item, labels)
 		if err != nil {
-			return "", err
+			return nil, err
 		}
 		items = append(items, formatted)
 	}
@@ -375,7 +382,7 @@ func (c *ExportColumn) formatted(ctx *Context, state any) (string, error) {
 	for index, item := range items {
 		texts[index], err = exportText(item)
 		if err != nil {
-			return "", err
+			return nil, err
 		}
 	}
 

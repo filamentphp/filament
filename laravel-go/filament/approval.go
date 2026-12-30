@@ -24,6 +24,7 @@ type Approval struct {
 	name                                string
 	authorizeRequest, authorizeDecision approvalCallback
 	authorizeView, authorizeDirectRun   approvalCallback
+	requiredWhen                        approvalCondition
 	appliedByReviewer                   bool
 	sharedPanels                        []string
 	fields                              []string
@@ -41,6 +42,11 @@ type ApprovalTarget struct {
 type approvalCallback struct {
 	record reflect.Type
 	call   func(context.Context, any, ApprovalTarget) error
+}
+
+type approvalCondition struct {
+	record, input reflect.Type
+	call          func(context.Context, any, any) (bool, error)
 }
 
 // NewApproval returns an approval that denies every request and decision until
@@ -117,6 +123,34 @@ func (a *Approval) AuthorizeDirectRunUsing[T any](authorize func(ctx context.Con
 // WithoutAuthorizeDirectRunUsing requires approval for every run again.
 func (a *Approval) WithoutAuthorizeDirectRunUsing() *Approval {
 	a.authorizeDirectRun = approvalCallback{}
+
+	return a
+}
+
+// RequiredWhen requires review of submitted input even when direct access is allowed.
+func (a *Approval) RequiredWhen[T, Input any](condition func(context.Context, *T, Input) (bool, error)) *Approval {
+	if condition == nil {
+		panic("filament: use WithoutRequiredWhen to remove the condition")
+	}
+	a.requiredWhen = approvalCondition{
+		record: reflect.TypeFor[T](), input: reflect.TypeFor[Input](),
+		call: func(ctx context.Context, record, input any) (bool, error) {
+			typed, _ := record.(*T)
+			data, ok := cloneValue(input).(Input)
+			if !ok {
+				return false, web.Errorf(http.StatusUnprocessableEntity, "%s", localization.Get(ctx, "filament-actions::approval.validation.input_object"))
+			}
+
+			return condition(ctx, typed, data)
+		},
+	}
+
+	return a
+}
+
+// WithoutRequiredWhen restores the direct run permission alone.
+func (a *Approval) WithoutRequiredWhen() *Approval {
+	a.requiredWhen = approvalCondition{}
 
 	return a
 }
@@ -521,10 +555,15 @@ func bindApproval[T any](template *Action, resource *Resource[T]) *boundApproval
 			panic(fmt.Sprintf("filament: approval callbacks for %q must take %v", template.GetKey(), reflect.TypeFor[T]()))
 		}
 	}
+	if condition := approval.requiredWhen; condition.record != nil && condition.record != reflect.TypeFor[T]() {
+		panic(fmt.Sprintf("filament: RequiredWhen for %q must take %v", template.GetKey(), reflect.TypeFor[T]()))
+	}
 
 	prefix := "action:"
 	if approval.appliedByReviewer {
 		prefix = "edit:"
+	} else if template.bulkHandler != "" {
+		prefix = "bulk:"
 	}
 
 	return &boundApproval{
@@ -567,7 +606,7 @@ func bindApproval[T any](template *Action, resource *Resource[T]) *boundApproval
 				definitions = resource.table.boundAttributes()
 			}
 			for _, definition := range definitions {
-				members, _, err := definition.members(ctx)
+				members, _, err := definition.members(ctx, true)
 				if err != nil {
 					return nil, err
 				}
