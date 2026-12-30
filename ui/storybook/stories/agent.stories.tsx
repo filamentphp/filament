@@ -23,7 +23,10 @@ const agent = {
         title: 'Station entrance',
         audience: { key: 'project-team', names: ['Maya', 'Sam'] },
         tasks: {
-            actions: [{ key: 'sync', label: 'Sync inspection' }],
+            actions: [
+                { key: 'sync', label: 'Sync inspection' },
+                { key: 'rename', label: 'Rename project' },
+            ],
             audience: { key: 'inspectors', names: ['Amal', 'Jordan'] },
         },
         defaults: ['project-name'],
@@ -203,10 +206,9 @@ function tasks({
 function delegate(input: MethodRequest['arguments']) {
     const { key, title, tasks } = agent.source
     const shared = input.audience === tasks.audience.key
-    const sync =
-        !shared &&
-        Array.isArray(input.actions) &&
-        input.actions.includes('sync')
+    const actions = shared || !Array.isArray(input.actions) ? [] : input.actions
+    const proposal = actions.includes('rename')
+    const confirming = proposal || actions.includes('sync')
     const thread: AgentConversation = {
         id: String(conversations.size + 1),
         revision: 1,
@@ -218,21 +220,29 @@ function delegate(input: MethodRequest['arguments']) {
         task: {
             request: String(input.question),
             requester: 'Alex',
-            status: sync ? 'confirming' : 'waiting',
-            questions: sync
+            status: confirming ? 'confirming' : 'waiting',
+            questions: confirming
                 ? []
                 : [{ question: 'Which entrance should I check?' }],
-            canAnswer: sync ? undefined : true,
+            canAnswer: confirming ? undefined : true,
             assignees: shared ? [{ key: 'amal', name: 'Amal' }] : undefined,
-            confirmation: sync
+            confirmation: confirming
                 ? {
-                      action: 'Sync inspection',
+                      action: proposal ? 'Rename project' : 'Sync inspection',
                       target: title,
-                      input: [
-                          { label: 'Entrance', value: 'West' },
-                          { label: 'Include lighting', value: 'true' },
-                      ],
+                      input: proposal
+                          ? [
+                                {
+                                    label: 'Name',
+                                    value: 'Station entrance (west)',
+                                },
+                            ]
+                          : [
+                                { label: 'Entrance', value: 'West' },
+                                { label: 'Include lighting', value: 'true' },
+                            ],
                       available: true,
+                      proposal: proposal || undefined,
                   }
                 : undefined,
             operations: [],
@@ -281,6 +291,7 @@ const server: Server = ({ method, arguments: input, state }) => {
                 return { result: null }
             thread.revision++
             const { task } = thread
+            const proposal = task.confirmation?.proposal && task.confirmation
             task.canAnswer = undefined
             task.assignees = undefined
             task.confirmation = undefined
@@ -291,6 +302,9 @@ const server: Server = ({ method, arguments: input, state }) => {
                 task.questions[0].answeredBy = 'Alex'
                 task.status = 'completed'
                 task.result = 'The emergency lighting still needs testing.'
+            } else if (method === 'confirm' && proposal) {
+                task.status = 'review'
+                task.confirmation = proposal
             } else if (method === 'confirm') {
                 task.operations.push({
                     action: 'Sync inspection',
@@ -383,6 +397,28 @@ export const SharedQuestion: StoryObj<typeof meta> = {
         )
         await within(canvasElement.ownerDocument.body).findByRole('button', {
             name: 'Assign to Amal',
+        })
+    },
+}
+
+export const ConfirmProposal: StoryObj<typeof meta> = {
+    beforeEach() {
+        delegate({
+            question: 'Suggest a clearer project name.',
+            actions: ['rename'],
+        })
+    },
+    play: async ({ canvas, canvasElement, userEvent }) => {
+        await userEvent.click(
+            canvas.getByRole('tab', { name: 'Conversations' }),
+        )
+        await userEvent.click(
+            await canvas.findByRole('button', {
+                name: /Suggest a clearer project name/,
+            }),
+        )
+        await within(canvasElement.ownerDocument.body).findByRole('button', {
+            name: 'Submit for review',
         })
     },
 }

@@ -145,8 +145,11 @@ class RunTask implements ShouldBeEncrypted, ShouldQueue
 
             try {
                 if ($task->decision !== 'decline') {
+                    // Resuming a proposal only reports the review. Applying it changes the record, so skip the change check.
+                    $proposal = $task->decision === 'resume' && ($task->confirmation['proposal'] ?? false) === true;
+
                     // A record change can hide or disable the action, so the agent reconsiders.
-                    if (! in_array($name, $source->taskActions ?? [], true) || $task->snapshot !== $this->snapshot($source)) {
+                    if (! $proposal && (! in_array($name, $source->taskActions ?? [], true) || $task->snapshot !== $this->snapshot($source))) {
                         throw new StaleTaskAction;
                     }
 
@@ -167,7 +170,7 @@ class RunTask implements ShouldBeEncrypted, ShouldQueue
                     };
 
                     if ($task->decision === 'confirm') {
-                        $task->approval = TaskAction::confirm($context, $source->page, $record, $task->confirmation, $check);
+                        $task->approval = TaskAction::confirm($context, $source->page, $record, $task->confirmation, $source->agent->getAgent(), $check);
                     } else {
                         abort_unless($task->decision === 'resume' && $task->approval !== null, 409);
                     }

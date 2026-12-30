@@ -548,6 +548,11 @@
                         "available": {
                             "type": "boolean",
                             "description": "Whether the action is still offered. The requester can only decline or cancel when it isn't."
+                        },
+                        "proposal": {
+                            "type": "boolean",
+                            "const": true,
+                            "description": "Confirming stores the input as a proposal that someone else reviews and applies."
                         }
                     },
                     "required": [
@@ -20231,6 +20236,11 @@
                         "null"
                     ],
                     "description": "`null` when the requester no longer exists."
+                },
+                "agent": {
+                    "type": "boolean",
+                    "const": true,
+                    "description": "An agent made the request on the requester's behalf."
                 },
                 "status": {
                     "type": "string",

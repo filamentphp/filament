@@ -88,6 +88,18 @@ pub(super) fn approved<F: Future>(action: &Action, run: F) -> impl Future<Output
     APPROVED.scope(approved, run)
 }
 
+tokio::task_local! {
+    // The agent whose delegated task makes the requests on the requester's behalf.
+    static AGENT: &'static str;
+}
+
+pub(super) fn on_behalf_of<F: IntoFuture>(
+    agent: &'static str,
+    run: F,
+) -> impl Future<Output = F::Output> {
+    AGENT.scope(agent, run.into_future())
+}
+
 /// The rules for requesting and deciding a review before an action runs.
 pub struct Approval<A, M = ()> {
     name: Option<String>,
@@ -378,6 +390,7 @@ impl ApprovalRounds {
                 table.string("target").nullable();
                 table.string("previous_id").nullable();
                 table.text("requester");
+                table.text("agent").nullable();
                 table.long_text("snapshot");
                 table.long_text("reviewed").nullable();
                 table.timestamp("requested_at");
@@ -2503,6 +2516,7 @@ pub(super) struct Row {
     pub(super) id: String,
     pub(super) origin: Option<String>,
     pub(super) requester: String,
+    agent: Option<String>,
     pub(super) snapshot: String,
     pub(super) target: Option<String>,
     pub(super) decision: Option<String>,
@@ -2513,6 +2527,13 @@ pub(super) struct Row {
     pub(super) requested_at: jiff::Timestamp,
     pub(super) superseded_at: Option<jiff::Timestamp>,
     pub(super) outcome: Option<String>,
+}
+
+impl Row {
+    /// Whether an agent made the request on the requester's behalf.
+    pub(super) fn is_agent_request(&self) -> bool {
+        self.agent.is_some()
+    }
 }
 
 pub(super) struct Rounds {
@@ -2609,6 +2630,8 @@ impl Rounds {
     ) -> laravel::Result<String> {
         let id = uuid().to_string();
         let data = encode(snapshot)?;
+        // A delegated task marks the requests it makes on the requester's behalf.
+        let agent = AGENT.try_with(|agent| *agent).ok();
         db::transaction(async |_| {
             if let Some(previous) = previous {
                 if target.is_none() {
@@ -2651,7 +2674,7 @@ impl Rounds {
             Self::table()
                 .insert(values! {
                     id: &id, scope: &self.scope, origin: self.panel.as_deref(), target: target, previous_id: previous,
-                    requester: requester, snapshot: &data, requested_at: jiff::Timestamp::now(),
+                    requester: requester, agent: agent, snapshot: &data, requested_at: jiff::Timestamp::now(),
                 })
                 .await?;
             Ok(())

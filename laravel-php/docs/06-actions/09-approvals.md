@@ -172,7 +172,7 @@ Reviewers approve, reject or request changes in the timeline, with an optional e
 
 The timeline calls a custom action's handler without the original page's `before()` and `after()` hooks. Put checks that must run every time in the handler. Built-in actions such as `DeleteAction` still run their own hooks.
 
-Nobody can decide their own request. Requests on selected records, requests for actions without a record and standalone requests don't appear in a record's timeline, so [record their decisions](#recording-a-decision) in your own code. Inputs use the labels from the action's form.
+Nobody can decide their own request. A request from a [delegated task](../panels/agents#proposing-changes-for-review) shows that the assistant made it on the requester's behalf. Requests on selected records, requests for actions without a record and standalone requests don't appear in a record's timeline, so [record their decisions](#recording-a-decision) in your own code. Inputs use the labels from the action's form.
 
 ## Letting others view requests
 

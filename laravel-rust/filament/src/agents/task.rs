@@ -24,6 +24,8 @@ use crate::{Context, localization};
 
 pub(crate) struct Options {
     pub context: Context,
+    /// The SDK agent's type name, which marks the approval requests a task makes.
+    pub agent: &'static str,
     /// Whether a task may select application tools.
     pub allows_tools: bool,
     pub viewer: Option<Member>,
@@ -416,6 +418,9 @@ impl Task {
                 .display_input(&options.context, action.map(AsRef::as_ref))
                 .await?;
             task["confirmation"] = json!({"action":options.label(&change.action).await?,"target":change.target,"input":input,"available":options.offers(&change.action)});
+            if change.proposal {
+                task["confirmation"]["proposal"] = json!(true);
+            }
         }
         if let Some(result) = &self.result {
             task["result"] = json!(result);

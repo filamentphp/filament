@@ -277,6 +277,9 @@ impl<M: Model, A: Sync + 'static> ApprovalTimeline<'_, M, A> {
         }) else {
             unreachable!("an object literal");
         };
+        if row.is_agent_request() {
+            data.insert("agent".to_owned(), json!(true));
+        }
         if let Some(id) = &snapshot.recovery_of {
             data.insert("recoveryOf".to_owned(), json!(id));
         } else if can_run {

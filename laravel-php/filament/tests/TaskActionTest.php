@@ -72,11 +72,11 @@ beforeEach(function (): void {
     $this->context = app(Context::class)->withSubjectScope(new SubjectScope(Project::class, $this->record));
     $this->prepare = fn (): array => TaskAction::prepare($this->context, $this->page, $this->record, 'sync', ['name' => 'new']);
     $this->check = static function (): void {};
-    $this->confirm = fn (array $confirmation): ?string => TaskAction::confirm($this->context, $this->page, $this->record, $confirmation, $this->check);
+    $this->confirm = fn (array $confirmation): ?string => TaskAction::confirm($this->context, $this->page, $this->record, $confirmation, SyncProject::class, $this->check);
     $this->run = fn (array $confirmation, ?string $approval = null): string => TaskAction::run($this->context, $this->page, $this->record, $confirmation, $approval, static fn (): string => 'task-request', $this->check);
 });
 
-it('only offers selected retryable record actions with accessible fields and requester execution', function (): void {
+it('only offers selected retryable record actions with accessible fields', function (): void {
     $this->projects->actions([
         $this->action,
         (clone $this->action)->key('other'),
@@ -86,10 +86,11 @@ it('only offers selected retryable record actions with accessible fields and req
         (clone $this->action)->key('disabled')->disabled(),
         (clone $this->action)->key('secret')->schema([TextInput::make('name')->password()]),
         (clone $this->action)->key('private')->schema([TextInput::make('name')->hidden()]),
-        (clone $this->action)->key('review')->requiresApproval(Approval::make()->appliedByReviewer()),
+        (clone $this->action)->key('review')->requiresApproval(Approval::make()->appliedByReviewer()->authorizeRequestUsing(static fn (): bool => true)),
+        (clone $this->action)->key('unrequestable')->requiresApproval(Approval::make()->appliedByReviewer()),
     ]);
-    $names = ['unknown', 'all', 'ordinary', 'sync', 'sync', 'review', 'hidden', 'disabled', 'secret', 'private'];
-    expect(TaskAction::available($this->context, $this->page, $this->record, $names))->toBe(['sync'])
+    $names = ['unknown', 'all', 'ordinary', 'sync', 'sync', 'review', 'unrequestable', 'hidden', 'disabled', 'secret', 'private'];
+    expect(TaskAction::available($this->context, $this->page, $this->record, $names))->toBe(['sync', 'review'])
         ->and(TaskAction::available($this->context, $this->page, Project::findOrFail(43), $names))->toBe([]);
     config(['testing.denied' => true]);
     expect(TaskAction::available($this->context, $this->page, $this->record, $names))->toBe([]);
@@ -113,7 +114,7 @@ it('rejects a substituted record, requester, input or fresh mapping', function (
     $confirmation = ($this->prepare)();
     $other = Project::findOrFail(43);
     $context = $this->context->withSubjectScope(new SubjectScope(Project::class, $other));
-    expect(fn () => TaskAction::confirm($context, $this->page, $other, $confirmation, $this->check))->toThrow(StaleTaskAction::class)
+    expect(fn () => TaskAction::confirm($context, $this->page, $other, $confirmation, SyncProject::class, $this->check))->toThrow(StaleTaskAction::class)
         ->and(fn () => ($this->confirm)([...$confirmation, 'input' => ['name' => 'OTHER']]))->toThrow(StaleTaskAction::class);
     $this->actingAs(new GenericUser(['id' => 8]));
     expect(fn () => ($this->run)($confirmation))->toThrow(StaleTaskAction::class);

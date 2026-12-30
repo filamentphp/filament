@@ -719,7 +719,7 @@ class Action extends ActionTrigger
     public function getTaskDefinition(): ?array
     {
         if (! $this->isRetryable() || $this->handler === null || $this->handler !== $this->registeredHandler || ! $this->hasRecordParameter()
-            || $this->approval?->isAppliedByReviewer() || $this->hasSubjectBinding() || $this->actionSchema instanceof Closure || $this->actionSchema?->hasSubjectBinding()) {
+            || $this->hasSubjectBinding() || $this->actionSchema instanceof Closure || $this->actionSchema?->hasSubjectBinding()) {
             return null;
         }
 

@@ -207,6 +207,7 @@ impl Source {
         {
             Some(Options {
                 context: context.clone(),
+                agent: agent.name,
                 // A contextual tool may capture the requester's role, which only a requester
                 // check can compare before each call.
                 allows_tools: !agent.contextual_tools

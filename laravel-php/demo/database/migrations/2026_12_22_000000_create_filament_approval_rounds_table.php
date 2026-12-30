@@ -15,6 +15,7 @@ return new class extends Migration
             $table->string('target')->nullable();
             $table->uuid('previous_id')->nullable();
             $table->text('requester');
+            $table->text('agent')->nullable();
             $table->longText('snapshot');
             $table->timestamp('requested_at', 6);
             $table->timestamp('superseded_at', 6)->nullable();

@@ -104,6 +104,8 @@ export interface AgentTask {
         input: { label: string; value: string }[]
         /** Whether the action is still offered. The requester can only decline or cancel when it isn't. */
         available: boolean
+        /** Confirming stores the input as a proposal that someone else reviews and applies. */
+        proposal?: true
     }
     /** Each action's label and the outcome of its request. */
     operations: { action: string; outcome: string }[]
@@ -1912,6 +1914,8 @@ export interface ApprovalTimelineEntryData {
     recoveryOf?: string
     /** `null` when the requester no longer exists. */
     requester: string | null
+    /** An agent made the request on the requester's behalf. */
+    agent?: true
     status: 'pending' | 'approved' | 'rejected' | 'changesRequested'
     /** A newer request replaced this one, which keeps its decision but no longer authorizes the action. */
     superseded: boolean

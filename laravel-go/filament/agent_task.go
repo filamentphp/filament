@@ -339,6 +339,11 @@ func (c *agentConversations) respond(thread *agentThread, revision int64, source
 	return c.presentTask(thread, source)
 }
 
+// proposalResume reports whether the task resumes to learn how its stored proposal's review ended.
+func (t *agentTask) proposalResume() bool {
+	return t.Decision == "resume" && t.Approval != "" && t.Confirmation != nil && t.Confirmation.Proposal
+}
+
 func (t *agentTask) reply(key, value string) {
 	call := t.Pending[0]
 	t.Replies[call.CallID] = taskReply{Call: call, Output: map[string]string{key: value}}
@@ -388,7 +393,11 @@ func (c *agentConversations) presentTask(thread *agentThread, source *agentSourc
 			return nil, err
 		}
 		_, available := current.actions[change.Action]
-		props["confirmation"] = map[string]any{"action": label, "target": change.Target, "input": input, "available": available}
+		confirmation := map[string]any{"action": label, "target": change.Target, "input": input, "available": available}
+		if change.Proposal {
+			confirmation["proposal"] = true
+		}
+		props["confirmation"] = confirmation
 	}
 	if task.Status == "completed" {
 		props["result"] = task.Result

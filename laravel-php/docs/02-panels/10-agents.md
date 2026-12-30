@@ -219,7 +219,7 @@ The resource must [declare its attributes](../resources/api#enabling-the-api). T
 
 On a resource backed by a [data source](../resources/data-sources), tools offer only what the source supports. Asking for a write the source doesn't define, or a read it can't serve, is a configuration error.
 
-Create and update tools run the resource's registered `CreateAction` or `EditAction` straight away, with the same authorization, validation, [stale record checks](../resources/api#rejecting-stale-records) and approvals as the API. Like the API, a tool never requests approval, so when the create action requires it, a call succeeds only with an approved request's `meta.approvalId`. Filament offers a tool only while the user may view or create records, and checks access again on every call. A resource whose create or edit action belongs to a [parent resource](../actions/relationships#sharing-related-actions-across-interfaces) can't offer that tool, since the API nests those writes under the parent record.
+Create and update tools run the resource's registered `CreateAction` or `EditAction` straight away, with the same authorization, validation, [stale record checks](../resources/api#rejecting-stale-records) and approvals as the API. Like the API, a tool never requests approval, so when the create action requires it, a call succeeds only with an approved request's `meta.approvalId`. Filament offers a tool only while the user may view or create records, and checks access again on every call. A resource whose create or edit action belongs to a [parent resource](../actions/relationships#sharing-related-actions-across-interfaces) can't offer that tool, since the API nests those writes under the parent record. To let the agent suggest changes for someone else to apply instead, [propose them from a task](#proposing-changes-for-review).
 
 Each call runs the panel's shared `middleware()`, access check, tenant check and `tenantMiddleware()`, but not `apiMiddleware()`. Keep business restrictions in policies or shared middleware.
 
@@ -356,9 +356,46 @@ Use an action that takes the current record and either no input or a fixed, flat
 
 If the requester loses access to a result the agent received, Filament hides the task and prevents it from resuming.
 
-The requester confirms the target and validated input. If the action [requires approval](../06-actions/09-approvals.md), the requester can check the decision and resume after review. Use requester-run actions, not `appliedByReviewer()`.
+The requester confirms the target and validated input. If the action [requires approval](../06-actions/09-approvals.md), the requester can check the decision and resume after review.
 
 If the record changes, the agent must reconsider the change and request fresh confirmation. A cancellation request becomes **Stopped** when the agent stops. Stopping leaves completed actions intact and lets accepted work continue independently. Reopen the task to check those outcomes.
+
+## Proposing changes for review
+
+Add an action that [lets the reviewer apply changes](../06-actions/09-approvals.md#letting-the-reviewer-apply-changes) to `taskActions()` to let a task propose changes to the record. For example, an assistant can draft a corrected delivery address for someone else to apply:
+
+```php
+use App\Actions\CorrectAddress;
+use App\Models\Order;
+use App\Models\User;
+use Filament\Actions\Action;
+use Filament\Actions\Approval;
+use Filament\Forms\Components\TextInput;
+
+Action::make('correctAddress')
+    ->schema([
+        TextInput::make('delivery_address')
+            ->required(),
+    ])
+    ->requiresApproval(
+        Approval::make()
+            ->appliedByReviewer()
+            ->authorizeRequestUsing(static fn (User $user, Order $record): bool => $user->can('view', $record))
+            ->authorizeDecisionUsing(static fn (User $user, Order $record): bool => $user->can('update', $record)),
+    )
+    ->retryable()
+    ->authorizeResultUsing(static fn (User $user, ?Order $record): bool =>
+        $record !== null && $user->can('view', $record))
+    ->action(CorrectAddress::class);
+```
+
+Register the action on the order resource, with `delivery_address` as a resource attribute, then pass its name to `taskActions(['correctAddress'])`.
+
+Once the requester confirms the values, Filament stores them as a request in the requester's name, without changing the order. The [timeline](../06-actions/09-approvals.md#reviewing-requests-in-a-timeline) shows that the assistant proposed it on the requester's behalf.
+
+Someone else applies the changes with their own permissions. Nobody can apply their own request, and the agent can't decide or apply anything. When the requester resumes the task, the agent receives the reviewer's decision or how applying the changes ended.
+
+If the requester may [run the action directly](../06-actions/09-approvals.md#letting-some-users-run-the-action-directly), confirming runs it instead of storing a proposal.
 
 ## Sharing a task
 

@@ -42,6 +42,7 @@ func ApprovalRoundsMigration() db.Migration {
 			table.String("target").Nullable()
 			table.UUID("previous_id").Nullable()
 			table.Text("requester")
+			table.Text("agent").Nullable()
 			table.LongText("snapshot")
 			table.Timestamp("requested_at")
 			table.Timestamp("superseded_at").Nullable()
@@ -69,11 +70,18 @@ type approvalSnapshot struct {
 
 type approvalRound struct {
 	ID, Origin, Requester, Snapshot string
-	Target, Reviewer, Decision      *string
+	Agent, Target                   *string
+	Reviewer, Decision              *string
 	Explanation, Outcome, Reviewed  *string
 	RequestedAt                     time.Time
 	SupersededAt, DecidedAt         *time.Time
 }
+
+// approvalAgentKey marks the requests a delegated task makes on the requester's behalf with the agent's name.
+type approvalAgentKey struct{}
+
+// isAgentRequest reports whether an agent made the request on the requester's behalf.
+func (r approvalRound) isAgentRequest() bool { return r.Agent != nil }
 
 // approvalRounds stores the rounds of one approval within its panels, tenant and resource.
 type approvalRounds struct {
@@ -238,6 +246,10 @@ func (r approvalRounds) request(ctx context.Context, snapshot approvalSnapshot, 
 	}
 	id := str.UUID()
 	now := time.Now()
+	var agent *string
+	if name, ok := ctx.Value(approvalAgentKey{}).(string); ok {
+		agent = &name
+	}
 
 	return id, db.Transaction(ctx, func(ctx context.Context) error {
 		if previous != nil {
@@ -273,7 +285,7 @@ func (r approvalRounds) request(ctx context.Context, snapshot approvalSnapshot, 
 		// tenantquery:allow db.Table: The scope column holds the verified panel, tenant and definition.
 		return db.Table(approvalRoundsTable).Insert(ctx, db.Values{
 			"id": id, "scope": scope, "origin": approvalOrigin(ctx), "target": target, "previous_id": previous, "requester": requester,
-			"snapshot": string(encoded), "requested_at": now,
+			"agent": agent, "snapshot": string(encoded), "requested_at": now,
 		})
 	})
 }

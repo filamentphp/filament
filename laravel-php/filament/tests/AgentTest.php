@@ -6,6 +6,7 @@ use Filament\Actions\Action;
 use Filament\Actions\ActionReceipt;
 use Filament\Actions\ActionReceipts;
 use Filament\Actions\Approval;
+use Filament\Actions\Approvals;
 use Filament\Actions\EditAction;
 use Filament\Agents\Agent;
 use Filament\Agents\AgentContext;
@@ -19,6 +20,7 @@ use Filament\Context;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
+use Filament\Localization;
 use Filament\Models\Contracts\HasTenants;
 use Filament\Page;
 use Filament\Panel;
@@ -32,6 +34,7 @@ use Filament\Schema;
 use Filament\Schemas\Components\Inbox;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Timeline;
+use Filament\Subject\SubjectScope;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Illuminate\Auth\Access\Response;
@@ -59,6 +62,7 @@ use Laravel\Ai\Prompts\AgentPrompt;
 use Laravel\Ai\Responses\Data\ToolCall;
 use Laravel\Ai\Tools\Request;
 use LogicException;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 
 class Member extends User implements HasTenants
 {
@@ -120,6 +124,18 @@ class SyncProject
         $this->calls[] = [$record->getKey(), $user->name];
 
         return $action->accept();
+    }
+}
+
+class RenameProject
+{
+    public array $calls = [];
+
+    public function __invoke(Project $record, Member $user, array $data): void
+    {
+        $this->calls[] = [$record->getKey(), $user->name, $data];
+        $record->timestamps = false;
+        $record->forceFill(['name' => $data['name']])->saveOrFail();
     }
 }
 
@@ -488,6 +504,89 @@ describe('delegated tasks', function (): void {
             app(ActionReceipts::class)->complete(DB::table('filament_action_receipts')->sole()->id);
             ($this->respond)($waiting, 'open')->assertJsonPath('result.task.status', 'stopped')->assertJsonPath('result.task.operations.0', ['action' => 'Sync Atlas', 'outcome' => 'success']);
             expect(app(SyncProject::class)->calls)->toBe([[1, 'Alice']]);
+        });
+
+        it('stores a confirmed proposal on the requester’s behalf for someone else to apply', function (): void {
+            $proposal = $this->case['proposal'];
+            $this->app->singleton(RenameProject::class);
+            // Applying the proposal hides the action, which must not make the resumed task stale.
+            $this->projects->actions([Action::make('rename')->retryable()->action(RenameProject::class)->authorizeResultUsing(static fn (): bool => true)
+                ->hidden(static fn (Project $record): bool => $record->name === $proposal['name'])
+                ->schema([TextInput::make('name')->required()])
+                ->requiresApproval(Approval::make()->appliedByReviewer()
+                    ->authorizeRequestUsing(static fn (): bool => true)
+                    ->authorizeDecisionUsing(static fn (Member $user): bool => $user->name === 'Bob'))]);
+            $this->agent->taskActions(['rename']);
+            ProjectAssistant::fake([new ToolCall('rename', 'requestAction', ['action' => 'rename', 'input' => $proposal['input']]), 'Proposed'])->preventStrayPrompts();
+            $task = ($this->delegate)(['actions' => ['rename']])->assertOk()->assertJsonPath('result.task.status', 'confirming')
+                ->assertJsonPath('result.task.confirmation.proposal', true)->json('result');
+            expect(DB::table('filament_approval_rounds')->count())->toBe(0);
+            $review = ($this->respond)($task, 'confirm')->assertOk()->assertJsonPath('result.task.status', 'review')->json('result');
+            $round = DB::table('filament_approval_rounds')->sole();
+            expect($round->agent)->toBe(ProjectAssistant::class)
+                ->and(DB::table('projects')->where('id', 1)->value('name'))->toBe('Atlas');
+
+            $record = Project::findOrFail(1);
+            $context = app(Context::class, ['request' => request()])->withSubjectScope(new SubjectScope(Project::class, $record));
+            $entry = Approvals::forRecord($this->projects)->getPage($context, null, null)->entries[0]['data'];
+            expect($entry)->toMatchArray(['agent' => true, 'requester' => 'Alice', 'canDecide' => false])
+                ->and(Localization::get('filament-actions::approval.requested_by_agent', ['requester' => $entry['requester']]))->toBe($proposal['requestedBy'])
+                ->and(fn () => $this->projects->getAction('rename')->applyReviewedChanges($round->id, $record, ['name' => $proposal['name']], null))->toThrow(HttpException::class);
+
+            $owner = auth()->user();
+            $this->actingAs($this->bob);
+            $this->projects->getAction('rename')->applyReviewedChanges($round->id, $record, ['name' => $proposal['name']], null);
+            $this->actingAs($owner);
+            $reply = null;
+            Event::listen(ToolInvoked::class, static function (ToolInvoked $event) use (&$reply): void {
+                if ($event->tool->name() === 'requestAction') {
+                    $reply = json_decode($event->result, true, flags: JSON_THROW_ON_ERROR);
+                }
+            });
+            ($this->respond)($review, 'resume')->assertOk()->assertJsonPath('result.task.status', 'completed')->assertJsonPath('result.task.operations', []);
+            expect($reply)->toBe(['outcome' => $proposal['outcome']])
+                ->and(app(RenameProject::class)->calls)->toBe([[1, 'Bob', ['name' => $proposal['name']]]])
+                ->and(DB::table('filament_approval_rounds')->sole()->outcome)->toBe($proposal['outcome']);
+        });
+
+        it('runs a reviewer-applied action directly when the requester may skip review', function (): void {
+            $proposal = $this->case['proposal'];
+            $this->app->singleton(RenameProject::class);
+            $this->projects->actions([Action::make('rename')->retryable()->action(RenameProject::class)->authorizeResultUsing(static fn (): bool => true)
+                ->schema([TextInput::make('name')->required()])
+                ->requiresApproval(Approval::make()->appliedByReviewer()->authorizeDirectRunUsing(static fn (): bool => true))]);
+            $this->agent->taskActions(['rename']);
+            ProjectAssistant::fake([new ToolCall('rename', 'requestAction', ['action' => 'rename', 'input' => $proposal['input']]), 'Renamed'])->preventStrayPrompts();
+            $task = ($this->delegate)(['actions' => ['rename']])->assertOk()->assertJsonMissingPath('result.task.confirmation.proposal')->json('result');
+            ($this->respond)($task, 'confirm')->assertOk()->assertJsonPath('result.task.status', 'completed');
+            expect(DB::table('filament_approval_rounds')->count())->toBe(0)
+                ->and(app(RenameProject::class)->calls)->toBe([[1, 'Alice', ['name' => $proposal['name']]]]);
+        });
+
+        it('reports a proposal the record already matches as stale', function (): void {
+            $this->projects->actions([Action::make('rename')->retryable()->action(RenameProject::class)->authorizeResultUsing(static fn (): bool => true)
+                ->schema([TextInput::make('name')->required()])
+                ->requiresApproval(Approval::make()->appliedByReviewer()->authorizeRequestUsing(static fn (): bool => true))]);
+            $this->agent->taskActions(['rename']);
+            ProjectAssistant::fake([new ToolCall('rename', 'requestAction', ['action' => 'rename', 'input' => '{"name":"Atlas"}']), 'Unchanged'])->preventStrayPrompts();
+            $task = ($this->delegate)(['actions' => ['rename']])->assertOk()->assertJsonPath('result.task.confirmation.proposal', true)->json('result');
+            $reply = null;
+            Event::listen(ToolInvoked::class, static function (ToolInvoked $event) use (&$reply): void {
+                $reply = json_decode($event->result, true, flags: JSON_THROW_ON_ERROR);
+            });
+            ($this->respond)($task, 'confirm')->assertOk()->assertJsonPath('result.task.status', 'completed');
+            expect($reply)->toBe(['outcome' => Localization::get('filament-panels::agent.task.tools.stale')])
+                ->and(DB::table('filament_approval_rounds')->count())->toBe(0);
+        });
+
+        it('marks a requester-run approval request that a task made', function (): void {
+            $this->projects->actions([$this->sync->requiresApproval(Approval::make()->authorizeRequestUsing(static fn (): bool => true)->authorizeDecisionUsing(static fn (): bool => true))]);
+            ProjectAssistant::fake([new ToolCall('sync', 'requestAction', $this->case['sync'])])->preventStrayPrompts();
+            $task = ($this->delegate)(['actions' => ['sync']])->assertOk()->assertJsonMissingPath('result.task.confirmation.proposal')->json('result');
+            ($this->respond)($task, 'confirm')->assertOk()->assertJsonPath('result.task.status', 'review');
+            expect(DB::table('filament_approval_rounds')->sole()->agent)->toBe(ProjectAssistant::class);
+            $this->projects->getAction('sync')->requestApproval(1);
+            expect(DB::table('filament_approval_rounds')->whereNull('agent')->count())->toBe(1);
         });
 
         it('rechecks the requester when a permission changes while claiming the receipt', function (): void {

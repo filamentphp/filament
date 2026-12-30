@@ -49,6 +49,9 @@ type agentCases struct {
 		Request, Question, Answer, Result, Waiting, Completed string
 		Replay                                                int
 		Sync                                                  map[string]string
+		Proposal                                              struct {
+			Action, Input, Name, RequestedBy, Outcome string
+		}
 	}
 	First, Resume, Compare, Detach agentCase
 	Replay                         struct{ Revision, Status int }
@@ -253,6 +256,7 @@ type agentResult struct {
 				Target    string           `json:"target"`
 				Input     []agentTaskInput `json:"input"`
 				Available bool             `json:"available"`
+				Proposal  *bool            `json:"proposal"`
 			} `json:"confirmation"`
 			Operations []struct {
 				Action  string `json:"action"`

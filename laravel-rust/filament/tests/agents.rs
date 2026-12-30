@@ -11,7 +11,8 @@ use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
 use std::sync::{Arc, Mutex};
 
 use filament::actions::{
-    Action, ActionReceipts, Approval, ApprovalContext, ApprovalRounds, EditAction, ResultContext,
+    Action, ActionReceipts, Approval, ApprovalContext, ApprovalRounds, Approvals, EditAction,
+    ResultContext,
 };
 use filament::agents::{Agent, AgentContext, ResourceTools, Tasks, View};
 use filament::collaboration::Discussion;
@@ -73,6 +74,13 @@ impl HasTenants<Organization> for User {
     fn can_access_tenant(&self, _: &Organization) -> impl Future<Output = laravel::Result<bool>> {
         ready(Ok(true))
     }
+}
+
+#[derive(db::FromRow)]
+struct Round {
+    id: String,
+    agent: Option<String>,
+    outcome: Option<String>,
 }
 
 #[derive(Clone, Default)]
@@ -354,16 +362,26 @@ async fn setup_with_profile<M: Model, A: 'static>(
     profile: bool,
     configure: impl FnOnce(Resource<Project, User>) -> Resource<M, A>,
 ) -> laravel::Result<Fixture> {
+    setup_with_pages(profile, configure, |_| Vec::new()).await
+}
+
+/// Also registers the panel pages that `pages` builds for the configured resource.
+async fn setup_with_pages<M: Model, A: 'static>(
+    profile: bool,
+    configure: impl FnOnce(Resource<Project, User>) -> Resource<M, A>,
+    pages: impl FnOnce(&Arc<Resource<M, A>>) -> Vec<Page>,
+) -> laravel::Result<Fixture> {
     let revoked = Arc::new(AtomicBool::new(false));
     let name_hidden = Arc::new(AtomicBool::new(false));
     let rows_loaded = Arc::new(AtomicBool::new(false));
     let advisor = Advisor::default();
-    let projects = configure(projects(
+    let projects = Arc::new(configure(projects(
         advisor.clone(),
         Arc::clone(&revoked),
         Arc::clone(&name_hidden),
         Arc::clone(&rows_loaded),
-    ));
+    )));
+    let extra = pages(&projects);
     let app = user::configure([])
         .with_env("BCRYPT_ROUNDS", "4")
         .with_migrations(users())
@@ -385,11 +403,15 @@ async fn setup_with_profile<M: Model, A: 'static>(
                     .tenant::<Organization>()
                     .tenant_slug_attribute(Organization::handle)
                     .agent(Agent::new(General))
-                    .pages([
-                        Page::new("home"),
-                        Page::new("billing").without_agent(),
-                        Page::new("tasks").content([Inbox::new().sources([Tasks::inbox()])]),
-                    ])
+                    .pages(
+                        [
+                            Page::new("home"),
+                            Page::new("billing").without_agent(),
+                            Page::new("tasks").content([Inbox::new().sources([Tasks::inbox()])]),
+                        ]
+                        .into_iter()
+                        .chain(extra),
+                    )
                     .resources([projects]),
             );
         })
@@ -1328,6 +1350,470 @@ async fn a_task_losing_direct_permission_during_the_receipt_claim_cannot_bypass_
     .assert_ok()
     .assert_json_path("result.task.status", "failed");
     assert!(RECHECKED.load(Ordering::SeqCst));
+    Ok(())
+}
+
+#[laravel::test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one task follows a proposal from confirmation until a reviewer applies it"
+)]
+async fn a_task_stores_a_confirmed_proposal_on_the_requesters_behalf_for_someone_else_to_apply()
+-> laravel::Result<()> {
+    #[derive(serde::Deserialize, serde::Serialize)]
+    struct Rename {
+        name: String,
+    }
+    static CALLS: Mutex<Vec<(u64, String, String)>> = Mutex::new(Vec::new());
+    async fn rename_project(
+        user: &User,
+        mut project: Project,
+        input: Rename,
+    ) -> laravel::Result<()> {
+        CALLS
+            .lock()
+            .unwrap()
+            .push((project.id, user.name.clone(), input.name.clone()));
+        project.update().name(input.name).await
+    }
+    // Applying the proposal hides the action, which must not make the resumed task stale.
+    let rename = Action::new("rename")
+        .schema([TextInput::new("name").required(true)])
+        .retryable(true)
+        .hidden(|context: Context| async move {
+            Ok(context
+                .subject::<Project>()?
+                .is_some_and(|project| project.name != "Atlas"))
+        })
+        .handler(rename_project)
+        .requires_approval(
+            Approval::new()
+                .applied_by_reviewer(true)
+                .authorize_request_using(|_: &User, _: ApprovalContext<'_, Project>| true)
+                .authorize_decision_using(|user: &User, _: ApprovalContext<'_, Project>| {
+                    user.name == "Bob"
+                }),
+        )
+        .authorize_result_using(|_: &User, _: ResultContext<'_, Project>| true)
+        .agent_tasks(true);
+    // Nobody may request it, so no task can propose it.
+    let unrequestable = Action::new("unrequestable")
+        .schema([TextInput::new("name").required(true)])
+        .retryable(true)
+        .handler(rename_project)
+        .requires_approval(Approval::new().applied_by_reviewer(true))
+        .authorize_result_using(|_: &User, _: ResultContext<'_, Project>| true)
+        .agent_tasks(true);
+    let advisor = Advisor::default();
+    let fixture = setup_with_pages(
+        true,
+        |projects| {
+            projects.actions([&rename, &unrequestable]).agent(
+                Agent::new(advisor.clone())
+                    .tasks(true)
+                    .task_actions(["rename", "unrequestable"]),
+            )
+        },
+        |projects| {
+            vec![
+                Page::new("review").content([Timeline::new()
+                    .subject(
+                        Subject::of::<Project>().resolve_using(|context| async move {
+                            context.new_query::<Project>()?.find_or_fail(11).await
+                        }),
+                    )
+                    .sources([Approvals::for_record(projects)])]),
+            ]
+        },
+    )
+    .await?;
+    let case = &fixture.cases["task"]["proposal"];
+    let _fake = fixture
+        .app
+        .scope(async || {
+            let connection = db::default_connection()?;
+            connection.transaction(ApprovalRounds::migrate).await?;
+            connection.transaction(ActionReceipts::migrate).await?;
+            Ok::<_, laravel::Error>(
+                ai::fake()
+                    .prevent_stray_prompts()
+                    .script::<Advisor>([Reply::call(
+                        "requestAction",
+                        json!({"action":case["action"], "input":case["input"]}),
+                    )])
+                    .reply::<Advisor>("Proposed"),
+            )
+        })
+        .await?;
+    let rounds = async || {
+        fixture
+            .app
+            .scope(async || db::table("filament_approval_rounds").get::<Round>().await)
+            .await
+    };
+    let page = fixture.visit(&fixture.alice, "north/projects/11").await;
+    assert_eq!(
+        page.agent["source"]["tasks"]["actions"],
+        json!([{"key":"rename", "label":"Rename"}])
+    );
+    let response = page
+        .delegate(json!({"question":"Rename", "actions":["rename"]}))
+        .await;
+    let task = &response.assert_ok().json()["result"];
+    assert_eq!(task["task"]["status"], "confirming", "{task}");
+    assert_eq!(task["task"]["confirmation"]["proposal"], true);
+    assert!(rounds().await?.is_empty());
+    let response = page
+        .call(
+            "confirm",
+            json!({"id":task["id"], "revision":task["revision"]}),
+        )
+        .await;
+    let review = &response.assert_ok().json()["result"];
+    assert_eq!(review["task"]["status"], "review", "{review}");
+    let [round] = &rounds().await?[..] else {
+        panic!("a confirmed proposal stores exactly one request");
+    };
+    let id = &round.id;
+    assert_eq!(
+        round.agent.as_deref(),
+        Some(std::any::type_name::<Advisor>())
+    );
+    let name = async || {
+        fixture
+            .app
+            .scope(async || Project::find_or_fail(11).await)
+            .await
+            .map(|project| project.name)
+    };
+    assert_eq!(name().await?, "Atlas");
+
+    let timeline = fixture.visit(&fixture.alice, "north/review").await;
+    let entry = &timeline.sources().await[0]["entries"][0]["data"];
+    assert_eq!(entry["agent"], true, "{entry}");
+    assert_eq!(entry["requester"], "Alice");
+    assert_eq!(entry["canDecide"], false);
+    let reviewer = fixture.visit(&fixture.bob, "north/review").await;
+    let surface = async |visit: &Visit<'_>, method: &str, mut arguments: Value| {
+        arguments["surface"] = json!("applyApproval");
+        arguments["mount"] = json!({"id":id, "explanation":"Reviewed"});
+        fixture
+            .app
+            .post(&visit.url)
+            .acting_as(visit.user)
+            .json(common::call("timeline", method, arguments, json!({})))
+            .await
+    };
+    // The person the assistant proposed it for can't apply their own request.
+    surface(&timeline, "prepareSurface", json!({}))
+        .await
+        .assert_status(403);
+    let form = surface(&reviewer, "prepareSurface", json!({}))
+        .await
+        .assert_ok()
+        .json()["result"]["schema"][0]["props"]
+        .clone();
+    assert_eq!(form["state"]["name"], case["name"], "{form}");
+    let mut request = common::call("approval", "submit", json!({}), form["state"].clone());
+    request["editBaseline"] = form["editBaseline"].clone();
+    let apply = json!({"key":"applyApproval", "request":request});
+    surface(&timeline, "applySurface", apply.clone())
+        .await
+        .assert_status(403);
+    surface(&reviewer, "applySurface", apply).await.assert_ok();
+
+    let response = page
+        .call(
+            "resume",
+            json!({"id":task["id"], "revision":review["revision"]}),
+        )
+        .await;
+    let completed = &response.assert_ok().json()["result"]["task"];
+    assert_eq!(completed["status"], "completed", "{completed}");
+    assert_eq!(completed["operations"], json!([]));
+    // Applying the proposal changed the record, which doesn't make its review stale.
+    let reply = advisor
+        .steps
+        .lock()
+        .unwrap()
+        .iter()
+        .flat_map(|step| step.messages.iter().chain(&step.response_messages))
+        .flat_map(ai::Message::tool_results_iter)
+        .filter(|result| result.name == "requestAction")
+        .last()
+        .map(|result| result.output.clone());
+    assert_eq!(
+        reply,
+        Some(ToolOutput::json(json!({"outcome":case["outcome"]})))
+    );
+    assert_eq!(
+        *CALLS.lock().unwrap(),
+        [(
+            11,
+            "Bob".to_owned(),
+            case["name"].as_str().unwrap().to_owned()
+        )]
+    );
+    assert_eq!(name().await?, case["name"]);
+    let [round] = &rounds().await?[..] else {
+        panic!("applying a proposal doesn't add a request");
+    };
+    assert_eq!(round.outcome.as_deref(), case["outcome"].as_str());
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_task_runs_a_reviewer_applied_action_directly_when_the_requester_may_skip_review()
+-> laravel::Result<()> {
+    #[derive(serde::Deserialize, serde::Serialize)]
+    struct Rename {
+        name: String,
+    }
+    static CALLS: Mutex<Vec<(u64, String, String)>> = Mutex::new(Vec::new());
+    async fn rename_project(
+        user: &User,
+        mut project: Project,
+        input: Rename,
+    ) -> laravel::Result<()> {
+        CALLS
+            .lock()
+            .unwrap()
+            .push((project.id, user.name.clone(), input.name.clone()));
+        project.update().name(input.name).await
+    }
+    let rename = Action::new("rename")
+        .schema([TextInput::new("name").required(true)])
+        .retryable(true)
+        .handler(rename_project)
+        .requires_approval(
+            Approval::new()
+                .applied_by_reviewer(true)
+                .authorize_direct_run_using(|_: &User, _: ApprovalContext<'_, Project>| true),
+        )
+        .authorize_result_using(|_: &User, _: ResultContext<'_, Project>| true)
+        .agent_tasks(true);
+    let advisor = Advisor::default();
+    let fixture = setup_with(|projects| {
+        projects.actions([&rename]).agent(
+            Agent::new(advisor.clone())
+                .tasks(true)
+                .task_actions(["rename"]),
+        )
+    })
+    .await?;
+    let case = &fixture.cases["task"]["proposal"];
+    let _fake = fixture
+        .app
+        .scope(async || {
+            let connection = db::default_connection()?;
+            connection.transaction(ApprovalRounds::migrate).await?;
+            connection.transaction(ActionReceipts::migrate).await?;
+            Ok::<_, laravel::Error>(
+                ai::fake()
+                    .prevent_stray_prompts()
+                    .script::<Advisor>([Reply::call(
+                        "requestAction",
+                        json!({"action":case["action"], "input":case["input"]}),
+                    )])
+                    .reply::<Advisor>("Renamed"),
+            )
+        })
+        .await?;
+    let page = fixture.visit(&fixture.alice, "north/projects/11").await;
+    let response = page
+        .delegate(json!({"question":"Rename", "actions":["rename"]}))
+        .await;
+    let task = &response.assert_ok().json()["result"];
+    assert_eq!(task["task"]["confirmation"].get("proposal"), None, "{task}");
+    page.call(
+        "confirm",
+        json!({"id":task["id"], "revision":task["revision"]}),
+    )
+    .await
+    .assert_ok()
+    .assert_json_path("result.task.status", "completed");
+    let rounds = fixture
+        .app
+        .scope(async || db::table("filament_approval_rounds").get::<Round>().await)
+        .await?;
+    assert!(rounds.is_empty());
+    assert_eq!(
+        *CALLS.lock().unwrap(),
+        [(
+            11,
+            "Alice".to_owned(),
+            case["name"].as_str().unwrap().to_owned()
+        )]
+    );
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_task_reports_a_proposal_the_record_already_matches_as_stale() -> laravel::Result<()> {
+    #[derive(serde::Deserialize, serde::Serialize)]
+    struct Rename {
+        name: String,
+    }
+    let rename = Action::new("rename")
+        .schema([TextInput::new("name").required(true)])
+        .retryable(true)
+        .handler(
+            |_: &User, _: Project, _: Rename| -> std::future::Ready<laravel::Result<()>> {
+                panic!("a proposal must not run")
+            },
+        )
+        .requires_approval(
+            Approval::new()
+                .applied_by_reviewer(true)
+                .authorize_request_using(|_: &User, _: ApprovalContext<'_, Project>| true),
+        )
+        .authorize_result_using(|_: &User, _: ResultContext<'_, Project>| true)
+        .agent_tasks(true);
+    let advisor = Advisor::default();
+    let fixture = setup_with(|projects| {
+        projects.actions([&rename]).agent(
+            Agent::new(advisor.clone())
+                .tasks(true)
+                .task_actions(["rename"]),
+        )
+    })
+    .await?;
+    let _fake = fixture
+        .app
+        .scope(async || {
+            let connection = db::default_connection()?;
+            connection.transaction(ApprovalRounds::migrate).await?;
+            Ok::<_, laravel::Error>(
+                ai::fake()
+                    .prevent_stray_prompts()
+                    .script::<Advisor>([Reply::call(
+                        "requestAction",
+                        json!({"action":"rename", "input":r#"{"name":"Atlas"}"#}),
+                    )])
+                    .reply::<Advisor>("Unchanged"),
+            )
+        })
+        .await?;
+    let page = fixture.visit(&fixture.alice, "north/projects/11").await;
+    let response = page
+        .delegate(json!({"question":"Rename", "actions":["rename"]}))
+        .await;
+    let task = &response.assert_ok().json()["result"];
+    assert_eq!(task["task"]["confirmation"]["proposal"], true, "{task}");
+    page.call(
+        "confirm",
+        json!({"id":task["id"], "revision":task["revision"]}),
+    )
+    .await
+    .assert_ok()
+    .assert_json_path("result.task.status", "completed");
+    let reply = advisor
+        .steps
+        .lock()
+        .unwrap()
+        .iter()
+        .flat_map(|step| step.messages.iter().chain(&step.response_messages))
+        .flat_map(ai::Message::tool_results_iter)
+        .filter(|result| result.name == "requestAction")
+        .last()
+        .map(|result| result.output.clone());
+    assert_eq!(
+        reply,
+        Some(ToolOutput::json(
+            json!({"outcome":"The data changed. Read the current values and reconsider the change before requesting a new confirmation."})
+        ))
+    );
+    let rounds = fixture
+        .app
+        .scope(async || db::table("filament_approval_rounds").get::<Round>().await)
+        .await?;
+    assert!(rounds.is_empty());
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_task_marks_the_requester_run_approval_request_it_makes() -> laravel::Result<()> {
+    let approval = Approval::new()
+        .authorize_request_using(|_: &User, _: ApprovalContext<'_, Project>| true)
+        .authorize_decision_using(|_: &User, _: ApprovalContext<'_, Project>| true);
+    let sync = Action::new("sync")
+        .retryable(true)
+        .record_handler(
+            |_: &User, _: Project| -> std::future::Ready<laravel::Result<()>> {
+                panic!("an undecided request must not run")
+            },
+        )
+        .requires_approval(approval)
+        .authorize_result_using(|_: &User, _: ResultContext<'_, Project>| true)
+        .agent_tasks(true);
+    let fixture = setup_with_pages(
+        true,
+        |projects| {
+            projects
+                .actions([&sync])
+                .agent(Agent::new(General).tasks(true).task_actions(["sync"]))
+        },
+        |projects| {
+            vec![
+                Page::new("direct").content([sync.for_subject(projects).unwrap().subject(
+                    Subject::of::<Project>().resolve_using(|context| async move {
+                        context.new_query::<Project>()?.find_or_fail(11).await
+                    }),
+                )]),
+            ]
+        },
+    )
+    .await?;
+    let _fake = fixture
+        .app
+        .scope(async || {
+            let connection = db::default_connection()?;
+            connection.transaction(ApprovalRounds::migrate).await?;
+            connection.transaction(ActionReceipts::migrate).await?;
+            Ok::<_, laravel::Error>(ai::fake().prevent_stray_prompts().script::<General>([
+                Reply::call("requestAction", fixture.cases["task"]["sync"].clone()),
+            ]))
+        })
+        .await?;
+    let agents = async || {
+        fixture
+            .app
+            .scope(async || {
+                let rounds = db::table("filament_approval_rounds").get::<Round>().await?;
+                let mut agents = rounds
+                    .into_iter()
+                    .map(|round| round.agent)
+                    .collect::<Vec<_>>();
+                agents.sort();
+                Ok::<_, laravel::Error>(agents)
+            })
+            .await
+    };
+    let page = fixture.visit(&fixture.alice, "north/projects/11").await;
+    let response = page
+        .delegate(json!({"question":"Sync", "actions":["sync"]}))
+        .await;
+    let task = &response.assert_ok().json()["result"];
+    assert_eq!(task["task"]["status"], "confirming", "{task}");
+    assert!(task["task"]["confirmation"].get("proposal").is_none());
+    page.call(
+        "confirm",
+        json!({"id":task["id"], "revision":task["revision"]}),
+    )
+    .await
+    .assert_ok()
+    .assert_json_path("result.task.status", "review");
+    let agent = Some(std::any::type_name::<General>().to_owned());
+    assert_eq!(agents().await?, std::slice::from_ref(&agent));
+    let direct = fixture.visit(&fixture.alice, "north/direct").await;
+    fixture
+        .app
+        .post(&direct.url)
+        .acting_as(&fixture.alice)
+        .json(common::call("sync", "action", json!({}), json!({})))
+        .await
+        .assert_ok();
+    assert_eq!(agents().await?, [None, agent]);
     Ok(())
 }
 

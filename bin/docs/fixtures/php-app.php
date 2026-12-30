@@ -102,6 +102,11 @@ namespace App\Actions {
     {
         public function __invoke(Product $record, array $data, User $user): void;
     }
+
+    interface CorrectAddress
+    {
+        public function __invoke(Order $record, array $data, User $user): void;
+    }
 }
 
 namespace App\Filament\Resources\Products {

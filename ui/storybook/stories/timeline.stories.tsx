@@ -7,6 +7,7 @@ import {
     type TimelineSourcePage,
 } from '@filament-hq/ui/react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
+import { within } from 'storybook/test'
 
 import {
     button,
@@ -265,30 +266,32 @@ export const ReviewingAnApproval: Story = {
     },
 }
 
+const pendingChanges = round('2', '2026-05-07T09:30:00.000000Z', {
+    action: 'Update oak desk lamp',
+    input: [],
+    fields: [
+        {
+            name: 'price',
+            label: 'Price',
+            original: 79,
+            current: 85,
+            suggested: '69',
+        },
+        {
+            name: 'stock',
+            label: 'In stock',
+            original: 24,
+            current: 24,
+            suggested: '30',
+        },
+    ],
+    hiddenFields: 0,
+    canDecide: true,
+    canApply: true,
+})
+
 const changes = approvals([
-    round('2', '2026-05-07T09:30:00.000000Z', {
-        action: 'Update oak desk lamp',
-        input: [],
-        fields: [
-            {
-                name: 'price',
-                label: 'Price',
-                original: 79,
-                current: 85,
-                suggested: '69',
-            },
-            {
-                name: 'stock',
-                label: 'In stock',
-                original: 24,
-                current: 24,
-                suggested: '30',
-            },
-        ],
-        hiddenFields: 0,
-        canDecide: true,
-        canApply: true,
-    }),
+    pendingChanges,
     round('1', '2026-05-06T09:30:00.000000Z', {
         action: 'Update oak desk lamp',
         status: 'changesRequested',
@@ -412,6 +415,31 @@ export const ReviewingChanges: Story = {
             ]}
         />
     ),
+}
+
+const proposal = approvals([
+    { ...pendingChanges, data: { ...pendingChanges.data, agent: true } },
+])
+
+export const ReviewingAnAgentProposal: Story = {
+    ...ReviewingChanges,
+    args: { sources: [proposal] },
+    beforeEach: () => {
+        reviewed = structuredClone(proposal)
+    },
+    play: async ({ canvas, canvasElement, userEvent }) => {
+        // The requester's name is its own element, so match the whole byline.
+        await canvas.findByText(
+            (_, element) =>
+                element?.tagName === 'P' &&
+                element.textContent ===
+                    'Proposed by the assistant on behalf of Anna Lee',
+        )
+        await userEvent.click(canvas.getByRole('button', { name: 'Reject' }))
+        await within(canvasElement.ownerDocument.body).findByText(
+            'Update oak desk lamp · Proposed by the assistant on behalf of Anna Lee',
+        )
+    },
 }
 
 export const AppliedChanges: Story = {

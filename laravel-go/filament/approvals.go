@@ -287,6 +287,9 @@ func (a *Approvals[T]) entry(ctx *Context, record *T, key string, row approvalTi
 		"canDecide":   canDecide,
 		"canRun":      canRun,
 	}}
+	if round.isAgentRequest() {
+		entry.Data["agent"] = true
+	}
 	if a.recovery != nil {
 		entry.Data["recoveryOf"] = snapshot.RecoveryOf
 	}

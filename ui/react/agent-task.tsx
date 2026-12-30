@@ -382,7 +382,9 @@ export function TaskView({
                                 t(
                                     status === 'review'
                                         ? 'filament-panels::agent.task.review_action'
-                                        : 'filament-panels::agent.task.confirm_action',
+                                        : confirmation.proposal
+                                          ? 'filament-panels::agent.task.confirm_proposal'
+                                          : 'filament-panels::agent.task.confirm_action',
                                 ),
                                 {
                                     action: confirmation.action,
@@ -415,7 +417,9 @@ export function TaskView({
                                         onClick={() => update('confirm')}
                                     >
                                         {t(
-                                            'filament-panels::agent.task.confirm',
+                                            confirmation.proposal
+                                                ? 'filament-panels::agent.task.submit_for_review'
+                                                : 'filament-panels::agent.task.confirm',
                                         )}
                                     </Button>
                                 )}

@@ -26,7 +26,7 @@ use LogicException;
  * @internal
  *
  * @phpstan-type StoredConfirmation array{action: string, target: string, input: array<string, mixed>, ...}
- * @phpstan-type Confirmation array{action: string, target: string, input: array<string, mixed>, source: array<string, mixed>, version: string, readIdentifier: ?string}
+ * @phpstan-type Confirmation array{action: string, target: string, input: array<string, mixed>, source: array<string, mixed>, version: string, readIdentifier: ?string, proposal: bool}
  */
 class TaskAction
 {
@@ -99,8 +99,9 @@ class TaskAction
         $key = self::key($record);
         $mapped = self::namedInput($mapping->validateInput($context, $action, $record, $schema, $input));
         $approval = $action->getApproval();
+        $review = $approval !== null && (! $approval->canRunDirectly($record, $key) || $approval->isRequiredFor($record, $key, $mapped));
 
-        if ($approval !== null && (! $approval->canRunDirectly($record, $key) || $approval->isRequiredFor($record, $key, $mapped))) {
+        if ($review) {
             $approval->authorizeRequest($record, $key, $mapped);
         }
 
@@ -110,6 +111,8 @@ class TaskAction
             'input' => $mapped,
             'source' => $input,
             'readIdentifier' => $resource->getReadIdentifier($record),
+            // A reviewer applies a proposal, so the task never runs it.
+            'proposal' => $review && $approval->isAppliedByReviewer(),
         ];
 
         // Not every resource configures a read identifier, and a generation alone doesn't change on edits.
@@ -136,15 +139,16 @@ class TaskAction
 
     /**
      * @param  StoredConfirmation  $confirmation
+     * @param  class-string  $agent
      * @param  Closure(): void  $check
      */
-    public static function confirm(Context $context, Page $page, Model $record, array $confirmation, Closure $check): ?string
+    public static function confirm(Context $context, Page $page, Model $record, array $confirmation, string $agent, Closure $check): ?string
     {
         $resource = self::resource($page);
         $key = self::key($record);
         $query = $resource->scopedQuery();
 
-        return $query->getConnection()->transaction(static function () use ($context, $page, $resource, $record, $key, $query, $confirmation, $check): ?string {
+        return $query->getConnection()->transaction(static function () use ($context, $page, $resource, $record, $key, $query, $confirmation, $agent, $check): ?string {
             $fresh = $resource->resolveActionRecord($key, $query, lock: true);
             $confirmation = self::verify($context, $page, $record, $fresh, $confirmation);
             $action = $resource->getAction($confirmation['action']);
@@ -155,18 +159,34 @@ class TaskAction
             }
 
             $check();
+            request()->attributes->set('filament.agent', $agent);
 
-            return $action->requestApproval($key, $confirmation['input'], readIdentifier: $confirmation['readIdentifier'])->id;
+            try {
+                // A reviewer compares a proposal with the record's current values instead of a read identifier.
+                return $action->requestApproval($key, $confirmation['input'], readIdentifier: $confirmation['proposal'] ? null : $confirmation['readIdentifier'])->id;
+            } catch (ValidationException $exception) {
+                // As when verifying, input the record no longer accepts, such as a proposal it already matches, is stale.
+                throw new StaleTaskAction(previous: $exception);
+            } finally {
+                request()->attributes->remove('filament.agent');
+            }
         });
     }
 
+    /** The decision, or for an applied proposal how applying it ended. */
     public static function review(Page $page, string $name, string $approvalId): string
     {
-        $approval = self::resource($page)->getAction($name)->getApproval() ?? abort(404);
+        $resource = self::resource($page);
+        throw_unless(in_array($name, $resource->getRegisteredActionNames(), true), StaleTaskAction::class);
+        $approval = $resource->getAction($name)->getApproval() ?? abort(404);
         $round = $approval->round($approvalId);
         $rounds = $approval->rounds();
         abort_unless($rounds->isOrigin($round) && $rounds->isRequester($round), 403);
         throw_if($round->superseded_at !== null, StaleTaskAction::class);
+
+        if ($round->decision === 'approved' && $approval->isAppliedByReviewer()) {
+            return $round->outcome ?? 'unknown';
+        }
 
         return $round->decision ?? 'pending';
     }

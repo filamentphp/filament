@@ -268,6 +268,27 @@ impl Task {
         if self.decision.as_deref() == Some("decline") {
             return Ok(ActionStep::Reply("declined".to_owned()));
         }
+        // Resuming a proposal only reports the review. Applying it changes the record, so skip
+        // the change check.
+        if self.decision.as_deref() == Some("resume")
+            && let Some((_, id)) = self
+                .confirmation
+                .as_ref()
+                .filter(|change| change.proposal)
+                .zip(self.approval.as_ref())
+        {
+            let options = source.tasks.as_ref().or_abort(404)?;
+            let action = options
+                .record
+                .as_ref()
+                .and_then(|(_, actions)| actions.definition(name))
+                .ok_or_else(|| laravel::Error::new(409, StaleRecord))?
+                .task_handler()?;
+            return Ok(match action.review(&options.context, id).await? {
+                None => ActionStep::Pause(Status::Review),
+                Some(outcome) => ActionStep::Reply(outcome),
+            });
+        }
         let options = self.writable(source, name)?;
         let action = options.action(name)?.task_handler()?;
         let context = &options.context;
@@ -282,7 +303,12 @@ impl Task {
         match self.decision.as_deref() {
             Some("confirm") => {
                 self.approval = action
-                    .confirm(context, change, Box::pin(self.check_write(name)))
+                    .confirm(
+                        context,
+                        change,
+                        options.agent,
+                        Box::pin(self.check_write(name)),
+                    )
                     .await?;
             }
             Some("resume") if self.approval.is_some() => (),

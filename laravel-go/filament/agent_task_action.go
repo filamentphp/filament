@@ -21,6 +21,8 @@ type taskActionBinding struct {
 type taskConfirmation struct {
 	Action, Target, Version string
 	Input                   json.RawMessage
+	// A reviewer applies a proposal, so the task never runs it.
+	Proposal bool `json:",omitempty"`
 }
 
 func (s *taskSource) registeredAction(name string) registeredAction {
@@ -35,8 +37,13 @@ func (s *taskSource) registeredAction(name string) registeredAction {
 func (s *taskSource) resolveAction(name string, raw map[string]any) (registeredAction, error) {
 	action := s.registeredAction(name)
 	template := action.template
-	if action.binding == nil || action.binding.task == nil || !template.retryable || template.subject.set || template.approval != nil && template.approval.appliedByReviewer {
+	if action.binding == nil || action.binding.task == nil || !template.retryable || template.subject.set {
 		return registeredAction{}, nil
+	}
+	if action.approvals != nil && action.approvals.place != nil {
+		// As on a page, a reviewer-applied action needs its fields and permission to request or run it.
+		template = template.snapshot()
+		action.approvals.place(template)
 	}
 	if hidden, err := template.hidden.Resolve(s.ctx); err != nil || hidden {
 		return registeredAction{}, err
@@ -110,6 +117,11 @@ func (t *agentThread) requestAction(source *agentSource, name, input string) (st
 	}
 	// A record change can hide or disable the action, so the agent reconsiders.
 	action, allowed := source.tasks.actions[name]
+	if t.Task.proposalResume() {
+		// Applying a proposal can hide or disable the action, so only its registration matters.
+		action = source.tasks.registeredAction(name)
+		allowed = action.binding != nil && action.binding.task != nil
+	}
 	if !allowed {
 		return "", "", ErrStaleRecord
 	}
@@ -214,7 +226,8 @@ func (h *recordHandler[T, Input, Result]) prepareTaskAction(resource *Resource[T
 			}
 		}
 	}
-	change.confirmation = taskConfirmation{Action: name, Target: title + " #" + key, Input: encoded,
+	proposal := change.approval != nil && change.approval.definition.appliedByReviewer
+	change.confirmation = taskConfirmation{Action: name, Target: title + " #" + key, Input: encoded, Proposal: proposal,
 		Version: fingerprint([]any{t.Owner, t.Origin, t.Task.Directory, action.handler, key, snapshot, raw, change.identifier, change.approval != nil})}
 	if previous := t.Task.Confirmation; previous != nil && !reflect.DeepEqual(*previous, change.confirmation) {
 		return nil, ErrStaleRecord
@@ -223,7 +236,49 @@ func (h *recordHandler[T, Input, Result]) prepareTaskAction(resource *Resource[T
 	return change, nil
 }
 
+// reviewTaskAction returns the requester's round decision, "pending", or for an applied proposal how applying it ended.
+func reviewTaskAction(ctx context.Context, bound *boundApproval, id string) (string, error) {
+	row, err := bound.rounds.get(ctx, id, false)
+	if err != nil {
+		return "", err
+	}
+	if owner, err := isRequester(ctx, row); err != nil || !owner || row.Origin != approvalOrigin(ctx) {
+		return "", cmpError(err, auth.DenyAsNotFound())
+	}
+	if row.SupersededAt != nil {
+		return "", ErrStaleRecord
+	}
+	if row.Decision == nil {
+		return "pending", nil
+	}
+	if *row.Decision == "approved" && bound.definition.appliedByReviewer {
+		if row.Outcome == nil {
+			return "unknown", nil
+		}
+
+		return *row.Outcome, nil
+	}
+
+	return *row.Decision, nil
+}
+
 func (h *recordHandler[T, Input, Result]) requestTaskAction(resource *Resource[T], t *agentThread, source *agentSource, raw map[string]any) (string, string, error) {
+	// Applying a proposal changes the record, so report the review without rechecking the record or running anything.
+	if t.Task.proposalResume() {
+		bound := bindApproval(h.template, resource)
+		if bound == nil {
+			return "", "", auth.DenyAsNotFound()
+		}
+		review, err := reviewTaskAction(source.tasks.ctx, bound, t.Task.Approval)
+		switch {
+		case err != nil:
+			return "", "", err
+		case review == "pending":
+			return "review", "", nil
+		}
+
+		return "", review, nil
+	}
 	change, err := h.prepareTaskAction(resource, t, source, raw)
 	if err != nil {
 		return "", "", err
@@ -274,28 +329,31 @@ func (h *recordHandler[T, Input, Result]) requestTaskAction(resource *Resource[T
 				if err != nil {
 					return nil, err
 				}
-				return requestRecordApproval(asRequester(ctx), resource, h.template, change.key, change.input, change.identifier, nil)
+				identifier := change.identifier
+				if change.confirmation.Proposal {
+					// A reviewer compares a proposal with the record's current values instead of a read identifier.
+					identifier = nil
+				}
+
+				return requestRecordApproval(context.WithValue(asRequester(ctx), approvalAgentKey{}, source.agent.advisor.Name()), resource, h.template, change.key, change.input, identifier, nil)
 			})
+			// As when preparing, input the record no longer accepts, such as a proposal it already matches, is stale.
+			if _, invalid := errors.AsType[*web.InputError](err); invalid {
+				return "", "", ErrStaleRecord
+			}
 			if err != nil {
 				return "", "", err
 			}
 			task.Approval = request.ID
 		}
-		row, err := bound.rounds.get(ctx, task.Approval, false)
-		if err != nil {
+		review, err := reviewTaskAction(ctx, bound, task.Approval)
+		switch {
+		case err != nil:
 			return "", "", err
-		}
-		if owner, err := isRequester(ctx, row); err != nil || !owner || row.Origin != approvalOrigin(ctx) {
-			return "", "", cmpError(err, auth.DenyAsNotFound())
-		}
-		if row.SupersededAt != nil {
-			return "", "", ErrStaleRecord
-		}
-		if row.Decision == nil {
+		case review == "pending":
 			return "review", "", nil
-		}
-		if *row.Decision != "approved" {
-			return "", *row.Decision, nil
+		case review != "approved" || change.confirmation.Proposal:
+			return "", review, nil
 		}
 	}
 	// Persist the ID before crossing the write boundary. Later reads only consult Result.

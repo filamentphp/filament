@@ -30,6 +30,7 @@ return [
     'changed' => 'تغيّرت القيمة',
     'decision' => ':label من قِبل :reviewer في :date',
     'decision_description' => ':action · مقدّم الطلب: :requester',
+    'decision_description_agent' => ':action · اقترحه المساعد نيابةً عن :requester',
     'entry_label' => ':action، :date',
     'errors' => [
         'cannot_revise' => 'لم يعد بالإمكان تعديل هذا الطلب.',
@@ -80,6 +81,7 @@ return [
     ],
     'replacement_warning' => 'سيحلّ تقديم طلب جديد لهذا الإجراء محلّ هذه الموافقة.',
     'requested_by' => 'مقدّم الطلب: :requester',
+    'requested_by_agent' => 'اقترحه المساعد نيابةً عن :requester',
     'requested_changes' => 'التغييرات المطلوبة',
     'run_failed' => 'فشل التنفيذ',
     'status' => [

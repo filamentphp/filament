@@ -14,6 +14,7 @@ import (
 	"go.laravel.com/aitest"
 	"go.laravel.com/auth"
 	"go.laravel.com/db"
+	"go.laravel.com/laraveltest"
 	"go.laravel.com/queuetest"
 	"go.laravel.com/webtest"
 
@@ -744,5 +745,211 @@ func TestAgentTaskMapsTheConfirmedInputAndStillRequiresApproval(t *testing.T) {
 	completed := result(page.ask("resume", map[string]any{"id": review.ID, "revision": review.Revision})).Result
 	if completed.Task.Status != "completed" || applied != "Atlas UK" {
 		t.Fatalf("applied %q, completed: %+v", applied, completed.Task)
+	}
+}
+
+func TestAgentTaskStoresAConfirmedProposalOnTheRequestersBehalfForSomeoneElseToApply(t *testing.T) {
+	type input struct {
+		Name string `json:"name"`
+	}
+	var calls []string
+	handle := func(ctx context.Context, record *project, value input) (bool, error) {
+		calls = append(calls, auth.ID(ctx)+":"+value.Name)
+		_, err := db.Table("projects").WhereEq("id", record.ID).Update(ctx, db.Values{"name": value.Name})
+		return true, err
+	}
+	app := newAgentApp(t, func(projects *filament.Resource[project]) {
+		// Applying the proposal hides the action, which must not make the resumed task stale.
+		rename := actions.NewAction("rename").Retryable(true).
+			Hidden(func(ctx *filament.Context) (bool, error) {
+				record, err := ctx.Subject[project]()
+				if err != nil {
+					return false, err
+				}
+				return record.Name != "Atlas", nil
+			}).
+			Schema([]filament.Component{forms.NewTextInput("name").Required(true)}).
+			RequiresApproval(actions.NewApproval().AppliedByReviewer(true).
+				AuthorizeRequestUsing(func(context.Context, *project, actions.ApprovalTarget) error { return nil }).
+				AuthorizeDecisionUsing(func(ctx context.Context, _ *project, _ actions.ApprovalTarget) error {
+					return auth.Allow(auth.ID(ctx) == "2")
+				})).
+			Handler(handle).
+			AuthorizeResultUsing(func(context.Context, *project, filament.ActionRequest[input]) error { return nil })
+		// Nobody may request it, so no task can propose it.
+		unrequestable := actions.NewAction("unrequestable").Retryable(true).
+			Schema([]filament.Component{forms.NewTextInput("name").Required(true)}).
+			RequiresApproval(actions.NewApproval().AppliedByReviewer(true)).
+			Handler(handle).
+			AuthorizeResultUsing(func(context.Context, *project, filament.ActionRequest[input]) error { return nil })
+		record := filament.NewSubject[project]().ResolveUsing(func(ctx *filament.Context) (*project, error) {
+			query, err := ctx.NewQuery[project]()
+			if err != nil {
+				return nil, err
+			}
+			found, err := query.Find(ctx, 1)
+			return &found, err
+		})
+		projects.Actions(rename, unrequestable).Agent(agents.NewAgent(projectAssistant).Tasks(true).TaskActions([]string{"rename", "unrequestable"})).
+			Pages(map[string]*filament.Page{"view": filament.NewResourcePage("/{record}").
+				Content(filament.NewSchema(schemas.NewTimeline().Subject(record).Sources([]filament.TimelineSource{actions.ApprovalsForRecord(projects)})))})
+	})
+	fixture := app.cases.Task.Proposal
+	app.fake.Respond(aitest.Call("requestAction", map[string]string{"action": fixture.Action, "input": fixture.Input}), aitest.Text("Proposed"))
+	page := app.visit(app.as(1), "projects/1")
+	if actions := page.agent.Source.Tasks.Actions; len(actions) != 1 || actions[0].Key != fixture.Action {
+		t.Fatalf("got actions %+v, want the reviewer-applied action offered", actions)
+	}
+	confirmation := result(page.ask("delegate", map[string]any{"source": page.agent.Source.Key, "question": app.cases.Task.Request, "actions": []string{fixture.Action}})).Result
+	if proposal := confirmation.Task.Confirmation.Proposal; confirmation.Task.Status != "confirming" || proposal == nil || !*proposal {
+		t.Fatalf("got confirmation %+v, want a proposal", confirmation.Task)
+	}
+	rounds := func() []struct{ ID, Outcome, Agent *string } {
+		t.Helper()
+		rows, err := db.Table("filament_approval_rounds").Select("id", "outcome", "agent").Get[struct{ ID, Outcome, Agent *string }](app.client.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rows
+	}
+	if len(rounds()) != 0 {
+		t.Fatal("stored a proposal before the requester confirmed it")
+	}
+	review := result(page.ask("confirm", map[string]any{"id": confirmation.ID, "revision": confirmation.Revision})).Result
+	stored := rounds()
+	name, err := db.Table("projects").WhereEq("id", 1).Value[string](app.client.Context(), "name")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if review.Task.Status != "review" || len(stored) != 1 || stored[0].Agent == nil || *stored[0].Agent != projectAssistant.Name() || name != "Atlas" || len(calls) != 0 {
+		t.Fatalf("got task %+v, rounds %+v and name %q, want one agent proposal without a change", review.Task, stored, name)
+	}
+	id := *stored[0].ID
+	entry := page.client.Get("/admin/projects/1").AssertOK().Prop[map[string]any]("page.schema.0.props.sources.0.entries.0.data")
+	if entry["agent"] != true || entry["requester"] != "Alice" || entry["canDecide"] != false {
+		t.Fatalf("got entry %v, want the requester's agent proposal without a decision", entry)
+	}
+	mount := map[string]any{"id": id, "explanation": "Checked"}
+	open := func(user *laraveltest.Client) *webtest.Response {
+		return user.PostJSON(page.methods, call("timeline", "prepareSurface", map[string]any{"surface": "applyApproval", "mount": mount}, nil))
+	}
+	open(page.client).AssertForbidden()
+	bob := app.as(2)
+	form := open(bob).AssertOK().JSON[struct {
+		Result struct {
+			Schema []struct {
+				Props reviewForm `json:"props"`
+			} `json:"schema"`
+		} `json:"result"`
+	}]().Result.Schema[0].Props
+	form.State["name"] = fixture.Name
+	request := call("approval", "submit", map[string]any{}, form.State)
+	request["editBaseline"] = form.EditBaseline
+	apply := call("timeline", "applySurface", map[string]any{"surface": "applyApproval", "key": "applyApproval", "mount": mount, "request": request}, nil)
+	page.client.PostJSON(page.methods, apply).AssertForbidden()
+	bob.PostJSON(page.methods, apply).AssertOK()
+	completed := result(page.ask("resume", map[string]any{"id": review.ID, "revision": review.Revision})).Result
+	if completed.Task.Status != "completed" || len(completed.Task.Operations) != 0 || app.taskReply()["outcome"] != fixture.Outcome {
+		t.Fatalf("got task %+v, want the applied outcome without an operation", completed.Task)
+	}
+	if stored := rounds(); !slices.Equal(calls, []string{"2:" + fixture.Name}) || len(stored) != 1 || stored[0].Outcome == nil || *stored[0].Outcome != fixture.Outcome {
+		t.Fatalf("got calls %v and rounds %+v, want the reviewer's single application", calls, stored)
+	}
+}
+
+func TestAgentTaskRunsAReviewerAppliedActionDirectlyWhenTheRequesterMaySkipReview(t *testing.T) {
+	type input struct {
+		Name string `json:"name"`
+	}
+	var calls []string
+	app := newAgentApp(t, func(projects *filament.Resource[project]) {
+		rename := actions.NewAction("rename").Retryable(true).
+			Schema([]filament.Component{forms.NewTextInput("name").Required(true)}).
+			RequiresApproval(actions.NewApproval().AppliedByReviewer(true).
+				AuthorizeDirectRunUsing(func(context.Context, *project, actions.ApprovalTarget) error { return nil })).
+			Handler(func(ctx context.Context, _ *project, value input) (bool, error) {
+				calls = append(calls, auth.ID(ctx)+":"+value.Name)
+				return true, nil
+			}).
+			AuthorizeResultUsing(func(context.Context, *project, filament.ActionRequest[input]) error { return nil })
+		projects.Actions(rename).Agent(agents.NewAgent(projectAssistant).Tasks(true).TaskActions([]string{"rename"}))
+	})
+	fixture := app.cases.Task.Proposal
+	app.fake.Respond(aitest.Call("requestAction", map[string]string{"action": fixture.Action, "input": fixture.Input}), aitest.Text("Renamed"))
+	page := app.visit(app.as(1), "projects/1")
+	confirmation := result(page.ask("delegate", map[string]any{"source": page.agent.Source.Key, "question": app.cases.Task.Request, "actions": []string{fixture.Action}})).Result
+	if confirmation.Task.Status != "confirming" || confirmation.Task.Confirmation.Proposal != nil {
+		t.Fatalf("got confirmation %+v, want a direct run", confirmation.Task)
+	}
+	completed := result(page.ask("confirm", map[string]any{"id": confirmation.ID, "revision": confirmation.Revision})).Result
+	count, err := db.Table("filament_approval_rounds").Count(app.client.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if completed.Task.Status != "completed" || count != 0 || !slices.Equal(calls, []string{"1:" + fixture.Name}) {
+		t.Fatalf("got task %+v, %d rounds and calls %v, want the requester's direct run", completed.Task, count, calls)
+	}
+}
+
+func TestAgentTaskReportsAProposalTheRecordAlreadyMatchesAsStale(t *testing.T) {
+	type input struct {
+		Name string `json:"name"`
+	}
+	app := newAgentApp(t, func(projects *filament.Resource[project]) {
+		rename := actions.NewAction("rename").Retryable(true).
+			Schema([]filament.Component{forms.NewTextInput("name").Required(true)}).
+			RequiresApproval(actions.NewApproval().AppliedByReviewer(true).
+				AuthorizeRequestUsing(func(context.Context, *project, actions.ApprovalTarget) error { return nil })).
+			Handler(func(context.Context, *project, input) (bool, error) {
+				t.Error("ran a proposal")
+				return false, nil
+			}).
+			AuthorizeResultUsing(func(context.Context, *project, filament.ActionRequest[input]) error { return nil })
+		projects.Actions(rename).Agent(agents.NewAgent(projectAssistant).Tasks(true).TaskActions([]string{"rename"}))
+	})
+	app.fake.Respond(aitest.Call("requestAction", map[string]string{"action": "rename", "input": `{"name":"Atlas"}`}), aitest.Text("Unchanged"))
+	page := app.visit(app.as(1), "projects/1")
+	confirmation := result(page.ask("delegate", map[string]any{"source": page.agent.Source.Key, "question": app.cases.Task.Request, "actions": []string{"rename"}})).Result
+	if proposal := confirmation.Task.Confirmation.Proposal; proposal == nil || !*proposal {
+		t.Fatalf("got confirmation %+v, want a proposal", confirmation.Task)
+	}
+	completed := result(page.ask("confirm", map[string]any{"id": confirmation.ID, "revision": confirmation.Revision})).Result
+	count, err := db.Table("filament_approval_rounds").Count(app.client.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if completed.Task.Status != "completed" || count != 0 || !strings.Contains(app.taskReply()["outcome"], "reconsider") {
+		t.Fatalf("got task %+v and %d rounds, want a stale reply without a request", completed.Task, count)
+	}
+}
+
+func TestAgentTaskMarksTheRequesterRunApprovalRequestsItMakes(t *testing.T) {
+	sync := actions.NewAction("sync").Retryable(true).
+		RequiresApproval(actions.NewApproval().
+			AuthorizeRequestUsing(func(context.Context, *project, actions.ApprovalTarget) error { return nil }).
+			AuthorizeDecisionUsing(func(context.Context, *project, actions.ApprovalTarget) error { return nil })).
+		RecordHandler(func(context.Context, *project) (bool, error) { return true, nil }).
+		AuthorizeResultUsing(func(context.Context, *project, filament.ActionRequest[struct{}]) error { return nil })
+	app := newAgentApp(t, func(projects *filament.Resource[project]) {
+		projects.Actions(sync).Agent(agents.NewAgent(projectAssistant).Tasks(true).TaskActions([]string{"sync"}))
+	})
+	app.fake.Respond(aitest.Call("requestAction", app.cases.Task.Sync))
+	page := app.visit(app.as(1), "projects/1")
+	confirmation := result(page.ask("delegate", map[string]any{"source": page.agent.Source.Key, "question": app.cases.Task.Request, "actions": []string{"sync"}})).Result
+	if confirmation.Task.Status != "confirming" || confirmation.Task.Confirmation.Proposal != nil {
+		t.Fatalf("got confirmation %+v, want a requester-run request", confirmation.Task)
+	}
+	if review := result(page.ask("confirm", map[string]any{"id": confirmation.ID, "revision": confirmation.Revision})).Result; review.Task.Status != "review" {
+		t.Fatalf("review: %+v", review.Task)
+	}
+	if _, err := sync.RequestApproval(auth.WithUser(app.client.Context(), &panelUser{ID: 1}), app.projects, 1); err != nil {
+		t.Fatal(err)
+	}
+	marked, err := db.Table("filament_approval_rounds").OrderBy("requested_at").Pluck[*string](app.client.Context(), "agent")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(marked) != 2 || marked[0] == nil || *marked[0] != projectAssistant.Name() || marked[1] != nil {
+		t.Fatalf("got agents %v, want only the task's request marked", marked)
 	}
 }

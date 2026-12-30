@@ -269,6 +269,7 @@ class Task
                     'target' => $this->confirmation['target'],
                     'input' => TaskAction::input($source->audience->context, $source->page, $this->confirmation),
                     'available' => in_array($this->confirmation['action'], $source->taskActions ?? [], true),
+                    ...(($this->confirmation['proposal'] ?? false) === true ? ['proposal' => true] : []),
                 ];
             }
 

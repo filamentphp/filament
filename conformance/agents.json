@@ -7,7 +7,14 @@
         "waiting": "waiting",
         "completed": "completed",
         "replay": 409,
-        "sync": { "action": "sync", "input": "{}" }
+        "sync": { "action": "sync", "input": "{}" },
+        "proposal": {
+            "action": "rename",
+            "input": "{\"name\":\"Atlas UK\"}",
+            "name": "Atlas UK",
+            "requestedBy": "Proposed by the assistant on behalf of Alice",
+            "outcome": "success"
+        }
     },
     "first": {
         "question": "What is this project called?",

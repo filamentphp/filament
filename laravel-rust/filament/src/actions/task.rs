@@ -4,11 +4,13 @@ use std::sync::Arc;
 use laravel::OrAbort;
 use laravel::auth::Authenticatable;
 use laravel::model::Model;
+use laravel::validation::InvalidInput;
 use serde::de::{DeserializeOwned, IgnoredAny};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
-use super::approval::{Guarded, request_on_record};
+use super::approval::{Guarded, on_behalf_of, request_on_record};
+use super::reviewer::can_request;
 use super::{Action, ActionHandle, StaleRecord, UiHandler};
 use crate::Context;
 use crate::forms::{BoxFuture, Form};
@@ -27,6 +29,9 @@ pub(crate) struct Confirmation {
     version: String,
     handler: String,
     identifier: Option<String>,
+    /// Whether confirming stores the change for a reviewer to apply instead of running it.
+    #[serde(default)]
+    pub proposal: bool,
 }
 
 impl Confirmation {
@@ -98,7 +103,7 @@ impl Action {
         self: &Arc<Self>,
         context: &Context,
     ) -> laravel::Result<bool> {
-        if self.task.is_none() || self.review_fields().is_some() || !self.retryable {
+        if self.task.is_none() || !self.retryable {
             return Ok(false);
         }
         self.task_handler()?.available(context).await
@@ -164,8 +169,10 @@ pub(crate) trait TaskAction: Send + Sync {
         &'a self,
         context: &'a Context,
         change: &'a Confirmation,
+        agent: &'static str,
         recheck: BoxFuture<'a, Context>,
     ) -> BoxFuture<'a, Option<String>>;
+    /// The decision, or for an applied proposal how applying it ended.
     fn review<'a>(&'a self, context: &'a Context, id: &'a str) -> BoxFuture<'a, Option<String>>;
     fn attempt<'a>(
         &'a self,
@@ -205,9 +212,19 @@ where
     fn available<'a>(&'a self, context: &'a Context) -> BoxFuture<'a, bool> {
         Box::pin(async move {
             let model = context.subject::<M>()?.or_abort(404)?;
-            Ok(self.action.schema.is_some() == Args::HAS_FIELDS
-                && self.action.allows_review(context, &*model).await?
-                && self.action.task_fields(context).await?)
+            if self.action.schema.is_some() != Args::HAS_FIELDS
+                || !self.action.allows_review(context, &*model).await?
+                || !self.action.task_fields(context).await?
+            {
+                return Ok(false);
+            }
+            // As on the page, offering a proposal requires permission to request it.
+            let Some(fields) = self.action.review_fields() else {
+                return Ok(true);
+            };
+            let user = context.request().user::<A>().await?.or_abort(401)?;
+            let key = M::META.key.get(&model).to_string();
+            can_request(resource(context)?, &*self.required()?, fields, &user, &key).await
         })
     }
 
@@ -236,6 +253,7 @@ where
                 Value::Object(Data::new())
             };
             let input = Args::mapped(&serde_json::from_value(value)?)?;
+            let mut proposal = false;
             if let Some(required) = self.action.approval::<A, M>()?
                 && !required
                     .can_submit_directly(&user, Some(&model), Some(&key), Some(&input))
@@ -245,6 +263,8 @@ where
                     .review(resource)
                     .authorize_request(&user, Some(&model), Some(&key), &input)
                     .await?;
+                // A reviewer applies a proposal, so the task never runs it.
+                proposal = required.reviewer_applies();
             }
             Ok(Confirmation {
                 action: self.action.name().to_owned(),
@@ -254,6 +274,7 @@ where
                 version: resource.task_version(&user, &model)?,
                 handler: format!("{:?}", self.action.handler_kind),
                 identifier: resource.read_identifier(&user, &model)?,
+                proposal,
             })
         })
     }
@@ -262,6 +283,7 @@ where
         &'a self,
         context: &'a Context,
         change: &'a Confirmation,
+        agent: &'static str,
         recheck: BoxFuture<'a, Context>,
     ) -> BoxFuture<'a, Option<String>> {
         Box::pin(async move {
@@ -300,10 +322,22 @@ where
                             Ok(change.input.clone()),
                             None,
                         );
-                        if let Some(identifier) = &change.identifier {
+                        // A reviewer compares a proposal with the record's current values instead
+                        // of a read identifier.
+                        if let Some(identifier) = &change.identifier
+                            && !change.proposal
+                        {
                             request = request.read_identifier(identifier);
                         }
-                        Ok(Some(request.await?.id))
+                        // As when verifying, input the record no longer accepts, such as a
+                        // proposal it already matches, is stale.
+                        match on_behalf_of(agent, request).await {
+                            Ok(request) => Ok(Some(request.id)),
+                            Err(error) if error.is::<InvalidInput>() => {
+                                Err(laravel::Error::new(409, StaleRecord))
+                            }
+                            Err(error) => Err(error),
+                        }
                     },
                 )
                 .await
@@ -322,6 +356,9 @@ where
             }
             if row.superseded_at.is_some() {
                 return Err(laravel::Error::new(409, StaleRecord));
+            }
+            if row.decision.as_deref() == Some("approved") && required.reviewer_applies() {
+                return Ok(Some(row.outcome.unwrap_or_else(|| "unknown".to_owned())));
             }
             Ok(row.decision)
         })

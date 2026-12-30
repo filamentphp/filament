@@ -248,6 +248,7 @@ class Approvals implements ProvidesSurfaces, TimelineSource
             'data' => [
                 'action' => $label,
                 'requester' => $rounds->participantName($row->requester),
+                ...(ApprovalRounds::isAgentRequest($row) ? ['agent' => true] : []),
                 'status' => $status,
                 'superseded' => $superseded,
                 'input' => $input,

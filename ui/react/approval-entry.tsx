@@ -233,7 +233,9 @@ export function ApprovalEntry({
                     `filament-actions::approval.actions.${name}.modal.heading`,
                 )}
                 description={t(
-                    'filament-actions::approval.decision_description',
+                    data.agent
+                        ? 'filament-actions::approval.decision_description_agent'
+                        : 'filament-actions::approval.decision_description',
                     { action: title, requester },
                 )}
                 confirmLabel={label}
@@ -286,9 +288,14 @@ export function ApprovalEntry({
                 {recovery?.link}
             </header>
             <p>
-                {withDetails(t('filament-actions::approval.requested_by'), {
-                    requester,
-                })}
+                {withDetails(
+                    t(
+                        data.agent
+                            ? 'filament-actions::approval.requested_by_agent'
+                            : 'filament-actions::approval.requested_by',
+                    ),
+                    { requester },
+                )}
             </p>
             {(fields ?? data.input).length > 0 && (
                 <dl>
