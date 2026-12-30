@@ -771,6 +771,25 @@ it('rounds `integer()` values without losing decimal digits', function (string |
     ['12.3.4', 12],
 ]);
 
+it('keeps the sign of negative numbers in accounting and locale formats', function (string $state, float $expected): void {
+    $column = ImportColumn::make('amount');
+
+    expect($column->numeric()->castState($state))->toBe($expected)
+        ->and($column->integer()->castState($state))->toBe((int) round($expected));
+})->with([
+    ['(1,234.50)', -1234.5],
+    ['($1,234.50)', -1234.5],
+    ['$ (1,234.50)', -1234.5],
+    ['(1,234.50) USD', -1234.5],
+    ['(.50)', -0.5],
+    ['1,234.50-', -1234.5],
+    ["\u{2212}1,234.50", -1234.5],
+    ['-1,234.50', -1234.5],
+    ['(-1,234.50)', -1234.5],
+    ['1,234.50 (USD)', 1234.5],
+    ['1,234.50 (-)', 1234.5],
+]);
+
 it('rejects scientific notation in `integer()` columns', function (string $state): void {
     expect(fn () => ImportColumn::make('number')->integer()->castState($state))->toThrow(RowImportFailedException::class);
 })->with(['1e2', '-5e-1', '9007199254740993e0', '9.007199254740993E+15', '0e9999999999', '1e-9999999999', '$1.5e2']);

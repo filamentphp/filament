@@ -203,7 +203,7 @@ ImportColumn::make('price')
 
 <UtilityInjection set="importColumns" extras="State;;mixed;;$state;;The state to cast, after it has been processed by other casting methods.||Original state;;mixed;;$originalState;;The state to cast, before it was processed by other casting methods.">As well as `$state`, the `castStateUsing()` method allows you to inject various utilities into the function as parameters.</UtilityInjection>
 
-In this example, `numeric()` converts the `$state` to a float before passing it to the function, which rounds it to two decimal places. It rejects values that overflow to infinity. For scientific notation, use a number such as `1.5e2` without currency symbols or thousands separators.
+In this example, `numeric()` converts the `$state` to a float before passing it to the function, which rounds it to two decimal places. It rejects values that overflow to infinity. For scientific notation, use a number such as `1.5e2` without currency symbols or thousands separators. Negative numbers can also use an accounting format, such as `($1,250.50)` or `1,250.50-`.
 
 > [!NOTE]
 > An empty cell is passed to the function as `null`, so the function must accept `null`. Built-in casting methods such as `numeric()` and `boolean()` also leave an empty cell as `null`. If the column [handles multiple values](#handling-multiple-values-in-a-single-column), empty items are removed, so an empty cell is passed as an empty array.

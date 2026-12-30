@@ -875,6 +875,10 @@ class ImportColumn extends Component
                 ?? throw new RowImportFailedException(__('validation.integer', ['attribute' => $this->getValidationAttribute() ?? $this->getName()]));
         }
 
+        if (is_string($state)) {
+            $state = $this->normalizeNegativeNumber($state);
+        }
+
         // Numbers in scientific notation, such as `1.5E+12`, would lose their exponent.
         if (! is_numeric($state)) {
             $state = preg_replace('/[^0-9.-]/', '', $state);
@@ -910,7 +914,7 @@ class ImportColumn extends Component
             return null;
         }
 
-        $state = preg_replace('/[^0-9.-]/', '', $state);
+        $state = preg_replace('/[^0-9.-]/', '', $this->normalizeNegativeNumber($state));
 
         // Round using the first fractional digit without converting the whole number to a float.
         preg_match('/^(-?)0*([0-9]*)(?:\.([0-9]))?/', $state, $parts);
@@ -925,6 +929,26 @@ class ImportColumn extends Component
         }
 
         return $parts[1] === '-' ? $integer - 1 : $integer + 1;
+    }
+
+    /**
+     * Accounting formats write negative numbers as `(1,234.50)` or `1,234.50-`,
+     * and some locales use the Unicode minus sign instead of a hyphen.
+     *
+     * @internal Never call or override this method. It is not part of the public API and may change in minor and patch releases.
+     */
+    protected function normalizeNegativeNumber(string $state): string
+    {
+        $state = str_replace("\u{2212}", '-', $state);
+
+        if (
+            preg_match('/^[^0-9-]*\([^0-9-]*?(\.?[0-9][^()-]*)\)[^0-9-]*$/', $state, $matches) ||
+            preg_match('/^([^-]*[0-9])-$/', $state, $matches)
+        ) {
+            return "-{$matches[1]}";
+        }
+
+        return $state;
     }
 
     protected function resolveDefaultClosureDependencyForEvaluationByName(string $parameterName): array
