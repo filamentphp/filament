@@ -7,6 +7,14 @@ import { actionAttributes, actionTrigger, withBadge } from './action-trigger'
 import { Button } from './button'
 import { Icon } from './icon'
 import { Select, toSingle } from './select'
+import {
+    type KeyedSummary,
+    SummaryHeaderCells,
+    type SummaryLayout,
+    SummaryRow,
+    summaryHeaderSpan,
+    SummaryTable,
+} from './table-summary'
 import { withTooltip } from './tooltip'
 import { useTranslations } from './translations'
 
@@ -210,6 +218,7 @@ export function TableRecords({
     colSpan,
     renderRow,
     reorderableRows,
+    summaryLayout,
 }: {
     table: TableProps
     label: string
@@ -217,6 +226,7 @@ export function TableRecords({
     stacked: boolean
     colSpan: number
     reorderableRows: ReactNode
+    summaryLayout: SummaryLayout
     renderRow: (
         record: TableProps['records'][number],
         hidden: boolean,
@@ -225,6 +235,54 @@ export function TableRecords({
     const [collapsed, setCollapsed] = useState(() => new Map<string, boolean>())
     const { records } = table
     if (table.reordering) return reorderableRows
+    const list = stacked || !!table.hasColumnsLayout
+
+    function listSummary(
+        summaries: KeyedSummary[],
+        hidden?: boolean,
+        className?: string,
+    ) {
+        const content = (
+            <SummaryTable
+                summaries={summaries}
+                columns={summaryLayout.columns}
+                className={className}
+            />
+        )
+        if (table.hasColumnsLayout)
+            return (
+                <div className="fi-ta-group-summary" hidden={hidden}>
+                    {content}
+                </div>
+            )
+        return (
+            <tbody className="fi-ta-group-summary" hidden={hidden}>
+                <tr>
+                    <td>{content}</td>
+                </tr>
+            </tbody>
+        )
+    }
+
+    if (table.groupsOnly) {
+        const summaries = (table.groupSummaries ?? []).map((summary) => ({
+            key: JSON.stringify([summary.id, summary.key]),
+            summary,
+        }))
+        if (list) return listSummary(summaries, false, 'fi-ta-groups-only')
+        return (
+            <tbody className="fi-ta-records fi-ta-groups-only">
+                {summaries.map(({ key, summary }) => (
+                    <SummaryRow
+                        key={key}
+                        summary={summary}
+                        layout={summaryLayout}
+                    />
+                ))}
+            </tbody>
+        )
+    }
+
     const grouped = records.some((record) => record.group)
     const sections: { group?: RecordGroup; records: TableProps['records'] }[] =
         grouped ? [] : [{ records }]
@@ -265,40 +323,93 @@ export function TableRecords({
         const rows = records.map((record) => renderRow(record, hidden))
         const key = grouped ? records[0].key : 'records'
         const name = group?.title || label
+        const summary =
+            group &&
+            table.groupSummaries?.find(
+                ({ id, key }) => id === group.id && key === group.key,
+            )
+        const span =
+            summary && table.summariesInHeader && !list
+                ? summaryHeaderSpan(summary, summaryLayout.columns)
+                : 0
+        // Without a column before the first summary, the title has no cell of its own,
+        // so the summary takes the next row and stays visible while collapsed.
+        const inHeader = !!table.summariesInHeader && (list || span > 0)
+        const listSummaries = summary && [
+            { key: JSON.stringify([summary.id, summary.key]), summary },
+        ]
         if (table.hasColumnsLayout) {
             return (
                 <Fragment key={key}>
                     {header && (
                         <div className="fi-ta-group-header-cell">{header}</div>
                     )}
+                    {listSummaries && inHeader && listSummary(listSummaries)}
                     <ul className="fi-ta-content" aria-label={name}>
                         {rows}
                     </ul>
+                    {listSummaries &&
+                        !inHeader &&
+                        listSummary(listSummaries, hidden)}
                 </Fragment>
             )
         }
+        const headerSummary = summary && inHeader && !list
         const headingRow = header && (
             <tr className="fi-ta-row fi-ta-group-header-row">
                 <th
                     className="fi-ta-group-header-cell"
                     scope={stacked ? undefined : 'rowgroup'}
-                    colSpan={colSpan}
+                    colSpan={
+                        headerSummary ? summaryLayout.before + span : colSpan
+                    }
                 >
                     {header}
                 </th>
+                {headerSummary && (
+                    <SummaryHeaderCells
+                        summary={summary}
+                        layout={summaryLayout}
+                        span={span}
+                    />
+                )}
             </tr>
         )
         return (
             <Fragment key={key}>
                 {stacked && headingRow && <tbody>{headingRow}</tbody>}
+                {stacked &&
+                    listSummaries &&
+                    inHeader &&
+                    listSummary(listSummaries)}
                 <tbody
                     className={stacked ? 'fi-ta-content' : 'fi-ta-records'}
                     role={stacked ? 'list' : undefined}
                     aria-label={stacked ? name : undefined}
                 >
                     {!stacked && headingRow}
+                    {!stacked &&
+                        summary &&
+                        !inHeader &&
+                        table.summariesInHeader && (
+                            <SummaryRow
+                                summary={summary}
+                                layout={summaryLayout}
+                            />
+                        )}
                     {rows}
+                    {!stacked && summary && !table.summariesInHeader && (
+                        <SummaryRow
+                            summary={summary}
+                            layout={summaryLayout}
+                            hidden={hidden}
+                        />
+                    )}
                 </tbody>
+                {stacked &&
+                    listSummaries &&
+                    !inHeader &&
+                    listSummary(listSummaries, hidden)}
             </Fragment>
         )
     })

@@ -286,6 +286,9 @@ func tablePage[T any](ctx *Context, query *model.Builder[T], resource *Resource[
 	if err != nil || read.controlsOnly && table.picker == nil {
 		return nil, selection, err
 	}
+	if err := table.checkGroupsOnly(ctx, selection); err != nil {
+		return nil, nil, err
+	}
 	if resource != nil {
 		query, err = resource.tableQuery(ctx, list, read.tab, selection.mode)
 		if err != nil {
@@ -352,6 +355,18 @@ func tablePage[T any](ctx *Context, query *model.Builder[T], resource *Resource[
 	if selection.scopeQueryKeys && !reflect.DeepEqual(query, query.On(nil)) {
 		return nil, nil, errors.New("filament: selection, exports and related columns require a query on the request connection")
 	}
+	// Visible columns resolve their related values after sorts and searches chose theirs.
+	summaryValues := map[string]*relatedValue{}
+	for name, value := range projection.related {
+		if value != nil && !value.field.attribute.checksView() {
+			summaryValues[name] = value
+		}
+	}
+	if read.summarize {
+		if selection.summaries, err = table.tableSummaryPlan(ctx, selection, summaryValues); err != nil {
+			return nil, nil, err
+		}
+	}
 	if selection.columns != nil && selection.columns.hasEditable || read.reordering != nil && read.reordering.operation == saveOrder {
 		read.withSubjects = true
 		selection.editor = newTableEditor(resource, key.Column)
@@ -401,6 +416,10 @@ func tablePage[T any](ctx *Context, query *model.Builder[T], resource *Resource[
 		}
 	}
 	query, err = selection.filteredPageQuery(ctx, query, outer, key.Column)
+	if err != nil {
+		return nil, nil, err
+	}
+	summarized, err := bindSummaries(ctx, selection, query)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -515,6 +534,14 @@ func tablePage[T any](ctx *Context, query *model.Builder[T], resource *Resource[
 
 		return &RecordPage{total: len(rows), items: rows, selection: selection}, selection, err
 	}
+	if summarized != nil && summarized.groupsOnly {
+		result, err := summarized.groupsOnlyPage(ctx, selection, func(records []any) ([]Record, error) {
+			return load(ctx, query.Reorder().WhereIn(key.Column, records).Select(columns...))
+		})
+
+		return result, selection, err
+	}
+	var result *RecordPage
 	if selection.mode != PaginationModeDefault {
 		rows, err := selection.loadUncounted(ctx, query, key.Column, func(bounded *model.Builder[T]) ([]Record, error) {
 			return load(ctx, bounded.Select(columns...))
@@ -522,16 +549,18 @@ func tablePage[T any](ctx *Context, query *model.Builder[T], resource *Resource[
 		if err != nil {
 			return nil, nil, err
 		}
-		result, err := selection.finishPage(ctx, rows, positions)
-
-		return result, selection, err
+		if result, err = selection.finishPage(ctx, rows, positions); err != nil {
+			return nil, nil, err
+		}
+	} else {
+		results, err := selected.PaginateFunc(ctx, page, load)
+		if err != nil {
+			return nil, nil, err
+		}
+		result = countedPage(results, selection)
 	}
-	results, err := selected.PaginateFunc(ctx, page, load)
-	if err != nil {
-		return nil, nil, err
-	}
 
-	return countedPage(results, selection), selection, nil
+	return result, selection, summarized.finish(ctx, selection, result)
 }
 
 // Keep model instances out of the projected records that columns and URLs see.

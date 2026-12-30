@@ -20,8 +20,9 @@ use url::form_urlencoded;
 
 use super::reads::{Reads, read_builders};
 use super::{
-    AttributeName, Attributes, IntoAttributeNames, InvalidSelection, Paginate, Record, Resource,
-    ResourceRecord, SelectedField, request_extension, request_user,
+    AttributeName, Attributes, IntoAttributeNames, InvalidSelection, Paginate, ReadWithSummaries,
+    Record, RequestedSummaries, Resource, ResourceRecord, SelectedField, is_summary_id,
+    request_extension, request_user,
 };
 use crate::actions::{Action, Exposed};
 use crate::forms::BoxFuture;
@@ -379,18 +380,18 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
     }
 }
 
-impl<M: ResourceRecord, A> Resource<M, A>
-where
-    M::Id: std::fmt::Display + serde::de::DeserializeOwned,
-    for<'a> Paginate<'a, M, A>: IntoFuture<Output = laravel::Result<super::RecordPage<M::Id>>>,
-    for<'a> super::Find<'a, M, A>: IntoFuture<Output = laravel::Result<Option<Record<M::Id>>>>,
-{
+impl<M: ResourceRecord, A> Resource<M, A> {
     async fn read(
         &self,
         access: &A,
         context: &Context,
         endpoint: Endpoint,
-    ) -> laravel::Result<Response> {
+    ) -> laravel::Result<Response>
+    where
+        M::Id: std::fmt::Display + serde::de::DeserializeOwned,
+        for<'a> Paginate<'a, M, A>: ReadWithSummaries<'a, M::Id>,
+        for<'a> super::Find<'a, M, A>: IntoFuture<Output = laravel::Result<Option<Record<M::Id>>>>,
+    {
         let request = context.request();
         let api = &self.api.as_ref().expect("registered API").settings;
         let query = request.uri().query().unwrap_or_default();
@@ -399,18 +400,26 @@ where
             Endpoint::List(None) => Some(self.paginate(access)),
             Endpoint::List(Some(name)) => Some(self.paginate(access).list(name)),
         };
-        let Selection { list, fields } = selection(list, query, &self.slug)?;
+        let Selection {
+            list,
+            fields,
+            summaries,
+        } = selection(list, query, &self.slug)?;
 
         // Sparse fieldsets must not narrow the attributes available for sorting and filtering.
         let object = |record| self.api_object(record, fields.as_ref());
         if let Some(list) = list {
-            let page = list
+            let (page, summaries) = list
                 .with_context(context)
                 .narrowed_by(&api.reads)
+                .read_with_summaries(summaries)
                 .await
                 .map_err(selection_error)?;
             let mut meta = Value::Object(Map::new());
             page.pagination.append_to(&mut meta, page.page, page.size);
+            if let Some(summaries) = summaries {
+                meta["summaries"] = summaries;
+            }
             return Ok(Json(Payload {
                 meta: Some(meta),
                 data: page
@@ -890,8 +899,13 @@ pub(crate) fn is_json_api_attribute(name: &str) -> bool {
 struct Selection<'a, M: ResourceRecord, A> {
     list: Option<Paginate<'a, M, A>>,
     fields: Option<BTreeSet<String>>,
+    summaries: RequestedSummaries,
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "each query parameter narrows the list in turn"
+)]
 fn selection<'a, M: ResourceRecord, A>(
     mut list: Option<Paginate<'a, M, A>>,
     query: &str,
@@ -904,6 +918,7 @@ fn selection<'a, M: ResourceRecord, A>(
 
     let fieldset = format!("fields[{slug}]");
     let mut fields = None;
+    let mut summaries = RequestedSummaries::new();
     let mut filters = Map::new();
     let mut seen = BTreeSet::new();
     for (name, value) in form_urlencoded::parse(query.as_bytes()) {
@@ -931,6 +946,23 @@ fn selection<'a, M: ResourceRecord, A>(
         let current = list.take().ok_or_else(invalid)?;
         if name.starts_with("filter[") {
             filter_parameter(&mut filters, &name, value.into_owned())?;
+            list = Some(current);
+            continue;
+        }
+        if let Some(scope) = ["all", "page", "groups"]
+            .into_iter()
+            .find(|scope| name == format!("summaries[{scope}]").as_str())
+        {
+            let mut ids: Vec<String> = Vec::new();
+            for id in value.split(',') {
+                if !is_summary_id(id) {
+                    return Err(invalid());
+                }
+                if !ids.iter().any(|other| other == id) {
+                    ids.push(id.to_owned());
+                }
+            }
+            summaries.push((scope, ids));
             list = Some(current);
             continue;
         }
@@ -979,7 +1011,11 @@ fn selection<'a, M: ResourceRecord, A>(
             .into_iter()
             .fold(list, |list, (name, value)| list.filter(name, value))
     });
-    Ok(Selection { list, fields })
+    Ok(Selection {
+        list,
+        fields,
+        summaries,
+    })
 }
 
 fn filter_parameter(
@@ -1035,6 +1071,9 @@ fn selection_error(error: laravel::Error) -> laravel::Error {
     }
     if let Some(name) = field.strip_prefix("columnSearches.") {
         return invalid_parameter(&format!("columnSearches[{name}]"));
+    }
+    if let Some(scope) = field.strip_prefix("summaries.") {
+        return invalid_parameter(&format!("summaries[{scope}]"));
     }
     invalid_parameter(match field.as_str() {
         "search" => "searchTerm",

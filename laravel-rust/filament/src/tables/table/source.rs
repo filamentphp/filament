@@ -83,6 +83,7 @@ impl Table {
                     if let Some(cursor) = arguments.cursor.as_ref().filter(|_| linked.is_none()) {
                         query = query.cursor(cursor);
                     }
+                    table.check_groups_only_records(context).await?;
                     let mut selection = query.source_selection(None, Some(table)).await?;
                     selection.keys = linked.map(|key| vec![key]);
                     let manager =

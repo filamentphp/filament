@@ -304,6 +304,9 @@ func (s *DataSource) read(ctx context.Context, request dataRequest) (any, error)
 	if err != nil {
 		return nil, err
 	}
+	if len(list.summarizers) > 0 {
+		return nil, errSourceSummaries
+	}
 	// A list can't use an attribute the caller may not view without a record.
 	if read.denied, err = deniedWithoutRecord(ctx, offered); err != nil {
 		return nil, err

@@ -283,6 +283,10 @@ class DataSource
      */
     public function readList(DataRequest $request, RecordList $list, array $offered, array $declared, ?array $only, ?string $title, ?Model $tenant = null, ?Closure $canView = null, ?string $slug = null): array
     {
+        if ($list->getSummarizers() !== []) {
+            throw new LogicException('A data source does not support summaries.');
+        }
+
         if (($sourceOnly = $list->getSourceOnly()) !== null) {
             $offered = array_intersect_key($offered, array_flip($sourceOnly));
         }

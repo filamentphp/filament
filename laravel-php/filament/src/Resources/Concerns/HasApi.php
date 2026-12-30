@@ -14,6 +14,9 @@ use Filament\Resources\Api;
 use Filament\Resources\Attribute;
 use Filament\Resources\ListSelection;
 use Filament\Resources\Record;
+use Filament\Tables\Columns\Summarizers\Summarizer;
+use Filament\Tables\Enums\PaginationMode;
+use Filament\Tables\Grouping\Group;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Validator;
@@ -215,7 +218,7 @@ trait HasApi
                 ? $this->declaredAttributes($list->getSourceOnly(), $declared)
                 : $this->getReadableAttributes($model, $list->getSourceOnly(), $declared);
 
-            return $list->select(
+            $selection = $list->select(
                 $attributes,
                 [],
                 null,
@@ -229,6 +232,22 @@ trait HasApi
                 declared: $declared,
                 groupAttributes: $model === null ? null : fn (array $requested): array => $this->groupingAttributes($model, $this, $requested),
             );
+
+            // A data source has no summaries.
+            if ($model === null) {
+                return $selection;
+            }
+
+            // @phpstan-ignore filament.directQuery (The query only describes which summaries the list offers and never runs.)
+            $offered = $this->listSummaries($model->newQuery(), $selection, $list->getSummarizers(), null, $this);
+            $selection->summarizers = array_map(static fn (array $summary): Summarizer => $summary[1], $offered->getSummarizers());
+            $ids = array_keys($selection->summarizers);
+            // As when reading, a per-record view rule on a group's attribute can't apply to the group's key.
+            $groups = ($selection->paginationMode !== PaginationMode::Cursor) && array_any($selection->groups, static fn (Group $group): bool => $group->canSummarize()
+                && ! (($attributes[$group->getColumn()] ?? null)?->getAttributeCase()?->getAttribute()->hasViewAuthorizationCallback() ?? false));
+            $selection->summaryScopes = array_filter(['all' => $list->hasAllTableSummary() ? $ids : [], 'page' => $list->hasPageSummary() ? $ids : [], 'groups' => $groups ? $ids : []]);
+
+            return $selection;
         });
     }
 }

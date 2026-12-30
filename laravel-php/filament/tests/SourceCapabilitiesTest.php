@@ -5,6 +5,7 @@ namespace Filament\Tests\SourceCapabilities;
 use Closure;
 use Filament\Resources\Api;
 use Filament\Resources\Attribute;
+use Filament\Resources\DataRequest;
 use Filament\Resources\DataSource;
 use Filament\Resources\Filters\Filter;
 use Filament\Resources\Filters\SelectFilter;
@@ -13,6 +14,9 @@ use Filament\Resources\Filters\TrashedFilter;
 use Filament\Resources\InvalidSelection;
 use Filament\Resources\RecordList;
 use Filament\Resources\Resource;
+use Filament\Tables\Columns\Summarizers\Count;
+use Filament\Tables\Columns\Summarizers\Sum;
+use Filament\Tables\Columns\Summarizers\Summarizer;
 use Filament\Tables\Enums\PaginationMode;
 use Filament\Tables\Grouping\Group;
 use Illuminate\Auth\GenericUser;
@@ -162,6 +166,7 @@ it('rejects an unsupported list setting rather than silently removing it', funct
         }
     }],
     'default size' => [static fn (RecordList $list) => $list->defaultPaginationPageOption(10)],
+    'summary' => [static fn (RecordList $list) => $list->summarize('amount', Sum::make())],
 ]);
 
 it('rejects incompatible source declarations without running Eloquent callbacks', function (Closure $configure): void {
@@ -180,7 +185,18 @@ it('rejects incompatible source declarations without running Eloquent callbacks'
     'group order' => [static fn (RecordList $list, Closure $query) => $list->groups([Group::make('number')->orderQueryUsing($query)])],
     'cursor grouping' => [static fn (RecordList $list) => $list->groups(['number'])->paginationMode(PaginationMode::Cursor)],
     'cursor named sort' => [static fn (RecordList $list) => $list->sort('priority')->paginationMode(PaginationMode::Cursor)],
+    'custom summary' => [static fn (RecordList $list, Closure $query) => $list->summarize('amount', Summarizer::make()->using($query))],
 ]);
+
+it('rejects summaries on standalone sources and summary requests on source resources', function (): void {
+    $standalone = DataSource::make()->list(RecordList::make()->summarize('amount', Count::make()))
+        ->records(static fn (): never => throw new RuntimeException('A summarized source was read.'));
+    $resource = invoices(RecordList::make());
+
+    expect(static fn () => $standalone->read(new DataRequest))->toThrow(LogicException::class, 'A data source does not support summaries.')
+        ->and(static fn () => $resource->summarize('amount_count'))->toThrow(LogicException::class, 'A data source does not support summaries.')
+        ->and(static fn () => $resource->paginateForApi(Api::make(), summaries: ['page' => ['amount_count']]))->toThrow(InvalidSelection::class);
+});
 
 it('keeps configuration errors distinct from invalid browser and API inputs after narrowing', function (): void {
     $source = RecordList::make()->sort('priority')->groups(['status'])->filters([Filter::make('late')])->individuallySearchable(['number']);

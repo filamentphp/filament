@@ -159,6 +159,10 @@ Only change the ordering. Within each group, Filament applies the list sort and 
 
 In a custom sort, use `query.order_by(...)` to append to the group order. Filament rejects sorts that remove the group order with `unordered()`.
 
+## Summarizing groups
+
+A grouped table shows each group's [summaries](summaries#summarizing-groups-of-records) after its records. You may [show them in the group heading](summaries#showing-group-summaries-in-the-group-heading) or [show only group summaries](summaries#showing-only-group-summaries).
+
 ## Allowing users to collapse groups
 
 Use `collapsible(true)` to let users hide a group's rows:

@@ -71,6 +71,10 @@ type RecordList struct {
 	sizes            func(context.Context) ([]int, error)
 	defaultSize      func(context.Context) (int, error)
 	paginationMode   func(context.Context) (PaginationMode, error)
+	summarizers      []listSummary
+	pageSummary      func(context.Context) (bool, error)
+	allTableSummary  func(context.Context) (bool, error)
+	summarySource    *RecordList
 }
 
 type listCondition struct {
@@ -361,6 +365,7 @@ func (r RecordList) withDefaults(defaults *RecordList) *RecordList {
 	if r.paginationMode == nil {
 		r.paginationMode = defaults.paginationMode
 	}
+	r.inheritSummaries(defaults)
 	if r.filters == nil {
 		if r.amend == nil {
 			r.filters, r.amend, r.inheritedFilters = defaults.filters, defaults.amend, defaults.inheritedFilters
@@ -394,6 +399,7 @@ func (r *RecordList) narrowedBy(override *RecordList, declarations ...*RecordLis
 	// Narrow the resolved global targets after checking each marked attribute.
 	list.searchable = r.searchable
 	list.individual = intersectAllowed(override.individual, append([]string{}, r.individual...))
+	list.pageSummary, list.allTableSummary, list.summarySource = override.pageSummary, override.allTableSummary, r
 	if explicitSizes && override.sizes != nil {
 		list.sizes = func(ctx context.Context) ([]int, error) {
 			sizes, err := override.sizes(ctx)
@@ -435,6 +441,9 @@ func (r *RecordList) withOverride(ctx context.Context, read listRead, declaratio
 	override = cmp.Or(override, list)
 	if len(override.sortQueries) > 0 {
 		return nil, read, errors.New("filament: define named sorts on the source list and use Sorts to limit them")
+	}
+	if len(override.summarizers) > 0 {
+		return nil, read, errors.New("filament: define summaries on the source list and use Only to limit them")
 	}
 	read.only = intersectAllowed(read.only, override.only)
 	read.searchable = override.searchable
@@ -554,6 +563,7 @@ type listRead struct {
 	controls      bool
 	controlsOnly  bool // Resolve the filters, sorts and their forms without reading records.
 	bulkActions   bool
+	summarize     bool // Calculate summaries: tables only when rendering.
 	withSubjects  bool
 	// key limits a model query to the row a dialog link opens, on any page.
 	key           string
@@ -574,6 +584,8 @@ type listRead struct {
 	groupFields func([]string) (map[string]resourceField, error)
 	// A data source offers its attribute cases instead of the resource's attributes.
 	offered map[string]resourceField
+	// summaries holds the IDs an API read requests for each scope.
+	summaries map[string][]string
 }
 
 // No resolved settings live on the shared declarations.
@@ -620,6 +632,12 @@ type resolvedList struct {
 	previousCursor     *string
 	nextCursor         *string
 	hasMore            bool
+	summaries          *summaryPlan
+	summaryProps       map[string]any
+	apiSummaries       map[string]any
+	groupsOnly         bool
+	summarizesGroups   bool                     // Whether any offered group can be summarized.
+	summaryFields      map[string]resourceField // Related summary inputs, which records don't show.
 }
 
 func (r *RecordList) resolve(ctx context.Context, request ListOptions, fields map[string]resourceField, read listRead) (*resolvedList, error) {

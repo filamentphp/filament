@@ -5,6 +5,7 @@ mod grouping;
 mod model_groups;
 #[cfg(feature = "database")]
 mod source;
+mod summaries;
 
 #[cfg(feature = "database")]
 use std::any::Any;
@@ -53,6 +54,17 @@ pub(crate) use grouping::{Grouping, GroupingRequest};
 pub use grouping::{IntoDefaultGroup, IntoGroups};
 #[cfg(feature = "database")]
 use model_groups::GroupInput;
+#[cfg(feature = "database")]
+pub(crate) use source::check_no_summaries;
+#[cfg(feature = "database")]
+pub(crate) use summaries::is_summary_id;
+#[cfg(feature = "database")]
+pub(crate) use summaries::{
+    GroupValues, GroupWindow, ListSummaries, ReadWithSummaries, RequestedSummaries, SummaryDisplay,
+    group_records,
+};
+#[cfg(feature = "database")]
+pub use summaries::{IntoSummaryIds, Summarize};
 
 /// A field name, model column or callback returning either or `None`. `Kind` is inferred.
 pub trait IntoDefaultSort<A, Kind> {
@@ -186,6 +198,9 @@ pub struct RecordList<A> {
     mode: Option<Rule<A, PaginationMode>>,
     page_sizes: Option<PageSizes<A>>,
     default_page_size: Option<Rule<A, u64>>,
+    summarizers: Vec<summaries::Declared<A>>,
+    page_summary: Option<Rule<A, bool>>,
+    all_table_summary: Option<Rule<A, bool>>,
 }
 
 impl<A> RecordList<A> {
@@ -211,6 +226,9 @@ impl<A> RecordList<A> {
             mode: None,
             page_sizes: None,
             default_page_size: None,
+            summarizers: Vec::new(),
+            page_summary: None,
+            all_table_summary: None,
         }
     }
 
@@ -1914,7 +1932,11 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
             Some(plan) => plan.select_fields(&mut attributes, &required)?,
             None => BTreeSet::new(),
         };
+        let filtered =
+            (self.reordering.is_none() && self.data.is_none() && layers.has_summarizers())
+                .then(|| query.clone());
         Ok(ListQuery {
+            filtered,
             query,
             related_order,
             mode,
@@ -2177,6 +2199,8 @@ pub(crate) struct ListQuery<M: Model, A> {
     attributes: Vec<SelectedField<M>>,
     pub list: ResolvedList<A>,
     pub tied_boundary: bool,
+    /// The matching records before ordering, kept for a list with summaries.
+    filtered: Option<Builder<M>>,
 }
 
 #[cfg(feature = "database")]

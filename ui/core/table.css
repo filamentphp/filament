@@ -657,6 +657,116 @@
     }
 }
 
+.fi-ta-table {
+    & .fi-ta-summary-row > .fi-ta-cell {
+        @apply align-top;
+    }
+
+    & tfoot .fi-ta-summary-row > .fi-ta-cell {
+        background-color: color-mix(
+            in oklab,
+            var(--fi-track-fill) 40%,
+            transparent
+        );
+    }
+
+    & .fi-ta-group-header-row > .fi-ta-group-header-summary-cell {
+        @apply py-fi-control-block align-top;
+
+        background-color: var(--fi-track-fill);
+    }
+
+    & .fi-ta-group-header-row:has(> .fi-ta-group-header-summary-cell) > .fi-ta-group-header-cell {
+        @apply align-top;
+    }
+}
+
+.fi-ta-summary-row-heading-cell {
+    @apply text-fi-tight text-fi-muted text-start;
+
+    font-weight: var(--font-weight-medium, 500);
+
+    & > .fi-ta-summary-values {
+        @apply mt-fi-action;
+    }
+}
+
+.fi-ta-groups-only .fi-ta-summary-row-heading-cell {
+    @apply text-fi-body text-fi-text;
+
+    font-weight: var(--font-weight-semibold, 600);
+}
+
+.fi-ta-summary-values {
+    @apply grid gap-2;
+}
+
+.fi-ta-text-summary,
+.fi-ta-range-summary {
+    @apply text-fi-tight text-fi-text grid gap-0.5 tabular-nums;
+
+    font-weight: var(--font-weight-normal, 400);
+
+    & > .fi-ta-text-summary-label,
+    & > .fi-ta-range-summary-label {
+        @apply text-fi-caption text-fi-muted;
+
+        font-weight: var(--font-weight-medium, 500);
+    }
+}
+
+.fi-ta-text-summary-html {
+    & p,
+    & ul,
+    & ol {
+        @apply m-0;
+    }
+}
+
+.fi-ta-summary-table {
+    & .fi-ta-summary-row-heading-cell {
+        @apply w-px whitespace-nowrap;
+    }
+
+    & .fi-ta-cell-label {
+        @apply text-fi-caption text-fi-text mb-0.5 block;
+
+        font-weight: var(--font-weight-medium, 500);
+    }
+}
+
+.fi-ta-stacked .fi-ta-group-summary {
+    & > tr,
+    & > tr > td {
+        @apply block p-0;
+    }
+
+    &[hidden] {
+        @apply hidden;
+    }
+}
+
+@container fi-table (width < 40rem) {
+    .fi-ta-table.fi-ta-summary-table,
+    .fi-ta-summary-table > tbody {
+        @apply block;
+    }
+
+    .fi-ta-table.fi-ta-summary-table .fi-ta-summary-row {
+        @apply px-fi-group py-fi-item gap-x-fi-group gap-y-fi-action flex flex-wrap;
+
+        border-block-start: var(--fi-border-width) solid var(--fi-divider-color);
+
+        & > .fi-ta-cell {
+            @apply h-auto border-0 p-0;
+        }
+
+        & > .fi-ta-summary-row-heading-cell {
+            @apply basis-full;
+        }
+    }
+}
+
 .fi-ta-content-header {
     @apply gap-fi-action px-fi-section py-fi-action flex flex-wrap items-center;
 

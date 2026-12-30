@@ -109,6 +109,7 @@ import {
     ReorderRecordsTrigger,
     ReorderingIndicator,
 } from './table-reordering'
+import { type KeyedSummary, SummaryRow, SummaryTable } from './table-summary'
 import { ListTabs } from './tabs'
 import { textColors } from './text'
 import { withTooltip } from './tooltip'
@@ -1582,9 +1583,7 @@ function TableRow({
             disabled={loading}
             focusableWhenDisabled
             onClick={(event) =>
-                hasRecordUrl
-                    ? open()
-                    : trigger.current?.(event.currentTarget)
+                hasRecordUrl ? open() : trigger.current?.(event.currentTarget)
             }
         >
             <span id={`${id}-open`} className="fi-sr-only">
@@ -3386,6 +3385,8 @@ export function Table({
                     reordering ||
                     reload ||
                     moved ||
+                    table.summaries ||
+                    table.groupSummaries?.length ||
                     (!row && (table.paginationPageOptions.length || selected))
                 )
                     queued.current = true
@@ -3511,6 +3512,21 @@ export function Table({
     const hasDescription = !!description.plain.trim() && placed('table-heading')
     const nestedHeading = hasHeading ? childHeading[Heading] : Heading
     const tableLabel = hasHeading ? heading.plain : componentKey
+    const summaryLayout = {
+        columns: visibleColumns,
+        before: Number(before && showActions) + Number(selectable),
+        after: Number(!before && showActions),
+    }
+    const hasGroupSummaries = !!(
+        table.groupsOnly && table.groupSummaries?.length
+    )
+    const totals: KeyedSummary[] =
+        reordering || !(records.length || hasGroupSummaries)
+            ? []
+            : (['page', 'all'] as const).flatMap((key) => {
+                  const summary = table.summaries?.[key]
+                  return summary ? [{ key, summary }] : []
+              })
     const rows = (
         <TableRecords
             key={componentKey}
@@ -3524,6 +3540,7 @@ export function Table({
                 Number(showActions)
             }
             renderRow={renderRow}
+            summaryLayout={summaryLayout}
             reorderableRows={
                 <ReorderableRows
                     table={table}
@@ -4014,7 +4031,24 @@ export function Table({
                                 )}
                             </thead>
                             {rows}
+                            {!layout.stacked && totals.length > 0 && (
+                                <tfoot>
+                                    {totals.map(({ key, summary }) => (
+                                        <SummaryRow
+                                            key={key}
+                                            summary={summary}
+                                            layout={summaryLayout}
+                                        />
+                                    ))}
+                                </tfoot>
+                            )}
                         </table>
+                    )}
+                    {layout.isList && (
+                        <SummaryTable
+                            summaries={totals}
+                            columns={visibleColumns}
+                        />
                     )}
                 </div>
                 {picker && !records.length && !emptyState.length && (
@@ -4029,6 +4063,7 @@ export function Table({
                     </div>
                 )}
                 {!records.length &&
+                    !hasGroupSummaries &&
                     emptyState.some(
                         (slot) =>
                             isVisible(slot) && slot.schema?.some(isVisible),

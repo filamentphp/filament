@@ -738,8 +738,8 @@ it('narrows API reads by target before loading options and falls back only for a
         ->defaultSort('budget', 'desc'));
 
     $api = Api::make()->only(['name']);
-    expect($projects->paginateForApi($api)->first()->attributes)->toBe(['name' => 'Oak'])
-        ->and($projects->paginateForApi(Api::make()->only([]))->pluck('key')->all())->toBe([1, 2, 3, 4, 5, 6, 8])
+    expect($projects->paginateForApi($api)[0]->first()->attributes)->toBe(['name' => 'Oak'])
+        ->and($projects->paginateForApi(Api::make()->only([]))[0]->pluck('key')->all())->toBe([1, 2, 3, 4, 5, 6, 8])
         ->and($projects->paginate()->first()->key)->toBe(8)
         ->and(static fn () => $projects->paginateForApi($api, sort: 'budget'))->toThrow(InvalidSelection::class)
         ->and(static fn () => $projects->paginateForApi($api, filters: ['cost' => 60]))->toThrow(InvalidSelection::class);
@@ -1054,7 +1054,7 @@ it('applies custom operators within each branch and restricts API rules to their
     ]];
 
     $api = Api::make()->only(['name']);
-    $read = static fn (array $rules) => $projects->paginateForApi($api, filters: ['queryBuilder' => json_encode($rules, JSON_THROW_ON_ERROR)]);
+    $read = static fn (array $rules) => $projects->paginateForApi($api, filters: ['queryBuilder' => json_encode($rules, JSON_THROW_ON_ERROR)])[0];
     expect($projects->paginate(filters: ['queryBuilder' => $rules])->pluck('key')->all())->toBe([4, 6])
         ->and(static fn () => $read($rules))->toThrow(InvalidSelection::class);
     $rules['rules'][1] = ['constraint' => 'state', 'operator' => 'hasTasks'];

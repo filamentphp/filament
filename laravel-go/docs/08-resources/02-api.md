@@ -784,6 +784,27 @@ Identify a group by its `id` and nullable `key`. Use `title` and the optional `d
 
 An unavailable grouping, including one requested with cursor pagination, returns `400` with `errors[0].source.parameter` set to `groupBy`.
 
+### Summarizing records
+
+API clients may request the list's [summaries](../tables/summaries) by ID. Pass `summaries[all]` for all matching records, `summaries[page]` for the current page and `summaries[groups]` for each group on the page, as comma-separated IDs:
+
+`GET /api/staff/orders?groupBy=status&summaries[all]=total_sum&summaries[groups]=total_sum,total_count` returns raw values in `meta.summaries`:
+
+```json
+{
+    "meta": {
+        "summaries": {
+            "all": { "total_sum": 650 },
+            "groups": [
+                { "id": "status", "key": "paid", "values": { "total_sum": 400, "total_count": 2 } }
+            ]
+        }
+    }
+}
+```
+
+A group's values cover all its records, even when it spans pages. A request for a summary the caller can't read, or for a scope the list doesn't show, returns `400` with `errors[0].source.parameter` set to the scope's parameter, such as `summaries[all]`. Simple and cursor pagination only offer `summaries[all]` when the list [summarizes all records](../tables/summaries#choosing-which-summaries-to-show), and cursor pagination doesn't offer `summaries[groups]`. The OpenAPI document lists the IDs each scope offers.
+
 ### Searching and sorting by attribute
 
 Lists use the attributes marked `Searchable(true)` and `Sortable(true)`. For example, `GET /api/staff/orders?searchTerm=London&sort=-total` searches the city and sorts by highest total first.

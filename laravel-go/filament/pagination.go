@@ -314,7 +314,7 @@ func (s *resolvedList) finishPage(ctx context.Context, rows []Record, positions 
 	return &RecordPage{items: rows, selection: s}, nil
 }
 
-func uncountedModels[T any](ctx context.Context, query *model.Builder[T], key db.Field, selection *resolvedList, output map[string]resourceField, resource *Resource[T]) (*RecordPage, *resolvedList, error) {
+func uncountedModels[T any](ctx context.Context, query *model.Builder[T], key db.Field, selection *resolvedList, output map[string]resourceField, resource *Resource[T]) (*RecordPage, error) {
 	fields := selection.groupInputs(output)
 	models, err := selection.loadUncounted(ctx, query, key.Column, func(bounded *model.Builder[T]) ([]T, error) {
 		if resource != nil && resource.version == nil && !checksRecords(fields) {
@@ -329,31 +329,37 @@ func uncountedModels[T any](ctx context.Context, query *model.Builder[T], key db
 		return bounded.Get(ctx)
 	})
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	positions, err := selection.positions(models, key)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
+	rows, err := projectModels(ctx, models, key, selection, output, resource)
+	if err != nil {
+		return nil, err
+	}
+	return selection.finishPage(ctx, rows, positions)
+}
+
+func projectModels[T any](ctx context.Context, models []T, key db.Field, selection *resolvedList, output map[string]resourceField, resource *Resource[T]) ([]Record, error) {
+	fields := selection.groupInputs(output)
 	rows := make([]Record, len(models))
+	var err error
 	for index, record := range models {
 		rows[index], err = selection.projectRow(ctx, record, key, fields, resource)
 		if err == nil && resource != nil {
 			rows[index].ReadIdentifier, err = resource.readIdentifier(ctx, &record)
 		}
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 	}
 	if err := loadRelated(ctx, models, rows, fields); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	if err := selection.describeGroups(ctx, rows, output); err != nil {
-		return nil, nil, err
-	}
-	page, err := selection.finishPage(ctx, rows, positions)
 
-	return page, selection, err
+	return rows, selection.describeGroups(ctx, rows, output)
 }
 
 func loadRecords[O any, F recordProvider[O]](ctx *Context, options O, load F) ([]Record, RecordPaginator, error) {

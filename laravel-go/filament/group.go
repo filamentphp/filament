@@ -28,12 +28,13 @@ type RecordGroup struct {
 
 // Group orders a list by a readable attribute and describes each record's heading.
 type Group struct {
-	id, column                string
-	label                     func(context.Context) (string, error)
-	collapsible, date, prefix bool
-	key, title                func(context.Context, Record) (string, error)
-	description               func(context.Context, Record, string) (string, error)
-	order                     any
+	id, column                                   string
+	label                                        func(context.Context) (string, error)
+	collapsible, date, prefix, summariesInHeader bool
+	key, title                                   func(context.Context, Record) (string, error)
+	description                                  func(context.Context, Record, string) (string, error)
+	order                                        any
+	summaryKey                                   func(context.Context) (db.Expr, error)
 }
 
 // NewGroup uses the ID as the column unless Column overrides it.
@@ -91,6 +92,10 @@ func (g *Group) Collapsible(condition bool) *Group { g.collapsible = condition; 
 // Date orders and groups timestamps by calendar day.
 func (g *Group) Date(condition bool) *Group { g.date = condition; return g }
 
+// SummariesInHeader shows each group's summaries in its header, aligned with
+// the columns, instead of in a row after its records.
+func (g *Group) SummariesInHeader(condition bool) *Group { g.summariesInHeader = condition; return g }
+
 // TitlePrefixedWithLabel controls the label before each group title.
 func (g *Group) TitlePrefixedWithLabel(condition bool) *Group { g.prefix = condition; return g }
 
@@ -130,6 +135,20 @@ func (g *Group) OrderQueryUsing[T any](callback func(context.Context, *model.Bui
 		panic("filament: OrderQueryUsing takes a callback, not nil")
 	}
 	g.order = callback
+
+	return g
+}
+
+// GroupQueryUsing groups the summary query by the SQL expression key returns,
+// such as db.Raw("lower(country)"), which must produce the same keys as
+// [Group.GetKeyFromRecordUsing]. It reads the records' columns under the
+// model's table name, and can't take arguments. Without it, a group with a
+// custom key has no summaries.
+func (g *Group) GroupQueryUsing(key func(context.Context) (db.Expr, error)) *Group {
+	if key == nil {
+		panic("filament: GroupQueryUsing takes a callback, not nil")
+	}
+	g.summaryKey = key
 
 	return g
 }
@@ -200,36 +219,17 @@ func (g *Group) format(ctx context.Context, value any, title bool) (string, erro
 		value = day.In(time.UTC)
 	}
 	if g.date {
-		moment, ok := value.(time.Time)
+		if text, ok := value.(string); ok && strings.TrimSpace(text) == "" {
+			return "", nil
+		}
+		moment, ok := parseDate(value)
 		if !ok {
-			text, ok := value.(string)
-			if !ok {
-				return "", errors.New("filament: expected a date or timestamp for grouping")
-			}
-			if strings.TrimSpace(text) == "" {
-				return "", nil
-			}
-			var err error
-			for _, layout := range []string{time.DateOnly, time.DateTime, time.RFC3339Nano} {
-				moment, err = time.Parse(layout, text)
-				if err == nil {
-					break
-				}
-			}
-			if err != nil {
-				return "", err
-			}
+			return "", errors.New("filament: expected a date or timestamp for grouping")
 		}
 		if !title {
 			return moment.Format(time.DateOnly), nil
 		}
-		key := "filament::dates.standalone_short_months." + strconv.Itoa(int(moment.Month()))
-		month := lang.Get(ctx, key)
-		if month == key {
-			month = moment.Format("Jan")
-		}
-
-		return month + moment.Format(" 2, 2006"), nil
+		return shortDate(ctx, moment, ""), nil
 	}
 	switch typed := value.(type) {
 	case time.Time:
@@ -253,6 +253,22 @@ func (g *Group) format(ctx context.Context, value any, title bool) (string, erro
 	}
 
 	return "", errors.New("filament: expected a scalar group value, date or nil")
+}
+
+// parseDate reads a timestamp, or a date or timestamp as database text.
+func parseDate(value any) (time.Time, bool) {
+	switch typed := value.(type) {
+	case time.Time:
+		return typed, true
+	case string:
+		for _, layout := range []string{time.DateOnly, time.DateTime, time.RFC3339Nano} {
+			if moment, err := time.Parse(layout, typed); err == nil {
+				return moment, true
+			}
+		}
+	}
+
+	return time.Time{}, false
 }
 
 // Only the active group adds a read input. It never extends the output selection.
@@ -297,4 +313,16 @@ func (s *resolvedList) describeGroups(ctx context.Context, rows []Record, output
 	}
 
 	return nil
+}
+
+// shortDate writes a date such as "Jan 2, 2006" with the locale's short
+// month, followed by the moment in the time layout.
+func shortDate(ctx context.Context, moment time.Time, timeLayout string) string {
+	key := "filament::dates.standalone_short_months." + strconv.Itoa(int(moment.Month()))
+	month := lang.Get(ctx, key)
+	if month == key {
+		month = moment.Format("Jan")
+	}
+
+	return month + moment.Format(" 2, 2006"+timeLayout)
 }

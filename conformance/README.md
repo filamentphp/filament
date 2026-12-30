@@ -64,6 +64,8 @@ The [standalone query table cases](query-table.json) use the same projects with 
 
 The list offers `status` and `active` as groupings, with no default. `active` isn't displayed. The [grouping case](cases/tables/grouping.json) uses the orders on `enum-presentation` with a collapsible `status` group, initially collapsed. Pass the chosen direction to the records callback and order by stored status, displaying the enum label as the title.
 
+The [table summary cases](table-summaries.json) use the same organization 7 projects in a standalone query table. It displays name, status and budget, sorts by name by default, searches names, offers page sizes 2 and 5 and groups by `status`. Its list summarizes the budget with `Sum`, `Average`, `Count` and `Range`, and the status with a `Count` labelled `Open` that only counts open projects. Each case configures the pagination `mode` (counted by default), calls `getRecords` and checks the page of keys and the exact `summaries` and `groupSummaries` props. A group's summary follows its last record, so the open group waits for the page that ends it. Cursor pages summarize only the page.
+
 The status column orders by status then budget. The standalone `status_then_name` query orders both fields in the requested direction, breaking ties by key. Cursor pagination excludes both sorts. The standalone `countries` provider below also accepts `region_then_name` by name.
 
 The [list search cases](list-search.json) use that table. Global search matches name, status and the undisplayed budget. Only name is individually searchable. Each `getRecords` call checks keys and total, or a 422 with `errorField`.

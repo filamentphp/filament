@@ -277,6 +277,12 @@ func (r *Resource[T]) resolveSourceList(ctx context.Context, read listRead, requ
 	if err != nil {
 		return nil, err
 	}
+	// A data source has no summaries, so any requested scope is unknown.
+	for _, scope := range summaryScopes {
+		if _, requested := read.summaries[scope]; requested {
+			return nil, InvalidSelection("summaries." + scope)
+		}
+	}
 	read.only = intersectAllowed(read.only, r.source.only)
 	if definition.only != nil {
 		maps.DeleteFunc(fields, func(name string, _ resourceField) bool { return !slices.Contains(definition.only, name) })

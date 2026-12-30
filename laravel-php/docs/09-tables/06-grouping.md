@@ -149,6 +149,10 @@ Group::make('country')
 
 Only change the ordering. Within each group, Filament applies the list sort and breaks ties with the record key. A group that spans pages has a heading on each page.
 
+## Summarizing groups
+
+A grouped table shows each group's [summaries](summaries#summarizing-groups-of-records) after its records. You may [show them in the group heading](summaries#showing-group-summaries-in-the-group-heading) or [show only group summaries](summaries#showing-only-group-summaries).
+
 ## Allowing users to collapse groups
 
 Use `collapsible()` to let users hide a group's rows:

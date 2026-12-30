@@ -497,7 +497,7 @@ it('keeps explicit named list limits when customizing a headless API and resolve
     }
 
     $api->only(null);
-    expect($projects->paginateForApi($api, 'active')->first()->attributes)->toBe(['name' => 'Oak', 'status' => 'open']);
+    expect($projects->paginateForApi($api, 'active')[0]->first()->attributes)->toBe(['name' => 'Oak', 'status' => 'open']);
 });
 
 it('omits a query builder when the API and source filter kinds differ', function (): void {
@@ -661,10 +661,10 @@ it('ignores table page defaults when customizing the API', function (): void {
         ->table(Table::make()->columns([TextColumn::make('name')])->paginated([5, 10])->defaultPaginationPageOption(5))
         ->list(RecordList::make()->paginated(static fn () => null));
     $api = Api::make()->defaultList(static fn (RecordList $list) => $list->paginated([25, 50]));
-    expect($projects->paginateForApi($api)->perPage())->toBe(25);
+    expect($projects->paginateForApi($api)[0]->perPage())->toBe(25);
 
     $api->defaultList(static fn (RecordList $list) => $list->paginated([25, 50])->defaultPaginationPageOption(50));
-    expect($projects->paginateForApi($api)->perPage())->toBe(50)
+    expect($projects->paginateForApi($api)[0]->perPage())->toBe(50)
         ->and($projects->paginate()->perPage())->toBe(5);
 });
 

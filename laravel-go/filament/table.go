@@ -242,7 +242,8 @@ func (t *Table) Records[F recordProvider[ListOptions]](load F) *Table {
 	return t
 }
 
-func (t *Table) recordPage(ctx *Context, selection *resolvedList) (*RecordPage, error) {
+// recordOptions are the arguments Records receives, each call with its own copies.
+func (t *Table) recordOptions(selection *resolvedList) ListOptions {
 	options := selection.options
 	options.IsPaginated = t.paginatedRecords && (!options.IsReordering || selection.reordering.paginated)
 	options.Cursor, options.PaginationMode = selection.position.Native, selection.mode
@@ -250,6 +251,12 @@ func (t *Table) recordPage(ctx *Context, selection *resolvedList) (*RecordPage, 
 	if options.Search != nil {
 		options.Search = new(*options.Search)
 	}
+
+	return options
+}
+
+func (t *Table) recordPage(ctx *Context, selection *resolvedList) (*RecordPage, error) {
+	options := t.recordOptions(selection)
 	if t.picker != nil {
 		return t.pickerRecords(ctx, selection, options)
 	}
@@ -862,6 +869,7 @@ func (t *Table) selectedRecords(ctx *Context, arguments tableArguments, operatio
 		sortColumns:   t.columns,
 		controls:      rendering || operation == resolveBulk,
 		controlsOnly:  operation == resolveActionFilters,
+		summarize:     rendering,
 		withSubjects:  view != nil || operation == refreshRecord || operation == saveOrder || (rendering || operation == getRecord || operation == resolveRecord) && len(t.recordActions) > 0,
 	}
 	if arguments.Linked && (operation == openRecord || operation == getRecord || operation == resolveRecord) {
@@ -903,7 +911,7 @@ func (t *Table) selectedRecords(ctx *Context, arguments tableArguments, operatio
 	if err == nil {
 		page, selection, err = t.load(ctx, request, read)
 	}
-	if err == nil && operation == getRecords && page != nil && (request.Page > 1 || request.Cursor != "") && len(page.Items()) == 0 {
+	if err == nil && operation == getRecords && page != nil && !selection.groupsOnly && (request.Page > 1 || request.Cursor != "") && len(page.Items()) == 0 {
 		if selection.mode != PaginationModeDefault {
 			request.Page, request.Cursor = 1, ""
 			page, selection, err = t.load(ctx, request, read)
@@ -1114,6 +1122,11 @@ func (t *Table) load(ctx *Context, request ListOptions, read listRead) (*RecordP
 	if err != nil || read.controlsOnly {
 		return nil, selection, err
 	}
+	if groupsOnly, err := t.groupsOnly.Resolve(ctx); err != nil {
+		return nil, nil, err
+	} else if groupsOnly && t.picker == nil {
+		return nil, nil, errors.New("filament: groups-only tables summarize groups in the database, so they need a query")
+	}
 	if err := selection.resolveCursor(ctx, selection.tableCursorSource(ctx, read)); err != nil {
 		return nil, nil, err
 	}
@@ -1147,6 +1160,10 @@ func (t *Table) load(ctx *Context, request ListOptions, read listRead) (*RecordP
 				return nil, nil, err
 			}
 		}
+	}
+	// Pickers list choices, so they have no summaries.
+	if err == nil && read.summarize && selection.columns != nil && selection.reordering == nil && t.picker == nil {
+		err = t.summarizeRecords(ctx, selection, page, t.recordOptions(selection))
 	}
 	if !t.paginatedRecords {
 		selection.sizes = []int{}
@@ -1388,6 +1405,7 @@ func (t *Table) props(ctx *Context, arguments tableArguments, selected *selected
 	props["paginationPageOptions"] = selection.sizes
 	props["hasRecordUrl"] = t.recordURL != nil && selection.reordering == nil
 	maps.Copy(props, selected.page.metadata())
+	maps.Copy(props, selection.summaryProps)
 	if manager.props != nil {
 		props["columnManager"] = manager.props
 	}

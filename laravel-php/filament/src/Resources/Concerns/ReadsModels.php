@@ -11,9 +11,11 @@ use Filament\Resources\Filters\SelectFilter;
 use Filament\Resources\Filters\TrashedFilter;
 use Filament\Resources\InvalidSelection;
 use Filament\Resources\ListSelection;
+use Filament\Resources\ListSummaries;
 use Filament\Resources\Record;
 use Filament\Resources\RecordCursorPaginator;
 use Filament\Resources\Resource;
+use Filament\Tables\Columns\Summarizers\Summarizer;
 use Filament\Tables\Enums\PaginationMode;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -629,6 +631,62 @@ trait ReadsModels
         $this->validateDisplayRelationship($model, $relationship);
 
         return $column === '*' || $this->visibleAttributes($query->getRelation($relationship)->getRelated(), [$column => Attribute::make($column)]);
+    }
+
+    /**
+     * Prepares the summaries of the attributes a selection may read. A summary needs an attribute the caller may view without a record, since a per-record check can't apply to a total.
+     *
+     * @param  Builder<Model>  $records  The matching records.
+     * @param  array<string, array{string, Summarizer}>  $summarizers
+     * @param  list<string> | null  $ids  The requested summaries, or `null` for every one.
+     */
+    private function listSummaries(Builder $records, ListSelection $selection, array $summarizers, ?array $ids, ?Resource $resource): ListSummaries
+    {
+        $available = [];
+        $related = [];
+        $relationships = null;
+
+        foreach ($summarizers as $id => [$attribute, $summarizer]) {
+            if ((($ids !== null) && ! in_array($id, $ids, true)) || $summarizer->isHidden() || ! $this->canSummarizeAttribute($selection, $attribute)) {
+                continue;
+            }
+
+            $target = $selection->aggregates[$attribute] ?? (str_contains($attribute, '.') ? [null, Str::before($attribute, '.'), Str::after($attribute, '.'), null] : null);
+
+            if ($target !== null) {
+                $relationships ??= $resource?->getRelationships() ?? [];
+                $relation = in_array($target[1], $relationships, true) && ! str_contains($target[2], '.') ? $records->getRelation($target[1]) : null;
+
+                // A related value must be one value per record, through a relationship the caller may read.
+                if (($relation === null) || (($target[0] === null) && ! ($relation instanceof BelongsTo || $relation instanceof HasOne)) || ! $this->canReadRelatedValue($records, $target, $resource)) {
+                    continue;
+                }
+
+                $related[$attribute] = fn (Builder $rows): Builder => $this->relatedQuery($rows, $target);
+            }
+
+            $available[$id] = [$attribute, $summarizer];
+        }
+
+        // Cursor pages don't know where a group starts or ends, and a per-record view rule on the group column can't apply to a group's key.
+        $column = $selection->grouping?->getColumn();
+        $isGroupKeyRestricted = ($column !== null) && array_any(
+            [$selection->groupingInputs[$column] ?? null, $selection->columnViewRules[$column] ?? null],
+            static fn (?Attribute $attribute): bool => $attribute?->getAttributeCase()?->getAttribute()->hasViewAuthorizationCallback() ?? false,
+        );
+        $grouping = (($selection->grouping?->canSummarize() ?? false) && ($selection->paginationMode !== PaginationMode::Cursor) && ! $isGroupKeyRestricted) ? $selection->grouping : null;
+
+        return new ListSummaries($records, $available, $related, $grouping);
+    }
+
+    /** A summary needs an attribute the caller may view without a specific record, since a per-record rule can't apply to a total. */
+    private function canSummarizeAttribute(ListSelection $selection, string $attribute): bool
+    {
+        $definition = $selection->attributes[$attribute] ?? null;
+        $rule = $selection->columnViewRules[$attribute] ?? null;
+
+        return ($definition !== null) && $definition->canViewAttribute() && ! $definition->getAttributeCase()?->getAttribute()->hasViewAuthorizationCallback()
+            && ($rule?->canViewAttribute() !== false) && ! $rule?->getAttributeCase()?->getAttribute()->hasViewAuthorizationCallback();
     }
 
     private function validateDisplayRelationship(Model $model, string $name): void

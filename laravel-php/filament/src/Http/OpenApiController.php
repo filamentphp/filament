@@ -16,6 +16,10 @@ use Filament\Resources\Filters\Filter;
 use Filament\Resources\Filters\QueryBuilder;
 use Filament\Resources\Filters\SelectFilter;
 use Filament\Resources\ListSelection;
+use Filament\Tables\Columns\Summarizers\Average;
+use Filament\Tables\Columns\Summarizers\Count;
+use Filament\Tables\Columns\Summarizers\Range;
+use Filament\Tables\Columns\Summarizers\Sum;
 use Filament\Tables\Enums\PaginationMode;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\JsonResponse;
@@ -367,6 +371,10 @@ class OpenApiController
             $parameters[] = ['name' => 'groupBy', 'in' => 'query', 'allowEmptyValue' => true, 'schema' => $schema];
         }
 
+        foreach ($selection->summaryScopes as $scope => $ids) {
+            $parameters[] = ['name' => "summaries[{$scope}]", 'in' => 'query', 'style' => 'form', 'explode' => false, 'schema' => ['type' => 'array', 'items' => ['type' => 'string', 'enum' => $ids], 'minItems' => 1, 'uniqueItems' => true]];
+        }
+
         $sizes = array_filter(array_unique($selection->pageOptions), static fn (int $size): bool => $size <= JsonApi::MAX_PAGE_VALUE);
         $maximumPage = min(JsonApi::MAX_PAGE_VALUE, intdiv(PHP_INT_MAX, min($sizes ?: [$selection->perPage])));
         $parameters[] = $selection->paginationMode === PaginationMode::Cursor
@@ -432,7 +440,33 @@ class OpenApiController
                     PaginationMode::Cursor => ['previousCursor' => ['type' => ['string', 'null']], 'nextCursor' => ['type' => ['string', 'null']]],
                 },
             ];
-            $body['meta'] = ['type' => 'object', 'required' => array_keys($meta), 'properties' => $meta];
+            $required = array_keys($meta);
+
+            if ($selection->summaryScopes !== []) {
+                $values = [];
+
+                foreach ($selection->summarizers as $id => $summarizer) {
+                    // A custom calculation may return any JSON value.
+                    $values[$id] = $summarizer->hasUsingCallback() ? new ArrayObject : match (true) {
+                        $summarizer instanceof Count => ['type' => 'integer', 'minimum' => 0],
+                        $summarizer instanceof Sum, $summarizer instanceof Average => ['type' => ['number', 'null']],
+                        $summarizer instanceof Range => ['type' => 'array', 'minItems' => 2, 'maxItems' => 2],
+                        default => new ArrayObject,
+                    };
+                }
+
+                $object = ['type' => 'object', 'properties' => $values, 'additionalProperties' => false];
+                $meta['summaries'] = ['type' => 'object', 'properties' => array_intersect_key([
+                    'all' => $object,
+                    'page' => $object,
+                    'groups' => ['type' => 'array', 'items' => [
+                        'type' => 'object', 'required' => ['id', 'key', 'values'],
+                        'properties' => ['id' => ['type' => 'string'], 'key' => ['type' => ['string', 'null']], 'values' => $object],
+                    ]],
+                ], $selection->summaryScopes), 'additionalProperties' => false];
+            }
+
+            $body['meta'] = ['type' => 'object', 'required' => $required, 'properties' => $meta];
         }
 
         $schema = ['type' => 'object', 'required' => array_keys($body), 'properties' => $body];

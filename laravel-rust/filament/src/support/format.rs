@@ -80,14 +80,10 @@ impl NumericSettings {
         let Some(number) = decimal(value) else {
             return Ok(None);
         };
-        let (minimum, maximum) = match (
+        let (minimum, maximum) = numeric_places(
             optional(self.max_decimal_places.as_ref(), context).await?,
             optional(self.decimal_places.as_ref(), context).await?,
-        ) {
-            (Some(maximum), _) => (0, maximum),
-            (None, Some(places)) => (places, places),
-            (None, None) => (0, 3),
-        };
+        );
         let decimal_separator = optional(self.decimal_separator.as_ref(), context).await?;
         let thousands_separator = optional(self.thousands_separator.as_ref(), context).await?;
         if decimal_separator.is_none() && thousands_separator.is_none() {
@@ -100,15 +96,53 @@ impl NumericSettings {
         }
 
         let text = digits(&number, minimum, maximum, true);
-        let mut separated = String::with_capacity(text.len());
-        for character in text.chars() {
-            match character {
-                ',' => separated.push_str(thousands_separator.as_deref().unwrap_or(",")),
-                '.' => separated.push_str(decimal_separator.as_deref().unwrap_or(".")),
-                character => separated.push(character),
-            }
+        Ok(Some(
+            separate(
+                &text,
+                decimal_separator.as_deref(),
+                thousands_separator.as_deref(),
+            )
+            .into(),
+        ))
+    }
+}
+
+/// The least and most decimal places `numeric()` shows: at most `maximum`, exactly `places`,
+/// or up to 3 by default.
+pub(crate) fn numeric_places(maximum: Option<usize>, places: Option<usize>) -> (usize, usize) {
+    match (maximum, places) {
+        (Some(maximum), _) => (0, maximum),
+        (None, Some(places)) => (places, places),
+        (None, None) => (0, 3),
+    }
+}
+
+/// Replaces the separators of English digits, keeping English ones that aren't replaced.
+pub(crate) fn separate(text: &str, decimal: Option<&str>, thousands: Option<&str>) -> String {
+    let mut separated = String::with_capacity(text.len());
+    for character in text.chars() {
+        match character {
+            ',' => separated.push_str(thousands.unwrap_or(",")),
+            '.' => separated.push_str(decimal.unwrap_or(".")),
+            character => separated.push(character),
         }
-        Ok(Some(separated.into()))
+    }
+    separated
+}
+
+/// An uppercase ISO 4217 code, `USD` when empty.
+pub(crate) fn currency_code(currency: &str) -> String {
+    if currency.is_empty() {
+        "USD".to_owned()
+    } else {
+        currency.to_uppercase()
+    }
+}
+
+/// Divides an amount by `divide_by`, such as `100` for cents, unless it's zero.
+pub(crate) fn divide(amount: &mut BigDecimal, divide_by: u32) {
+    if divide_by != 0 {
+        *amount /= divide_by;
     }
 }
 
@@ -142,14 +176,8 @@ impl MoneySettings {
         let Some(mut amount) = decimal(value) else {
             return Ok(None);
         };
-        let mut currency = currency.resolve(context).await?.to_uppercase();
-        if currency.is_empty() {
-            "USD".clone_into(&mut currency);
-        }
-        let divide_by = self.divide_by.resolve(context).await?;
-        if divide_by != 0 {
-            amount /= divide_by;
-        }
+        let currency = currency_code(&currency.resolve(context).await?);
+        divide(&mut amount, self.divide_by.resolve(context).await?);
         let places = optional(self.decimal_places.as_ref(), context)
             .await?
             .unwrap_or_else(|| currency_places(&currency));
@@ -240,7 +268,7 @@ pub(crate) fn decimal(value: &Value) -> Option<BigDecimal> {
 }
 
 /// Rounds half to even, keeping at least `min` and at most `max` decimal places.
-fn digits(decimal: &BigDecimal, min: usize, max: usize, grouped: bool) -> String {
+pub(crate) fn digits(decimal: &BigDecimal, min: usize, max: usize, grouped: bool) -> String {
     let max = i64::try_from(max)
         .unwrap_or(i64::MAX)
         .min(decimal.fractional_digit_count().max(0));
@@ -276,7 +304,7 @@ fn digits(decimal: &BigDecimal, min: usize, max: usize, grouped: bool) -> String
     text
 }
 
-fn currency_places(currency: &str) -> usize {
+pub(crate) fn currency_places(currency: &str) -> usize {
     if NO_DECIMAL_CURRENCIES.contains(&currency) {
         0
     } else if THREE_DECIMAL_CURRENCIES.contains(&currency) {
@@ -289,7 +317,7 @@ fn currency_places(currency: &str) -> usize {
 }
 
 /// Writes an amount of `currency`, an uppercase ISO 4217 code, with its English symbol or code.
-fn money(text: &str, currency: &str) -> String {
+pub(crate) fn money(text: &str, currency: &str) -> String {
     let (sign, digits) = match text.strip_prefix('-') {
         Some(digits) => ("-", digits),
         None => ("", text),

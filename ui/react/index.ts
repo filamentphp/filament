@@ -104,6 +104,8 @@ export type {
     TableColumnVisibility,
     TableLayout,
     TableProps,
+    TableSummary,
+    TableSummaryValue,
     TabBadgeProps,
     TabProps,
     TabsProps,

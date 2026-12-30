@@ -1,6 +1,7 @@
 use std::any::TypeId;
 use std::collections::BTreeSet;
 use std::slice;
+use std::sync::Arc;
 
 use laravel::db::Direction;
 use laravel::http::StatusCode;
@@ -19,6 +20,7 @@ use crate::resources::attribute::Scalar;
 use crate::resources::filters::{BaseFilter, Filter, SelectFilter};
 use crate::resources::search::MAX_SEARCH_LENGTH;
 use crate::resources::{Registration, ResolvedList, Resource, SelectedField};
+use crate::tables::summarizers::Settings;
 use crate::tables::{Group, PaginationMode};
 use crate::{Attribute, Context};
 
@@ -122,7 +124,7 @@ pub(crate) async fn document(
 
 #[expect(
     clippy::too_many_lines,
-    reason = "read and action paths share the same authorized record schema"
+    reason = "each path documents its record, list, summaries and actions in order"
 )]
 pub(super) async fn paths<M: Model + Serialize, A: Send + Sync + 'static>(
     resource: &Resource<M, A>,
@@ -144,6 +146,7 @@ pub(super) async fn paths<M: Model + Serialize, A: Send + Sync + 'static>(
         resource.api_record_fields(access, only.as_deref()).await
     };
     for (path, endpoint) in routes {
+        let mut summaries = Vec::new();
         let (operation, list, fields) = match endpoint {
             Endpoint::Record => ("show".to_owned(), None, record_fields().await?),
             Endpoint::List(name) => {
@@ -166,6 +169,18 @@ pub(super) async fn paths<M: Model + Serialize, A: Send + Sync + 'static>(
                 query
                     .resolve_search(&layers, &mut list, &fields, context, None)
                     .await?;
+                let (offered, groups) = query
+                    .offered_summaries(&layers, &fields, &list, mode)
+                    .await?;
+                if !offered.is_empty() {
+                    let page = layers.has_page_summary(access);
+                    let all = layers.has_all_table_summary(access, mode);
+                    for (scope, enabled) in [("all", all), ("page", page), ("groups", groups)] {
+                        if enabled {
+                            summaries.push((scope, offered.clone()));
+                        }
+                    }
+                }
                 (operation, Some((list, mode)), fields)
             }
         };
@@ -192,6 +207,9 @@ pub(super) async fn paths<M: Model + Serialize, A: Send + Sync + 'static>(
         .await?;
         item["get"]["responses"] =
             responses(slug, &properties, mode, grouped, resource.version.is_some());
+        if !summaries.is_empty() {
+            summary_schemas(&mut item["get"], &summaries);
+        }
         paths.insert(path, item);
     }
 
@@ -576,6 +594,64 @@ pub(super) async fn parameters<A>(
     }
     page_parameters(&mut parameters, &list.sizes, list.size, mode);
     Ok(Value::Array(parameters))
+}
+
+/// The summaries a scope offers, by ID.
+type Offered<A> = Vec<(String, Arc<Settings<A>>)>;
+
+/// Adds the `summaries[scope]` parameters before the page parameters, and the raw values to
+/// the response's `meta`.
+fn summary_schemas<A>(operation: &mut Value, scopes: &[(&str, Offered<A>)]) {
+    let Value::Array(parameters) = &mut operation["parameters"] else {
+        return;
+    };
+    let position = parameters
+        .iter()
+        .position(|parameter| {
+            parameter["name"]
+                .as_str()
+                .is_some_and(|name| name.starts_with("page["))
+        })
+        .unwrap_or(parameters.len());
+    let mut values = Map::new();
+    for (index, (scope, offered)) in scopes.iter().enumerate() {
+        let ids: Vec<_> = offered.iter().map(|(id, _)| id.as_str()).collect();
+        parameters.insert(
+            position + index,
+            json!({
+                "name": format!("summaries[{scope}]"), "in": "query", "style": "form",
+                "explode": false,
+                "schema": {
+                    "type": "array", "items": {"type": "string", "enum": ids},
+                    "minItems": 1, "uniqueItems": true,
+                },
+            }),
+        );
+        for (id, summarizer) in offered {
+            values.insert(id.clone(), summarizer.api_schema());
+        }
+    }
+    let object = json!({"type": "object", "properties": values, "additionalProperties": false});
+    let mut properties = Map::new();
+    for (scope, _) in scopes {
+        properties.insert(
+            (*scope).to_owned(),
+            if *scope == "groups" {
+                json!({"type": "array", "items": {
+                    "type": "object", "required": ["id", "key", "values"],
+                    "properties": {
+                        "id": {"type": "string"}, "key": {"type": ["string", "null"]},
+                        "values": object,
+                    },
+                }})
+            } else {
+                object.clone()
+            },
+        );
+    }
+    operation["responses"]["200"]["content"][MEDIA_TYPE]["schema"]["properties"]["meta"]["properties"]
+        ["summaries"] =
+        json!({"type": "object", "properties": properties, "additionalProperties": false});
 }
 
 fn order_schema<'a>(

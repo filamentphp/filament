@@ -31,6 +31,18 @@ fn unsupported() -> laravel::Error {
     laravel::Error::msg("a resource list may only narrow its data source's capabilities")
 }
 
+/// A data source's records provider has no way to calculate summaries.
+pub(crate) fn check_no_summaries<'a>(
+    mut lists: impl Iterator<Item = &'a RecordList<Context>>,
+) -> laravel::Result<()> {
+    if lists.any(|list| !list.summarizers.is_empty()) {
+        return Err(laravel::Error::msg(
+            "a data source does not support summaries",
+        ));
+    }
+    Ok(())
+}
+
 // Validate the provider's override against its declarations, not this caller's projection.
 // Dynamic attribute flags are evaluated once when resolving the visible choices.
 fn validate_provider_choices(
@@ -104,6 +116,7 @@ impl SourceSelection {
         layer: &RecordList<Context>,
         inherited: bool,
     ) -> laravel::Result<()> {
+        check_no_summaries(std::iter::once(layer))?;
         if !layer.conditions.is_empty()
             || layer.search_using.is_some()
             || !layer.named_sorts.is_empty()
@@ -396,6 +409,7 @@ impl Paginate<'_, Record<String>, Context> {
             table: None,
             narrowed: None,
         };
+        check_no_summaries(layers.all())?;
         if layers
             .all()
             .any(|list| !list.conditions.is_empty() || list.search_using.is_some())

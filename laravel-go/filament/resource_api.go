@@ -29,6 +29,7 @@ type resourceAPI struct {
 var (
 	apiSegment      = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 	apiColumnSearch = regexp.MustCompile(`^columnSearches\[([^\[\]]+)\]$`)
+	apiSummaries    = regexp.MustCompile(`^summaries\[(all|page|groups)\]$`)
 	apiFilter       = regexp.MustCompile(`^filter\[([^\[\]]+)\](?:\[([^\[\]]+)\](\[\])?)?$`)
 )
 
@@ -208,7 +209,8 @@ func (a resourceAPI) list(name string) web.Handler {
 		}
 		selection.List = name
 		read := a.listRead(name)
-		page, _, err := a.resource.apiReader().paginate(a.panel.withMemo(r, nil), read, selection.ListOptions)
+		read.summaries = selection.summaries
+		page, list, err := a.resource.apiReader().paginate(a.panel.withMemo(r, nil), read, selection.ListOptions)
 		if invalid, ok := errors.AsType[InvalidSelection](err); ok {
 			return invalidAPISelection(apiParameter(string(invalid)))
 		}
@@ -225,10 +227,12 @@ func (a resourceAPI) list(name string) web.Handler {
 			}
 		}
 
-		return web.JSON(map[string]any{
-			"data": data,
-			"meta": page.metadata(),
-		})
+		meta := page.metadata()
+		if len(list.apiSummaries) > 0 {
+			meta["summaries"] = list.apiSummaries
+		}
+
+		return web.JSON(map[string]any{"data": data, "meta": meta})
 	}
 }
 
@@ -263,7 +267,8 @@ func (a resourceAPI) object(record Record, fields map[string]bool) (apiObject, e
 
 type apiSelection struct {
 	ListOptions
-	fields map[string]bool
+	fields    map[string]bool
+	summaries map[string][]string
 }
 
 func isAPIGrouping(name string) bool {
@@ -348,6 +353,23 @@ func (a resourceAPI) selection(query string, list bool) (apiSelection, string) {
 				selection.PerPage = int(number)
 			}
 		default:
+			if match := apiSummaries.FindStringSubmatch(field); match != nil {
+				var ids []string
+				for id := range strings.SplitSeq(value, ",") {
+					if !summaryID.MatchString(id) {
+						return selection, field
+					}
+					if !slices.Contains(ids, id) {
+						ids = append(ids, id)
+					}
+				}
+				if selection.summaries == nil {
+					selection.summaries = map[string][]string{}
+				}
+				selection.summaries[match[1]] = ids
+
+				continue
+			}
 			if match := apiColumnSearch.FindStringSubmatch(field); match != nil && isJSONAPIMember(match[1]) {
 				if !validSearchTerm(value) {
 					return selection, field
@@ -423,6 +445,9 @@ func apiParameter(field string) string {
 	}
 	if name, ok := strings.CutPrefix(field, "columnSearches."); ok {
 		return "columnSearches[" + name + "]"
+	}
+	if scope, ok := strings.CutPrefix(field, "summaries."); ok {
+		return "summaries[" + scope + "]"
 	}
 
 	return field

@@ -235,6 +235,7 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
                 .iter()
                 .find(|column| column.cell.name.name == name);
             let mut case = None;
+            let column_case = column.and_then(|column| column.cell.attribute_case.as_ref());
             if let Some(readable) = &readable {
                 if let Some((_, attribute)) = readable
                     .iter()
@@ -247,6 +248,13 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
                 {
                     continue;
                 }
+            }
+            if case
+                .iter()
+                .chain(column_case)
+                .any(|case| case.restricts_view())
+            {
+                grouping.restricted.insert(group.identifier());
             }
             if !Self::can_group_by(column, &mut case).await? {
                 continue;

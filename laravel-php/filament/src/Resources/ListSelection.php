@@ -5,6 +5,7 @@ namespace Filament\Resources;
 use Closure;
 use Filament\Context;
 use Filament\Resources\Filters\BaseFilter;
+use Filament\Tables\Columns\Summarizers\Summarizer;
 use Filament\Tables\Enums\PaginationMode;
 use Filament\Tables\Grouping\Group;
 use Illuminate\Contracts\Encryption\DecryptException;
@@ -56,6 +57,15 @@ class ListSelection
     private string $cursorScope;
 
     public ?ListSearch $search = null;
+
+    /** @var array<string, mixed> The summary props of a rendered table page. */
+    public array $summaries = [];
+
+    /** @var array<string, Summarizer> The summaries an API read may request, keyed by ID. */
+    public array $summarizers = [];
+
+    /** @var array<'all' | 'page' | 'groups', list<string>> The IDs an API read may request for each scope. */
+    public array $summaryScopes = [];
 
     /** @return array{grouping?: string, groupingDirection?: string} */
     public function dataGrouping(): array

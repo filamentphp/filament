@@ -164,11 +164,75 @@ func (r *Resource[T]) openAPIOperation(ctx context.Context, api API, endpoint ap
 	if err != nil {
 		return nil, err
 	}
+	var summaries map[string]any
+	if selection != nil {
+		var summaryParameters []map[string]any
+		summaryParameters, summaries, err = openAPISummaries(ctx, selection)
+		if err != nil {
+			return nil, err
+		}
+		parameters = append(parameters, summaryParameters...)
+	}
 
 	return map[string]any{
 		"parameters": parameters,
-		"responses":  openAPIResponses(r.slug, properties, selection, r.version != nil),
+		"responses":  openAPIResponses(r.slug, properties, selection, summaries, r.version != nil),
 	}, nil
+}
+
+// openAPISummaries describes the summaries a list offers for each scope and their raw values.
+func openAPISummaries(ctx context.Context, selection *resolvedList) ([]map[string]any, map[string]any, error) {
+	entries, err := selection.summaryEntries(ctx, nil, nil, nil)
+	if err != nil || len(entries) == 0 {
+		return nil, nil, err
+	}
+	showPage, showAll, err := selection.definition.summaryScopes(ctx, selection.mode)
+	if err != nil {
+		return nil, nil, err
+	}
+	showGroups := selection.summarizesGroups
+	ids := make([]string, len(entries))
+	values := map[string]any{}
+	for index, entry := range entries {
+		ids[index] = entry.id
+		// A custom calculation may return any JSON value.
+		values[entry.id] = map[string]any{}
+		if entry.settings.using != nil {
+			continue
+		}
+		switch entry.settings.kind {
+		case summaryCount:
+			values[entry.id] = map[string]any{"type": "integer", "minimum": 0}
+		case summarySum, summaryAverage:
+			values[entry.id] = map[string]any{"type": []string{"number", "null"}}
+		case summaryRange:
+			values[entry.id] = map[string]any{"type": "array", "minItems": 2, "maxItems": 2}
+		}
+	}
+	object := map[string]any{"type": "object", "properties": values, "additionalProperties": false}
+	var parameters []map[string]any
+	properties := map[string]any{}
+	for _, scope := range summaryScopes {
+		if !map[string]bool{"all": showAll, "page": showPage, "groups": showGroups}[scope] {
+			continue
+		}
+		parameters = append(parameters, map[string]any{
+			"name": "summaries[" + scope + "]", "in": "query", "style": "form", "explode": false,
+			"schema": map[string]any{"type": "array", "items": map[string]any{"type": "string", "enum": ids}, "minItems": 1, "uniqueItems": true},
+		})
+		properties[scope] = object
+		if scope == "groups" {
+			properties[scope] = map[string]any{"type": "array", "items": map[string]any{
+				"type": "object", "required": []string{"id", "key", "values"},
+				"properties": map[string]any{"id": map[string]any{"type": "string"}, "key": map[string]any{"type": []string{"string", "null"}}, "values": object},
+			}}
+		}
+	}
+	if len(parameters) == 0 {
+		return nil, nil, nil
+	}
+
+	return parameters, map[string]any{"type": "object", "properties": properties, "additionalProperties": false}, nil
 }
 
 // openAPIRecordProperties describes the attributes the record route returns.
@@ -518,7 +582,7 @@ func openAPIParameters(ctx context.Context, path, slug string, names, sorts []st
 	return parameters, nil
 }
 
-func openAPIResponses(slug string, properties map[string]any, selection *resolvedList, hasReadIdentifier bool) map[string]any {
+func openAPIResponses(slug string, properties map[string]any, selection *resolvedList, summaries map[string]any, hasReadIdentifier bool) map[string]any {
 	record := map[string]any{
 		"type": "object", "required": []string{"type", "id", "attributes"},
 		"properties": map[string]any{
@@ -567,6 +631,9 @@ func openAPIResponses(slug string, properties map[string]any, selection *resolve
 				paginationProperties["total"] = map[string]any{"type": "integer", "minimum": 0}
 				paginationRequired = append(paginationRequired, "total")
 			}
+		}
+		if summaries != nil {
+			paginationProperties["summaries"] = summaries
 		}
 		body["meta"] = map[string]any{
 			"type": "object", "required": paginationRequired, "properties": paginationProperties,

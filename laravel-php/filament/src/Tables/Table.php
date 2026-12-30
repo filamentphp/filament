@@ -45,6 +45,7 @@ use Filament\Tables\Columns\Layout\Component as Layout;
 use Filament\Tables\Concerns\CanGroupRecords;
 use Filament\Tables\Concerns\CanReorderRecords;
 use Filament\Tables\Concerns\CanSearchRecords;
+use Filament\Tables\Concerns\CanSummarizeRecords;
 use Filament\Tables\Concerns\HasBulkActions;
 use Filament\Tables\Concerns\HasColumnLayout;
 use Filament\Tables\Concerns\HasHeader;
@@ -67,6 +68,7 @@ class Table extends Component
     use CanGroupRecords;
     use CanReorderRecords;
     use CanSearchRecords;
+    use CanSummarizeRecords;
     use HasBulkActions;
     use HasColumnLayout;
     use HasHeader;
@@ -1134,6 +1136,7 @@ class Table extends Component
             ...($search?->search !== null) ? ['search' => $search->search] : [],
             ...$search?->columnSearches ? ['columnSearches' => (object) $search->columnSearches] : [],
             'records' => $rows,
+            ...$selection->summaries,
             ...$this->renderFilters($context, $selection),
             ...$this->renderGrouping($context, $selection),
             ...($sorts ? ['sorts' => $sorts] : []),
@@ -1337,7 +1340,7 @@ class Table extends Component
     /**
      * @param  array<string, mixed>  $filters
      * @param  array<array-key, mixed>  $arguments
-     * @return array{?Builder<Model>, ListSelection, ?\Filament\Resources\Resource, RecordList, Table, array<string, Attribute>, array<string, array{string, string, string, ?Closure} | null>}
+     * @return array{?Builder<Model>, ListSelection, ?\Filament\Resources\Resource, RecordList, Table, array<string, Attribute>, array<string, array{string, string, string, ?Closure} | null>, RecordList}
      */
     private function resolveQuery(Context $context, array $filters, ?string $sort, string $direction, int $page, ?int $perPage, array $arguments, ?ListTab $tab, ?TableReordering $reordering = null): array
     {
@@ -1348,7 +1351,7 @@ class Table extends Component
             assert($resource instanceof Resource);
             $selection = $this->resolveSourceSelection($resource, $list, $context, $filters, $sort, $direction, $page, $perPage, $arguments);
 
-            return [null, $selection, $resource, $registeredList, $registeredTable, $this->getBoundAttributes(), []];
+            return [null, $selection, $resource, $registeredList, $registeredTable, $this->getBoundAttributes(), [], $list];
         }
 
         $prepared = $this->prepareFilters($list, $context, $filters, $arguments);
@@ -1411,7 +1414,7 @@ class Table extends Component
         $selection->search = $this->resolveSearch($context, $selection, $searchable, $arguments);
         $selection->search->related = $related;
 
-        return [$query, $selection, $resource, $registeredList, $registeredTable, $bound, $aggregates];
+        return [$query, $selection, $resource, $registeredList, $registeredTable, $bound, $aggregates, $list];
     }
 
     /**
@@ -1568,7 +1571,7 @@ class Table extends Component
         }
 
         if ($this->query !== null) {
-            [$query, $selection, $resource, $registeredList, $registeredTable, $bound, $resolvedAggregates] = $this->resolveQuery($context, $filters, $sort, $direction, $page, $perPage, $arguments, $tab, $reordering);
+            [$query, $selection, $resource, $registeredList, $registeredTable, $bound, $resolvedAggregates, $list] = $this->resolveQuery($context, $filters, $sort, $direction, $page, $perPage, $arguments, $tab, $reordering);
             $manager = $rendering ? app(ColumnManager::class, compact('context', 'selection', 'arguments') + ['table' => $this]) : null;
 
             if ($controlsOnly) {
@@ -1709,6 +1712,14 @@ class Table extends Component
                 $source = clone $query;
             }
 
+            if (($inputs->paginationMode === PaginationMode::Cursor) && $this->isGroupsOnly($context)) {
+                throw new LogicException('Groups-only tables need numbered or simple pagination.');
+            }
+
+            // Pickers list choices, so they have no summaries.
+            $summaries = ($manager === null) || $reordering || ($this->pickerLabels !== null) ? null : $this->prepareSummaries($list, $query, $inputs, $resource, $manager->visible);
+            $lookahead = $summaries?->canSummarizeGroups() ? clone $query : null;
+
             if ($reordering?->saving) {
                 $query->lockForUpdate();
             } elseif ($rendering && $resource === null && $this->reorderColumn !== null && $source === null) {
@@ -1742,11 +1753,25 @@ class Table extends Component
             if (($linked = $this->linkedRecordKey($opening, $reordering, $arguments)) !== null) {
                 $query->whereKey($linked);
                 [$page, $position] = [1, null];
+                // A linked record is one row, so it has no summaries.
+                $summaries = null;
+            }
+
+            if (($summaries !== null) && ($lookahead !== null) && $this->isGroupsOnly($context)) {
+                [$selection->summaries, $pagination] = $this->summarizeGroupsOnly($summaries, $list, $lookahead, $inputs, $page);
+
+                return [[], $pagination, $selection, [], $resource, $source, $manager];
             }
 
             $results = $this->paginateFilteredQuery($query, $inputs, $page, $position);
+            $rows = array_values($results->items());
+            $pagination ??= ListSelection::pagination($results);
 
-            return [array_values($results->items()), $pagination ?? ListSelection::pagination($results), $selection, $models, $resource, $source, $manager];
+            if ($summaries !== null) {
+                $selection->summaries = $this->summarizeRecords($summaries, $list, $inputs, $rows, $pagination, $lookahead);
+            }
+
+            return [$rows, $pagination, $selection, $models, $resource, $source, $manager];
         }
 
         $list = $this->resolveList();
@@ -1777,6 +1802,10 @@ class Table extends Component
 
         if ($controlsOnly) {
             return [[], [], $selection, [], null, null, $manager];
+        }
+
+        if ($this->isGroupsOnly($context)) {
+            throw new LogicException('Groups-only tables summarize groups in the database, so they need a query instead of `records()`.');
         }
 
         $paginated = $reordering->paginated ?? $this->isPaginated;
@@ -1832,15 +1861,39 @@ class Table extends Component
             $rows[] = app(Record::class, ['key' => $key, 'attributes' => $values, 'group' => $group]);
         }
 
-        return [$rows, $pagination ?? ($paginated ? $selection->customPagination($results) : ['page' => 1, 'perPage' => $selection->perPage, 'total' => count($rows)]), $selection, [], null, null, $manager];
+        $pagination ??= $paginated ? $selection->customPagination($results) : ['page' => 1, 'perPage' => $selection->perPage, 'total' => count($rows)];
+
+        // Pickers list choices, so they have no summaries.
+        if (($manager !== null) && ! $reordering && ($this->pickerLabels === null)) {
+            $selection->summaries = $this->summarizeCustomRecords($list, $selection, $rows, $pagination, $this->customRecordParameters($selection, $position?->encode() ?? $page, $paginated), $manager->visible);
+        }
+
+        return [$rows, $pagination, $selection, [], null, null, $manager];
     }
 
     /** @return iterable<mixed, mixed> */
     private function loadCustomRecords(Context $context, ListSelection $selection, int | string $page, bool $paginated, bool $reordering = false, bool $unfiltered = false): iterable
     {
+        $results = $context->evaluate($this->records, $this, $this->customRecordParameters($selection, $page, $paginated, $reordering, $unfiltered));
+
+        if ($paginated !== ($results instanceof Paginator || $results instanceof CursorPaginator) || ! is_iterable($results)) {
+            throw new LogicException('Return a keyed paginator for a paginated table or keyed records otherwise.');
+        }
+
+        return $results;
+    }
+
+    /**
+     * The arguments of a `records()` callback, which also reach custom summaries.
+     *
+     * @return array<string, mixed>
+     */
+    private function customRecordParameters(ListSelection $selection, int | string $page, bool $paginated, bool $reordering = false, bool $unfiltered = false): array
+    {
         $search = $selection->search;
         assert($search !== null);
-        $results = $context->evaluate($this->records, $this, [
+
+        return [
             'isReordering' => $reordering,
             'isPaginated' => $paginated,
             'filters' => $unfiltered ? [] : $selection->values,
@@ -1857,13 +1910,7 @@ class Table extends Component
             'page' => $page,
             'paginationMode' => $selection->paginationMode,
             'recordsPerPage' => $selection->perPage,
-        ]);
-
-        if ($paginated !== ($results instanceof Paginator || $results instanceof CursorPaginator) || ! is_iterable($results)) {
-            throw new LogicException('Return a keyed paginator for a paginated table or keyed records otherwise.');
-        }
-
-        return $results;
+        ];
     }
 
     /** @return iterable<array<array-key, mixed>> */

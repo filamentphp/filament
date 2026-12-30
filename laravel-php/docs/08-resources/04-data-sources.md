@@ -137,7 +137,7 @@ Without an enum, declare the resource's attributes by name. Use `only()` to limi
 
 Use `$list` to distinguish [named lists](overview#defining-named-lists) in `records()`. Set `record(false)` on the source for a list without lookups, or `defaultList(false)` for lookups without a default list.
 
-Declare the supported filters, sorts, searches, groupings and [pagination mode](overview#choosing-a-pagination-mode) on the source's list. Resource lists, tables and the API may narrow those choices. Adding an unsupported choice raises a configuration error. Use `paginationMode(PaginationMode::Simple)` and return a `Paginator` if the service doesn't count records.
+Declare the supported filters, sorts, searches, groupings and [pagination mode](overview#choosing-a-pagination-mode) on the source's list. Resource lists, tables and the API may narrow those choices. Adding an unsupported choice raises a configuration error, as does adding a [summary](../tables/summaries). Use `paginationMode(PaginationMode::Simple)` and return a `Paginator` if the service doesn't count records.
 
 ### Restricting access to source records
 

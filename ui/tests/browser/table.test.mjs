@@ -5060,3 +5060,449 @@ test('independent tables fit narrow RTL pages and expose only the controls the s
         await page.evaluate(() => document.documentElement.scrollWidth),
     ).toBe(320)
 })
+
+const ledgerColumns = [
+    { name: 'name', label: 'Name', sortable: false },
+    { name: 'owner', label: 'Owner', sortable: false, visibleFrom: '2xl' },
+    { name: 'status', label: 'Status', sortable: false },
+    { name: 'amount', label: 'Amount', sortable: false },
+]
+const ledgerRecord = (key, name, amount, group) => ({
+    key,
+    cells: [
+        { type: 'text-column', props: { state: name } },
+        { type: 'text-column', props: { state: 'Ada' } },
+        { type: 'text-column', props: { state: 'open' } },
+        { type: 'text-column', props: { state: amount } },
+    ],
+    ...(group && { group }),
+})
+const amountSummary = (heading, sum, extra = {}) => ({
+    heading,
+    columns: {
+        amount: [{ label: 'Sum', state: String(sum) }, { range: ['10', '30'] }],
+        ...extra,
+    },
+})
+const ledger = (props = {}, schema = []) => ({
+    type: 'table',
+    key: 'ledger',
+    props: {
+        columns: ledgerColumns,
+        records: [ledgerRecord('1', 'Oak', 10), ledgerRecord('2', 'Pine', 30)],
+        filters: [],
+        page: 1,
+        perPage: 2,
+        total: 4,
+        paginationPageOptions: [2],
+        sort: null,
+        direction: 'asc',
+        hasRecordUrl: false,
+        summaries: {
+            page: amountSummary('This page', 40),
+            all: amountSummary('All records', 100),
+        },
+        ...props,
+    },
+    schema: [
+        {
+            type: 'slot',
+            props: { slot: 'emptyState' },
+            schema: [
+                {
+                    type: 'empty-state',
+                    props: {
+                        heading: 'No matching records',
+                        contained: false,
+                    },
+                },
+            ],
+        },
+        ...schema,
+    ],
+})
+const groupedLedger = (props = {}) =>
+    ledger({
+        records: [
+            ledgerRecord('1', 'Oak', 10, {
+                id: 'status',
+                key: 'open',
+                title: 'Same',
+            }),
+            ledgerRecord('2', 'Pine', 30, {
+                id: 'status',
+                key: 'closed',
+                title: 'Same',
+            }),
+        ],
+        groups: [{ id: 'status', label: 'Status' }],
+        grouping: 'status',
+        collapsible: true,
+        summaries: { all: amountSummary('Summary', 40) },
+        groupSummaries: [
+            { id: 'status', key: 'closed', ...amountSummary('Closed sum', 30) },
+            { id: 'owner', key: 'open', ...amountSummary('Decoy', 99) },
+            { id: 'status', key: 'open', ...amountSummary('Open sum', 10) },
+        ],
+        ...props,
+    })
+
+async function expectSameColumn(header, cell, edge = 'left') {
+    const [from, to] = [await header.boundingBox(), await cell.boundingBox()]
+    const position = (box) => (edge === 'left' ? box.x : box.x + box.width)
+    expect(Math.abs(position(from) - position(to))).toBeLessThan(1)
+}
+
+test('table summaries line up under their visible columns with the heading as a row header', async (context) => {
+    const records = ledger().props.records.map((record) => ({
+        ...record,
+        recordActions: [
+            {
+                type: 'button',
+                key: `review-${record.key}`,
+                props: { label: 'Review', url: '#review' },
+            },
+        ],
+    }))
+    const component = ledger(
+        { records, recordActionsPosition: 'before_columns' },
+        [
+            {
+                type: 'slot',
+                props: { slot: 'toolbarActions' },
+                schema: [
+                    {
+                        type: 'button',
+                        key: 'archive',
+                        props: {
+                            label: 'Archive',
+                            bulk: true,
+                            action: { method: 'action', writing: true },
+                        },
+                    },
+                ],
+            },
+        ],
+    )
+    const page = await schemaPage(context, [component], () => ({
+        result: component.props,
+    }))
+    const rows = page.locator('tfoot > .fi-ta-summary-row')
+    await expect(rows).toHaveCount(2)
+    const heading = rows.first().getByRole('rowheader', { name: 'This page' })
+    await expect(heading).toHaveClass(/fi-ta-summary-row-heading-cell/)
+    await expect(heading).toHaveAttribute('scope', 'row')
+    await expect(heading).toHaveAttribute('colspan', '2')
+    await expect(
+        rows.nth(1).getByRole('rowheader', { name: 'All records' }),
+    ).toBeVisible()
+    await expect(page.getByRole('columnheader', { name: 'Owner' })).toHaveCount(
+        0,
+    )
+    const amount = page.getByRole('columnheader', { name: 'Amount' })
+    const sum = rows.first().locator('td').filter({ hasText: 'Sum' })
+    await expect(sum).toContainText('40')
+    await expectSameColumn(amount, sum)
+    await expect(rows.first().locator('.fi-ta-range-summary')).toHaveText(
+        '10 - 30',
+    )
+    await expect(rows.first().locator('.fi-ta-range-summary bdi')).toHaveText([
+        '10',
+        '30',
+    ])
+
+    const spans = () =>
+        page.evaluate(() =>
+            [
+                document.querySelector('thead > tr'),
+                ...document.querySelectorAll('tfoot > tr'),
+            ].map((row) =>
+                [...row.children].reduce(
+                    (total, cell) => total + cell.colSpan,
+                    0,
+                ),
+            ),
+        )
+    expect(await spans()).toEqual([5, 5, 5])
+
+    await page.setViewportSize({ width: 1600, height: 900 })
+    await expect(
+        page.getByRole('columnheader', { name: 'Owner' }),
+    ).toBeVisible()
+    await expect(heading).toHaveAttribute('colspan', '3')
+    expect(await spans()).toEqual([6, 6, 6])
+    await expectSameColumn(amount, sum)
+    await checkAccessibility(page)
+})
+
+test('table summaries match groups by ID and key, not title, and hide with a collapsed group', async (context) => {
+    const component = groupedLedger()
+    const page = await schemaPage(context, [component], () => ({
+        result: component.props,
+    }))
+    const groups = page.locator('tbody.fi-ta-records')
+    await expect(groups).toHaveCount(2)
+    await expect(
+        groups.nth(0).getByRole('rowheader', { name: 'Open sum' }),
+    ).toBeVisible()
+    await expect(
+        groups.nth(1).getByRole('rowheader', { name: 'Closed sum' }),
+    ).toBeVisible()
+    await expect(page.getByText('Decoy')).toHaveCount(0)
+    await expectSameColumn(
+        page.getByRole('columnheader', { name: 'Amount' }),
+        groups
+            .nth(1)
+            .locator('.fi-ta-summary-row td')
+            .filter({ hasText: '30' }),
+    )
+
+    const toggle = page.getByRole('button', { name: 'Status: Same' }).first()
+    await toggle.click()
+    await expect(page.getByRole('rowheader', { name: 'Open sum' })).toBeHidden()
+    await expect(page.getByText('Oak')).toBeHidden()
+    await expect(
+        page.getByRole('rowheader', { name: 'Closed sum' }),
+    ).toBeVisible()
+    await toggle.click()
+    await expect(
+        page.getByRole('rowheader', { name: 'Open sum' }),
+    ).toBeVisible()
+})
+
+test('table summaries in group headers stay visible while collapsed, falling back to the row after the header', async (context) => {
+    const component = groupedLedger({ summariesInHeader: true })
+    component.props.groupSummaries[0] = {
+        id: 'status',
+        key: 'closed',
+        ...amountSummary('Closed sum', 30, {
+            name: [{ label: 'Count', state: '1' }],
+        }),
+    }
+    const page = await schemaPage(context, [component], () => ({
+        result: component.props,
+    }))
+    const groups = page.locator('tbody.fi-ta-records')
+    const header = groups.nth(0).locator('.fi-ta-group-header-row')
+    await expect(header.locator('th')).toHaveAttribute('colspan', '2')
+    const cell = header
+        .locator('.fi-ta-group-header-summary-cell')
+        .filter({ hasText: 'Sum' })
+    await expect(cell).toContainText('10')
+    await expectSameColumn(
+        page.getByRole('columnheader', { name: 'Amount' }),
+        cell,
+    )
+    await expect(groups.nth(0).locator('.fi-ta-summary-row')).toHaveCount(0)
+    await expect(page.getByText('Open sum')).toHaveCount(0)
+
+    await page.getByRole('button', { name: 'Status: Same' }).first().click()
+    await expect(page.getByText('Oak')).toBeHidden()
+    await expect(cell).toBeVisible()
+
+    // The first column has a summary, so the title keeps the whole header row.
+    await expect(
+        groups.nth(1).locator('.fi-ta-group-header-summary-cell'),
+    ).toHaveCount(0)
+    const fallback = groups
+        .nth(1)
+        .getByRole('rowheader', { name: /Closed sum/ })
+    await expect(fallback).toContainText('Count')
+    await expect(groups.nth(1).locator(':scope > tr')).toHaveClass([
+        /fi-ta-group-header-row/,
+        /fi-ta-summary-row/,
+        /fi-ta-row/,
+    ])
+    await page.getByRole('button', { name: 'Status: Same' }).nth(1).click()
+    await expect(page.getByText('Pine')).toBeHidden()
+    await expect(fallback).toBeVisible()
+})
+
+test('table summaries show only group rows for `groupsOnly()` without the empty state', async (context) => {
+    const component = ledger({
+        records: [],
+        groups: [{ id: 'status', label: 'Status' }],
+        grouping: 'status',
+        groupsOnly: true,
+        summaries: { all: amountSummary('Summary', 40) },
+        groupSummaries: [
+            { id: 'status', key: 'open', ...amountSummary('Open', 10) },
+            { id: 'status', key: 'closed', ...amountSummary('Closed', 30) },
+        ],
+    })
+    const page = await schemaPage(context, [component], () => ({
+        result: component.props,
+    }))
+    await expect(
+        page.locator('tbody').getByRole('rowheader', { name: 'Open' }),
+    ).toBeVisible()
+    await expect(
+        page.locator('tbody').getByRole('rowheader', { name: 'Closed' }),
+    ).toBeVisible()
+    await expect(
+        page.locator('tfoot').getByRole('rowheader', { name: 'Summary' }),
+    ).toBeVisible()
+    await expect(page.getByText('No matching records')).toHaveCount(0)
+    await expect(page.locator('.fi-ta-empty-state')).toHaveCount(0)
+})
+
+test('table summaries are hidden while reordering records', async (context) => {
+    const component = groupedLedger({
+        reordering: true,
+        reorderToken: 'window',
+        reorderRecordsTriggerAction: {
+            type: 'button',
+            key: 'finish',
+            props: { label: 'Done', trigger: 'button', icon: null },
+        },
+        summariesInHeader: undefined,
+    })
+    const page = await schemaPage(context, [component], () => ({
+        result: component.props,
+    }))
+    await expect(page.getByText('Oak')).toBeVisible()
+    await expect(page.locator('.fi-ta-summary-row')).toHaveCount(0)
+    await expect(page.locator('.fi-ta-summary-table')).toHaveCount(0)
+})
+
+test('table summaries render sanitized HTML, Markdown and localized numbers like text entries', async (context) => {
+    const component = ledger({
+        summaries: {
+            all: {
+                heading: 'Summary',
+                columns: {
+                    status: [
+                        {
+                            label: 'Health',
+                            state: '<em>On track</em><img src="x" onerror="window.hacked = true">',
+                            html: true,
+                        },
+                    ],
+                    amount: [
+                        {
+                            label: 'Sum',
+                            state: { html: '<strong>40</strong>', plain: '40' },
+                        },
+                        {
+                            label: 'Note',
+                            state: '**12** open',
+                            html: true,
+                            markdown: true,
+                        },
+                        { label: 'Hidden', labelHidden: true, state: '7' },
+                        { label: 'Empty', state: null },
+                        {
+                            label: 'Total',
+                            state: '1234.50',
+                            numberLocale: 'de',
+                            currency: 'GBP',
+                        },
+                        {
+                            label: 'Spread',
+                            range: ['1234.5', '98765.5'],
+                            numberLocale: 'de',
+                        },
+                        {
+                            label: 'About',
+                            state: '1234.50',
+                            numberLocale: 'de',
+                            currency: 'GBP',
+                            prefix: '~',
+                            suffix: ' net',
+                        },
+                    ],
+                },
+            },
+        },
+    })
+    const page = await schemaPage(context, [component], () => ({
+        result: component.props,
+    }))
+    const row = page.locator('tfoot > .fi-ta-summary-row')
+    await expect(row.locator('em')).toHaveText('On track')
+    await expect(row.locator('img')).toHaveCount(0)
+    await expect(row.locator('strong')).toHaveText(['40', '12'])
+    await expect(row.getByText('Hidden')).toHaveClass(/fi-sr-only/)
+    await expect(
+        row.locator('.fi-ta-text-summary').filter({ hasText: 'Empty' }),
+    ).toHaveText('Empty')
+    const [total, low, high] = await page.evaluate(() => [
+        new Intl.NumberFormat('de', {
+            style: 'currency',
+            currency: 'GBP',
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 2,
+        }).format(1234.5),
+        new Intl.NumberFormat('de', {
+            minimumFractionDigits: 1,
+            maximumFractionDigits: 1,
+        }).format(1234.5),
+        new Intl.NumberFormat('de', {
+            minimumFractionDigits: 1,
+            maximumFractionDigits: 1,
+        }).format(98765.5),
+    ])
+    await expect(
+        row.locator('.fi-ta-text-summary').filter({ hasText: 'Total' }),
+    ).toHaveText(`Total${total}`)
+    // A prefix and suffix surround the localized amount.
+    await expect(
+        row.locator('.fi-ta-text-summary').filter({ hasText: 'About' }),
+    ).toHaveText(`About~${total} net`)
+    await expect(row.locator('.fi-ta-range-summary bdi')).toHaveText([
+        low,
+        high,
+    ])
+    expect(await page.evaluate(() => window.hacked)).toBeUndefined()
+})
+
+test('table summaries read right to left in the table and in the stacked list', async (context) => {
+    const component = ledger({ stackedOnMobile: true })
+    const page = await schemaPage(
+        context,
+        [component],
+        () => ({ result: component.props }),
+        (page) =>
+            page.addInitScript(() => {
+                window.exampleLocalization = {
+                    locale: 'ar',
+                    direction: 'rtl',
+                    translations: {},
+                }
+            }),
+    )
+    const rows = page.locator('tfoot > .fi-ta-summary-row')
+    const sum = rows.first().locator('td').filter({ hasText: 'Sum' })
+    await expectSameColumn(
+        page.getByRole('columnheader', { name: 'Amount' }),
+        sum,
+        'right',
+    )
+    const heading = rows.first().getByRole('rowheader', { name: 'This page' })
+    const name = page.getByRole('columnheader', { name: 'Name' })
+    await expectSameColumn(name, heading, 'right')
+    const [from, to] = await rows
+        .first()
+        .locator('.fi-ta-range-summary bdi')
+        .evaluateAll((endpoints) =>
+            endpoints.map((endpoint) => endpoint.getBoundingClientRect().x),
+        )
+    expect(from).toBeGreaterThan(to)
+
+    await page.setViewportSize({ width: 390, height: 844 })
+    const summaries = page.locator('.fi-ta-summary-table')
+    await expect(summaries).toBeVisible()
+    await expect(page.locator('tfoot')).toHaveCount(0)
+    await expect(
+        summaries.getByRole('rowheader', { name: 'All records' }),
+    ).toBeVisible()
+    await expect(summaries.locator('.fi-ta-cell-label').first()).toHaveText(
+        'Amount',
+    )
+    const tableBox = await page.locator('.fi-ta-stacked').boundingBox()
+    const summaryBox = await summaries.boundingBox()
+    expect(summaryBox.y).toBeGreaterThanOrEqual(tableBox.y + tableBox.height)
+    expect(summaryBox.x).toBeGreaterThanOrEqual(0)
+    expect(summaryBox.x + summaryBox.width).toBeLessThanOrEqual(390)
+    await checkAccessibility(page)
+})

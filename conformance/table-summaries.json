@@ -1,0 +1,377 @@
+[
+    {
+        "arguments": {},
+        "keys": [
+            "6",
+            "3"
+        ],
+        "summaries": {
+            "page": {
+                "heading": "This page",
+                "columns": {
+                    "budget": [
+                        {
+                            "label": "Sum",
+                            "state": "50"
+                        },
+                        {
+                            "label": "Average",
+                            "state": "25"
+                        },
+                        {
+                            "label": "Count",
+                            "state": "2"
+                        },
+                        {
+                            "range": [
+                                "0",
+                                "50"
+                            ]
+                        }
+                    ],
+                    "status": [
+                        {
+                            "label": "Open",
+                            "state": "2"
+                        }
+                    ]
+                }
+            },
+            "all": {
+                "heading": "All records",
+                "columns": {
+                    "budget": [
+                        {
+                            "label": "Sum",
+                            "state": "240"
+                        },
+                        {
+                            "label": "Average",
+                            "state": "40"
+                        },
+                        {
+                            "label": "Count",
+                            "state": "6"
+                        },
+                        {
+                            "range": [
+                                "0",
+                                "90"
+                            ]
+                        }
+                    ],
+                    "status": [
+                        {
+                            "label": "Open",
+                            "state": "5"
+                        }
+                    ]
+                }
+            }
+        }
+    },
+    {
+        "arguments": {
+            "perPage": 5,
+            "search": "Oak"
+        },
+        "keys": [
+            "1",
+            "5",
+            "8"
+        ],
+        "summaries": {
+            "all": {
+                "heading": "Summary",
+                "columns": {
+                    "budget": [
+                        {
+                            "label": "Sum",
+                            "state": "180"
+                        },
+                        {
+                            "label": "Average",
+                            "state": "60"
+                        },
+                        {
+                            "label": "Count",
+                            "state": "3"
+                        },
+                        {
+                            "range": [
+                                "30",
+                                "90"
+                            ]
+                        }
+                    ],
+                    "status": [
+                        {
+                            "label": "Open",
+                            "state": "3"
+                        }
+                    ]
+                }
+            }
+        }
+    },
+    {
+        "arguments": {
+            "grouping": "status",
+            "perPage": 5
+        },
+        "keys": [
+            "4",
+            "6",
+            "3",
+            "1",
+            "5"
+        ],
+        "summaries": {
+            "page": {
+                "heading": "This page",
+                "columns": {
+                    "budget": [
+                        {
+                            "label": "Sum",
+                            "state": "150"
+                        },
+                        {
+                            "label": "Average",
+                            "state": "30"
+                        },
+                        {
+                            "label": "Count",
+                            "state": "5"
+                        },
+                        {
+                            "range": [
+                                "0",
+                                "60"
+                            ]
+                        }
+                    ],
+                    "status": [
+                        {
+                            "label": "Open",
+                            "state": "4"
+                        }
+                    ]
+                }
+            },
+            "all": {
+                "heading": "All records",
+                "columns": {
+                    "budget": [
+                        {
+                            "label": "Sum",
+                            "state": "240"
+                        },
+                        {
+                            "label": "Average",
+                            "state": "40"
+                        },
+                        {
+                            "label": "Count",
+                            "state": "6"
+                        },
+                        {
+                            "range": [
+                                "0",
+                                "90"
+                            ]
+                        }
+                    ],
+                    "status": [
+                        {
+                            "label": "Open",
+                            "state": "5"
+                        }
+                    ]
+                }
+            }
+        },
+        "groupSummaries": [
+            {
+                "id": "status",
+                "key": "closed",
+                "heading": "closed summary",
+                "columns": {
+                    "budget": [
+                        {
+                            "label": "Sum",
+                            "state": "10"
+                        },
+                        {
+                            "label": "Average",
+                            "state": "10"
+                        },
+                        {
+                            "label": "Count",
+                            "state": "1"
+                        },
+                        {
+                            "range": [
+                                "10"
+                            ]
+                        }
+                    ],
+                    "status": [
+                        {
+                            "label": "Open",
+                            "state": "0"
+                        }
+                    ]
+                }
+            }
+        ]
+    },
+    {
+        "arguments": {
+            "grouping": "status",
+            "perPage": 5,
+            "page": 2
+        },
+        "keys": [
+            "8"
+        ],
+        "summaries": {
+            "page": {
+                "heading": "This page",
+                "columns": {
+                    "budget": [
+                        {
+                            "label": "Sum",
+                            "state": "90"
+                        },
+                        {
+                            "label": "Average",
+                            "state": "90"
+                        },
+                        {
+                            "label": "Count",
+                            "state": "1"
+                        },
+                        {
+                            "range": [
+                                "90"
+                            ]
+                        }
+                    ],
+                    "status": [
+                        {
+                            "label": "Open",
+                            "state": "1"
+                        }
+                    ]
+                }
+            },
+            "all": {
+                "heading": "All records",
+                "columns": {
+                    "budget": [
+                        {
+                            "label": "Sum",
+                            "state": "240"
+                        },
+                        {
+                            "label": "Average",
+                            "state": "40"
+                        },
+                        {
+                            "label": "Count",
+                            "state": "6"
+                        },
+                        {
+                            "range": [
+                                "0",
+                                "90"
+                            ]
+                        }
+                    ],
+                    "status": [
+                        {
+                            "label": "Open",
+                            "state": "5"
+                        }
+                    ]
+                }
+            }
+        },
+        "groupSummaries": [
+            {
+                "id": "status",
+                "key": "open",
+                "heading": "open summary",
+                "columns": {
+                    "budget": [
+                        {
+                            "label": "Sum",
+                            "state": "230"
+                        },
+                        {
+                            "label": "Average",
+                            "state": "46"
+                        },
+                        {
+                            "label": "Count",
+                            "state": "5"
+                        },
+                        {
+                            "range": [
+                                "0",
+                                "90"
+                            ]
+                        }
+                    ],
+                    "status": [
+                        {
+                            "label": "Open",
+                            "state": "5"
+                        }
+                    ]
+                }
+            }
+        ]
+    },
+    {
+        "mode": "cursor",
+        "arguments": {},
+        "keys": [
+            "6",
+            "3"
+        ],
+        "summaries": {
+            "page": {
+                "heading": "This page",
+                "columns": {
+                    "budget": [
+                        {
+                            "label": "Sum",
+                            "state": "50"
+                        },
+                        {
+                            "label": "Average",
+                            "state": "25"
+                        },
+                        {
+                            "label": "Count",
+                            "state": "2"
+                        },
+                        {
+                            "range": [
+                                "0",
+                                "50"
+                            ]
+                        }
+                    ],
+                    "status": [
+                        {
+                            "label": "Open",
+                            "state": "2"
+                        }
+                    ]
+                }
+            }
+        }
+    }
+]

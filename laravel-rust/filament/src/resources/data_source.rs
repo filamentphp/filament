@@ -306,6 +306,7 @@ impl DataSource {
             return Err(laravel::abort(404));
         }
         let route = self.reads.list_settings(context, None);
+        super::record_list::check_no_summaries(self.list.iter().chain(route.as_deref()))?;
         let layers = ListLayers {
             narrowed: route,
             page: None,

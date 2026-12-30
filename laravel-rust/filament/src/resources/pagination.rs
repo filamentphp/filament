@@ -24,6 +24,15 @@ pub struct RecordPage<K> {
 
 #[cfg(feature = "database")]
 impl<K> RecordPage<K> {
+    pub(crate) fn empty(page: u64, size: u64, pagination: Pagination) -> Self {
+        Self {
+            records: Vec::new(),
+            page,
+            size,
+            pagination,
+        }
+    }
+
     /// The selected records, in display order.
     #[must_use]
     pub fn items(&self) -> &[Record<K>] {

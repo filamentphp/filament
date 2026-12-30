@@ -1578,6 +1578,33 @@ export type TableLayout = TableColumnVisibility & {
           ))
     )
 
+/** One summary value under a column. `state` is formatted text or sanitized HTML; `range` is one or two formatted endpoints. */
+export interface TableSummaryValue {
+    label?: string
+    /** Keep the label for assistive technology but hide it visually. */
+    labelHidden?: true
+    state?: TextContent | null
+    /** Sanitizes a string `state` and renders it as HTML. */
+    html?: true
+    /** Converts a string `state` from Markdown before sanitizing it. Comes with `html`. */
+    markdown?: true
+    range?: string[]
+    /** Localize already rounded, ungrouped decimal text in `state` or each `range` endpoint in the browser. */
+    numberLocale?: string
+    /** ISO 4217 code for a localized monetary amount. */
+    currency?: string
+    /** Text before each localized number. Comes with `numberLocale`. */
+    prefix?: string
+    /** Text after each localized number. Comes with `numberLocale`. */
+    suffix?: string
+}
+
+export interface TableSummary {
+    heading: string
+    /** Summary values keyed by column name, in display order. A column without summaries has no entry. */
+    columns: Record<string, TableSummaryValue[]>
+}
+
 /** One page of a `table`, also returned by its `getRecords` method. Its `getRecord` method returns one row by `key`, from any page of the filtered list when `linked` is true. */
 export type TableProps = Pagination & {
     extraAttributes?: ExtraAttributes
@@ -1702,6 +1729,13 @@ export type TableProps = Pagination & {
     groupingDirectionSettingHidden?: true
     groupingSettingsInDropdownOnDesktop?: true
     groupRecordsTriggerAction?: ActionTriggerProps
+    /** The page row comes first, then all records. Either may be absent. */
+    summaries?: { page?: TableSummary; all?: TableSummary }
+    /** One per group on the page that ends on it (or every group on the page with `summariesInHeader`). Match a group by `id` and `key` against `records[].group`, never by title. */
+    groupSummaries?: (TableSummary & { id: string; key: string | null })[]
+    summariesInHeader?: true
+    /** Grouped table that shows only each group's summary row, with `heading` as the group title, and no records. `records` is empty; don't show the empty state while `groupSummaries` has entries. Pagination counts groups. */
+    groupsOnly?: true
     /** Additional sort choices that have no matching column. */
     sorts?: { name: string; label: string }[]
     /** The requested column or named sort, or `null` to use the server's default order. */

@@ -7,6 +7,7 @@ mod reordering;
 mod selection;
 #[cfg(feature = "database")]
 mod source;
+mod summaries;
 
 use std::any::Any;
 use std::collections::{BTreeMap, BTreeSet};
@@ -26,6 +27,8 @@ use laravel::model::Model;
 use laravel::pagination::CursorPaginator;
 use laravel::pagination::{Paginator, SimplePaginator};
 use laravel::validation::InvalidInput;
+#[cfg(feature = "database")]
+use laravel_database::db::BuilderInternals;
 #[cfg(feature = "database")]
 use serde::Serialize;
 use serde::{Deserialize, Deserializer};
@@ -55,8 +58,9 @@ use crate::resources::pages::{Kind, ListTab, ListTabs};
 use crate::resources::search::{ListSearch, column_searches};
 #[cfg(feature = "database")]
 use crate::resources::{
-    Attribute, Attributes, DisplayPlan, DisplaySource, IntoRelationships, ListQuery, ListSource,
-    Paginate, RecordPage, Relationships, Resource, record_key,
+    Attribute, Attributes, DisplayPlan, DisplaySource, GroupWindow, IntoRelationships, ListQuery,
+    ListSource, ListSummaries, Paginate, RecordPage, Relationships, Resource, SummaryDisplay,
+    group_records, record_key,
 };
 use crate::resources::{
     AttributeName, CursorScope, IntoDefaultSort, IntoItems, InvalidSelection, ListLayers,
@@ -363,6 +367,7 @@ pub struct Table<A = Context> {
     stacked_on_mobile: Prop<bool>,
     pub(super) search: TableSearch<A>,
     grouping: GroupingSettings,
+    groups_only: Prop<bool>,
     pub(crate) defaults: RecordList<A>,
     standalone_defaults: Option<Box<RecordList<A>>>,
     filters_layout: Prop<Option<FiltersLayout>>,
@@ -419,6 +424,7 @@ impl<A> Table<A> {
             stacked_on_mobile: false.into(),
             search: TableSearch::default(),
             grouping: GroupingSettings::default(),
+            groups_only: false.into(),
             defaults: RecordList::new(),
             standalone_defaults: None,
             filters_layout: Prop::fixed(None),
@@ -1746,6 +1752,10 @@ impl<A> Table<A> {
         Ok((list, options, scope))
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "the read resolves records, summaries and props in order"
+    )]
     async fn select(
         &self,
         context: &Context,
@@ -1761,6 +1771,7 @@ impl<A> Table<A> {
             .records
             .as_ref()
             .ok_or_else(|| laravel::Error::msg("a standalone table needs records"))?;
+        self.check_groups_only_records(context).await?;
         let (list, mut options, scope) =
             self.standalone_options(context, access, arguments).await?;
         let mode = options.pagination_mode;
@@ -1842,7 +1853,7 @@ impl<A> Table<A> {
                     }
                     if pagination.has_more(arguments.page, list.size) {
                         options.page = arguments.page.checked_add(1).or_abort(409)?;
-                        let next = fetch(options).await?;
+                        let next = fetch(options.clone()).await?;
                         window.check_neighbor(next.rows.first(), column)?;
                     }
                 }
@@ -1862,10 +1873,45 @@ impl<A> Table<A> {
         }
         self.describe_groups(access, &list, &mut records.rows)
             .await?;
-        Ok(Selection::new(records, list, manager))
+        #[cfg(feature = "database")]
+        let picking = arguments.picker.is_some();
+        #[cfg(not(feature = "database"))]
+        let picking = false;
+        // Pickers list choices, which have no summaries.
+        let summaries = if !arguments.rendering
+            || controls_only
+            || picking
+            || arguments.opening_url
+            || arguments.active_reordering().is_some()
+        {
+            Map::new()
+        } else {
+            let visible: Vec<_> = manager
+                .visible
+                .iter()
+                .map(|&index| self.columns[index].cell.name.name)
+                .collect();
+            self.summarize_supplied(
+                context,
+                access,
+                &visible,
+                &records.rows,
+                records.pagination.as_ref(),
+                &options,
+            )
+            .await?
+        };
+        Ok(Selection {
+            summaries,
+            ..Selection::new(records, list, manager)
+        })
     }
 
     #[cfg(feature = "database")]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "the page reads its records, groups and summaries in order"
+    )]
     async fn selected_records<M: Model + Serialize>(
         &self,
         context: &Context,
@@ -1933,6 +1979,63 @@ impl<A> Table<A> {
             )
             .await?;
         }
+        if mode == PaginationMode::Cursor && self.is_groups_only(context).await? {
+            return Err(laravel::Error::msg(
+                "groups-only tables need numbered or simple pagination",
+            ));
+        }
+        // Pickers list choices, which have no summaries.
+        let summaries = if arguments.rendering
+            && !arguments.controls_only
+            && !arguments.opening_url
+            // A linked record is one row, so it has no summaries.
+            && arguments.linked_key().is_none()
+            && arguments.picker.is_none()
+            && arguments.active_reordering().is_none()
+        {
+            let display = SummaryDisplay {
+                plan: &plan,
+                columns: &self.columns,
+                visible: manager
+                    .visible
+                    .iter()
+                    .map(|&index| self.columns[index].cell.name.name)
+                    .collect(),
+            };
+            read.list_summaries(&prepared, Some(&display), None).await?
+        } else {
+            None
+        };
+        let conditions = read.summary_scopes(mode)?;
+        if let Some(summaries) = &summaries
+            && summaries.can_summarize_groups()
+            && self.is_groups_only(context).await?
+        {
+            let props = self
+                .summarize_groups_only(
+                    access,
+                    summaries,
+                    conditions.1,
+                    &prepared,
+                    &plan,
+                    &paginate,
+                    arguments,
+                )
+                .await?;
+            let (props, total) = props;
+            return Ok(SelectedRecords {
+                page: RecordPage::empty(
+                    arguments.page,
+                    prepared.list.size,
+                    Pagination::Counted(total),
+                ),
+                query: prepared,
+                models: Vec::new(),
+                manager,
+                inputs: plan.inputs,
+                summaries: props,
+            });
+        }
         let (mut page, mut query, mut models) = read
             .read_prepared(
                 prepared,
@@ -1952,13 +2055,94 @@ impl<A> Table<A> {
             arguments.page = last;
             arguments.cursor = None;
         }
+        let summaries = match &summaries {
+            Some(summaries) => {
+                self.summarize_page(
+                    access,
+                    summaries,
+                    conditions,
+                    &page,
+                    arguments.page,
+                    &query.query,
+                )
+                .await?
+            }
+            None => Map::new(),
+        };
         Ok(SelectedRecords {
             page,
             query,
             models,
             manager,
             inputs: plan.inputs,
+            summaries,
         })
+    }
+
+    /// Reads a page of groups in place of the records. Each group takes its title from one of
+    /// its records, read as the table reads records.
+    #[cfg(feature = "database")]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the groups use the prepared list, its display and its pagination"
+    )]
+    async fn summarize_groups_only<'a, M: Model + Serialize>(
+        &self,
+        access: &A,
+        summaries: &ListSummaries<'_, M, A>,
+        has_all: bool,
+        prepared: &ListQuery<M, A>,
+        plan: &DisplayPlan<'_, M>,
+        paginate: &impl Fn(u64, Option<&str>) -> laravel::Result<Paginate<'a, M, A>>,
+        arguments: &Arguments,
+    ) -> laravel::Result<(Map<String, Value>, u64)>
+    where
+        A: Sync + 'static,
+    {
+        let which = summaries.ids();
+        let size = prepared.list.size;
+        let window = GroupWindow::Ordered {
+            direction: prepared.list.grouping.direction,
+            skip: arguments.page.saturating_sub(1).saturating_mul(size),
+            take: size,
+        };
+        let (shown, total) = summaries.groups(&which, window).await?;
+        if total == 0 {
+            return Ok((Map::new(), 0));
+        }
+        let mut titles = BTreeMap::new();
+        if !shown.is_empty() {
+            let read = paginate(1, None)?;
+            let mut representatives = read.prepare_page(Some(plan)).await?;
+            let records: Vec<_> = shown.iter().map(|group| group.record.clone()).collect();
+            let driver = representatives.query.driver()?;
+            representatives.query = representatives
+                .query
+                .filter(group_records::<M>(driver, &records));
+            representatives.list.size = shown.len() as u64;
+            let (page, _, _) = read
+                .read_prepared(representatives, Some(plan), false, None)
+                .await?;
+            for record in page.records {
+                if let Some(group) = record.group {
+                    titles.insert(record.key.to_string(), group.title);
+                }
+            }
+        }
+        let rows = shown
+            .into_iter()
+            .map(|group| {
+                let title = titles.remove(&key_text(&group.record)).unwrap_or_default();
+                (group, title)
+            })
+            .collect();
+        let all = if has_all {
+            Some(summaries.all(&which).await?)
+        } else {
+            None
+        };
+        let props = self.summarize_groups(access, summaries, rows, all.as_deref(), total > size)?;
+        Ok((props, total))
     }
 
     #[cfg(feature = "database")]
@@ -2046,6 +2230,7 @@ impl<A> Table<A> {
             models,
             manager,
             inputs,
+            summaries,
         } = records;
         let showing_rows = !arguments.controls_only && arguments.movement.is_none();
         let interactive = !picking && showing_rows && arguments.active_reordering().is_none();
@@ -2102,6 +2287,7 @@ impl<A> Table<A> {
             inputs,
             models: subjects,
             controls,
+            summaries,
             ..Selection::new(records, query.list, manager)
         };
         if let Some((resource, page)) = view {
@@ -2319,6 +2505,14 @@ impl<A: Send + Sync + 'static> From<Table<A>> for Component {
             },
         );
         component.into()
+    }
+}
+
+#[cfg(feature = "database")]
+fn key_text(key: &Value) -> String {
+    match key {
+        Value::String(text) => text.clone(),
+        key => key.to_string(),
     }
 }
 
@@ -2606,6 +2800,7 @@ struct SelectedRecords<M: Model, A> {
     models: Vec<M>,
     manager: ColumnManager,
     inputs: BTreeMap<&'static str, Vec<AttributeName>>,
+    summaries: Map<String, Value>,
 }
 
 struct Selection<A> {
@@ -2620,6 +2815,7 @@ struct Selection<A> {
     view_url: Option<String>,
     #[cfg(feature = "database")]
     controls: Option<Controls>,
+    summaries: Map<String, Value>,
 }
 
 impl<A> Selection<A> {
@@ -2635,6 +2831,7 @@ impl<A> Selection<A> {
             view_url: None,
             #[cfg(feature = "database")]
             controls: None,
+            summaries: Map::new(),
         }
     }
 
@@ -2962,6 +3159,7 @@ impl<'a, A> Display<'a, A> {
             records,
             mut list,
             manager,
+            summaries,
             ..
         } = selection;
         let pagination = records
@@ -3014,6 +3212,9 @@ impl<'a, A> Display<'a, A> {
             "hasRecordUrl": !self.reordering && !matches!(self.url, RecordUrl::Disabled),
         });
         pagination.append_to(&mut result, arguments.page, list.size);
+        for (name, value) in summaries {
+            result[name] = value;
+        }
         if self.explicit {
             result["hasColumnsLayout"] = true.into();
         } else if self.stacked_on_mobile.resolve(context).await? {

@@ -597,6 +597,43 @@ func (r *Resource[T]) Paginate(ctx context.Context, options ...ListOptions) (*Re
 	return page, err
 }
 
+// Summarize calculates summaries of every record a list matches, such as for
+// a widget, keyed by ID. The options choose the list, filters and searches.
+func (r *Resource[T]) Summarize(ctx context.Context, ids []string, options ...ListOptions) (map[string]any, error) {
+	if r.source != nil {
+		return nil, errSourceSummaries
+	}
+	if err := r.AuthorizeViewAny(ctx); err != nil {
+		return nil, err
+	}
+	selection, err := r.resolveList(ctx, listRead{summarize: true}, options...)
+	if err != nil {
+		return nil, err
+	}
+	query, err := r.query(ctx, nil, selection.definition.modifiers, selection.mode)
+	if err != nil {
+		return nil, err
+	}
+	if query, err = selection.pageQuery(ctx, query, r.key.Column); err != nil {
+		return nil, err
+	}
+	selection.summaries = &summaryPlan{}
+	if selection.summaries.entries, err = selection.summaryEntries(ctx, nil, ids, nil); err != nil {
+		return nil, err
+	}
+	for _, id := range ids {
+		if !slices.ContainsFunc(selection.summaries.entries, func(entry summaryEntry) bool { return entry.id == id }) {
+			return nil, InvalidSelection("summaries")
+		}
+	}
+	summaries, err := bindSummaries(ctx, selection, query)
+	if err != nil || summaries == nil {
+		return map[string]any{}, err
+	}
+
+	return summaries.all(ctx, ids)
+}
+
 func (r *Resource[T]) paginate(ctx context.Context, read listRead, options ...ListOptions) (*RecordPage, *resolvedList, error) {
 	if err := r.AuthorizeViewAny(ctx); err != nil {
 		return nil, nil, err
@@ -623,12 +660,40 @@ func paginateModels[T any](ctx context.Context, query *model.Builder[T], key db.
 	if err != nil {
 		return nil, nil, err
 	}
-
-	pageNumber := pagination.Page{Number: selection.options.Page, Size: selection.options.PerPage}
-	if selection.mode != PaginationModeDefault {
-		return uncountedModels(ctx, query, key, selection, output, resource)
+	summaries, err := bindSummaries(ctx, selection, query)
+	if err != nil {
+		return nil, nil, err
 	}
+	if summaries != nil && summaries.groupsOnly {
+		page, err := summaries.groupsOnlyPage(ctx, selection, func(records []any) ([]Record, error) {
+			models, err := query.Reorder().WhereIn(key.Column, records).Get(ctx)
+			if err != nil {
+				return nil, err
+			}
+
+			return projectModels(ctx, models, key, selection, output, resource)
+		})
+
+		return page, selection, err
+	}
+
+	var page *RecordPage
+	if selection.mode != PaginationModeDefault {
+		page, err = uncountedModels(ctx, query, key, selection, output, resource)
+	} else {
+		page, err = countedModels(ctx, query, key, selection, output, resource)
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+
+	return page, selection, summaries.finish(ctx, selection, page)
+}
+
+func countedModels[T any](ctx context.Context, query *model.Builder[T], key db.Field, selection *resolvedList, output map[string]resourceField, resource *Resource[T]) (*RecordPage, error) {
+	pageNumber := pagination.Page{Number: selection.options.Page, Size: selection.options.PerPage}
 	fields := selection.groupInputs(output)
+	var err error
 	var results *pagination.Paginator[T]
 	if resource != nil && resource.version == nil && !checksRecords(fields) {
 		results, err = query.Select(readColumns(key.Column, fields)...).Paginate[T](ctx, pageNumber)
@@ -638,7 +703,7 @@ func paginateModels[T any](ctx context.Context, query *model.Builder[T], key db.
 		results, err = query.Paginate(ctx, pageNumber)
 	}
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 
 	page := results.Map(func(record T) Record {
@@ -654,18 +719,18 @@ func paginateModels[T any](ctx context.Context, query *model.Builder[T], key db.
 		return item
 	})
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	if selection.grouping != nil {
 		if err := loadRelated(ctx, results.Items(), page.Items(), fields); err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		if err := selection.describeGroups(ctx, page.Items(), output); err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 	}
 
-	return countedPage(page, selection), selection, nil
+	return countedPage(page, selection), nil
 }
 
 func (r *Resource[T]) resolveList(ctx context.Context, read listRead, options ...ListOptions) (*resolvedList, error) {
@@ -686,7 +751,7 @@ func (r *Resource[T]) resolveList(ctx context.Context, read listRead, options ..
 		return nil, err
 	}
 
-	var fields map[string]resourceField
+	var fields, summaryFields map[string]resourceField
 	var denied map[string]bool
 	if read.offered != nil {
 		fields = maps.Clone(read.offered)
@@ -716,6 +781,23 @@ func (r *Resource[T]) resolveList(ctx context.Context, read listRead, options ..
 		}
 		projection := intersectAllowed(definition.only, only)
 		fields, denied, err = r.readFields(ctx, projection, definitions)
+		if err == nil && (read.fromAPI || read.summarize) {
+			// Dotted names never reach records, but a summary may total a readable to-one value.
+			var names []string
+			for _, summary := range definition.summarizers {
+				if strings.Contains(summary.attribute, ".") && !slices.Contains(names, summary.attribute) {
+					names = append(names, summary.attribute)
+				}
+			}
+			// Check them as group inputs are checked, against a table's own columns.
+			switch {
+			case len(names) == 0:
+			case r.table != nil:
+				summaryFields, err = r.groupingFields(ctx, names, r.tableOnly(request.List, definition), definitions, r.table)
+			default:
+				summaryFields, err = r.groupingFields(ctx, names, projection, definitions, nil)
+			}
+		}
 		read.groupFields = func(names []string) (map[string]resourceField, error) {
 			if r.table != nil {
 				return r.groupingFields(ctx, names, r.tableOnly(request.List, definition), definitions, r.table)
@@ -744,6 +826,17 @@ func (r *Resource[T]) resolveList(ctx context.Context, read listRead, options ..
 	read.modelColumn = persistenceColumn[T]
 
 	selection, err := definition.resolve(ctx, request, fields, read)
+	if err == nil {
+		selection.summaryFields = summaryFields
+	}
+	if err == nil && read.summaries != nil {
+		var ids []string
+		for _, scope := range summaryScopes {
+			ids = append(ids, read.summaries[scope]...)
+		}
+		selection.summaries = &summaryPlan{request: read.summaries}
+		selection.summaries.entries, err = selection.summaryEntries(ctx, nil, ids, nil)
+	}
 	if err == nil && selection.mode == PaginationModeCursor {
 		channel := "resource"
 		if read.fromAPI {

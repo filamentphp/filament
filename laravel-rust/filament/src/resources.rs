@@ -113,12 +113,17 @@ pub use parent_resource_registration::{ParentResource, ParentResourceRegistratio
 #[cfg(feature = "database")]
 pub(crate) use reads::DefaultList;
 #[cfg(feature = "database")]
-pub use record_list::Paginate;
+pub(crate) use record_list::is_summary_id;
+#[cfg(feature = "database")]
+pub(crate) use record_list::{
+    GroupValues, GroupWindow, ListQuery, ListSource, ListSummaries, ReadWithSummaries,
+    RequestedSummaries, SummaryDisplay, group_records,
+};
 pub(crate) use record_list::{Grouping, GroupingRequest};
 pub use record_list::{IntoDefaultGroup, IntoDefaultSort, IntoGroups, RecordList};
-pub(crate) use record_list::{ListLayers, ResolvedList, Sort};
 #[cfg(feature = "database")]
-pub(crate) use record_list::{ListQuery, ListSource};
+pub use record_list::{IntoSummaryIds, Paginate, Summarize};
+pub(crate) use record_list::{ListLayers, ResolvedList, Sort};
 #[cfg(feature = "database")]
 pub(crate) use record_selection::{
     Destinations, Selectable, SelectionValues, Targets, selection_limit,
@@ -219,6 +224,18 @@ impl<A> From<&str> for Rule<A, String> {
 
 impl<A> From<u64> for Rule<A, u64> {
     fn from(value: u64) -> Self {
+        Self(Box::new(move |_| value), Some(value))
+    }
+}
+
+impl<A> From<u32> for Rule<A, u32> {
+    fn from(value: u32) -> Self {
+        Self(Box::new(move |_| value), Some(value))
+    }
+}
+
+impl<A> From<usize> for Rule<A, usize> {
+    fn from(value: usize) -> Self {
         Self(Box::new(move |_| value), Some(value))
     }
 }
@@ -1362,6 +1379,17 @@ impl<M: ResourceRecord, A> Resource<M, A> {
 
 #[cfg(feature = "database")]
 impl<M: Model, A> Resource<M, A> {
+    /// Summarizes every record a list matches, such as for a widget, after the same access
+    /// rules, filters and searches as its table. Pass one summary ID for its raw value, or an
+    /// array of IDs for their values keyed by ID.
+    pub fn summarize<'a, I: IntoSummaryIds>(
+        &'a self,
+        access: &'a A,
+        ids: I,
+    ) -> Summarize<'a, M, A, I> {
+        Summarize::new(self.paginate(access), ids)
+    }
+
     pub(crate) async fn with_action_record<R>(
         &self,
         access: &A,
