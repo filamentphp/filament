@@ -208,6 +208,27 @@ it('can create another and preserve data', function (): void {
     expect($record2->tags)->toBe($newData->tags);
 });
 
+it('remembers the reset form including preserved data for unsaved changes alerts after `createAnother()`', function (): void {
+    Filament::getCurrentOrDefaultPanel()->unsavedChangesAlerts();
+
+    $component = livewire(CreateAnotherPreservingDataPost::class)
+        ->fillForm([
+            'author_id' => auth()->id(),
+            'title' => 'First post',
+            'rating' => 4,
+            'tags' => ['café/bar'],
+        ])
+        ->call('createAnother')
+        ->assertHasNoFormErrors()
+        ->assertSchemaStateSet([
+            'title' => null,
+            'rating' => 4,
+            'tags' => ['café/bar'],
+        ]);
+
+    $component->assertSet('savedDataHash', md5((string) str(json_encode($component->get('data'), JSON_UNESCAPED_UNICODE))->replace('\\', '')));
+});
+
 it('can create another and preserve repeater data', function (): void {
     $undoRepeaterFake = Repeater::fake();
 

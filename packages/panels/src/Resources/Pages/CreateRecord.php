@@ -158,8 +158,6 @@ class CreateRecord extends Page
 
         $this->commitDatabaseTransaction();
 
-        $this->rememberData();
-
         $this->getCreatedNotification()?->send();
 
         if ($another) {
@@ -179,10 +177,14 @@ class CreateRecord extends Page
             $this->form->hydrateState($hydratedDefaultState, shouldCallHydrationHooks: false);
             $this->form->dispatchClientSideStateReset();
 
+            $this->rememberData();
+
             $this->isCreating = false;
 
             return;
         }
+
+        $this->rememberData();
 
         $redirectUrl = $this->getRedirectUrl();
 

@@ -95,11 +95,11 @@ trait CanFormatState
         $suffix = $this->getSuffix($stateItem);
 
         if (filled($prefix)) {
-            $state = $prefix . $state;
+            $state = $prefix . $this->stringifyState($state);
         }
 
         if (filled($suffix)) {
-            $state .= $suffix;
+            $state = $this->stringifyState($state) . $suffix;
         }
 
         return $state;
@@ -117,15 +117,16 @@ trait CanFormatState
         $state = $this->getState();
 
         if (! is_array($state)) {
-            $state = $this->formatState($state);
+            $state = $this->stringifyState($this->formatState($state));
         } else {
             $state = array_map($this->formatState(...), $state);
 
             $state = $this->isListedAsJson()
                 ? json_encode($state)
-                : implode(', ', $state);
+                : implode(', ', array_map($this->stringifyState(...), $state));
         }
 
+        // `json_encode()` returns `false` when it fails, which is written as an empty cell.
         $state = ($state === null) ? null : (string) $state;
 
         if ($this->shouldPreventFormulaInjection()) {
@@ -136,6 +137,16 @@ trait CanFormatState
         }
 
         return $state;
+    }
+
+    protected function stringifyState(mixed $state): ?string
+    {
+        return match ($state) {
+            null => null,
+            // Casting `false` to a string would leave the cell empty, like a blank value.
+            false => '0',
+            default => (string) $state,
+        };
     }
 
     protected function sanitizeStateAgainstFormulaInjection(?string $state): ?string
