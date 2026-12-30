@@ -597,6 +597,10 @@ When a handler [starts background work](../actions/overview#starting-background-
 
 Call `GET /api/staff/projects/actions/archive/results/archive-2026-84` with the same credentials and tenant to check the result without submitting again. The response is `200` with `meta.outcome` set to `accepted` until the worker reports an outcome. `meta.result` includes only the values the worker published that you can still read through the API.
 
+## Offering records to agents
+
+[Resource tools](../panels/agents#offering-resource-tools) let an agent read, list, create and update records with these settings, even without API routes. Each tool takes the matching route's query parameters as nested arguments, such as `filter.status` and `page.number`, and returns the same document.
+
 ## Generating an OpenAPI document
 
 Add `open_api(true)` to the `staff` panel to register `GET /api/staff/openapi.json`. Fetch the [OpenAPI 3.1](https://spec.openapis.org/oas/v3.1.0.html) document as `application/json` with the same credentials you use for the API:

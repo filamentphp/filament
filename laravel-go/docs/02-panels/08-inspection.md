@@ -55,6 +55,8 @@ Inspection lists [declared attributes](../resources/api#enabling-the-api) before
 
 When the panel serves a resource's table for [embedding](../schemas/embedding), `reads.list.ui.embedded` shows its route.
 
+When an agent offers [resource tools](agents#offering-resource-tools), `interfaces.agent.resourceTools` shows each agent's tools by location, such as `panel`, `resources.orders` or `pages.reports`. Each read and the `create` and `edit` actions show the tool under `agent`, with the agents that offer it. A `ResourceTools()` callback is `unknown`.
+
 When a resource has a [data source](../resources/data-sources), each read it publishes shows its route under `data`, with the attributes it may return and a `modifyList` fact when a callback adjusts the list. Standalone data sources aren't part of a panel, so inspection doesn't list them.
 
 ## Finding where an action is exposed
@@ -71,7 +73,7 @@ A resource's `liveUpdates` and `history` show whether its writes refresh other u
 
 An action without `ui` has no button on a page, but users may still review or run it in an [approvals timeline](../actions/approvals#reviewing-requests-in-a-timeline). When a page builds part of its content in a callback, `pages` is `unknown`.
 
-A read or action without `api` has no API route. For [resource writes](../resources/api#creating-updating-and-deleting-records), the route appears on `create`, `edit` or `delete`. Create and edit show `dynamic` input because the writable attributes depend on access, not form fields.
+A read or action without `api` has no API route, and one without `agent` has no agent tool. For [resource writes](../resources/api#creating-updating-and-deleting-records), the route appears on `create`, `edit` or `delete`. Create and edit show `dynamic` input because the writable attributes depend on access, not form fields.
 
 ## Resolving settings for a user
 

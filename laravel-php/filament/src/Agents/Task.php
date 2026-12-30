@@ -88,7 +88,8 @@ class Task
 
         foreach ($choices as $key) {
             $choice = $source->choices[$key] ?? abort(422);
-            abort_if(in_array($choice['kind'], ['draft', 'table'], true), 422);
+            // Tasks run without anyone to confirm a change, so tools that save records stay with conversations.
+            abort_if(in_array($choice['kind'], ['draft', 'table'], true) || ($choice['changes'] ?? false), 422);
         }
 
         $task = new self(

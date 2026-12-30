@@ -1,6 +1,7 @@
 package filament
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -26,6 +27,7 @@ type agentChoice struct {
 	Label     string `json:"label"`
 	Component string `json:"component,omitempty"`
 	Editable  bool   `json:"editable,omitzero"`
+	Changes   bool   `json:"changes,omitzero"`
 }
 
 // agentTarget is a setting the agent may suggest, and the suggestion once it has a value.
@@ -296,7 +298,10 @@ func resolveAgentSource(ctx context.Context, panel *Panel, page *Page, browser b
 		return nil, err
 	}
 	for _, tool := range tools {
-		source.tools[source.add("tool", tool.Spec().Name, nil, "", false)] = tool
+		source.tools[source.add("tool", tool.Spec().Name, nil, "", false)] = tool.Tool
+		choice := &source.choices[len(source.choices)-1]
+		choice.Label = cmp.Or(tool.label, choice.Label)
+		choice.Changes = tool.changes
 	}
 
 	settings := page.agentContext

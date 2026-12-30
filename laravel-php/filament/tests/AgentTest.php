@@ -77,7 +77,10 @@ class Member extends User implements HasTenants
 
 class Organization extends Model {}
 
-class Project extends Model {}
+class Project extends Model
+{
+    public $timestamps = false;
+}
 
 class NamedProject extends Project
 {
@@ -289,6 +292,20 @@ describe('delegated tasks', function (): void {
             ->assertJsonPath('result.task.result', $case['result']);
         Member::forceCreate(['name' => 'Carol']);
         ($this->respond)($assigned, 'open')->assertNotFound();
+    });
+
+    it('keeps resource tools that save records out of tasks', function (): void {
+        Bus::fake([RunTask::class]);
+        $this->projects->actions([EditAction::make()])->agent($this->agent->resourceTools(['projects' => ['read', 'update']]));
+        $source = ($this->visitAgent)('projects/1');
+        $choices = array_column($source['source']['choices'], 'key', 'label');
+        $delegate = fn (string $label) => ($this->ask)('projects/1', 'delegate', [
+            'scope' => $source['scope'], 'source' => $source['source']['key'], 'question' => $this->case['request'], 'choices' => [$choices[$label]],
+        ]);
+        $delegate('Update project')->assertUnprocessable();
+        Bus::assertNothingDispatched();
+        $delegate('Read project')->assertOk();
+        Bus::assertDispatched(RunTask::class);
     });
 
     it('rechecks the original tenant when the worker resumes after an answer', function (): void {
@@ -807,6 +824,40 @@ it('offers only chosen tools from the original page and rechecks access before r
     $agent->tools([]);
     ($this->ask)('home', 'open', $scope + ['id' => $id])->assertNotFound();
     ($this->ask)('home', 'list', $scope)->assertOk()->assertJsonPath('result.items', []);
+});
+
+it('offers resource tools under access and runs only the selected ones', function (): void {
+    $results = [];
+    Event::listen(ToolInvoked::class, static function (ToolInvoked $event) use (&$results): void {
+        $results[$event->tool->name()] = json_decode($event->result, true);
+    });
+    $this->projects->actions([EditAction::make()])
+        ->agent(Agent::make(ProjectAssistant::class)->resourceTools(['projects' => ['read', 'list', 'update']]));
+    expect(app('filament.panels.admin')->inspect()->toArray()['resources']['projects']['actions']['edit']['agent'])
+        ->toMatchArray(['tool' => 'projects_update', 'agents' => ['resources.projects'], 'input' => ['state' => 'dynamic', 'source' => 'attribute access']]);
+    $this->app->setLocale('ar');
+    expect(array_column(($this->visitAgent)('projects/1')['source']['choices'], 'label'))->toContain('قراءة project', 'عرض قائمة projects', 'تحديث project');
+    $this->app->setLocale('en');
+    $page = ($this->visitAgent)('projects/1');
+    $choices = array_column($page['source']['choices'], 'key', 'label');
+    expect($choices)->toHaveKeys(['Read project', 'List projects', 'Update project'])
+        ->and(array_column($page['source']['choices'], 'changes', 'label'))->toBe(['Update project' => true]);
+    ProjectAssistant::fake([new ToolCall('list', 'projects_list', ['page' => ['size' => 5]]), 'Atlas and Orion'])->preventStrayPrompts();
+    ($this->ask)('projects/1', 'send', [
+        'scope' => $page['scope'], 'source' => $page['source']['key'], 'question' => 'List the projects.', 'choices' => [$choices['List projects']],
+    ])->assertOk();
+    ProjectAssistant::assertPrompted(static fn (AgentPrompt $prompt): bool => ! array_diff(['projects_list'], $names = array_map(static fn (Tool $tool): string => $tool->name(), $prompt->tools)) && ! array_intersect(['projects_read', 'projects_update'], $names));
+    expect($results['projects_list']['data'])->toBe([
+        ['type' => 'projects', 'id' => '1', 'attributes' => ['name' => 'Atlas']],
+        ['type' => 'projects', 'id' => '2', 'attributes' => ['name' => 'Orion']],
+    ]);
+
+    ProjectAssistant::fake([new ToolCall('rename', 'projects_update', ['key' => '1', 'attributes' => ['name' => 'Atlas UK']]), 'Renamed'])->preventStrayPrompts();
+    ($this->ask)('projects/1', 'send', [
+        'scope' => $page['scope'], 'source' => $page['source']['key'], 'question' => 'Rename Atlas.', 'choices' => [$choices['Update project']],
+    ])->assertOk()->assertJsonPath('result.messages.0.coverage.0', ['title' => 'View #1', 'kind' => 'tool', 'label' => 'Update project', 'ran' => true]);
+    expect($results['projects_update']['meta']['outcome'])->toBe('success')
+        ->and(Project::find(1)->name)->toBe('Atlas UK');
 });
 
 it('prevents middleware from invoking an unselected tool', function (): void {

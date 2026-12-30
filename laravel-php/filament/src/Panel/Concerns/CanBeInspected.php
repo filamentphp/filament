@@ -5,10 +5,14 @@ namespace Filament\Panel\Concerns;
 use Closure;
 use Filament\Actions\Action;
 use Filament\Actions\BulkAction;
+use Filament\Actions\CreateAction;
+use Filament\Actions\EditAction;
+use Filament\Agents\Agent;
 use Filament\Context;
 use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Form;
 use Filament\Inspection;
+use Filament\Page;
 use Filament\Resources\Pages\Page as ResourcePage;
 use Filament\Schemas\Components\Component;
 use Filament\Tables\Table;
@@ -88,6 +92,12 @@ trait CanBeInspected
             ];
         }
 
+        [$agentTools, $agentLocations] = $this->inspectAgentTools($pages);
+
+        if ($agentLocations !== []) {
+            $interfaces['agent'] = ['resourceTools' => $agentLocations];
+        }
+
         $resources = [];
 
         foreach ($this->resources as $slug => $resource) {
@@ -117,7 +127,7 @@ trait CanBeInspected
                 $ui['record'] = ['pages' => $recordPages];
             }
 
-            $facts = $resource->getInspectionFacts($inspection, $this, $api, array_filter($routes), $ui, $this->uiPlacementFact($placements, null), $this->describeRoute("filament.{$this->id}.schemas.resources.{$slug}"), $this->describeRoute("filament.{$this->id}.data.{$slug}"));
+            $facts = $resource->getInspectionFacts($inspection, $this, $api, array_filter($routes), $ui, $this->uiPlacementFact($placements, null), $this->describeRoute("filament.{$this->id}.schemas.resources.{$slug}"), $this->describeRoute("filament.{$this->id}.data.{$slug}"), $agentTools[$slug] ?? []);
             $actions = [];
 
             foreach ($resource->getRegisteredActionNames() as $name) {
@@ -135,6 +145,16 @@ trait CanBeInspected
                     $routes ?: null,
                     $placements['controls'][$slug][$name] ?? [],
                 );
+                $tool = match (true) {
+                    $action instanceof CreateAction && ($name === CreateAction::getDefaultName()) => 'create',
+                    $action instanceof EditAction && ($name === EditAction::getDefaultName()) => 'update',
+                    default => null,
+                };
+
+                if (isset($agentTools[$slug][$tool])) {
+                    // Writable attributes depend on access, as for API writes.
+                    $actions[$name]['agent'] = ['tool' => "{$slug}_{$tool}", 'agents' => $agentTools[$slug][$tool], 'input' => $inspection->dynamic('attribute access')];
+                }
             }
 
             if ($actions !== []) {
@@ -156,6 +176,55 @@ trait CanBeInspected
             'resources' => $resources,
             'actions' => $actions,
         ], static fn (mixed $value): bool => $value !== []);
+    }
+
+    /**
+     * Lists where agents offer each resource tool, without running `resourceTools()` callbacks.
+     *
+     * @param  list<Page>  $pages
+     * @return array{array<string, array<string, list<string>>>, array<string, array<string, mixed>>}
+     */
+    private function inspectAgentTools(array $pages): array
+    {
+        $owners = ['panel' => $this];
+
+        foreach ($this->resources as $slug => $resource) {
+            $owners["resources.{$slug}"] = $resource;
+        }
+
+        foreach ($pages as $page) {
+            $owners["pages.{$page->getSlug()}"] = $page;
+        }
+
+        $tools = $locations = [];
+
+        foreach ($owners as $location => $owner) {
+            $agent = $owner->getAgent();
+
+            if (! $agent instanceof Agent || ($agent->getResourceTools() === [])) {
+                continue;
+            }
+
+            $resources = $agent->getResourceTools();
+
+            if ($resources instanceof Closure) {
+                $locations[$location] = Inspection::unknown('resourceTools() lists the tools in a callback.');
+
+                continue;
+            }
+
+            $locations[$location] = Inspection::fixed($resources);
+
+            foreach ($resources as $slug => $operations) {
+                foreach (is_array($operations) ? $operations : [] as $operation) {
+                    if (is_string($operation)) {
+                        $tools[(string) $slug][$operation][] = $location;
+                    }
+                }
+            }
+        }
+
+        return [$tools, $locations];
     }
 
     /**

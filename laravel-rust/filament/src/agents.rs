@@ -2,6 +2,7 @@
 
 mod conversations;
 mod prompt;
+mod resource_tools;
 mod source;
 mod store;
 mod task;
@@ -21,6 +22,7 @@ use serde_json::Value;
 
 pub(crate) use self::conversations::Conversations;
 use self::prompt::{Answer, EDIT, Prompt, READ, SHOW, SUGGEST};
+pub use self::resource_tools::{PanelScope, ResourceTools};
 pub(crate) use self::source::{DiscussionAgent, ResolveSource, Source};
 pub use self::store::migrate_agent_conversations;
 pub use self::task::Tasks;
@@ -38,14 +40,20 @@ type Check = Arc<dyn Fn(Context, String) -> CallbackFuture<Option<Member>> + Sen
 type Members = Arc<dyn Fn(Context) -> CallbackFuture<Vec<String>> + Send + Sync>;
 type SendPrompt = Box<dyn Fn(Prompt) -> CallbackFuture<Answer> + Send + Sync>;
 type Discuss = Box<dyn FnOnce(String) -> CallbackFuture<String> + Send + Sync>;
-type Bind =
-    Arc<dyn Fn(Context) -> CallbackFuture<(Vec<ai::ToolDefinition>, SendPrompt)> + Send + Sync>;
+type Bind = Arc<dyn Fn(Context) -> CallbackFuture<(Vec<ToolChoice>, SendPrompt)> + Send + Sync>;
 
 pub(crate) struct Member {
     name: String,
     id: String,
     requester: RequesterCheck,
     pub(crate) user: Instance,
+}
+
+/// An application or resource tool that a user can select under Access.
+struct ToolChoice {
+    definition: ai::ToolDefinition,
+    label: Option<String>,
+    changes: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -61,6 +69,7 @@ pub(crate) enum Registration {
 pub struct Agent<A> {
     sdk: A,
     tools: Prop<ai::Tools<A>>,
+    resource_tools: Prop<ResourceTools>,
     views: Prop<Vec<View>>,
     check: Option<Check>,
     members: Option<Members>,
@@ -76,6 +85,7 @@ impl<A: ai::Agent<Output = String> + Clone> Agent<A> {
         Self {
             sdk: agent,
             tools: Prop::fixed(ai::Tools::new()),
+            resource_tools: Prop::fixed(ResourceTools::new()),
             views: Prop::fixed(Vec::new()),
             check: None,
             members: None,
@@ -85,10 +95,18 @@ impl<A: ai::Agent<Output = String> + Clone> Agent<A> {
         }
     }
 
-    /// Offers read-only application tools for selection on the original page.
+    /// Offers application tools for selection on the original page.
     #[must_use]
     pub fn tools(mut self, tools: impl Into<Prop<ai::Tools<A>>>) -> Self {
         self.tools = tools.into();
+        self
+    }
+
+    /// Offers tools that read, list, create or update resource records for selection on the
+    /// original page, using each resource's API settings.
+    #[must_use]
+    pub fn resource_tools(mut self, tools: impl Into<Prop<ResourceTools>>) -> Self {
+        self.resource_tools = tools.into();
         self
     }
 
@@ -207,10 +225,15 @@ impl<A: ai::Agent<Output = String> + Clone> Agent<A> {
     pub(crate) fn register(self) -> RegisteredAgent {
         let sdk = Arc::new(self.sdk);
         let settings = Arc::new(self.tools);
-        let contextual_tools = settings.value().is_none();
+        let resource_tools = Arc::new(self.resource_tools);
+        let resource_settings = Arc::clone(&resource_tools);
+        // Resource tools act as the requester they were built for, as a `tools()` callback may.
+        let contextual_tools = settings.value().is_none()
+            || resource_tools.value().is_none_or(|tools| !tools.is_empty());
         let discussion = Arc::clone(&sdk);
         RegisteredAgent {
             name: type_name::<A>(),
+            resource_tools,
             views: self.views,
             check: self.check,
             members: self.members,
@@ -228,13 +251,33 @@ impl<A: ai::Agent<Output = String> + Clone> Agent<A> {
             }),
             bind: Arc::new(move |context| {
                 let settings = Arc::clone(&settings);
+                let resource_settings = Arc::clone(&resource_settings);
                 let sdk = Arc::clone(&sdk);
                 Box::pin(async move {
-                    let tools = settings.resolve(&context).await?;
-                    let definitions = tools.definitions();
+                    let mut tools = settings.resolve(&context).await?;
+                    let mut choices: Vec<_> = tools
+                        .definitions()
+                        .into_iter()
+                        .map(|definition| ToolChoice {
+                            definition,
+                            label: None,
+                            changes: false,
+                        })
+                        .collect();
+                    let resources = resource_settings.resolve(&context).await?;
+                    for (slug, spec) in resources.resolve(&context).await? {
+                        let (label, changes) = (spec.label.clone(), spec.operation.makes_changes());
+                        let tool = resource_tools::page_tool(&context, slug, spec);
+                        choices.push(ToolChoice {
+                            definition: tool.definition().clone(),
+                            label: Some(label),
+                            changes,
+                        });
+                        tools.push(tool);
+                    }
                     let mut seen = HashSet::new();
-                    for tool in &definitions {
-                        let name = tool.name();
+                    for ToolChoice { definition, .. } in &choices {
+                        let name = definition.name();
                         if name.trim().is_empty()
                             || matches!(name, READ | SUGGEST | EDIT | SHOW | ASK | REQUEST)
                             || !seen.insert(name)
@@ -243,13 +286,12 @@ impl<A: ai::Agent<Output = String> + Clone> Agent<A> {
                                 "agent tool name [{name}] is empty, reserved or already in use"
                             )));
                         }
-                        if matches!(tool, ai::ToolDefinition::Provider(_)) {
+                        if matches!(definition, ai::ToolDefinition::Provider(_)) {
                             return Err(laravel::Error::msg(
                                 "agent tools must be application functions",
                             ));
                         }
                     }
-                    let contextual_tools = settings.value().is_none();
                     let prompt: SendPrompt = Box::new(move |prompt| {
                         let mut selected = ai::Tools::new();
                         for tool in tools.as_slice() {
@@ -259,7 +301,7 @@ impl<A: ai::Agent<Output = String> + Clone> Agent<A> {
                         }
                         Box::pin(prompt.run(sdk.as_ref().clone(), selected, contextual_tools))
                     });
-                    Ok((definitions, prompt))
+                    Ok((choices, prompt))
                 })
             }),
         }
@@ -290,6 +332,7 @@ impl<A: 'static, const N: usize> From<[ai::Tool<A>; N]> for Prop<ai::Tools<A>> {
 #[derive(Clone)]
 pub(crate) struct RegisteredAgent {
     name: &'static str,
+    pub(crate) resource_tools: Arc<Prop<ResourceTools>>,
     bind: Bind,
     discuss: Arc<dyn Fn() -> Option<Discuss> + Send + Sync>,
     views: Prop<Vec<View>>,

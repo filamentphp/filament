@@ -6,9 +6,15 @@
         "interfaces.api.path": "/api/staff",
         "interfaces.api.authentication": { "state": "fixed", "value": "user" },
         "interfaces.api.openApi": true,
+        "interfaces.agent.resourceTools": { "panel": { "state": "fixed", "value": { "projects": ["read", "list"] } } },
         "resources.projects.access.viewAny": { "state": "none" },
         "resources.projects.access.query": { "state": "none" },
         "resources.projects.reads.record.api.route": "GET /api/staff/projects/{key}",
+        "resources.projects.reads.record.agent.tool": "projects_read",
+        "resources.projects.reads.record.agent.agents": ["panel"],
+        "resources.projects.reads.record.agent.attributes.budget.readable.state": "dynamic",
+        "resources.projects.reads.list.agent.tool": "projects_list",
+        "resources.projects.reads.lists.active.agent.tool": "projects_list_active",
         "resources.projects.reads.record.api.attributes": {
             "name": { "readable": { "state": "none" } },
             "budget": { "readable": { "state": "dynamic", "source": "$any" } }
@@ -138,7 +144,8 @@
             "state": "dynamic",
             "source": "$any"
         },
-        "resources.projects.actions.delete.api": null
+        "resources.projects.actions.delete.api": null,
+        "resources.projects.actions.delete.agent": null
     },
     "resolved": {
         "caller": { "id": 1, "manager": true },

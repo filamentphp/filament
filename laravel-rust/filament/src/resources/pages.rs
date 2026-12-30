@@ -862,6 +862,10 @@ impl<M: Model, A: 'static> Resource<M, A> {
             })
         });
         self.pages.route_key = Some(RouteParam::to_route_param);
+        #[cfg(feature = "agents")]
+        {
+            self.agent_tools = Some(super::api::tools::Handlers::new());
+        }
         self.page_routes(
             pages,
             authorize,
@@ -1114,6 +1118,14 @@ impl<M: ResourceRecord, A: 'static> Resource<M, A> {
     pub fn agent(mut self, agent: Agent<impl laravel::ai::Agent<Output = String> + Clone>) -> Self {
         self.pages.defaults.agent = Registration::Resource(agent.register());
         self
+    }
+
+    #[cfg(feature = "agents")]
+    pub(super) fn default_agent(&self) -> Option<&crate::agents::RegisteredAgent> {
+        match &self.pages.defaults.agent {
+            Registration::Resource(agent) => Some(agent),
+            _ => None,
+        }
     }
 
     /// Disables the panel agent unless a page overrides the setting.

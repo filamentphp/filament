@@ -4,6 +4,7 @@ namespace Filament\Http;
 
 use Filament\Localization;
 use Filament\Panel;
+use Filament\Resources\Api;
 use Filament\Resources\InvalidSelection;
 use Filament\Resources\ListSelection;
 use Filament\Resources\Record;
@@ -23,25 +24,31 @@ class ResourceController
         /** @var string | null $list */
         $list = $request->route('filamentList');
         $api = $panel->getResourceApi($slug);
-        $resource = $panel->getResource($slug);
-        $query = $request->server->getString('QUERY_STRING');
+        abort_unless($key === null ? ($list === null ? $api->hasDefaultList() : in_array($list, $api->getLists(), true)) : $api->hasRecord(), 404);
 
+        return self::read($panel->getResource($slug), $slug, $api, $key, $list, $request->server->getString('QUERY_STRING'));
+    }
+
+    /**
+     * Reads a record, or a list without a key, from the parameters of an API query string.
+     *
+     * @internal
+     */
+    public static function read(Resource $resource, string $slug, Api $api, ?string $key, ?string $list, string $query): JsonResponse
+    {
         try {
-            [$fields, $selection] = $this->selection($query, $slug, $key !== null);
+            [$fields, $selection] = self::selection($query, $slug, $key !== null);
         } catch (InvalidSelection $exception) {
-            return $this->invalid($exception->field);
+            return self::invalid($exception->field);
         }
 
         try {
             if ($key !== null) {
-                abort_unless($api->hasRecord(), 404);
-
                 $record = $resource->findForApi($api, self::recordKey($resource, $key)) ?? abort(404);
 
                 return response()->json(['data' => self::record($record, $slug, $fields)]);
             }
 
-            abort_unless($list === null ? $api->hasDefaultList() : in_array($list, $api->getLists(), true), 404);
             [$page, $summaries] = $resource->paginateForApi($api, $list, ...$selection);
 
             return response()->json([
@@ -49,7 +56,7 @@ class ResourceController
                 'meta' => [...ListSelection::pagination($page), ...($summaries === [] ? [] : ['summaries' => $summaries])],
             ]);
         } catch (InvalidSelection $exception) {
-            return $this->invalid(match ($exception->field) {
+            return self::invalid(match ($exception->field) {
                 'page' => 'page[number]',
                 'cursor' => 'page[cursor]',
                 'perPage' => 'page[size]',
@@ -92,7 +99,7 @@ class ResourceController
         return $key;
     }
 
-    private function invalid(string $parameter): JsonResponse
+    private static function invalid(string $parameter): JsonResponse
     {
         return response()->json(['errors' => [[
             'status' => '400',
@@ -122,7 +129,7 @@ class ResourceController
     }
 
     /** @return array{array<string, true> | null, array{filters: array<string, string | array<string, string | list<string>>>, sort?: string, direction?: string, grouping?: string, groupingDirection?: string, page?: int, perPage?: int, searchTerm?: string, cursor?: string, columnSearches?: array<string, string>, summaries?: array{all?: list<string>, page?: list<string>, groups?: list<string>}}} */
-    private function selection(string $query, string $slug, bool $lookup): array
+    private static function selection(string $query, string $slug, bool $lookup): array
     {
         // PHP's parsed query has already collapsed duplicates and normalized parameter names.
         $seen = [];

@@ -582,6 +582,26 @@ impl Settings {
         }
         Ok(prefix)
     }
+
+    /// The origin and path that the panel's API routes have for the tenant, without the
+    /// application's API prefix.
+    #[cfg(feature = "agents")]
+    pub(crate) fn tenant_api_mount(
+        &self,
+        tenant: &(dyn Any + Send + Sync),
+        origin: &str,
+    ) -> laravel::Result<(String, String)> {
+        let tenancy = self.tenancy.as_ref().or_abort(404)?;
+        let key = (tenancy.route_key)(self, tenant)?;
+        let mount = self.tenant_routes.api_mount(&self.id);
+        match self.tenant_routes.domain() {
+            Some(domain) => Ok((tenant_origin(origin, domain, &key)?, mount)),
+            None => Ok((
+                origin.to_owned(),
+                mount.replace("{tenant}", &segment(&key)?),
+            )),
+        }
+    }
 }
 
 fn route_key<T: Model + RouteParam>(panel: &Settings, tenant: &dyn Any) -> laravel::Result<String> {

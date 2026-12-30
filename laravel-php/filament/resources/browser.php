@@ -470,6 +470,7 @@ return [
     'filament-panels::agent.ask_private',
     'filament-panels::agent.ask_shared',
     'filament-panels::agent.ask_with_access',
+    'filament-panels::agent.ask_with_changes',
     'filament-panels::agent.ask_with_edits',
     'filament-panels::agent.check_again',
     'filament-panels::agent.errors.apply',

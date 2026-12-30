@@ -1,5 +1,8 @@
 //! Source-backed resources and actions on opaque, non-model records.
 
+#[cfg(feature = "agents")]
+#[path = "common/agent_tools.rs"]
+mod agent_tools;
 mod common;
 
 use std::sync::Arc;
@@ -1028,4 +1031,181 @@ async fn a_create_only_api_exposes_no_reads_and_enforces_source_rules() {
         .assert_status(201)
         .json();
     assert!(result.get("data").is_none());
+}
+
+#[cfg(feature = "agents")]
+#[derive(Clone, Copy, Serialize, Deserialize, Enum)]
+enum InvoiceAttribute {
+    Number,
+    Status,
+    Total,
+}
+
+#[cfg(feature = "agents")]
+impl filament::Attributes for InvoiceAttribute {
+    fn attribute(self) -> filament::Attribute {
+        match self {
+            Self::Number => filament::Attribute::new("number"),
+            Self::Status => {
+                filament::Attribute::new("status").options([("paid", "Paid"), ("open", "Open")])
+            }
+            Self::Total => filament::Attribute::new("total"),
+        }
+    }
+}
+
+#[cfg(feature = "agents")]
+async fn assistant(request: laravel::http::Request) -> laravel::Result<laravel::http::Response> {
+    agent_tools::handle(request, "staff").await
+}
+
+#[cfg(feature = "agents")]
+fn invoices_app(source: DataSource, writes: bool) -> Application {
+    let resource = Resource::from_source(source);
+    let resource = if writes {
+        resource.actions([&EditAction::new()])
+    } else {
+        resource
+    };
+    common::configure([Panel::new("staff").resources([resource.api(true)])])
+        .with_auth(|auth, _| {
+            auth.session::<Users<User>>();
+        })
+        .with_routing(|routing, _| {
+            routing.web(|route| {
+                route.post("/assistant", assistant);
+            });
+        })
+        .create()
+}
+
+#[cfg(feature = "agents")]
+#[laravel::test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "the offering, the source's caps and both configuration errors share one source"
+)]
+async fn offers_agent_tools_only_for_the_reads_and_writes_the_source_supports() {
+    use filament::resources::filters::SelectFilter;
+
+    let source = || {
+        DataSource::new("invoices")
+            .attributes(InvoiceAttribute::VARIANTS)
+            .list(
+                RecordList::new()
+                    .filters([SelectFilter::from_attribute(InvoiceAttribute::Status)])
+                    .paginated([5]),
+            )
+            .records(|_, _| async {
+                Ok(vec![
+                    Record::new(
+                        "007".to_owned(),
+                        [
+                            ("number", json!("A")),
+                            ("status", json!("paid")),
+                            ("total", json!(42)),
+                        ],
+                    ),
+                    Record::new(
+                        "B-2".to_owned(),
+                        [
+                            ("number", json!("B")),
+                            ("status", json!("open")),
+                            ("total", json!(80)),
+                        ],
+                    ),
+                ])
+            })
+    };
+    let app = invoices_app(
+        source().update_using(|_, record, data| async move {
+            let mut attributes = record.attributes;
+            attributes.extend(data);
+            Ok(Record::new(record.key, attributes))
+        }),
+        true,
+    );
+    let member = User {
+        id: 1,
+        ..Default::default()
+    };
+    let ask = async |app: &Application, operations: Value, tool: Option<&str>, arguments: Value| {
+        app.post("/assistant")
+            .acting_as(&member)
+            .json(json!({"resources":{"invoices":operations}, "tool":tool, "arguments":arguments}))
+            .await
+    };
+    let call = async |tool: &str, arguments: Value| {
+        ask(
+            &app,
+            json!(["read", "list", "update"]),
+            Some(tool),
+            arguments,
+        )
+        .await
+        .assert_ok()
+        .json()["result"]
+            .clone()
+    };
+
+    let offered = ask(&app, json!(["read", "list", "update"]), None, json!({}))
+        .await
+        .assert_ok()
+        .json();
+    let names: Vec<&str> = offered["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|tool| tool["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["invoices_read", "invoices_list", "invoices_update"]);
+    let expected = app
+        .get("/api/staff/invoices?filter[status]=open")
+        .acting_as(&member)
+        .header("Accept", MEDIA_TYPE)
+        .await
+        .assert_ok()
+        .json();
+    assert_eq!(
+        call("invoices_list", json!({"filter":{"status":"open"}})).await,
+        expected
+    );
+    for (arguments, parameter) in [
+        (json!({"filter":{"notes":"x"}}), "filter[notes]"),
+        (json!({"page":{"size":10}}), "page[size]"),
+        (json!({"sort":"status"}), "sort"),
+    ] {
+        assert_eq!(
+            call("invoices_list", arguments).await["errors"][0]["source"]["parameter"],
+            parameter
+        );
+    }
+    assert_eq!(
+        call("invoices_read", json!({"key":"007"})).await["data"]["attributes"]["number"],
+        "A"
+    );
+    assert_eq!(
+        call(
+            "invoices_update",
+            json!({"key":"007", "attributes":{"number":"AB"}})
+        )
+        .await["data"]["attributes"]["number"],
+        "AB"
+    );
+    let create = ask(&app, json!(["create"]), None, json!({})).await;
+    create.assert_status(500);
+    assert!(
+        create.text().contains("`create_using()`"),
+        "{}",
+        create.text()
+    );
+
+    let lookups = invoices_app(source().record(false), false);
+    let read = ask(&lookups, json!(["read"]), None, json!({})).await;
+    read.assert_status(500);
+    assert!(
+        read.text().contains("requires record lookups"),
+        "{}",
+        read.text()
+    );
 }

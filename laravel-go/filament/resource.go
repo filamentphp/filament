@@ -53,6 +53,11 @@ type ResourceReader interface {
 	embeddedTable() *Table
 	tabBadges(ctx *Context, table *Table) (map[string]string, error)
 	hasList(name string) bool
+	hasDefaultList() bool
+	backingSource() *DataSource
+	hasDeclaredAttributes() bool
+	resourceLabels() (singular, plural string)
+	apiWritableProperties(ctx *Context, api API, create bool) (map[string]any, error)
 	openAPIOperation(ctx context.Context, api API, endpoint apiRoute, path string) (map[string]any, error)
 	openAPIRecordProperties(ctx context.Context, api API) (map[string]any, error)
 	hasReadIdentifier() bool
@@ -908,6 +913,17 @@ func (r *Resource[T]) checkFilters(at location) []error {
 }
 
 func (r *Resource[T]) resourceSlug() string { return r.slug }
+
+// A data source without a default list has no lists, as in its API.
+func (r *Resource[T]) hasDefaultList() bool {
+	return r.list != nil && (r.source == nil || r.source.supportsLists())
+}
+
+func (r *Resource[T]) backingSource() *DataSource { return r.source }
+
+func (r *Resource[T]) hasDeclaredAttributes() bool { return r.attributes != nil }
+
+func (r *Resource[T]) resourceLabels() (string, string) { return r.singularLabel(), r.pluralLabel() }
 
 func (r *Resource[T]) resourceModel() reflect.Type { return reflect.TypeFor[T]() }
 

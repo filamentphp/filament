@@ -5,6 +5,7 @@ namespace Filament\Tests\SourceApi;
 use Filament\Actions\CreateAction;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
+use Filament\Agents\ResourceTools;
 use Filament\Attribute;
 use Filament\Contracts\HasAttribute;
 use Filament\Forms\Components\TextInput;
@@ -20,6 +21,8 @@ use Filament\Resources\Resource;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\Access\Response;
 use Illuminate\Auth\GenericUser;
+use Laravel\Ai\Contracts\Tool;
+use Laravel\Ai\Tools\Request as ToolRequest;
 use LogicException;
 
 enum InvoiceAttribute: string implements HasAttribute
@@ -207,4 +210,29 @@ it('does not publish a lookup or edit action for a list-only source', function (
     $source->updateUsing(static fn (Record $record): Record => $record);
     $resource = Resource::fromSource($source)->actions([EditAction::make()->api()])->api();
     expect(static fn () => Panel::make('billing')->resources([$resource]))->toThrow(LogicException::class, 'requires record lookups');
+});
+
+it('offers agent tools only for the reads and writes the source supports', function (): void {
+    $rows = ['007' => ['number' => 'A', 'status' => 'paid', 'total' => 42], 'B-2' => ['number' => 'B', 'status' => 'open', 'total' => 80]];
+    $source = DataSource::make('invoices')->attributes(InvoiceAttribute::class)
+        ->list(RecordList::make()->filters([SelectFilter::fromAttribute(InvoiceAttribute::Status)])->paginated([5]))
+        ->records(static fn (): array => $rows)
+        ->updateUsing(static fn (Record $record, array $data): Record => app(Record::class, ['key' => $record->key, 'attributes' => $data + $record->attributes]));
+    $resource = Resource::fromSource($source)->actions([EditAction::make()])->api();
+    Panel::make('staff')->pages([])->resources([$resource])->register();
+    $this->actingAs(new GenericUser(['id' => 1]));
+    $tools = collect(ResourceTools::make(['invoices' => ['read', 'list', 'update']])->getTools('staff'))->keyBy(static fn (Tool $tool): string => $tool->name());
+    $call = static fn (string $name, array $arguments = []): array => json_decode($tools[$name]->handle(new ToolRequest($arguments)), true, flags: JSON_THROW_ON_ERROR);
+
+    expect($tools->keys()->all())->toBe(['invoices_read', 'invoices_list', 'invoices_update'])
+        ->and($call('invoices_list', ['filter' => ['status' => 'open']]))->toBe($this->get('/api/staff/invoices?filter[status]=open')->assertOk()->json())
+        ->and($call('invoices_list', ['filter' => ['notes' => 'x']])['errors'][0]['source']['parameter'])->toBe('filter[notes]')
+        ->and($call('invoices_list', ['page' => ['size' => 10]])['errors'][0]['source']['parameter'])->toBe('page[size]')
+        ->and($call('invoices_list', ['sort' => 'status'])['errors'][0]['source']['parameter'])->toBe('sort')
+        ->and($call('invoices_read', ['key' => '007'])['data']['attributes']['number'])->toBe('A')
+        ->and($call('invoices_update', ['key' => '007', 'attributes' => ['number' => 'AB']])['data']['attributes']['number'])->toBe('AB')
+        ->and(static fn () => ResourceTools::make(['invoices' => ['create']])->getTools('staff'))->toThrow(LogicException::class, '`createUsing()`');
+
+    $source->record(false);
+    expect(static fn () => ResourceTools::make(['invoices' => ['read']])->getTools('staff'))->toThrow(LogicException::class, 'requires record lookups');
 });

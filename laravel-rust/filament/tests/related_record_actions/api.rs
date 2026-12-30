@@ -74,6 +74,45 @@ async fn only_nested_writes_run_the_registered_child_actions() {
     }
 }
 
+#[cfg(feature = "agents")]
+async fn assistant(request: laravel::http::Request) -> laravel::Result<laravel::http::Response> {
+    super::agent_tools::handle(request, "staff").await
+}
+
+#[cfg(feature = "agents")]
+#[laravel::test]
+async fn agent_write_tools_refuse_actions_under_a_parent() {
+    let teams = Resource::<_, Editor>::new(Team::query);
+    let members = members()
+        .parent_resource(teams.as_parent().relationship(Team::members))
+        .attributes([Attribute::new(Member::name)])
+        .actions([&CreateAction::new()])
+        .api(Api::new().create(true));
+    let app = common::configure([Panel::new("staff").resources([members]).resources([teams])])
+        .with_auth(|auth, _| {
+            auth.session::<Users<Editor>>();
+        })
+        .with_routing(|routing, _| {
+            routing.web(|route| {
+                route.post("/assistant", assistant);
+            });
+        })
+        .with_migrations(migrations())
+        .create();
+    // The API nests these writes under the parent record, which agent tools have no argument for.
+    let response = app
+        .post("/assistant")
+        .acting_as(&editor(1))
+        .json(json!({"resources": {"members": ["list", "create"]}}))
+        .await;
+    response.assert_status(500);
+    assert!(
+        response.text().contains("belongs to a parent resource"),
+        "{}",
+        response.text()
+    );
+}
+
 #[laravel::test]
 async fn tenant_and_parent_both_scope_the_retry_and_its_result() {
     let teams = Resource::<_, Editor>::new(Team::query).scope_to_tenant(false);

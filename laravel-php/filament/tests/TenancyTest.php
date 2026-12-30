@@ -15,6 +15,7 @@ use Filament\Actions\DetachAction;
 use Filament\Actions\DissociateAction;
 use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
+use Filament\Agents\ResourceTools;
 use Filament\Context;
 use Filament\Facades\FilamentHistory;
 use Filament\Facades\FilamentRealtime;
@@ -81,8 +82,11 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
+use Laravel\Ai\Contracts\Tool;
+use Laravel\Ai\Tools\Request as ToolRequest;
 use LogicException;
 use Symfony\Component\HttpKernel\Exception\HttpException;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 use function Filament\Testing\page;
 
@@ -153,6 +157,18 @@ class RequireTenant
     }
 }
 
+class CloseTenant
+{
+    public static bool $closed = false;
+
+    public function handle(Request $request, Closure $next): mixed
+    {
+        abort_if(static::$closed, 423);
+
+        return $next($request);
+    }
+}
+
 class Member extends User implements HasDefaultTenant, HasTenants
 {
     public array $memberships = [1, 2];
@@ -176,6 +192,7 @@ class Member extends User implements HasDefaultTenant, HasTenants
 }
 
 beforeEach(function (): void {
+    CloseTenant::$closed = false;
     $this->tenancy = json_decode(file_get_contents(__DIR__ . '/../../../conformance/tenancy.json'), true, flags: JSON_THROW_ON_ERROR);
     DB::statement('create table organizations (id integer primary key, slug text)');
     DB::table('organizations')->insert($this->tenancy['organizations']);
@@ -2399,6 +2416,68 @@ it('scopes resource tables and data sources to the current tenant unless the res
             $this->postJson($path . $slug, $request)->assertNotFound();
         }
     }
+});
+
+it('carries the tenant into every agent tool call without pages', function (): void {
+    DB::statement('create table projects (id integer primary key, organization_id integer, sponsor_id integer, name text)');
+    DB::table('projects')->insert($this->tenancy['projects']);
+    $attributes = [Attribute::make('sponsor_id'), Attribute::make('name')];
+    Panel::make('app')->tenant(Organization::class, 'slug')->pages([])->resources([
+        Resource::make(Project::class)->attributes($attributes)->actions([CreateAction::make(), EditAction::make()]),
+        Resource::make(Project::class)->slug('catalogue')->scopeToTenant(false)->attributes($attributes),
+    ])->register();
+    $call = static function (Organization $tenant, string $name, array $arguments = []): array {
+        $tools = collect(ResourceTools::make(['projects' => ['read', 'list', 'create', 'update'], 'catalogue' => ['list']])->getTools('app', $tenant));
+
+        return json_decode($tools->first(static fn (Tool $tool): bool => $tool->name() === $name)->handle(new ToolRequest($arguments)), true, flags: JSON_THROW_ON_ERROR);
+    };
+
+    foreach ($this->tenancy['visits'] as $visit) {
+        $tenant = Organization::firstWhere('slug', str($visit['path'])->after('/app/')->before('/'));
+
+        if ($visit['status'] !== 200) {
+            expect($visit['status'])->toBe(404)
+                ->and(static fn () => $tenant ? $call($tenant, 'projects_list') : abort(404))->toThrow(NotFoundHttpException::class);
+
+            continue;
+        }
+
+        expect(array_map(intval(...), array_column($call($tenant, 'projects_list')['data'], 'id')))->toBe($visit['projects'])
+            ->and($call($tenant, 'catalogue_list')['data'])->toHaveCount($visit['catalogue'])
+            ->and($call($tenant, 'projects_read', ['key' => (string) $visit['projects'][0]]))->toHaveKey('data')
+            ->and($call($tenant, 'projects_read', ['key' => (string) $visit['sponsored'][0]])['errors'][0]['status'])->toBe('404');
+    }
+
+    [$north, $south] = [Organization::firstWhere('slug', 'north'), Organization::firstWhere('slug', 'south')];
+    expect($call($north, 'projects_create', ['attributes' => ['name' => 'Atlas']])['meta']['outcome'])->toBe('success')
+        ->and(DB::table('projects')->where('name', 'Atlas')->value('organization_id'))->toBe(1)
+        ->and($call($south, 'projects_update', ['key' => '11', 'attributes' => ['name' => 'Orion']])['errors'][0]['status'])->toBe('404')
+        ->and(DB::table('projects')->where('id', 11)->value('name'))->toBeNull();
+    expect(static fn () => ResourceTools::make(['projects' => ['list']])->getTools('app'))->toThrow(LogicException::class, 'Pass the tenant');
+});
+
+it('runs tenant middleware and access checks on every pageless agent tool call', function (): void {
+    DB::statement('create table projects (id integer primary key, organization_id integer, sponsor_id integer, name text)');
+    DB::table('projects')->insert($this->tenancy['projects']);
+    $allowed = true;
+    Panel::make('app')->canAccessPanel(static function () use (&$allowed): bool {
+        return $allowed;
+    })->tenant(Organization::class, 'slug')->tenantMiddleware([RequireTenant::class, CloseTenant::class])->pages([])
+        ->resources([Resource::make(Project::class)->attributes([Attribute::make('name')])])->register();
+    $tools = static fn (string $slug): array => ResourceTools::make(['projects' => ['list']])->getTools('app', Organization::firstWhere('slug', $slug));
+    $call = static fn (Tool $tool): array => json_decode($tool->handle(new ToolRequest([])), true, flags: JSON_THROW_ON_ERROR);
+    [$north] = $tools('north');
+
+    expect($call($north))->toHaveKey('data')
+        ->and(static fn () => $tools('south'))->toThrow(HttpException::class);
+    CloseTenant::$closed = true;
+    expect($call($north)['errors'][0]['status'])->toBe('423');
+    CloseTenant::$closed = false;
+    $allowed = false;
+    expect($call($north)['errors'][0]['status'])->toBe('403');
+    $allowed = true;
+    $this->member->memberships = [];
+    expect($call($north)['errors'][0]['status'])->toBe('404');
 });
 
 it('serves the resource API and its OpenAPI document under the tenant route', function (): void {

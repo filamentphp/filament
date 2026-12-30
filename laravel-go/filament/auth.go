@@ -24,6 +24,7 @@ type panelAuthentication interface {
 	checkAuth() []error
 	currentUser(context.Context) any
 	queuedRequester(context.Context, ActionReceiptIdentity) (context.Context, auth.Authenticatable, error)
+	resourceToolUser(context.Context) (func(context.Context) (context.Context, error), error)
 	// userName returns the display name of a stored user, or nil when they no longer exist.
 	userName(ctx context.Context, userType, id string) *string
 	protect(string) web.Middleware
@@ -192,6 +193,27 @@ func (p *Panel) EmailVerificationPage(configure func(*EmailVerificationPage)) *P
 
 func (a *PanelLogin[U]) currentUser(ctx context.Context) any {
 	return auth.User[U](ctx)
+}
+
+// resourceToolUser captures the authenticated user for agent tools outside
+// the panel's pages. Each call checks panel access and email verification
+// again, as the API does, and acts as that user.
+func (a *PanelLogin[U]) resourceToolUser(ctx context.Context) (func(context.Context) (context.Context, error), error) {
+	user := auth.User[U](ctx)
+	if user == nil {
+		return nil, auth.ErrUnauthenticated
+	}
+
+	return func(ctx context.Context) (context.Context, error) {
+		if !a.allows(user) {
+			return nil, auth.Allow(false)
+		}
+		if verified, _ := emailVerified(user); a.verification && !verified && a.verificationRequired(user) {
+			return nil, auth.Allow(false)
+		}
+
+		return auth.WithUser(ctx, user), nil
+	}, nil
 }
 
 func (a *PanelLogin[U]) userName(ctx context.Context, userType, id string) *string {

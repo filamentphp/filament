@@ -62,29 +62,8 @@ func (a resourceAPI) run(action registeredAction) web.Handler {
 			}
 			delete(settings, "input")
 		}
-		id, requested := settings["requestId"]
-		requestID, _ := id.(string)
-		if requested != action.template.retryable || (requested && !validRequestID(requestID)) {
-			return localization.Abort(r.Context(), http.StatusBadRequest)
-		}
-		delete(settings, "requestId")
-		approvalID := ""
-		if value, present := settings["approvalId"]; present {
-			text, ok := value.(string)
-			if !ok || !approvalIDPattern.MatchString(text) || action.template.approval == nil {
-				return localization.Abort(r.Context(), http.StatusBadRequest)
-			}
-			approvalID = text
-			delete(settings, "approvalId")
-		}
-		var identifier *string
-		if value, present := settings["readIdentifier"]; present {
-			text, ok := value.(string)
-			if !ok || len(settings) != 1 || write && r.Method == http.MethodPost {
-				return localization.Abort(r.Context(), http.StatusBadRequest)
-			}
-			identifier = &text
-		} else if len(settings) != 0 {
+		identifier, requestID, approvalID, ok := apiWriteMeta(action, settings, !write || r.Method != http.MethodPost)
+		if !ok {
 			return localization.Abort(r.Context(), http.StatusBadRequest)
 		}
 
@@ -92,7 +71,7 @@ func (a resourceAPI) run(action registeredAction) web.Handler {
 		if write {
 			return a.write(ctx, action, r.PathValue("key"), input, identifier, requestID, approvalID)
 		}
-		if requested {
+		if requestID != "" {
 			return a.submittedReceipt(action.binding.attemptAPI(ctx, r.PathValue("key"), input, identifier, requestID, approvalID))
 		}
 		result, err := action.binding.runAPI(ctx, r.PathValue("key"), input, identifier, approvalID)
@@ -113,6 +92,40 @@ func (a resourceAPI) run(action registeredAction) web.Handler {
 
 		return web.JSON(map[string]any{"meta": result.meta})
 	}
+}
+
+// apiWriteMeta reads the request ID, approval ID and read identifier from the
+// meta of an action or write, removing them from settings. It reports false
+// for anything else, a missing request ID on a retryable action, or a value
+// the action doesn't accept.
+func apiWriteMeta(action registeredAction, settings map[string]any, acceptsIdentifier bool) (*string, string, string, bool) {
+	id, requested := settings["requestId"]
+	requestID, _ := id.(string)
+	if requested != action.template.retryable || (requested && !validRequestID(requestID)) {
+		return nil, "", "", false
+	}
+	delete(settings, "requestId")
+	approvalID := ""
+	if value, present := settings["approvalId"]; present {
+		text, ok := value.(string)
+		if !ok || !approvalIDPattern.MatchString(text) || action.template.approval == nil {
+			return nil, "", "", false
+		}
+		approvalID = text
+		delete(settings, "approvalId")
+	}
+	var identifier *string
+	if value, present := settings["readIdentifier"]; present {
+		text, ok := value.(string)
+		if !ok || len(settings) != 1 || !acceptsIdentifier {
+			return nil, "", "", false
+		}
+		identifier = &text
+	} else if len(settings) != 0 {
+		return nil, "", "", false
+	}
+
+	return identifier, requestID, approvalID, true
 }
 
 type actionAPIResult struct {
@@ -209,15 +222,20 @@ func writeAPIResponse(r *web.Request, next web.Next) *web.Response {
 }
 
 func actionAPIResponse(r *web.Request, next web.Next, api *ActionAPI) *web.Response {
-	response := serveJSONAPI(r, next, api == nil).WithHeader("Cache-Control", "private, no-store")
+	return actionProblems(r.Context(), r.Method, serveJSONAPI(r, next, api == nil).WithHeader("Cache-Control", "private, no-store"), api)
+}
+
+// actionProblems replaces the error document of a failed action or write,
+// which agent tools share with the HTTP routes.
+func actionProblems(ctx context.Context, method string, response *web.Response, api *ActionAPI) *web.Response {
 	var problems []map[string]any
 	outcome := "rejected"
 	switch {
 	case response.Status >= http.StatusInternalServerError:
 		outcome = "unknown"
-		problems = []map[string]any{{"status": "500", "title": localization.Get(r.Context(), "filament-actions::action.errors.unknown")}}
+		problems = []map[string]any{{"status": "500", "title": localization.Get(ctx, "filament-actions::action.errors.unknown")}}
 	case response.Status == http.StatusConflict && errors.Is(response.Cause(), ErrStaleRecord):
-		problems = []map[string]any{{"status": "409", "code": "stale", "detail": localization.Get(r.Context(), "filament-actions::action.errors.stale_record")}}
+		problems = []map[string]any{{"status": "409", "code": "stale", "detail": localization.Get(ctx, "filament-actions::action.errors.stale_record")}}
 	case response.Status == http.StatusConflict:
 		conflict, ok := errors.AsType[*web.Error](response.Cause())
 		if !ok || !errors.Is(conflict.Err, errApprovalConflict) {
@@ -236,7 +254,7 @@ func actionAPIResponse(r *web.Request, next web.Next, api *ActionAPI) *web.Respo
 		}
 		for field, messages := range invalid.Fields.All() {
 			name := ""
-			if input == nil && r.Method != http.MethodDelete {
+			if input == nil && method != http.MethodDelete {
 				name = field
 			}
 			for public, internal := range input {

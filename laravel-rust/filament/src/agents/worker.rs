@@ -331,6 +331,11 @@ impl Task {
         for (index, key) in self.choices.iter().enumerate() {
             let choice = source.choice(key).or_abort(404)?;
             if choice.kind == "tool" {
+                // The tool behind a choice can change after delegation, and a task never saves
+                // records.
+                if choice.changes {
+                    return Err(laravel::abort(409));
+                }
                 tools.push(choice.field.clone());
                 continue;
             }

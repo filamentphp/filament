@@ -176,6 +176,12 @@ trait HasAuth
     }
 
     /** @internal */
+    public function hasAccessCheck(): bool
+    {
+        return $this->canAccessPanel !== null;
+    }
+
+    /** @internal */
     public function allowsAccess(Authenticatable $user): bool
     {
         return value($this->canAccessPanel, $user) === true;

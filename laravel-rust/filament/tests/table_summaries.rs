@@ -1,6 +1,9 @@
 //! Summaries of standalone tables, resource lists and API reads.
 #![cfg(feature = "database")]
 
+#[cfg(feature = "agents")]
+#[path = "common/agent_tools.rs"]
+mod agent_tools;
 mod common;
 
 use std::collections::BTreeMap;
@@ -92,12 +95,21 @@ fn member(id: i64, organization_id: i64) -> User {
 }
 
 fn table_app(panel: Panel) -> Application {
-    common::configure([panel])
-        .with_auth(|auth, _| {
-            auth.session::<Users<User>>();
-        })
-        .with_migrations(migrations())
-        .create()
+    let app = common::configure([panel]).with_auth(|auth, _| {
+        auth.session::<Users<User>>();
+    });
+    #[cfg(feature = "agents")]
+    let app = app.with_routing(|routing, _| {
+        routing.web(|route| {
+            route.post("/assistant", assistant);
+        });
+    });
+    app.with_migrations(migrations()).create()
+}
+
+#[cfg(feature = "agents")]
+async fn assistant(request: Request) -> laravel::Result<laravel::http::Response> {
+    agent_tools::handle(request, "admin").await
 }
 
 async fn seed() -> laravel::Result<()> {
@@ -1077,11 +1089,29 @@ async fn groups_whose_key_a_per_record_rule_may_hide_have_no_summaries() {
     .await
     .assert_status(400)
     .assert_json_path("errors.0.source.parameter", "summaries[groups]");
-    app.get(format!("{path}?groupBy=status&summaries[all]=budget_sum"))
+    let read = app
+        .get(format!("{path}?groupBy=status&summaries[all]=budget_sum"))
         .acting_as(&user)
         .await
         .assert_ok()
-        .assert_json_path("meta.summaries.all.budget_sum", 240);
+        .assert_json_path("meta.summaries.all.budget_sum", 240)
+        .json();
+    // Agent list tools take the same parameters as arguments and return the same document.
+    #[cfg(feature = "agents")]
+    assert_eq!(
+        app.post("/assistant")
+            .acting_as(&user)
+            .json(json!({
+                "resources": {"projects": ["list"]}, "tool": "projects_list",
+                "arguments": {"groupBy": "status", "summaries": {"all": ["budget_sum"]}},
+            }))
+            .await
+            .assert_ok()
+            .json()["result"],
+        read
+    );
+    #[cfg(not(feature = "agents"))]
+    drop(read);
     let document = app
         .get("/api/admin/openapi.json")
         .acting_as(&user)

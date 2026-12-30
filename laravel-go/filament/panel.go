@@ -90,6 +90,7 @@ type Panel struct {
 	orderedResources         []ResourceReader
 	resources                map[string]ResourceReader
 	apis                     []resourceAPI
+	toolAPIs                 map[string]API
 	dataSources              []resourceDataSource
 
 	groups                           []*NavigationGroup
@@ -306,9 +307,15 @@ func (p *Panel) Resources(resources ...ResourceReader) *Panel {
 		resource.registerPanel(p)
 		p.resources[slug] = resource
 		p.orderedResources = append(p.orderedResources, resource)
-		if api := resource.resourceAPI(); api.enabled {
+		api := resource.resourceAPI()
+		if api.enabled {
 			p.apis = append(p.apis, resourceAPI{resource: resource, API: api, panel: p, actions: resource.apiActions(), writes: api.writeRoutes(resource)})
 		}
+		// Agent resource tools use the API settings without needing its routes.
+		if p.toolAPIs == nil {
+			p.toolAPIs = map[string]API{}
+		}
+		p.toolAPIs[slug] = api
 		if source := resource.resourceDataSource(); source.enabled {
 			p.dataSources = append(p.dataSources, resourceDataSource{resource, source})
 		}

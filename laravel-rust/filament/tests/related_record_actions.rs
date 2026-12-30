@@ -1,6 +1,9 @@
 //! Creating, editing and deleting child records through a parent resource.
 #![cfg(feature = "database")]
 
+#[cfg(feature = "agents")]
+#[path = "common/agent_tools.rs"]
+mod agent_tools;
 #[path = "related_record_actions/api.rs"]
 mod api;
 mod common;

@@ -11,7 +11,9 @@ import (
 	"time"
 
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/agents"
 	"github.com/filamentphp/filament-laravel-go/tables"
+	"go.laravel.com/auth"
 	"go.laravel.com/db"
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/model"
@@ -543,7 +545,16 @@ func TestGroupSummariesAreLeftOutWhenTheGroupAttributeChecksEachRecord(t *testin
 	}
 	assertJSONEqual(t, summaryStates(t, result["summaries"].(map[string]any)["all"]), map[string][]any{"budget": {"240"}})
 	client.Get("/api/admin/projects?groupBy=status&summaries[groups]=budget_sum").AssertStatus(400).AssertExactJSON(invalidSelectionDocument("summaries[groups]"))
-	client.Get("/api/admin/projects?groupBy=status&summaries[all]=budget_sum").AssertOK().AssertJSONPath("meta.summaries.all.budget_sum", 240)
+	read := client.Get("/api/admin/projects?groupBy=status&summaries[all]=budget_sum").AssertOK().AssertJSONPath("meta.summaries.all.budget_sum", 240).JSON[map[string]any]()
+
+	// Agent list tools take the same parameters as arguments and return the same document.
+	ctx := auth.WithUser(client.Context(), &panelUser{ID: 1})
+	tools, err := agents.NewResourceTools().Resource("projects", "list").Tools(ctx, "admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	document, _ := newToolRunner(client).run(ctx, t, tools, "projects_list", map[string]any{"groupBy": "status", "summaries": map[string]any{"all": []any{"budget_sum"}}})
+	assertJSONEqual(t, document, read)
 }
 
 func TestGroupSummariesOnlySummarizeTheGroupsOnThePage(t *testing.T) {

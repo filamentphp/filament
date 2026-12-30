@@ -75,11 +75,12 @@ trait CanBeInspected
      * @param  array<string, string>  $routes
      * @param  array<string, array<string, mixed> | null>  $ui
      * @param  array<string, mixed> | null  $unplaced
+     * @param  array<string, list<string>>  $agentTools
      * @return array<string, mixed>
      *
      * @internal
      */
-    public function getInspectionFacts(Inspection $inspection, Panel $panel, ?Api $api, array $routes, array $ui, ?array $unplaced, ?string $embedded, ?string $data): array
+    public function getInspectionFacts(Inspection $inspection, Panel $panel, ?Api $api, array $routes, array $ui, ?array $unplaced, ?string $embedded, ?string $data, array $agentTools = []): array
     {
         $facts = [
             ...($this->source === null ? ['model' => $this->getModel()] : ['source' => $this->source->getName()]),
@@ -122,6 +123,19 @@ trait CanBeInspected
                         : new ArrayObject($this->withoutTableDefaults(fn (): array => $this->inspectAttributes($inspection, $this->inspectedAttributeNames($model, $api, $read, $list)))),
                     ...($hasSourceModifier ? ['modifyList' => $inspection->dynamic('data source list callback')] : []),
                     ...((($read !== 'record') && $api->hasListModifier($list)) ? ['modifyList' => $inspection->dynamic('API list callback')] : []),
+                ];
+            }
+
+            $operation = $read === 'record' ? 'read' : 'list';
+            $toolApi = isset($agentTools[$operation]) && $this->hasDeclaredAttributes() ? $this->resolveApi() : null;
+
+            if (($toolApi !== null) && (($list === null) || in_array($list, $toolApi->getLists(), true))) {
+                $reads['agent'] = [
+                    'tool' => $this->getSlug() . '_' . $operation . ($list === null ? '' : "_{$list}"),
+                    'agents' => $agentTools[$operation],
+                    'attributes' => $this->attributes instanceof Closure
+                        ? Inspection::unknown('attributes() lists the attributes in a callback.')
+                        : new ArrayObject($this->withoutTableDefaults(fn (): array => $this->inspectAttributes($inspection, $this->inspectedAttributeNames($model, $toolApi, $read, $list)))),
                 ];
             }
 

@@ -1,3 +1,5 @@
+#[cfg(feature = "agents")]
+pub(crate) mod agent_tools;
 pub mod auth;
 mod embedding;
 #[cfg(feature = "database")]
@@ -5,7 +7,7 @@ mod global_search;
 #[cfg(feature = "database")]
 pub(crate) mod inspection;
 #[cfg(feature = "database")]
-mod json_api;
+pub(crate) mod json_api;
 #[cfg(feature = "database")]
 pub(crate) mod origin;
 mod plugin;
@@ -1372,6 +1374,8 @@ impl<User: Clone + Send + Sync + 'static, Tenant: Clone + Send + Sync + 'static>
         });
 
         app.singleton(|_| async { Ok(PanelIds::default()) });
+        #[cfg(feature = "agents")]
+        app.singleton(|_| async { Ok(agent_tools::ToolPanels::default()) });
         #[cfg(feature = "database")]
         {
             app.singleton(|_| async { Ok(inspection::InspectedPanels::default()) });
@@ -1524,6 +1528,12 @@ impl<User: Clone + Send + Sync + 'static, Tenant: Clone + Send + Sync + 'static>
             app.resolve::<inspection::InspectedPanels>().await?.insert(
                 inspection::InspectedPanel::new(Arc::new(panel.clone()), accounts.clone()),
             );
+            #[cfg(feature = "agents")]
+            if !panel.resources.is_empty() {
+                app.resolve::<agent_tools::ToolPanels>()
+                    .await?
+                    .insert(Arc::new(panel.clone()), accounts.clone().map(Arc::new))?;
+            }
             #[cfg(feature = "database")]
             if let Ok(realtime) = app.resolve::<Realtime>().await {
                 for resource in &panel.resources {

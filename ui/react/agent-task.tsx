@@ -47,9 +47,9 @@ export function TaskComposer({
     if (!source.tasks) return null
     const { audience, actions, excludesTools } = source.tasks
     const choices = source.choices.filter(
-        ({ kind }) =>
+        ({ kind, changes }) =>
             ['page', 'record', 'selection'].includes(kind) ||
-            (kind === 'tool' && !excludesTools),
+            (kind === 'tool' && !excludesTools && !changes),
     )
     const tooMany = draft.choices.length > 50 || draft.actions.length > 50
     const disabled = busy || tooMany || !draft.question.trim()

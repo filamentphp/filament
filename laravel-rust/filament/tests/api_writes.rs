@@ -1,6 +1,9 @@
 //! JSON:API writes through registered resource actions.
 #![cfg(feature = "database")]
 
+#[cfg(feature = "agents")]
+#[path = "common/agent_tools.rs"]
+mod agent_tools;
 mod common;
 
 use std::future::ready;
@@ -177,22 +180,25 @@ async fn runs_registered_actions_with_attribute_rules_and_record_access() {
     app.scope(async || {
         let inspection = panel.inspect().await?;
         let actions = &inspection.facts()["resources"]["projects"]["actions"];
-        assert_eq!(actions["create"]["api"]["route"], "POST /api/staff/projects");
+        assert_eq!(
+            actions["create"]["api"]["route"],
+            "POST /api/staff/projects"
+        );
         assert_eq!(actions["create"]["api"]["readIdentifier"]["state"], "none");
-        assert_eq!(actions["edit"]["api"]["route"], "PATCH /api/staff/projects/{key}");
+        assert_eq!(
+            actions["edit"]["api"]["route"],
+            "PATCH /api/staff/projects/{key}"
+        );
         assert_eq!(actions["edit"]["api"]["input"]["state"], "dynamic");
-        assert_eq!(actions["delete"]["api"]["route"], "DELETE /api/staff/projects/{key}");
+        assert_eq!(
+            actions["delete"]["api"]["route"],
+            "DELETE /api/staff/projects/{key}"
+        );
         app.post(URL).await.assert_status(401);
-        let cases: Vec<Value> = serde_json::from_str(include_str!("../../../conformance/api-writes.json"))?;
-        let mut saved = None;
-        let mut current = Value::Null;
-        let mut original = Value::Null;
-        let mut id = String::new();
-        for case in cases {
-            let user = User { editor: case["denied"] != true, ..editor() };
+        run_write_cases(async |case, user, identifier, id| {
             let mut document = json!({"data":{"type":"projects","attributes":case["attributes"]}});
-            if let Some(identifier) = case["identifier"].as_str() {
-                document["meta"] = json!({"readIdentifier": if identifier == "original" { &original } else { &current }});
+            if let Some(identifier) = identifier {
+                document["meta"] = json!({"readIdentifier": identifier});
             }
             let request = match case["method"].as_str().unwrap() {
                 "POST" => app.post(URL).body(document.to_string()),
@@ -203,39 +209,236 @@ async fn runs_registered_actions_with_attribute_rules_and_record_access() {
                 "DELETE" => app.delete(format!("{URL}/{id}")),
                 _ => panic!("unexpected method"),
             };
-            let response = request.acting_as(&user).header("Content-Type", MEDIA_TYPE).await;
-            let status = serde_json::from_value::<u16>(case["status"].clone())?;
-            let body = response.assert_status(status).json();
-            assert_eq!(body["meta"]["outcome"], if status < 300 { "success" } else { "rejected" }, "{case}: {body}");
-            if let Some(pointer) = case.get("pointer") {
-                assert_eq!(&body["errors"][0]["source"]["pointer"], pointer);
-            }
-            if case["general"] == true {
-                assert_eq!(body["errors"][0]["detail"], "Reserved name.");
-                assert!(body["errors"][0].get("source").is_none());
-            }
-            if let Some(name) = case.get("saved") {
-                saved = Some(name.clone());
-                assert_eq!(body["data"]["attributes"], json!({"name":name}));
-                current = body["data"]["meta"]["readIdentifier"].clone();
-                assert!(current.is_string());
-                if id.is_empty() {
-                    id = body["data"]["id"].as_str().unwrap().to_owned();
-                    original = current.clone();
-                }
-            } else if case["method"] == "DELETE" {
-                saved = None;
-            }
-            assert_eq!(db::table("projects").count().await?, u64::from(saved.is_some()));
-            if let Some(name) = &saved {
-                let project = Project::find_or_fail(id.parse::<u64>()?).await?;
-                assert_eq!(name, &project.name);
-                assert_eq!(project.status, "open");
-                assert_eq!(project.budget, 13);
-            }
-        }
+            let response = request
+                .acting_as(user)
+                .header("Content-Type", MEDIA_TYPE)
+                .await;
+            Ok((response.status().as_u16(), response.json()))
+        })
+        .await?;
         Ok::<_, laravel::Error>(())
-    }).await.unwrap();
+    })
+    .await
+    .unwrap();
+}
+
+/// Runs the shared write cases in order, sending each with `write`, which returns the status and
+/// JSON:API document of the write.
+async fn run_write_cases(
+    mut write: impl AsyncFnMut(&Value, &User, Option<&Value>, &str) -> laravel::Result<(u16, Value)>,
+) -> laravel::Result<()> {
+    let cases: Vec<Value> =
+        serde_json::from_str(include_str!("../../../conformance/api-writes.json"))?;
+    let mut saved = None;
+    let mut current = Value::Null;
+    let mut original = Value::Null;
+    let mut id = String::new();
+    for case in cases {
+        let user = User {
+            editor: case["denied"] != true,
+            ..editor()
+        };
+        let identifier = case["identifier"].as_str().map(|identifier| {
+            if identifier == "original" {
+                &original
+            } else {
+                &current
+            }
+        });
+        let (status, body) = write(&case, &user, identifier, &id).await?;
+        assert_eq!(json!(status), case["status"], "{case}: {body}");
+        assert_eq!(
+            body["meta"]["outcome"],
+            if status < 300 { "success" } else { "rejected" },
+            "{case}: {body}"
+        );
+        if let Some(pointer) = case.get("pointer") {
+            assert_eq!(&body["errors"][0]["source"]["pointer"], pointer);
+        }
+        if case["general"] == true {
+            assert_eq!(body["errors"][0]["detail"], "Reserved name.");
+            assert!(body["errors"][0].get("source").is_none());
+        }
+        if let Some(name) = case.get("saved") {
+            saved = Some(name.clone());
+            assert_eq!(body["data"]["attributes"], json!({"name":name}));
+            current = body["data"]["meta"]["readIdentifier"].clone();
+            assert!(current.is_string());
+            if id.is_empty() {
+                id = body["data"]["id"].as_str().unwrap().to_owned();
+                original = current.clone();
+            }
+        } else if case["method"] == "DELETE" {
+            saved = None;
+        }
+        assert_eq!(
+            db::table("projects").count().await?,
+            u64::from(saved.is_some())
+        );
+        if let Some(name) = &saved {
+            let project = Project::find_or_fail(id.parse::<u64>()?).await?;
+            assert_eq!(name, &project.name);
+            assert_eq!(project.status, "open");
+            assert_eq!(project.budget, 13);
+        }
+    }
+    Ok(())
+}
+
+#[cfg(feature = "agents")]
+async fn assistant(request: laravel::http::Request) -> laravel::Result<laravel::http::Response> {
+    agent_tools::handle(request, "staff").await
+}
+
+#[cfg(feature = "agents")]
+#[laravel::test]
+async fn runs_agent_tool_writes_through_the_same_registered_actions_without_api_write_routes() {
+    let resource = projects().api(
+        Api::new()
+            .delete(true)
+            .update_only((Project::name, "budget"))
+            .record_only([Project::name]),
+    );
+    let app = common::configure([Panel::new("staff").resources([resource])])
+        .with_auth(|auth, _| {
+            auth.session::<Users<User>>();
+        })
+        .with_routing(|routing, _| {
+            routing.web(|route| {
+                route.post("/assistant", assistant);
+            });
+        })
+        .with_migrations(migrations())
+        .create();
+    app.post(URL)
+        .acting_as(&editor())
+        .header("Content-Type", MEDIA_TYPE)
+        .await
+        .assert_status(405);
+    app.scope(async || {
+        run_write_cases(async |case, user, identifier, id| {
+            let creating = match case["method"].as_str().unwrap() {
+                "POST" => true,
+                "PATCH" => false,
+                _ => {
+                    let response = app
+                        .delete(format!("{URL}/{id}"))
+                        .acting_as(user)
+                        .header("Content-Type", MEDIA_TYPE)
+                        .await;
+                    return Ok((response.status().as_u16(), response.json()));
+                }
+            };
+            let mut arguments = json!({"attributes":case["attributes"]});
+            if !creating {
+                arguments["key"] = json!(id);
+            }
+            if let Some(identifier) = identifier {
+                arguments["meta"] = json!({"readIdentifier": identifier});
+            }
+            let tool = if creating { "projects_create" } else { "projects_update" };
+            let body = app
+                .post("/assistant")
+                .acting_as(user)
+                .json(json!({"resources":{"projects":["create", "update"]}, "tool":tool, "arguments":arguments}))
+                .await
+                .assert_ok()
+                .json();
+            let document = body["result"].clone();
+            let status = match document["errors"][0]["status"].as_str() {
+                Some(status) => status.parse()?,
+                None if creating => 201,
+                None => 200,
+            };
+            Ok((status, document))
+        })
+        .await
+    })
+    .await
+    .unwrap();
+}
+
+#[cfg(feature = "agents")]
+#[laravel::test]
+async fn retryable_create_tools_require_a_request_id_and_replay_the_same_change() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let attempts = Arc::clone(&calls);
+    let create = CreateAction::new()
+        .retryable(true)
+        .authorize_result_using(|user: &User, _: ResultContext<'_, ()>| user.editor)
+        .mutate_data_using(|_, mut data| async move {
+            data.set(Project::budget, 13)?;
+            data.set(Project::organization_id, 7)?;
+            data.set(Project::active, true)?;
+            data.set(Project::status, "open".to_owned())?;
+            Ok(data)
+        })
+        .after(move |_, _: Project| {
+            attempts.fetch_add(1, Ordering::SeqCst);
+            async { Ok(()) }
+        });
+    let resource = projects().actions([&create]).api(Api::new().create(true));
+    let app = common::without_test_transaction([Panel::new("staff").resources([resource])])
+        .with_env("DATABASE_URL", "sqlite::memory:")
+        .with_auth(|auth, _| {
+            auth.session::<Users<User>>();
+        })
+        .with_routing(|routing, _| {
+            routing.web(|route| {
+                route.post("/assistant", assistant);
+            });
+        })
+        .with_migrations(migrations())
+        .create();
+    app.scope(async || {
+        db::migrate().await?;
+        db::default_connection()?.transaction(ActionReceipts::migrate).await?;
+        let user = editor();
+        let ask = async |arguments: Value| {
+            app.post("/assistant")
+                .acting_as(&user)
+                .json(json!({"resources":{"projects":["create"]}, "tool":"projects_create", "arguments":arguments}))
+                .await
+                .assert_ok()
+                .json()
+        };
+
+        let offered = ask(json!({})).await;
+        let parameters = &offered["tools"][0]["parameters"];
+        assert_eq!(parameters["required"], json!(["attributes", "meta"]));
+        let meta = &parameters["properties"]["meta"];
+        assert_eq!(meta["required"], json!(["requestId"]));
+        assert_eq!(meta["additionalProperties"], false);
+        assert_eq!(
+            meta["properties"].as_object().unwrap().keys().collect::<Vec<_>>(),
+            ["requestId"]
+        );
+        let request_id = &meta["properties"]["requestId"];
+        assert_eq!(request_id["type"], "string");
+        assert!(request_id["pattern"].is_string(), "{request_id}");
+        assert_eq!(request_id["not"], json!({"enum":[".", ".."]}));
+
+        let change = |id: &str, name: &str| json!({"attributes":{"name":name}, "meta":{"requestId":id}});
+        for arguments in [json!({"attributes":{"name":"Ash"}}), change("..", "Ash")] {
+            let rejected = ask(arguments).await;
+            assert_eq!(rejected["result"]["errors"][0]["status"], "400", "{rejected}");
+            assert_eq!(rejected["result"]["meta"]["outcome"], "rejected");
+        }
+
+        let first = ask(change("ash", "Ash")).await;
+        assert_eq!(first["result"]["meta"]["outcome"], "success", "{first}");
+        assert_eq!(first["result"]["data"]["attributes"]["name"], "Ash");
+        let replay = ask(change("ash", "Ash")).await;
+        assert_eq!(replay["result"]["meta"]["outcome"], "success", "{replay}");
+        let reused = ask(change("ash", "Elm")).await;
+        assert_eq!(reused["result"]["errors"][0]["status"], "409", "{reused}");
+
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        assert_eq!(db::table("projects").count().await?, 1);
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
 }
 
 #[laravel::test]

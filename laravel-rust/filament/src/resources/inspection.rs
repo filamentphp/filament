@@ -4,6 +4,8 @@ use laravel::auth::Access;
 use laravel::model::Model;
 use serde_json::{Map, Value, json};
 
+#[cfg(feature = "agents")]
+use super::api::tools::{Operation, tool_name};
 use super::api::{Api, Endpoint, Write, action_path, action_results_path, is_json_api_attribute};
 use super::{AttributeName, Attributes, DataSource, Resource, Rule};
 use crate::actions::{ActionExposure, Exposed, HandlerKind, ResourceAbility};
@@ -67,6 +69,10 @@ impl<M: Model, A: 'static> Resource<M, A> {
             .zip(exposure.routes.data_source(&self.slug));
         let read = |endpoint, ui| {
             let mut facts = self.read_fact(inspector, exposure, api, &endpoints, endpoint, ui);
+            #[cfg(feature = "agents")]
+            if let Some(agent) = self.agent_read_fact(inspector, exposure, endpoint) {
+                facts["agent"] = agent;
+            }
             if let Some((source, route)) = &data
                 && let Some(data) = self.data_fact(source, route, endpoint)
             {
@@ -194,7 +200,11 @@ impl<M: Model, A: 'static> Resource<M, A> {
                 }
                 _ => None,
             };
-            let facts = action
+            #[cfg_attr(
+                not(feature = "agents"),
+                expect(unused_mut, reason = "only agents add facts")
+            )]
+            let mut facts = action
                 .inspection_facts(
                     inspector,
                     ui,
@@ -203,9 +213,55 @@ impl<M: Model, A: 'static> Resource<M, A> {
                     self.version.is_some() && write != Some(Write::Create),
                 )
                 .await;
+            #[cfg(feature = "agents")]
+            if let Some(agent) = self.agent_write_fact(exposure, name) {
+                facts.insert("agent".to_owned(), agent);
+            }
             actions.insert(name.clone(), Value::Object(facts));
         }
         actions
+    }
+
+    /// The agent tool that reads like `read`, with the agents that offer it.
+    #[cfg(feature = "agents")]
+    fn agent_read_fact(
+        &self,
+        inspector: &Inspector,
+        exposure: &ResourceExposure<'_>,
+        read: Endpoint,
+    ) -> Option<Value> {
+        let (operation, list) = match read {
+            Endpoint::Record => (Operation::Read, None),
+            Endpoint::List(list) => (Operation::List, list),
+        };
+        let agents = exposure.agent_tools.get(operation.as_str())?;
+        let api = self.api_settings();
+        if self.attributes.is_none() || list.is_some_and(|name| !api.reads.lists.contains(&name)) {
+            return None;
+        }
+        Some(json!({
+            "tool": tool_name(&self.slug, operation, list),
+            "agents": agents,
+            "attributes": self.attribute_facts(inspector, api, read),
+        }))
+    }
+
+    /// The agent tool that runs the registered `create` or `edit` action, with the agents that
+    /// offer it.
+    #[cfg(feature = "agents")]
+    fn agent_write_fact(&self, exposure: &ResourceExposure<'_>, name: &str) -> Option<Value> {
+        let operation = match name {
+            "create" if self.create_write.is_some() => Operation::Create,
+            "edit" if self.edit_write.is_some() => Operation::Update,
+            _ => return None,
+        };
+        let agents = exposure.agent_tools.get(operation.as_str())?;
+        // Writable attributes depend on access, as for API writes.
+        Some(json!({
+            "tool": tool_name(&self.slug, operation, None),
+            "agents": agents,
+            "input": dynamic("attribute access", None),
+        }))
     }
 
     /// Compares the resource's query with the model's own, compiling both without running them.

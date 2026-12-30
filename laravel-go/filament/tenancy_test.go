@@ -3,8 +3,10 @@ package filament_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
+	"net/http"
 	"os"
 	"slices"
 	"strconv"
@@ -15,6 +17,7 @@ import (
 
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/agents"
 	"github.com/filamentphp/filament-laravel-go/filters"
 	"github.com/filamentphp/filament-laravel-go/forms"
 	"github.com/filamentphp/filament-laravel-go/realtime"
@@ -1586,4 +1589,202 @@ func tenantKeys(keys []int64) []string {
 	}
 
 	return texts
+}
+
+func TestResourceToolsCarryTheTenantIntoEveryCallWithoutPages(t *testing.T) {
+	attributes := []filament.ResourceAttribute{filament.NewAttribute("sponsor_id"), filament.NewAttribute("name")}
+	panel := filament.NewPanel("app").CanAccessPanel[tenantMember](true).Tenant[organization]().TenantSlugAttribute("slug").Pages().
+		Resources(
+			filament.NewResource[tenantProject]().Slug("projects").Attributes(attributes).Actions(actions.NewCreateAction(), actions.NewEditAction()),
+			filament.NewResource[tenantProject]().Slug("catalogue").ScopeToTenant(false).Attributes(attributes),
+		)
+	client := newClient(t, panel)
+	cases := seedTenants(t, client)
+	if err := db.Table("tenant_projects").Insert(client.Context(), cases.Projects...); err != nil {
+		t.Fatal(err)
+	}
+	runner := newToolRunner(client)
+	ctx := auth.WithUser(client.Context(), &tenantMember{ID: 7, Memberships: []int64{1, 2}})
+	resources := agents.NewResourceTools().Resource("projects", "read", "list", "create", "update").Resource("catalogue", "list")
+	tenant := func(slug string) *organization {
+		found, err := model.Query[organization]().WhereEq("slug", slug).Get(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(found) == 0 {
+			return nil
+		}
+
+		return &found[0]
+	}
+	call := func(tenant *organization, name string, arguments map[string]any) map[string]any {
+		t.Helper()
+		tools, err := resources.TenantTools(ctx, "app", tenant)
+		if err != nil {
+			t.Fatal(err)
+		}
+		output, failed := runner.run(ctx, t, tools, name, arguments)
+		if failed {
+			t.Fatalf("%s failed: %v", name, output)
+		}
+
+		return output
+	}
+	ids := func(document map[string]any) []string {
+		var ids []string
+		for _, record := range document["data"].([]any) {
+			ids = append(ids, record.(map[string]any)["id"].(string))
+		}
+
+		return ids
+	}
+	status := func(document map[string]any) any {
+		problems, _ := document["errors"].([]any)
+		if len(problems) == 0 {
+			return nil
+		}
+
+		return problems[0].(map[string]any)["status"]
+	}
+
+	for _, visit := range cases.Visits {
+		organization := tenant(strings.Split(visit.Path, "/")[2])
+		if visit.Status != 200 {
+			if organization == nil {
+				continue
+			}
+			if _, err := resources.TenantTools(ctx, "app", organization); web.StatusOf(err) != http.StatusNotFound {
+				t.Errorf("%s: got %v, want a tenant the user can't access not to be found", visit.Path, err)
+			}
+
+			continue
+		}
+		if diff := gocmp.Diff(tenantKeys(visit.Projects), ids(call(organization, "projects_list", map[string]any{}))); diff != "" {
+			t.Errorf("%s (-want +got):\n%s", visit.Path, diff)
+		}
+		if got := len(ids(call(organization, "catalogue_list", map[string]any{}))); got != visit.Catalogue {
+			t.Errorf("%s: got %d catalogue records, want %d", visit.Path, got, visit.Catalogue)
+		}
+		if read := call(organization, "projects_read", map[string]any{"key": fmt.Sprint(visit.Projects[0])}); read["data"] == nil {
+			t.Errorf("%s: got %v, want the tenant's project", visit.Path, read)
+		}
+		if got := status(call(organization, "projects_read", map[string]any{"key": fmt.Sprint(visit.Sponsored[0])})); got != "404" {
+			t.Errorf("%s: got %v reading another tenant's project, want 404", visit.Path, got)
+		}
+	}
+
+	north, south := tenant("north"), tenant("south")
+	if created := call(north, "projects_create", map[string]any{"attributes": map[string]any{"name": "Atlas"}}); factAt(created, "meta.outcome") != "success" {
+		t.Fatalf("got %v, want a created project", created)
+	}
+	client.AssertDatabaseHas("tenant_projects", db.Values{"name": "Atlas", "organization_id": 1})
+	if got := status(call(south, "projects_update", map[string]any{"key": "11", "attributes": map[string]any{"name": "Orion"}})); got != "404" {
+		t.Fatalf("got %v updating another tenant's project, want 404", got)
+	}
+	client.AssertDatabaseMissing("tenant_projects", db.Values{"name": "Orion"})
+	if _, err := resources.Tools(ctx, "app"); err == nil || !strings.Contains(err.Error(), "pass the tenant") {
+		t.Fatalf("got %v, want an error asking for the tenant", err)
+	}
+}
+
+func TestPagelessResourceToolsRunTheTenantRouteStackOnEveryCall(t *testing.T) {
+	failure := errors.New("the ledger store at 10.0.0.7 is down")
+	access, stopPanel, refuseTenant := true, false, false
+	var tenantRuns []string
+	attributes := []filament.ResourceAttribute{filament.NewAttribute("sponsor_id"), filament.NewAttribute("name")}
+	ledgers := filament.NewDataSource().Name("ledgers").Attributes(dataCountryAttributes).
+		Records(func(*filament.Context, filament.DataSourceOptions) ([]filament.Record, error) { return nil, failure })
+	panel := filament.NewPanel("app").CanAccessPanel[tenantMember](func(*tenantMember) bool { return access }).
+		Tenant[organization]().TenantSlugAttribute("slug").Pages().
+		Middleware(web.MiddlewareFunc(func(r *web.Request, next web.Next) *web.Response {
+			// Stops the call without running it or refusing it.
+			if stopPanel {
+				return web.NoContent()
+			}
+
+			return next(r)
+		})).
+		TenantMiddleware(web.MiddlewareFunc(func(r *web.Request, next web.Next) *web.Response {
+			tenantRuns = append(tenantRuns, filament.Tenant[organization](r).Slug)
+			if refuseTenant {
+				return web.Fail(auth.Allow(false))
+			}
+
+			return next(r)
+		})).
+		Resources(
+			filament.NewResource[tenantProject]().Slug("projects").Attributes(attributes),
+			filament.NewResourceFromSource(ledgers),
+		)
+	client := newClient(t, panel)
+	seedTenants(t, client)
+	member := &tenantMember{ID: 7, Memberships: []int64{1, 2}}
+	ctx := auth.WithUser(client.Context(), member)
+	north, err := model.Query[organization]().WhereEq("slug", "north").First(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tools, err := agents.NewResourceTools().Resource("projects", "list").Resource("ledgers", "list").TenantTools(ctx, "app", &north)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runner := newToolRunner(client)
+	status := func(name string) any {
+		t.Helper()
+		output, rejected := runner.run(ctx, t, tools, name, map[string]any{})
+		if rejected {
+			t.Fatalf("%s was rejected: %v", name, output)
+		}
+		problems, _ := output["errors"].([]any)
+		if len(problems) == 0 {
+			return nil
+		}
+		if strings.Contains(fmt.Sprint(output), "10.0.0.7") {
+			t.Errorf("%s: the model received the failure: %v", name, output)
+		}
+
+		return problems[0].(map[string]any)["status"]
+	}
+
+	if got := status("projects_list"); got != nil {
+		t.Fatalf("got %v, want the tenant's projects", got)
+	}
+	// A server error reaches the model as the API's generic document.
+	if got := status("ledgers_list"); got != "500" {
+		t.Fatalf("got %v, want a server error", got)
+	}
+	client.AssertReported(failure)
+	if !slices.Equal(tenantRuns, []string{"north", "north", "north"}) {
+		t.Fatalf("got tenant middleware runs %q, want one when resolving and one for each call", tenantRuns)
+	}
+
+	stopPanel = true
+	if got := status("projects_list"); got != "403" {
+		t.Errorf("got %v when panel middleware stopped the call, want 403", got)
+	}
+	stopPanel = false
+	refuseTenant = true
+	if got := status("projects_list"); got != "403" {
+		t.Errorf("got %v when tenant middleware refused the call, want 403", got)
+	}
+	refuseTenant = false
+	// The guard hands out shallow copies of the user, which share this slice.
+	member.Memberships[0] = 3
+	// As on the API's tenant route, a tenant the user no longer belongs to isn't found.
+	if got := status("projects_list"); got != "404" {
+		t.Errorf("got %v after the membership was revoked, want 404", got)
+	}
+	member.Memberships[0] = 1
+	access = false
+	if got := status("projects_list"); got != "403" {
+		t.Errorf("got %v after panel access was revoked, want 403", got)
+	}
+	// Neither the stopped call nor the revoked membership reached the tenant middleware.
+	if !slices.Equal(tenantRuns, []string{"north", "north", "north", "north"}) {
+		t.Errorf("got tenant middleware runs %q", tenantRuns)
+	}
+	access = true
+	if got := status("projects_list"); got != nil {
+		t.Errorf("got %v once access returned, want the tenant's projects", got)
+	}
 }

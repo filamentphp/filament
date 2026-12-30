@@ -611,6 +611,10 @@ When a handler [accepts background work](../actions/overview#starting-background
 
 Use `GET /api/staff/imports/actions/start/results/{requestId}` in the same panel and tenant as the original requester. Each read checks current permissions. `meta.outcome` stays `accepted` until the job reports `success`, `failure`, `partialSuccess` or `unknown`. `meta.result` contains only the values the job supplied that you can still read through the API.
 
+## Offering records to agents
+
+[Resource tools](../panels/agents#offering-resource-tools) let an agent read, list, create and update records with these settings, even without API routes. Each tool takes the matching route's query parameters as nested arguments, such as `filter.status` and `page.number`, and returns the same document.
+
 ## Generating an OpenAPI document
 
 Add `OpenAPI(true)` to the `staff` panel to register `GET /api/staff/openapi.json`. Fetch the [OpenAPI 3.1](https://spec.openapis.org/oas/v3.1.0.html) document as `application/json` with the same credentials you use for the API:

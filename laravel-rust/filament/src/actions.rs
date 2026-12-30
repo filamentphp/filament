@@ -64,6 +64,8 @@ pub use action_group::{ActionGroup, ActionGroupItem};
 pub use api::{ActionApi, StaleRecord};
 #[cfg(feature = "database")]
 pub(crate) use api::{ActionResponse, Description, Exposed};
+#[cfg(feature = "agents")]
+pub(crate) use api::{Document, tool_document};
 #[cfg(feature = "database")]
 pub use approval::{
     Approval, ApprovalContext, ApprovalDecision, ApprovalRequest, ApprovalRounds, ApprovalStatus,

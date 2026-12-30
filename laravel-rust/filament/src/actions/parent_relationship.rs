@@ -165,6 +165,11 @@ impl<M: Model> ParentRelationship<M> {
 }
 
 impl Action {
+    /// Whether the action runs under a parent record, from its own binding or its resource's.
+    pub(crate) fn has_parent<M: Model>(&self, child: &Resource<M, impl Sized>) -> bool {
+        self.parent_relationship.is_some() || self.registered_parent(child).is_some()
+    }
+
     pub(super) fn registered_parent<'a, M: Model>(
         &self,
         child: &'a Resource<M, impl Sized>,

@@ -24,6 +24,9 @@ class Agent
     /** @var list<View> | Closure */
     protected array | Closure $views = [];
 
+    /** @var array<array-key, mixed> | Closure */
+    protected array | Closure $resourceTools = [];
+
     protected ?Closure $authorizeUsing = null;
 
     protected ?Closure $audienceUsing = null;
@@ -60,6 +63,24 @@ class Agent
         return $this;
     }
 
+    /** @param array<string, list<string>> | Closure $resources */
+    public function resourceTools(array | Closure $resources): static
+    {
+        $this->resourceTools = $resources;
+
+        return $this;
+    }
+
+    /**
+     * @return array<array-key, mixed> | Closure
+     *
+     * @internal
+     */
+    public function getResourceTools(): array | Closure
+    {
+        return $this->resourceTools;
+    }
+
     /** @return array<string, Tool> */
     public function getTools(Context $context): array
     {
@@ -81,6 +102,20 @@ class Agent
 
             if (blank($name) || in_array($name, ['readContext', 'suggestChange', 'editDraft', 'showView', 'askUser', 'requestAction'], true) || isset($tools[$name])) {
                 throw new LogicException("The agent tool name [{$name}] is empty, reserved or already in use.");
+            }
+
+            $tools[$name] = $tool;
+        }
+
+        $resources = $context->evaluate($this->resourceTools);
+
+        if (! is_array($resources)) {
+            throw new LogicException('Agent resource tools must map resource slugs to operations.');
+        }
+
+        foreach (app(ResourceTools::class, ['resources' => $resources])->resolve($context) as $name => $tool) {
+            if (isset($tools[$name])) {
+                throw new LogicException("The agent tool name [{$name}] is already in use by a resource tool.");
             }
 
             $tools[$name] = $tool;

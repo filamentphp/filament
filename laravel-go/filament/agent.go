@@ -22,11 +22,14 @@ type Agent struct {
 	tools        func(*Context) ([]ai.Tool, error)
 	dynamicTools bool
 	views        func(*Context) ([]*AgentView, error)
-	authorize    func(*Context, any) error
-	audience     func(*Context) ([]string, error)
-	tasks        func(*Context) (bool, error)
-	taskActions  func(*Context) ([]string, error)
-	taskAudience func(*Context) ([]string, error)
+	resources    func(*Context) (*ResourceTools, error)
+	// fixedResources is the fixed ResourceTools value, which inspection lists without running callbacks.
+	fixedResources *ResourceTools
+	authorize      func(*Context, any) error
+	audience       func(*Context) ([]string, error)
+	tasks          func(*Context) (bool, error)
+	taskActions    func(*Context) ([]string, error)
+	taskAudience   func(*Context) ([]string, error)
 }
 
 // NewAgent uses the advisor's model and instructions for each turn, without the advisor's own tools.
@@ -61,6 +64,23 @@ func (a *Agent) Views[V []*AgentView | func(ctx *Context) ([]*AgentView, error)]
 	return a
 }
 
+// ResourceTools offers tools under Access that read, list, create or update
+// resource records. A callback receives the original page's context.
+// NewResourceTools() without resources removes them.
+func (a *Agent) ResourceTools[V *ResourceTools | func(ctx *Context) (*ResourceTools, error)](tools V) *Agent {
+	a.fixedResources = nil
+	if fixed, ok := any(tools).(*ResourceTools); ok {
+		if fixed == nil {
+			panic("filament: use NewResourceTools() to remove the agent's resource tools")
+		}
+		a.fixedResources = fixed.clone()
+		tools = any(a.fixedResources).(V)
+	}
+	a.resources = agentSetting[*ResourceTools](tools, "ResourceTools")
+
+	return a
+}
+
 func (a *Agent) agentViews(ctx *Context) (map[string]*AgentView, error) {
 	definitions, err := resolveAgentSetting(ctx, a.views)
 	if err != nil || len(definitions) == 0 {
@@ -77,29 +97,57 @@ func (a *Agent) agentViews(ctx *Context) (map[string]*AgentView, error) {
 	return views, nil
 }
 
-// agentTools returns the offered tools by SDK name.
-func (a *Agent) agentTools(ctx *Context) ([]ai.Tool, error) {
-	if a.tools == nil {
-		return nil, nil
+// agentTool is a tool offered under Access, with its label when it isn't the tool's name.
+type agentTool struct {
+	ai.Tool
+	label   string
+	changes bool
+}
+
+// agentTools returns the application tools, then the resource tools the caller may use.
+func (a *Agent) agentTools(ctx *Context) ([]agentTool, error) {
+	var offered []agentTool
+	names := map[string]bool{}
+	if a.tools != nil {
+		tools, err := a.tools(ctx.Clone())
+		if err != nil {
+			return nil, err
+		}
+		for _, tool := range tools {
+			if tool == nil {
+				return nil, errors.New("filament: agent tools can't be nil")
+			}
+			name := tool.Spec().Name
+			// Tasks offer their own tools under the names `askUser` and `requestAction`.
+			if strings.TrimSpace(name) == "" || isBuiltInAgentTool(name) || name == "askUser" || name == "requestAction" || names[name] {
+				return nil, fmt.Errorf("filament: the agent tool name %q is empty, reserved or already in use", name)
+			}
+			names[name] = true
+			offered = append(offered, agentTool{Tool: tool})
+		}
 	}
-	tools, err := a.tools(ctx.Clone())
+	resources, err := resolveAgentSetting(ctx, a.resources)
+	if err != nil || resources == nil || len(resources.resources) == 0 {
+		return offered, err
+	}
+	memo := memoOf(ctx)
+	if memo == nil || memo.request == nil || memo.panel == nil {
+		return nil, errors.New("filament: agent resource tools need a panel request")
+	}
+	tools, err := resources.resolve(memo.request.WithContext(ctx), memo.panel, nil)
 	if err != nil {
 		return nil, err
 	}
-	names := map[string]bool{}
 	for _, tool := range tools {
-		if tool == nil {
-			return nil, errors.New("filament: agent tools can't be nil")
-		}
-		name := tool.Spec().Name
-		// Tasks offer their own tools under the names `askUser` and `requestAction`.
-		if strings.TrimSpace(name) == "" || isBuiltInAgentTool(name) || name == "askUser" || name == "requestAction" || names[name] {
-			return nil, fmt.Errorf("filament: the agent tool name %q is empty, reserved or already in use", name)
+		name := tool.tool.Spec().Name
+		if names[name] {
+			return nil, fmt.Errorf("filament: the agent tool name %q is already in use by a resource tool", name)
 		}
 		names[name] = true
+		offered = append(offered, agentTool{Tool: tool.tool, label: tool.label, changes: tool.makesChanges()})
 	}
 
-	return tools, nil
+	return offered, nil
 }
 
 // AuthorizeUsing checks the current account and every proposed reader against a freshly loaded user.

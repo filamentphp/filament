@@ -59,11 +59,11 @@ class OpenApiController
 
                 $selection = $operation === 'show' ? null : $resource->apiListSelection($model, $api, $definition['list'] ?? null);
                 $attributes = $selection->attributes ?? $resource->apiRecordAttributes($model, $api);
-                $properties = $this->properties($attributes, $model, $api);
+                $properties = static::properties($attributes, $model, $api);
                 $path = '/' . $route->uri();
                 $paths[$path]['get'] = [
                     'operationId' => "{$panel->getId()}.{$slug}.{$operation}",
-                    'parameters' => $this->parameters($path, $slug, array_map(strval(...), array_keys($properties)), $selection),
+                    'parameters' => static::parameters($path, $slug, array_map(strval(...), array_keys($properties)), $selection),
                     'responses' => $this->responses($slug, $properties, $selection, $resource->hasReadIdentifier()),
                 ];
             }
@@ -77,12 +77,12 @@ class OpenApiController
                 }
 
                 $hasActions = true;
-                $stored = fn (): array => $this->storedResult($this->properties($resource->apiRecordAttributes($model, $api), $model, $api));
+                $stored = fn (): array => $this->storedResult(static::properties($resource->apiRecordAttributes($model, $api), $model, $api));
                 $results = Route::getRoutes()->getByName("{$prefix}{$slug}.results.{$name}");
                 $path = '/' . $route->uri();
                 $paths[$path]['post'] = [
                     'operationId' => "{$panel->getId()}.{$slug}.actions.{$name}",
-                    'parameters' => $this->parameters($path, $slug, [], null),
+                    'parameters' => static::parameters($path, $slug, [], null),
                     'requestBody' => ['required' => true, 'content' => [JsonApi::MEDIA_TYPE => ['schema' => $this->actionRequest($action, $resource->hasReadIdentifier())]]],
                     'responses' => $this->actionResponses($action->isRetryable() ? $stored() : $this->actionResult($action), [409, 422], accepts: $results !== null),
                 ];
@@ -90,7 +90,7 @@ class OpenApiController
                 // Accepted work and retryable actions report the readable values they stored.
                 if ($results !== null) {
                     $path = '/' . $results->uri();
-                    $parameters = $this->parameters($path, $slug, [], null);
+                    $parameters = static::parameters($path, $slug, [], null);
                     $parameters[array_key_last($parameters)]['schema'] = $this->requestId();
                     $paths[$path]['get'] = [
                         'operationId' => "{$panel->getId()}.{$slug}.results.{$name}",
@@ -133,8 +133,10 @@ class OpenApiController
     /**
      * @param  array<string, Attribute>  $attributes
      * @return array<array-key, mixed>
+     *
+     * @internal
      */
-    private function properties(array $attributes, ?Model $model, Api $api): array
+    public static function properties(array $attributes, ?Model $model, Api $api): array
     {
         $properties = [];
         $casts = $model?->getCasts();
@@ -154,8 +156,8 @@ class OpenApiController
                 $nullable = $model === null || ($definition->isNullable($model) ?? true);
                 $options = $definition->getOptions($model);
                 $values = match (true) {
-                    is_string($options) && enum_exists($options) => $this->optionValues($options::cases()),
-                    is_array($options) => $this->optionValues($options),
+                    is_string($options) && enum_exists($options) => self::optionValues($options::cases()),
+                    is_array($options) => self::optionValues($options),
                     default => [],
                 };
                 // PHP converts numeric string keys to integers. Use the type the record returns.
@@ -204,7 +206,7 @@ class OpenApiController
      * @param  array<array-key, mixed>  $options
      * @return list<scalar>
      */
-    private function optionValues(array $options): array
+    private static function optionValues(array $options): array
     {
         $values = [];
 
@@ -212,7 +214,7 @@ class OpenApiController
             $group = $option instanceof SelectOption ? $option->getOptions() : $option;
 
             if (is_array($group)) {
-                array_push($values, ...$this->optionValues($group));
+                array_push($values, ...self::optionValues($group));
 
                 continue;
             }
@@ -232,8 +234,10 @@ class OpenApiController
     /**
      * @param  list<string>  $fields
      * @return list<array<string, mixed>>
+     *
+     * @internal
      */
-    private function parameters(string $path, string $slug, array $fields, ?ListSelection $selection): array
+    public static function parameters(string $path, string $slug, array $fields, ?ListSelection $selection): array
     {
         $parameters = [];
         preg_match_all('/\{([^}]+)\}/', $path, $matches);

@@ -221,6 +221,65 @@ Only register trusted, read-only tools that check permissions each time they run
 
 Don't add tools or private history through the agent's instructions or middleware. Filament withholds answers pending SDK tool approval, which doesn't confirm a suggestion or grant business approval.
 
+## Offering resource tools
+
+Use `resource_tools()` to let the agent read, list, create or update a resource's records. Add each resource slug with its operations:
+
+```rust
+use filament::agents::{Agent, ResourceTools};
+
+#[derive(Clone)]
+#[laravel::ai::agent(instructions = "Help staff find and update orders.")]
+struct Advisor;
+
+Agent::new(Advisor)
+    .resource_tools(
+        ResourceTools::new()
+            .resource("orders", ["read", "list", "create", "update"])
+            .resource("customers", ["read", "list"]),
+    )
+```
+
+<DynamicSetting language="rust" methods="resource_tools()" expressions="none" />
+
+Each operation adds a tool under **Access**, such as `orders_read`, `orders_list`, `orders_create` and `orders_update`. Each named list in the resource's [API `lists()`](../resources/api#choosing-attributes-and-lists) adds a tool such as `orders_list_active`. Use `resource_tools(ResourceTools::new())` to remove them.
+
+The resource must [declare its attributes](../resources/api#enabling-the-api). A model resource must also call `api()`, `api_from_extension()`, `pages()` or `pages_from_extension()`, which choose how it finds the caller. Use `api(false)` to offer tools without API routes. Tools read and write the same attributes as the [resource API](../resources/api), with the same `only()`, list, search, filter, sort, grouping, [summary](../tables/summaries) and page settings, whether or not you enable its routes. Each call returns the API's JSON:API document.
+
+On a resource backed by a [data source](../resources/data-sources), tools offer only what the source supports. Asking for a write the source doesn't define, or a read it can't serve, is a configuration error.
+
+Create and update tools run the resource's registered `CreateAction` or `EditAction` straight away, with the same authorization, validation and [stale record checks](../resources/api#rejecting-stale-records) as the API. Filament offers a tool only while the user may view or create records, and checks access again on every call. A resource whose create or edit action belongs to a [parent resource](../actions/relationships#sharing-related-actions-across-interfaces) can't offer that tool, since the API nests those writes under the parent record.
+
+Each call runs the panel's shared `middleware()`, access check, tenant check and `tenant_middleware()`, but not `api_middleware()`. Keep business restrictions in resource authorization or shared middleware.
+
+## Using resource tools without pages
+
+Call `tools()` on the same `ResourceTools` to use resource tools in any Laravel AI SDK agent, such as one behind your own chat route. It checks that the request's user may access the panel and the tenant you pass:
+
+```rust
+use filament::agents::ResourceTools;
+use laravel::ai::{Agent as _, Tools};
+use laravel::http::Request;
+
+#[derive(Clone)]
+#[laravel::ai::agent(instructions = "Help staff find and update orders.")]
+struct OrderAssistant;
+
+async fn ask(mut request: Request) -> laravel::Result<String> {
+    let tools: Tools<OrderAssistant> = ResourceTools::new()
+        .resource("orders", ["read", "list", "update"])
+        .tools(&mut request, "staff")
+        .await?;
+    let answer = OrderAssistant
+        .prompt("Which orders are waiting for payment?")
+        .tools(tools)
+        .await?;
+    Ok(answer.text)
+}
+```
+
+The panel may have no pages. For a panel with [tenancy](tenancy), pass the panel ID and tenant instead, such as `.tools(&mut request, ("app", &organization))`.
+
 ## Offering views
 
 Use `views()` to let the agent show a view in a private answer. For example, offer a searchable projects table and a summary the agent writes from the user's notes:
@@ -315,7 +374,7 @@ On resources, use `pages()` rather than `pages_from_extension()` so the worker c
 
 Configure an asynchronous Laravel queue and run `cargo run -- queue:work` so the task can continue after sign-out. Put access checks in the panel, page, agent and action policies, since the worker has no browser session.
 
-The requester chooses which saved values and read-only tools to include. Tasks accept tools returned from a `tools()` callback only with `authorize_using()` or a [profile page](05-authentication.md#enabling-a-profile-page), so Filament can recheck the requester before each call. Tasks don't use unsaved drafts or table controls.
+The requester chooses which saved values and read-only tools to include. Tasks offer read and list resource tools, but never create or update tools, because nobody is there to confirm a change. When the agent has resource tools or a `tools()` callback, tasks accept any of its tools only with `authorize_using()` or a [profile page](05-authentication.md#enabling-a-profile-page), so Filament can recheck the requester before each call. Tasks don't use unsaved drafts or table controls.
 
 The agent can call `askUser` to pause until the assignee answers. Filament rechecks access and resumes as the original requester, passing the answer as the tool result. Use `tasks(false)` to disable tasks, including access to existing tasks.
 

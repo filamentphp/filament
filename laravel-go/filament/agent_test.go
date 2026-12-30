@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"slices"
 	"strconv"
@@ -134,7 +135,7 @@ func newAgentApp(t *testing.T, configure func(*filament.Resource[project])) *age
 	if configure != nil {
 		configure(app.projects)
 	}
-	panel := filament.NewPanel("admin").CanAccessPanel[panelUser](true).Agent(agents.NewAgent(generalAssistant)).
+	panel := filament.NewPanel("admin").CanAccessPanel[panelUser](true).Middleware(web.MiddlewareFunc(requestLocale)).Agent(agents.NewAgent(generalAssistant)).
 		Pages(filament.NewPage("home"), filament.NewPage("billing").WithoutAgent()).Resources(app.projects)
 	app.client = newAgentClient(t, panel)
 	ctx := app.client.Context()
@@ -183,6 +184,7 @@ type agentPanel struct {
 			Field     string `json:"field"`
 			Label     string `json:"label"`
 			Component string `json:"component"`
+			Changes   bool   `json:"changes"`
 		} `json:"choices"`
 		Defaults []string `json:"defaults"`
 		Tasks    *struct {
@@ -1767,4 +1769,66 @@ func (a *agentApp) assertToolUnavailable() {
 	if results := messages[len(messages)-1].ToolResults(); len(results) != 1 || !results[0].IsError || !strings.Contains(string(results[0].Output), "tool unavailable") {
 		a.t.Fatalf("got tool results %v, want an unavailable error", results)
 	}
+}
+
+func TestAgentOffersResourceToolsUnderAccessAndRunsOnlyTheSelectedOnes(t *testing.T) {
+	app := newAgentApp(t, func(projects *filament.Resource[project]) {
+		projects.Actions(actions.NewEditAction()).
+			Agent(agents.NewAgent(projectAssistant).ResourceTools(agents.NewResourceTools().Resource("projects", "read", "list", "update")))
+	})
+	labels := func(visit agentVisit) map[string]string {
+		choices := map[string]string{}
+		for _, choice := range visit.agent.Source.Choices {
+			if choice.Kind == "tool" {
+				choices[choice.Label] = choice.Key
+				if choice.Changes != (choice.Field == "projects_update") {
+					t.Errorf("tool %s: got changes %v, want it only for the update tool", choice.Field, choice.Changes)
+				}
+			}
+		}
+
+		return choices
+	}
+	if got := slices.Sorted(maps.Keys(labels(app.visit(app.as(1).WithHeader("X-Locale", "ar"), "projects/1")))); !slices.Equal(got, []string{"تحديث project", "عرض قائمة projects", "قراءة project"}) {
+		t.Fatalf("got Arabic tool labels %q", got)
+	}
+	page := app.visit(app.as(1), "projects/1")
+	choices := labels(page)
+	if got := slices.Sorted(maps.Keys(choices)); !slices.Equal(got, []string{"List projects", "Read project", "Update project"}) {
+		t.Fatalf("got tool labels %q", got)
+	}
+	lastResult := func() map[string]any {
+		requests := app.fake.Requests()
+		messages := requests[len(requests)-1].Request.Messages
+		results := messages[len(messages)-1].ToolResults()
+		if len(results) != 1 || results[0].IsError {
+			t.Fatalf("got tool results %v, want one result", results)
+		}
+		var document map[string]any
+		if err := json.Unmarshal(results[0].Output, &document); err != nil {
+			t.Fatal(err)
+		}
+
+		return document
+	}
+
+	app.fake.For("project-assistant", aitest.Call("projects_list", map[string]any{}), aitest.Text("Atlas and Orion"))
+	result(page.ask("send", map[string]any{"source": page.agent.Source.Key, "question": "List the projects.", "choices": []any{choices["List projects"]}}))
+	if names := toolNames(app.fake.Requests()[0]); !slices.Contains(names, "projects_list") || slices.Contains(names, "projects_read") || slices.Contains(names, "projects_update") {
+		t.Fatalf("the model was offered %q, want only the selected resource tool", names)
+	}
+	assertJSONEqual(t, lastResult()["data"], []map[string]any{
+		{"type": "projects", "id": "1", "attributes": map[string]any{"name": "Atlas"}},
+		{"type": "projects", "id": "2", "attributes": map[string]any{"name": "Orion"}},
+	})
+
+	app.fake.For("project-assistant", aitest.Call("projects_update", map[string]any{"key": "1", "attributes": map[string]any{"name": "Atlas UK"}}), aitest.Text("Renamed"))
+	renamed := result(page.ask("send", map[string]any{"source": page.agent.Source.Key, "question": "Rename Atlas.", "choices": []any{choices["Update project"]}}))
+	if coverage := renamed.Result.Messages[0].Coverage; len(coverage) != 1 || coverage[0].Label != "Update project" || coverage[0].Ran == nil || !*coverage[0].Ran {
+		t.Fatalf("got coverage %+v, want the update tool marked as run", coverage)
+	}
+	if outcome := factAt(lastResult(), "meta.outcome"); outcome != "success" {
+		t.Fatalf("got outcome %v, want success", outcome)
+	}
+	app.client.AssertDatabaseHas("projects", db.Values{"id": 1, "name": "Atlas UK"})
 }

@@ -222,6 +222,8 @@ class RunTask implements ShouldBeEncrypted, ShouldQueue
 
         foreach ($task->choices as $key) {
             if (isset($source->tools[$key])) {
+                // The tool behind a choice can change after delegation, and a task never saves records.
+                abort_if($source->choices[$key]['changes'] ?? false, 409);
                 $tools[$key] = $source->tools[$key];
 
                 continue;

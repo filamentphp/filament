@@ -253,7 +253,8 @@ func (t *agentThread) promptTask(ctx context.Context, source *agentSource) error
 	for _, key := range t.Choices {
 		choice, _ := source.choice(key)
 		if choice.Kind == "tool" {
-			if source.tools[key].Spec().Kind != ai.ToolKindFunction {
+			// The tool behind a choice can change after delegation, and a task never saves records.
+			if choice.Changes || source.tools[key].Spec().Kind != ai.ToolKindFunction {
 				return errAgentToolUnavailable
 			}
 			tools = append(tools, source.tools[key])
@@ -346,10 +347,11 @@ func (t *agentThread) promptTask(ctx context.Context, source *agentSource) error
 			if tool == nil || tool.Spec().Name != call.Name {
 				continue
 			}
-			// The SDK has already bound the tool. A factory may have closed over the
-			// original role, so a new execution context alone cannot make it safe.
+			// The SDK has already bound the tool. A factory, or a resource tool, may have
+			// closed over the original role, so a new execution context alone cannot make it safe.
 			login := memoOf(here).panel.auth
-			if reflect.TypeOf(current.tools[key]) != reflect.TypeOf(tool) || source.agent.dynamicTools && !reflect.DeepEqual(login.currentUser(here), login.currentUser(current.tasks.ctx)) {
+			contextual := source.agent.dynamicTools || source.agent.resources != nil
+			if reflect.TypeOf(current.tools[key]) != reflect.TypeOf(tool) || contextual && !reflect.DeepEqual(login.currentUser(here), login.currentUser(current.tasks.ctx)) {
 				return ai.ToolResult{}, errAgentToolUnavailable
 			}
 		}

@@ -1012,6 +1012,7 @@ function ConversationPanel({ workspace }: { workspace: AgentWorkspace }) {
     const editableDraft = awayFromOrigin
         ? undefined
         : choices.find((item) => item.editable)
+    const changing = !awayFromOrigin && choices.some((item) => item.changes)
     function contextLabel(
         item: AgentConversation['messages'][number]['coverage'][number],
         items: ContextItem[],
@@ -1031,7 +1032,8 @@ function ConversationPanel({ workspace }: { workspace: AgentWorkspace }) {
         <CollapsiblePanel>
             <div className="fi-agent-context">
                 <p className="fi-agent-hint">
-                    {items.some((item) => item.editable) && !awayFromOrigin
+                    {items.some((item) => item.editable || item.changes) &&
+                    !awayFromOrigin
                         ? t('filament-panels::agent.access.editing')
                         : t('filament-panels::agent.access.heading')}
                 </p>
@@ -1240,17 +1242,21 @@ function ConversationPanel({ workspace }: { workspace: AgentWorkspace }) {
                                                 ? t(
                                                       'filament-panels::agent.ask_shared',
                                                   )
-                                                : editableDraft
+                                                : changing
                                                   ? t(
-                                                        'filament-panels::agent.ask_with_edits',
+                                                        'filament-panels::agent.ask_with_changes',
                                                     )
-                                                  : hasContext
+                                                  : editableDraft
                                                     ? t(
-                                                          'filament-panels::agent.ask_with_access',
+                                                          'filament-panels::agent.ask_with_edits',
                                                       )
-                                                    : t(
-                                                          'filament-panels::agent.ask_private',
-                                                      )
+                                                    : hasContext
+                                                      ? t(
+                                                            'filament-panels::agent.ask_with_access',
+                                                        )
+                                                      : t(
+                                                            'filament-panels::agent.ask_private',
+                                                        )
                                         }
                                     />
                                 )}

@@ -7,6 +7,7 @@ import (
 
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/agents"
 	"go.laravel.com/auth"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
@@ -57,6 +58,10 @@ func TestRelatedWritesUseOnlyNestedRoutesAndTheChildReadIdentifier(t *testing.T)
 			client.Do(writeRequest("PATCH", path+"/"+id, edit)).AssertNotFound()
 			client.Do(writeRequest("DELETE", path+"/"+id, stale)).AssertNotFound()
 			client.AssertDatabaseCount("link_members", 0)
+			ctx := auth.WithUser(client.Context(), &projectUser{ID: 1})
+			if _, err := agents.NewResourceTools().Resource("members", "list", "update").Tools(ctx, "staff"); err == nil || !strings.Contains(err.Error(), "belongs to a parent resource") {
+				t.Fatalf("got %v, want agent write tools refused under a parent resource", err)
+			}
 		})
 	}
 }

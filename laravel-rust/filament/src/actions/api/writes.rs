@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use laravel::OrAbort;
 use laravel::http::Response;
@@ -12,6 +13,8 @@ use super::{
     receipt_response, rejected, response, run_approved, settle, unknown, valid_id,
 };
 use crate::Context;
+use crate::actions::approval::Required;
+use crate::actions::parent_relationship::Parent;
 use crate::actions::receipts::Claim;
 use crate::actions::{Action, ActionFailed, DeleteAction, RegisteredAction};
 use crate::context::ActionStop;
@@ -26,7 +29,18 @@ impl crate::resources::source::SourceResource {
         operation: Write,
     ) -> laravel::Result<Response> {
         let input = document(context, false, false, Some((operation, &self.slug)))?;
-        let key = context.request().route("key");
+        self.run_source_write(context, operation, context.request().route("key"), input)
+            .await
+    }
+
+    /// Runs a source write with a document already read from a request or an agent tool.
+    pub(crate) async fn run_source_write(
+        &self,
+        context: &Context,
+        operation: Write,
+        key: Option<&str>,
+        input: Document,
+    ) -> laravel::Result<Response> {
         let result = self
             .run_source_action(
                 operation,
@@ -79,19 +93,7 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
         } else {
             context
         };
-        let required = action
-            .approval::<A, M>()?
-            .map(|rules| rules.for_parent(parent.clone()));
-        let attempt = |id| {
-            let target = match operation {
-                Write::Create => Target::Resource(action.guard()?),
-                _ => Target::Record(action.guard()?),
-            };
-            let mut attempt = Attempt::new(self, access, target, action.name(), id)?
-                .with_parent(parent.clone())?;
-            attempt.api = true;
-            Ok::<_, laravel::Error>(attempt)
-        };
+        let (action, required, attempt) = self.api_write(access, operation, parent)?;
         if let Some(id) = request.route("requestId") {
             if !valid_id(id) || request.uri().query().is_some() {
                 return Err(laravel::abort(400));
@@ -104,12 +106,65 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
             Write::Create => None,
             _ => Some(request.route_as::<M::Key>("key")?),
         };
-        let mut input = document(
+        let input = document(
             context,
             action.retryable,
             required.is_some(),
             Some((operation, &self.slug)),
         )?;
+        self.run_api_write(access, context, operation, key, input)
+            .await
+    }
+
+    /// The registered action for an API write, its approval rules, and a way to start a receipt
+    /// attempt for a request ID.
+    #[expect(
+        clippy::type_complexity,
+        reason = "a type alias can't name the returned closure"
+    )]
+    fn api_write<'a>(
+        &'a self,
+        access: &'a A,
+        operation: Write,
+        parent: Option<Parent<M>>,
+    ) -> laravel::Result<(
+        &'a Arc<Action>,
+        Option<Arc<Required<A, M>>>,
+        impl Fn(&'a str) -> laravel::Result<Attempt<'a, A, M>>,
+    )> {
+        let action = self.actions.definition(operation.action()).or_abort(404)?;
+        let required = action
+            .approval::<A, M>()?
+            .map(|rules| rules.for_parent(parent.clone()));
+        let attempt = move |id: &'a str| {
+            let target = match operation {
+                Write::Create => Target::Resource(action.guard()?),
+                _ => Target::Record(action.guard()?),
+            };
+            let mut attempt = Attempt::new(self, access, target, action.name(), id)?
+                .with_parent(parent.clone())?;
+            attempt.api = true;
+            Ok::<_, laravel::Error>(attempt)
+        };
+        Ok((action, required, attempt))
+    }
+
+    /// Runs a resource write with a document already read from a request or an agent tool.
+    /// Callers authorize the resource first.
+    pub(crate) async fn run_api_write(
+        &self,
+        access: &A,
+        context: &Context,
+        operation: Write,
+        key: Option<M::Key>,
+        mut input: Document,
+    ) -> laravel::Result<Response> {
+        // The attempt borrows the request ID for as long as the action, which outlives `input`.
+        let request_id = input.request_id.clone();
+        let request = context.request();
+        let action = self.actions.definition(operation.action()).or_abort(404)?;
+        let parent = action.parent(self, context, request.route("parent"))?;
+        let (action, required, attempt) = self.api_write(access, operation, parent)?;
         if input.identifier.is_none()
             && let (Some(rules), Some(id)) = (&required, &input.approval_id)
         {
@@ -120,7 +175,7 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
                 .await?
                 .read_identifier;
         }
-        let pending = if let Some(id) = &input.request_id {
+        let pending = if let Some(id) = &request_id {
             let attempt = attempt(id)?
                 .with_identifier(input.identifier.as_deref())
                 .with_approval(

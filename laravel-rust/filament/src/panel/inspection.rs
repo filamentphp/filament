@@ -14,7 +14,10 @@ use serde_json::{Map, Value, json};
 
 use super::auth::{Accounts, PanelAccess};
 use super::{Panel, PanelIds, Settings};
+use crate::Page;
 use crate::actions::Action;
+#[cfg(feature = "agents")]
+use crate::agents::Registration;
 use crate::forms::BoxFuture;
 use crate::inspection::{Caller, Inspect, Inspector, dynamic, fixed, none, unknown};
 use crate::schemas::{Component, Inner, Surfaces};
@@ -139,22 +142,19 @@ impl InspectedPanel {
             );
         }
         let routes = Routes::new(settings);
+        #[cfg(feature = "agents")]
+        let (mut agent_tools, agent_interface) = agent_tool_facts(settings, &pages);
+        #[cfg(not(feature = "agents"))]
+        let agent_interface = Map::new();
 
         let mut resources = Map::new();
         for resource in &settings.resources {
             let exposure = ResourceExposure {
+                #[cfg(feature = "agents")]
+                agent_tools: agent_tools.remove(&resource.slug).unwrap_or_default(),
                 placements: &placements,
                 routes: &routes,
-                record_pages: pages
-                    .iter()
-                    .filter(|page| {
-                        page.resource
-                            .as_ref()
-                            .is_some_and(|owner| owner.slug == resource.slug)
-                            && page.slug().contains("{record}")
-                    })
-                    .map(|page| page.slug().to_owned())
-                    .collect(),
+                record_pages: record_pages(&pages, &resource.slug),
                 is_scoped_to_tenant: resource.is_scoped_to_tenant,
             };
             let facts = resource.definition.inspect(inspector, &exposure).await?;
@@ -172,10 +172,9 @@ impl InspectedPanel {
 
         let mut facts = Map::new();
         facts.insert("panel".to_owned(), json!(settings.id));
-        facts.insert(
-            "interfaces".to_owned(),
-            Value::Object(self.interface_facts(inspector, &routes, page_access)),
-        );
+        let mut interfaces = self.interface_facts(inspector, &routes, page_access);
+        interfaces.extend(agent_interface);
+        facts.insert("interfaces".to_owned(), Value::Object(interfaces));
         if !resources.is_empty() {
             facts.insert("resources".to_owned(), Value::Object(resources));
         }
@@ -279,8 +278,88 @@ impl InspectedPanels {
     }
 }
 
+/// The slugs of a resource's pages that show one record.
+fn record_pages(pages: &[&Arc<Page>], slug: &str) -> Vec<String> {
+    pages
+        .iter()
+        .filter(|page| {
+            page.resource
+                .as_ref()
+                .is_some_and(|owner| owner.slug == slug)
+                && page.slug().contains("{record}")
+        })
+        .map(|page| page.slug().to_owned())
+        .collect()
+}
+
+/// Where agents offer each resource's tools, by slug and operation, and the `agent` interface
+/// with each agent's tools by location, such as `panel` or `pages.reports`, without running
+/// `resource_tools()` callbacks.
+#[cfg(feature = "agents")]
+fn agent_tool_facts(
+    settings: &Settings,
+    pages: &[&Arc<Page>],
+) -> (BTreeMap<String, AgentTools>, Map<String, Value>) {
+    let mut owners = vec![("panel".to_owned(), settings.agent.as_ref())];
+    for resource in &settings.resources {
+        owners.push((
+            format!("resources.{}", resource.slug),
+            resource.definition.agent(),
+        ));
+    }
+    for page in pages {
+        if let Registration::Page(agent) = &page.agent {
+            owners.push((format!("pages.{}", page.slug()), Some(agent)));
+        }
+    }
+    let mut tools: BTreeMap<String, AgentTools> = BTreeMap::new();
+    let mut locations = Map::new();
+    for (location, agent) in owners {
+        let Some(agent) = agent else {
+            continue;
+        };
+        let Some(resources) = agent.resource_tools.value() else {
+            locations.insert(
+                location,
+                unknown("resource_tools() lists the tools in a callback."),
+            );
+            continue;
+        };
+        if resources.is_empty() {
+            continue;
+        }
+        let mut offered = Map::new();
+        for (slug, operation) in resources.operations() {
+            offered
+                .entry(slug)
+                .or_insert_with(|| json!([]))
+                .as_array_mut()
+                .expect("operations")
+                .push(json!(operation));
+            tools
+                .entry(slug.to_owned())
+                .or_default()
+                .entry(operation)
+                .or_default()
+                .push(location.clone());
+        }
+        locations.insert(location, fixed(offered));
+    }
+    let mut interface = Map::new();
+    if !locations.is_empty() {
+        interface.insert("agent".to_owned(), json!({"resourceTools": locations}));
+    }
+    (tools, interface)
+}
+
+/// The locations of the agents offering each of a resource's tool operations.
+#[cfg(feature = "agents")]
+pub(crate) type AgentTools = BTreeMap<&'static str, Vec<String>>;
+
 /// What a resource needs from its panel to say where it's exposed.
 pub(crate) struct ResourceExposure<'a> {
+    #[cfg(feature = "agents")]
+    pub(crate) agent_tools: AgentTools,
     pub(crate) placements: &'a Placements,
     pub(crate) routes: &'a Routes,
     /// The slugs of the resource's pages that show one record.

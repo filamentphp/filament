@@ -90,6 +90,8 @@ use crate::tables::{Direction, PaginationMode, RecordGroup};
 use crate::{Context, Page, Schema};
 #[cfg(feature = "database")]
 pub use api::Api;
+#[cfg(feature = "agents")]
+pub(crate) use api::tools::{Operation as ToolOperation, Spec as ToolSpec};
 #[cfg(feature = "database")]
 pub(crate) use api::{MEDIA_TYPE, Write, is_json_api_attribute, open_api, valid_segment};
 #[cfg(feature = "database")]
@@ -385,6 +387,9 @@ pub struct Resource<M: ResourceRecord, A> {
     pub(crate) delete_write: Option<Arc<DeleteAction<M, A>>>,
     version: Option<Version<M, A>>,
     api: Option<api::Exposure<M, A>>,
+    default_api: OnceLock<Box<Api<A>>>,
+    #[cfg(feature = "agents")]
+    agent_tools: Option<api::tools::Handlers<M, A>>,
     record_title_attribute: Option<AttributeName>,
     global_search: global_search::Settings<A, M::Id>,
     data_source: Option<data_source::Exposure<M, A>>,
@@ -441,6 +446,9 @@ impl<M: ResourceRecord, A> Resource<M, A> {
             delete_write: None,
             version: None,
             api: None,
+            default_api: OnceLock::new(),
+            #[cfg(feature = "agents")]
+            agent_tools: None,
             record_title_attribute: None,
             global_search: global_search::Settings::default(),
             data_source: None,

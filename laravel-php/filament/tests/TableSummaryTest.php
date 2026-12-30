@@ -3,6 +3,7 @@
 namespace TableSummary;
 
 use Filament\Actions\Action;
+use Filament\Agents\ResourceTools;
 use Filament\Attribute as RecordAttribute;
 use Filament\Contracts\HasAttribute;
 use Filament\Page;
@@ -28,6 +29,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
+use Laravel\Ai\Tools\Request as ToolRequest;
 use LogicException;
 
 class Order extends Model
@@ -294,6 +296,10 @@ it('returns raw summaries the API requests alongside the page', function (): voi
             'groups' => [['id' => 'status', 'key' => 'open', 'values' => ['amount_sum' => 25]], ['id' => 'status', 'key' => 'paid', 'values' => ['amount_sum' => 40]]],
         ]);
     $this->get('/api/staff/orders')->assertOk()->assertJsonMissingPath('meta.summaries');
+    // Agent list tools take the same parameters as arguments and return the same document.
+    $tool = ResourceTools::make(['orders' => ['list']])->getTools('staff')[0];
+    expect(json_decode($tool->handle(new ToolRequest(['groupBy' => 'status', 'summaries' => ['all' => ['amount_sum'], 'groups' => ['amount_sum']]])), true, flags: JSON_THROW_ON_ERROR))
+        ->toBe($this->get('/api/staff/orders?groupBy=status&summaries[all]=amount_sum&summaries[groups]=amount_sum')->json());
     $this->get('/api/staff/orders?summaries[all]=placed')->assertBadRequest()->assertJsonPath('errors.0.source.parameter', 'summaries[all]');
     $this->get('/api/staff/orders?summaries[groups]=amount_sum')->assertBadRequest()->assertJsonPath('errors.0.source.parameter', 'summaries[groups]');
     $this->get('/api/staff/orders?summaries[page]=amount_sum,')->assertBadRequest()->assertJsonPath('errors.0.source.parameter', 'summaries[page]');

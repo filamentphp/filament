@@ -7,6 +7,7 @@ use Filament\Actions\ActionGroup;
 use Filament\Actions\Approval;
 use Filament\Actions\BulkAction;
 use Filament\Actions\DeleteAction;
+use Filament\Agents\Agent;
 use Filament\Attribute as FilamentAttribute;
 use Filament\Contracts\HasAttribute;
 use Filament\Facades\FilamentHistory;
@@ -39,6 +40,8 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Laravel\Ai\Contracts\Agent as LaravelAgent;
+use Laravel\Ai\Promptable;
 
 class Project extends Model
 {
@@ -46,6 +49,16 @@ class Project extends Model
 }
 
 class VerifiedUser extends User implements MustVerifyEmail {}
+
+class StaffAssistant implements LaravelAgent
+{
+    use Promptable;
+
+    public function instructions(): string
+    {
+        return 'Answer questions about projects.';
+    }
+}
 
 enum ProjectAttribute: string implements HasAttribute
 {
@@ -118,6 +131,7 @@ function registerStaff(int $rateLimit = 5, bool $renameApi = true): Panel
         ]);
 
     Panel::make('staff')
+        ->agent(Agent::make(StaffAssistant::class)->resourceTools(['projects' => ['read', 'list']]))
         ->resources([$projects])
         ->pages([Page::make('overview')->content([$projects->getAction('rename'), $projects->getAction('delete'), $projects->getTable()])])
         ->openApi()

@@ -6,9 +6,12 @@ import {
     registerAgentViews,
     registerComponents,
     type TableProps,
+    TranslationProvider,
 } from '@filament-hq/ui/react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { within } from 'storybook/test'
+
+import arabic from '../../../laravel-rust/filament/src/lang/ar.json'
 
 import { component, form, SchemaStory, textInput } from './support/schema'
 import { methodsUrl, type MethodRequest, type Server } from './support/server'
@@ -52,6 +55,19 @@ const agent = {
                 kind: 'tool',
                 field: 'projectSummary',
                 label: 'Project summary',
+            },
+            {
+                key: 'projects-read',
+                kind: 'tool',
+                field: 'projects_read',
+                label: 'Read project',
+            },
+            {
+                key: 'projects-update',
+                kind: 'tool',
+                field: 'projects_update',
+                label: 'Update project',
+                changes: true,
             },
         ],
     },
@@ -310,7 +326,13 @@ const meta = {
             draft: { 'project-name': 'Entrance' },
         })
     },
-    render: () => (
+    render: () => <AgentStory agent={agent} />,
+} satisfies Meta
+
+export default meta
+
+function AgentStory({ agent }: { agent: AgentProps }) {
+    return (
         <AgentScope agent={agent} methodsUrl={methodsUrl}>
             <SchemaStory
                 schema={[
@@ -327,10 +349,8 @@ const meta = {
                 ]}
             />
         </AgentScope>
-    ),
-} satisfies Meta
-
-export default meta
+    )
+}
 
 export const DelegateTask: StoryObj<typeof meta> = {
     play: async ({ canvas, canvasElement, userEvent }) => {
@@ -594,5 +614,69 @@ export const SharedAnswer: StoryObj<typeof meta> = {
         await within(canvasElement.ownerDocument.body).findByText(
             /Only the person who asked/,
         )
+    },
+}
+
+export const ResourceTools: StoryObj<typeof meta> = {
+    play: async ({ canvas, canvasElement, userEvent }) => {
+        await userEvent.click(
+            canvas.getByRole('button', { name: 'Ask assistant' }),
+        )
+        const body = within(canvasElement.ownerDocument.body)
+        await userEvent.click(
+            await body.findByRole('button', {
+                name: 'Access · Editable draft: Name',
+            }),
+        )
+        await userEvent.click(
+            await body.findByRole('checkbox', { name: /Update project/ }),
+        )
+        await body.findByText(/tools that save records/)
+        await body.findByText(/Changes are saved straight away/)
+    },
+}
+
+const arabicLabels: Record<string, string> = {
+    'project-name': 'الاسم',
+    'project-notes': 'الملاحظات',
+    'project-tasks': 'المهام',
+    'project-summary': 'ملخص المشروع',
+    'projects-read': 'قراءة مشروع',
+    'projects-update': 'تحديث مشروع',
+}
+
+export const ResourceToolsArabic: StoryObj<typeof meta> = {
+    globals: { direction: 'rtl' },
+    render: () => (
+        <TranslationProvider locale="ar" direction="rtl" translations={arabic}>
+            <AgentStory
+                agent={{
+                    ...agent,
+                    source: {
+                        ...agent.source,
+                        title: 'مدخل المحطة',
+                        choices: agent.source.choices.map((choice) => ({
+                            ...choice,
+                            label: arabicLabels[choice.key] ?? choice.label,
+                        })),
+                    },
+                }}
+            />
+        </TranslationProvider>
+    ),
+    play: async ({ canvas, canvasElement, userEvent }) => {
+        await userEvent.click(
+            canvas.getByRole('button', { name: 'اسأل المساعد' }),
+        )
+        const body = within(canvasElement.ownerDocument.body)
+        await userEvent.click(
+            await body.findByRole('button', {
+                name: 'الوصول · مسودة قابلة للتعديل: الاسم',
+            }),
+        )
+        await userEvent.click(
+            await body.findByRole('checkbox', { name: /تحديث مشروع/ }),
+        )
+        await body.findByText(/تُحفظ التغييرات فورًا/)
     },
 }

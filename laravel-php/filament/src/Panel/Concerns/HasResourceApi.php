@@ -152,14 +152,7 @@ trait HasResourceApi
         }
 
         foreach ($api->getWriteRoutes() as $operation => $route) {
-            $class = $route['action'];
-            $action = $resource->getAction($class::getDefaultName());
-
-            if (! $action instanceof $class) {
-                throw new LogicException("The [{$operation}] route on [{$slug}] requires [{$class}].");
-            }
-
-            $this->apiWrites[$slug][$operation] = $action;
+            $this->apiWrites[$slug][$operation] = $this->resolveWriteAction($resource, $slug, $operation, $route['action'], 'route');
         }
 
         if (($api->getRoutes() !== []) || isset($this->apiActions[$slug]) || isset($this->apiWrites[$slug])) {
@@ -317,6 +310,69 @@ trait HasResourceApi
         }
 
         return $parent->getSlug() . '/{parent}/' . $slug;
+    }
+
+    /**
+     * The resource's API settings for its agent tools, which don't need API routes.
+     *
+     * @internal
+     */
+    public function getResourceToolApi(string $slug): Api
+    {
+        $resource = $this->getResource($slug);
+
+        if (! $resource->hasDeclaredAttributes()) {
+            throw new LogicException("Agent tools on resource [{$slug}] need declared attributes.");
+        }
+
+        return $resource->resolveApi();
+    }
+
+    /**
+     * The registered action that an agent tool runs to create or update a record.
+     *
+     * @internal
+     */
+    public function getResourceToolAction(string $slug, string $operation): CreateAction | EditAction
+    {
+        $class = $operation === 'create' ? CreateAction::class : EditAction::class;
+        $action = $this->resolveWriteAction($this->getResource($slug), $slug, $operation, $class, 'agent tool');
+
+        // The API nests these writes under the parent record, which a tool has no argument for.
+        if ($action->getParentRelationship() !== null) {
+            throw new LogicException("The [{$operation}] agent tool on [{$slug}] can't run an action that belongs to a parent resource.");
+        }
+
+        return $action;
+    }
+
+    /**
+     * @template TAction of CreateAction | EditAction | DeleteAction
+     *
+     * @param  class-string<TAction>  $class
+     * @return TAction
+     */
+    private function resolveWriteAction(Resource $resource, string $slug, string $operation, string $class, string $interface): CreateAction | EditAction | DeleteAction
+    {
+        $action = $resource->getAction($class::getDefaultName());
+
+        if (! $action instanceof $class) {
+            throw new LogicException("The [{$operation}] {$interface} on [{$slug}] requires [{$class}].");
+        }
+
+        return $action;
+    }
+
+    /**
+     * The middleware an agent tool call runs, as the API's tenant routes do without the API's own middleware.
+     *
+     * @return list<string>
+     *
+     * @internal
+     */
+    public function getResourceToolMiddleware(): array
+    {
+        return [...($this->plugins === [] ? [] : [SetUpPanel::class]), ...$this->middleware, ...($this->hasTenancy() ? $this->tenantMiddleware : [])];
     }
 
     private function registerResourceApiRoutes(): void

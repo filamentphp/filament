@@ -179,14 +179,20 @@ func (p *Panel) registerAPIRoutes(route *routing.Router, routes *inspectedRoutes
 }
 
 func (a resourceAPI) find(r *web.Request) *web.Response {
-	selection, invalid := a.selection(r.URL.RawQuery, false)
+	return a.findRecord(r, r.PathValue("key"), r.URL.RawQuery)
+}
+
+// findRecord reads the record with key from the parameters of an API query
+// string, which agent tools share with the HTTP route.
+func (a resourceAPI) findRecord(r *web.Request, key, query string) *web.Response {
+	selection, invalid := a.selection(query, false)
 	if invalid != "" {
 		return invalidAPISelection(invalid)
 	}
 
 	// Laravel's Find parses the route text as the model's key type, including
 	// custom text unmarshallers, and treats unparseable keys as not found.
-	record, err := a.resource.apiReader().Find(a.panel.withMemo(r, nil), r.PathValue("key"), intersectAllowed(a.only, a.recordOnly)...)
+	record, err := a.resource.apiReader().Find(a.panel.withMemo(r, nil), key, intersectAllowed(a.only, a.recordOnly)...)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -202,38 +208,42 @@ func (a resourceAPI) find(r *web.Request) *web.Response {
 }
 
 func (a resourceAPI) list(name string) web.Handler {
-	return func(r *web.Request) *web.Response {
-		selection, invalid := a.selection(r.URL.RawQuery, true)
-		if invalid != "" {
-			return invalidAPISelection(invalid)
-		}
-		selection.List = name
-		read := a.listRead(name)
-		read.summaries = selection.summaries
-		page, list, err := a.resource.apiReader().paginate(a.panel.withMemo(r, nil), read, selection.ListOptions)
-		if invalid, ok := errors.AsType[InvalidSelection](err); ok {
-			return invalidAPISelection(apiParameter(string(invalid)))
-		}
+	return func(r *web.Request) *web.Response { return a.listRecords(r, name, r.URL.RawQuery) }
+}
+
+// listRecords reads a page of the named list, or the default list without a
+// name, from the parameters of an API query string.
+func (a resourceAPI) listRecords(r *web.Request, name, query string) *web.Response {
+	selection, invalid := a.selection(query, true)
+	if invalid != "" {
+		return invalidAPISelection(invalid)
+	}
+	selection.List = name
+	read := a.listRead(name)
+	read.summaries = selection.summaries
+	page, list, err := a.resource.apiReader().paginate(a.panel.withMemo(r, nil), read, selection.ListOptions)
+	if invalid, ok := errors.AsType[InvalidSelection](err); ok {
+		return invalidAPISelection(apiParameter(string(invalid)))
+	}
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	items := page.Items()
+	data := make([]apiObject, len(items))
+	for index, record := range items {
+		data[index], err = a.object(record, selection.fields)
 		if err != nil {
 			return web.Fail(err)
 		}
-
-		items := page.Items()
-		data := make([]apiObject, len(items))
-		for index, record := range items {
-			data[index], err = a.object(record, selection.fields)
-			if err != nil {
-				return web.Fail(err)
-			}
-		}
-
-		meta := page.metadata()
-		if len(list.apiSummaries) > 0 {
-			meta["summaries"] = list.apiSummaries
-		}
-
-		return web.JSON(map[string]any{"data": data, "meta": meta})
 	}
+
+	meta := page.metadata()
+	if len(list.apiSummaries) > 0 {
+		meta["summaries"] = list.apiSummaries
+	}
+
+	return web.JSON(map[string]any{"data": data, "meta": meta})
 }
 
 type apiObject struct {

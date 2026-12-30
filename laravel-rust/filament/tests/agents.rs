@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 use filament::actions::{
     Action, ActionReceipts, Approval, ApprovalContext, ApprovalRounds, EditAction, ResultContext,
 };
-use filament::agents::{Agent, AgentContext, Tasks, View};
+use filament::agents::{Agent, AgentContext, ResourceTools, Tasks, View};
 use filament::collaboration::Discussion;
 use filament::expression::{state, when};
 use filament::forms::{Form, Hidden, Select, SelectOptions, TextInput, Textarea};
@@ -381,6 +381,7 @@ async fn setup_with_profile<M: Model, A: 'static>(
             }
             providers.add(
                 panel
+                    .middleware(common::request_locale)
                     .tenant::<Organization>()
                     .tenant_slug_attribute(Organization::handle)
                     .agent(Agent::new(General))
@@ -794,6 +795,45 @@ async fn check_task_tool_access(profile: bool) -> laravel::Result<()> {
         .assert_ok()
         .assert_json_path("result.task.status", "completed");
     assert_eq!(*reads.lock().unwrap(), ["member"]);
+    Ok(())
+}
+
+#[laravel::test]
+async fn tasks_offer_only_resource_tools_that_read_and_only_with_a_requester_check()
+-> laravel::Result<()> {
+    for profile in [false, true] {
+        let fixture = setup_with_profile(profile, |projects| {
+            projects.actions([&EditAction::new()]).agent(
+                Agent::new(Advisor::default())
+                    .tasks(true)
+                    .resource_tools(ResourceTools::new().resource("projects", ["read", "update"])),
+            )
+        })
+        .await?;
+        let page = fixture.visit(&fixture.alice, "north/projects/11").await;
+        // Resource tools act as the requester they were built for, as a `tools()` callback may.
+        assert_eq!(
+            page.agent["source"]["tasks"].get("excludesTools"),
+            (!profile).then_some(&json!(true))
+        );
+        let key = |tool: &str| {
+            page.agent["source"]["choices"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|choice| choice["field"] == tool)
+                .unwrap()["key"]
+                .clone()
+        };
+        page.delegate(json!({"question":"Rename the project", "choices":[key("projects_update")]}))
+            .await
+            .assert_status(422);
+        if !profile {
+            page.delegate(json!({"question":"Read the project", "choices":[key("projects_read")]}))
+                .await
+                .assert_status(422);
+        }
+    }
     Ok(())
 }
 
@@ -3780,5 +3820,156 @@ async fn shared_answers_have_separate_history_and_recheck_every_participant_befo
                 .iter()
                 .all(|message| !message.text().contains("Private"))
     });
+    Ok(())
+}
+
+#[laravel::test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "the labels, the offering and both calls share one page visit"
+)]
+async fn offers_resource_tools_under_access_and_runs_only_the_selected_ones() -> laravel::Result<()>
+{
+    let advisor = Advisor::default();
+    let fixture = setup_with({
+        let advisor = advisor.clone();
+        |projects| {
+            projects
+                .actions([&EditAction::new()])
+                .agent(Agent::new(advisor).resource_tools(
+                    ResourceTools::new().resource("projects", ["read", "list", "update"]),
+                ))
+        }
+    })
+    .await?;
+    let tools = |agent: &Value| -> Vec<(String, Value, Value)> {
+        agent["source"]["choices"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|choice| choice["kind"] == "tool")
+            .map(|choice| {
+                (
+                    choice["label"].as_str().unwrap().to_owned(),
+                    choice["key"].clone(),
+                    choice.get("changes").cloned().unwrap_or(Value::Null),
+                )
+            })
+            .collect()
+    };
+    let arabic = fixture
+        .app
+        .get("/admin/north/projects/11")
+        .acting_as(&fixture.alice)
+        .header("X-Locale", "ar")
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .prop("panel.agent")
+        .unwrap()
+        .clone();
+    let labels: Vec<_> = tools(&arabic)
+        .into_iter()
+        .map(|(label, ..)| label)
+        .collect();
+    assert_eq!(
+        labels,
+        ["قراءة project", "عرض قائمة projects", "تحديث project"]
+    );
+    let page = fixture.visit(&fixture.alice, "north/projects/11").await;
+    let choices = tools(&page.agent);
+    assert_eq!(
+        choices
+            .iter()
+            .map(|(label, _, changes)| (label.as_str(), changes.clone()))
+            .collect::<Vec<_>>(),
+        [
+            ("Read project", Value::Null),
+            ("List projects", Value::Null),
+            ("Update project", json!(true)),
+        ]
+    );
+    let key = |label: &str| {
+        choices
+            .iter()
+            .find(|choice| choice.0 == label)
+            .unwrap()
+            .1
+            .clone()
+    };
+    let result = |question: &str, tool: &str| -> Value {
+        let output = advisor
+            .step(question)
+            .response_messages
+            .iter()
+            .flat_map(ai::Message::tool_results_iter)
+            .find(|result| result.name == tool)
+            .unwrap()
+            .output
+            .as_text();
+        serde_json::from_str(&output).unwrap()
+    };
+
+    let fake = fixture
+        .app
+        .scope(async || {
+            ai::fake().prevent_stray_prompts().script::<Advisor>([
+                Reply::call("projects_list", json!({"page":{"size":5}})),
+                Reply::text("Atlas and Orion"),
+            ])
+        })
+        .await;
+    page.start(json!({"question":"List the projects.", "choices":[key("List projects")]}))
+        .await
+        .assert_ok();
+    let offered: Vec<String> = advisor
+        .step("List the projects.")
+        .tools
+        .iter()
+        .map(|tool| tool.name().to_owned())
+        .collect();
+    assert!(offered.contains(&"projects_list".to_owned()), "{offered:?}");
+    assert!(
+        !offered.contains(&"projects_read".to_owned())
+            && !offered.contains(&"projects_update".to_owned()),
+        "{offered:?}"
+    );
+    assert_eq!(
+        result("List the projects.", "projects_list")["data"],
+        json!([
+            {"type":"projects", "id":"11", "attributes":{"name":"Atlas"}},
+            {"type":"projects", "id":"13", "attributes":{"name":"Orion"}},
+        ])
+    );
+    drop(fake);
+
+    let _fake = fixture
+        .app
+        .scope(async || {
+            ai::fake().prevent_stray_prompts().script::<Advisor>([
+                Reply::call(
+                    "projects_update",
+                    json!({"key":"11", "attributes":{"name":"Atlas UK"}}),
+                ),
+                Reply::text("Renamed"),
+            ])
+        })
+        .await;
+    page.start(json!({"question":"Rename Atlas.", "choices":[key("Update project")]}))
+        .await
+        .assert_ok()
+        .assert_json_path(
+            "result.messages.0.coverage.0",
+            json!({"title":"View #11", "kind":"tool", "label":"Update project", "ran":true}),
+        );
+    assert_eq!(
+        result("Rename Atlas.", "projects_update")["meta"]["outcome"],
+        "success"
+    );
+    let name = fixture
+        .app
+        .scope(async || Ok::<_, laravel::Error>(Project::find_or_fail(11).await?.name))
+        .await?;
+    assert_eq!(name, "Atlas UK");
     Ok(())
 }

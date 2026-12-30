@@ -2,10 +2,12 @@
 
 namespace ResourceWrites;
 
+use Closure;
 use Filament\Actions\ActionFailed;
 use Filament\Actions\CreateAction;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
+use Filament\Agents\ResourceTools;
 use Filament\Attribute;
 use Filament\Contracts\HasAttribute;
 use Filament\Forms\Components\TextInput;
@@ -18,7 +20,11 @@ use Illuminate\Auth\Access\Response;
 use Illuminate\Auth\GenericUser;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\JsonSchema\JsonSchemaTypeFactory;
 use Illuminate\Support\Facades\DB;
+use Laravel\Ai\Contracts\Tool;
+use Laravel\Ai\ObjectSchema;
+use Laravel\Ai\Tools\Request as ToolRequest;
 use PDO;
 use RuntimeException;
 
@@ -62,7 +68,66 @@ beforeEach(function (): void {
         ]);
 });
 
-it('runs JSON:API writes through the registered actions using attribute access and rules', function (): void {
+function runWriteCases(Closure $write): void
+{
+    $saved = $original = $current = null;
+
+    foreach (json_decode(file_get_contents(__DIR__ . '/../../../conformance/api-writes.json'), true, flags: JSON_THROW_ON_ERROR) as $case) {
+        test()->actingAs(new GenericUser(['id' => 1, 'canEdit' => ! ($case['denied'] ?? false)]));
+        $identifier = match ($case['identifier'] ?? null) {
+            'original' => $original,
+            'current' => $current,
+            default => null,
+        };
+        [$status, $document] = $write($case, $identifier);
+        expect($status)->toBe($case['status'])
+            ->and($document['meta']['outcome'] ?? null)->toBe($case['status'] < 300 ? 'success' : 'rejected');
+
+        if (isset($case['pointer'])) {
+            expect($document['errors'][0]['source']['pointer'])->toBe($case['pointer']);
+        }
+
+        if (isset($case['general'])) {
+            expect($document['errors'][0]['detail'])->toBe('Reserved name.')
+                ->and($document['errors'][0])->not->toHaveKey('source');
+        }
+
+        if (isset($case['saved'])) {
+            $saved = $case['saved'];
+            expect($document['data']['id'])->toBe('1')
+                ->and($document['data']['attributes'])->toBe(['name' => $saved]);
+            $current = $document['data']['meta']['readIdentifier'];
+            $original ??= $current;
+        } elseif ($case['method'] === 'DELETE') {
+            $saved = null;
+        }
+
+        expect(Project::all()->map->getAttributes()->all())->toBe($saved === null ? [] : [['id' => 1, 'name' => $saved, 'status' => 'open', 'budget' => 13]]);
+    }
+}
+
+$send = static function (array $case, ?string $identifier): array {
+    $method = $case['method'];
+    $document = [];
+
+    if ($method !== 'DELETE') {
+        $document['data'] = ['type' => 'projects', 'attributes' => (object) $case['attributes']];
+
+        if ($method === 'PATCH') {
+            $document['data']['id'] = '1';
+        }
+    }
+
+    if ($identifier !== null) {
+        $document['meta']['readIdentifier'] = $identifier;
+    }
+
+    $response = test()->call($method, '/api/staff/projects' . ($method === 'POST' ? '' : '/1'), server: ['CONTENT_TYPE' => JsonApi::MEDIA_TYPE], content: $document === [] ? '' : json_encode($document));
+
+    return [$response->getStatusCode(), $response->json()];
+};
+
+it('runs JSON:API writes through the registered actions using attribute access and rules', function () use ($send): void {
     $this->projects->api(static fn (Api $api) => $api->create()->update()->updateOnly([ProjectAttribute::Name, 'budget'])->delete()->recordOnly(['name']));
     $panel = Panel::make('staff')->resources([$this->projects])->pages([]);
     $panel->register();
@@ -70,47 +135,30 @@ it('runs JSON:API writes through the registered actions using attribute access a
     expect($actions['edit']['api']['route'])->toBe('PATCH /api/staff/projects/{key}')
         ->and($actions['edit']['api']['input']['state'])->toBe('dynamic');
     $this->post('/api/staff/projects')->assertUnauthorized();
-    $saved = $original = $current = null;
 
-    foreach (json_decode(file_get_contents(__DIR__ . '/../../../conformance/api-writes.json'), true, flags: JSON_THROW_ON_ERROR) as $case) {
-        $this->actingAs(new GenericUser(['id' => 1, 'canEdit' => ! ($case['denied'] ?? false)]));
-        $method = $case['method'];
-        $document = [];
+    runWriteCases($send);
+});
 
-        if ($method !== 'DELETE') {
-            $document['data'] = ['type' => 'projects', 'attributes' => (object) $case['attributes']];
+it('runs agent tool writes through the same registered actions without API write routes', function () use ($send): void {
+    $this->projects->api(static fn (Api $api) => $api->delete()->updateOnly([ProjectAttribute::Name, 'budget'])->recordOnly(['name']));
+    Panel::make('staff')->resources([$this->projects])->pages([])->register();
+    $this->post('/api/staff/projects')->assertMethodNotAllowed();
 
-            if ($method === 'PATCH') {
-                $document['data']['id'] = '1';
-            }
+    runWriteCases(function (array $case, ?string $identifier) use ($send): array {
+        if ($case['method'] === 'DELETE') {
+            return $send($case, null);
         }
 
-        if (isset($case['identifier'])) {
-            $document['meta']['readIdentifier'] = $case['identifier'] === 'original' ? $original : $current;
-        }
+        $tools = collect(ResourceTools::make(['projects' => ['create', 'update']])->getTools('staff'))->keyBy(static fn (Tool $tool): string => $tool->name());
+        $tool = $tools[$case['method'] === 'POST' ? 'projects_create' : 'projects_update'];
+        $result = json_decode($tool->handle(new ToolRequest(array_filter([
+            'key' => $case['method'] === 'PATCH' ? '1' : null,
+            'attributes' => $case['attributes'],
+            'meta' => $identifier === null ? null : ['readIdentifier' => $identifier],
+        ], static fn (mixed $value): bool => $value !== null))), true, flags: JSON_THROW_ON_ERROR);
 
-        $response = $this->call($method, '/api/staff/projects' . ($method === 'POST' ? '' : '/1'), server: ['CONTENT_TYPE' => JsonApi::MEDIA_TYPE], content: $document === [] ? '' : json_encode($document));
-        $response->assertStatus($case['status'])->assertJsonPath('meta.outcome', $case['status'] < 300 ? 'success' : 'rejected');
-
-        if (isset($case['pointer'])) {
-            $response->assertJsonPath('errors.0.source.pointer', $case['pointer']);
-        }
-
-        if (isset($case['general'])) {
-            $response->assertJsonPath('errors.0.detail', 'Reserved name.')->assertJsonMissingPath('errors.0.source');
-        }
-
-        if (isset($case['saved'])) {
-            $saved = $case['saved'];
-            $response->assertJsonPath('data.id', '1')->assertJsonPath('data.attributes', ['name' => $saved]);
-            $current = $response->json('data.meta.readIdentifier');
-            $original ??= $current;
-        } elseif ($method === 'DELETE') {
-            $saved = null;
-        }
-
-        expect(Project::all()->map->getAttributes()->all())->toBe($saved === null ? [] : [['id' => 1, 'name' => $saved, 'status' => 'open', 'budget' => 13]]);
-    }
+        return [(int) ($result['errors'][0]['status'] ?? ($case['method'] === 'POST' ? 201 : 200)), $result];
+    });
 });
 
 it('only publishes the selected writes and restricts create independently of reads', function (): void {
@@ -216,6 +264,22 @@ it('checks the receipt instead of repeating a create after an uncertain outcome'
     $create('six', 'Before')->assertStatus(500)->assertJsonPath('meta.outcome', 'unknown');
     $create('six', 'Before')->assertOk()->assertJsonPath('meta.outcome', 'unknown');
     expect($attempts)->toBe(4)->and(Project::count())->toBe(1);
+
+    // Agent tools require the same request ID and check the same receipts.
+    $tool = ResourceTools::make(['projects' => ['create']])->getTools('staff')[0];
+    $schema = new ObjectSchema($tool->schema(new JsonSchemaTypeFactory))->toSchema();
+    $write = static fn (string $id, string $name): array => json_decode($tool->handle(new ToolRequest(['attributes' => ['name' => $name], 'meta' => ['requestId' => $id]])), true, flags: JSON_THROW_ON_ERROR);
+    expect($schema['required'])->toContain('meta')
+        ->and($schema['properties']['attributes']['properties']['name']['anyOf'][3])->toBe(['items' => ['type' => ['string', 'number', 'boolean']], 'type' => 'array'])
+        ->and($schema['properties']['attributes']['properties']['status']['enum'])->toBe(['open', 'closed', null])
+        ->and($schema['properties']['meta']['required'])->toBe(['requestId'])
+        ->and($write('three', 'Atlas')['meta']['outcome'])->toBe('success')
+        ->and($write('seven', 'Orion')['data']['attributes']['name'])->toBe('Orion')
+        ->and($write('seven', 'Orion')['meta']['outcome'])->toBe('success')
+        ->and($attempts)->toBe(5)->and(Project::count())->toBe(2);
+    // As in the API, a numeric or blank attribute name is a bad request before the action runs.
+    $invalid = json_decode($tool->handle(new ToolRequest(['attributes' => ['1' => 'Atlas', 'name' => 'Atlas'], 'meta' => ['requestId' => 'eight']])), true, flags: JSON_THROW_ON_ERROR);
+    expect($invalid['errors'][0]['status'])->toBe('400')->and($attempts)->toBe(5);
 });
 
 it('distinguishes a database refusal from a query failure in a replacement handler', function (): void {

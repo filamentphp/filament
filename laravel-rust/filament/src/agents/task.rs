@@ -229,7 +229,10 @@ impl Task {
         }
         for key in &input.choices {
             let choice = source.choice(key).or_abort(422)?;
+            // Tasks run without anyone to confirm a change, so tools that save records stay with
+            // conversations.
             if matches!(choice.kind, "draft" | "table")
+                || choice.changes
                 || (choice.kind == "tool" && !options.allows_tools)
             {
                 return Err(laravel::abort(422));

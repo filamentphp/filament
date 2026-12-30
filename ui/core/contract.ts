@@ -40,6 +40,8 @@ export interface AgentContextChoice {
     component?: string
     label: string
     editable?: true
+    /** A tool that creates or updates records. */
+    changes?: true
 }
 
 export type AgentTableChange = {

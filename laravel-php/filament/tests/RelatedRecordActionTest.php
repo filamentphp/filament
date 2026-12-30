@@ -7,6 +7,7 @@ use Filament\Actions\Approval;
 use Filament\Actions\CreateAction;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
+use Filament\Agents\ResourceTools;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Http\JsonApi;
@@ -208,6 +209,12 @@ it('rejects a flat API endpoint for an action that requires a parent', function 
     $this->members->parentResource($this->teams)->actions([DeleteAction::make()->api()]);
     Panel::make('admin')->resources([$this->teams, $this->members])->register();
 })->throws(LogicException::class, 'Enable the write on the related resource API');
+
+it('refuses agent write tools for an action that requires a parent', function (): void {
+    $this->members->parentResource($this->teams)->attributes([Attribute::make('name')])->actions([CreateAction::make()]);
+    Panel::make('admin')->resources([$this->teams, $this->members])->register();
+    ResourceTools::make(['members' => ['list', 'create']])->getTools('admin');
+})->throws(LogicException::class, "The [create] agent tool on [members] can't run an action that belongs to a parent resource.");
 
 it('uses the registered parent policy for a class declaration outside a panel request', function (): void {
     $teams = new class(Team::class) extends Resource {};

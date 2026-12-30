@@ -468,7 +468,7 @@ For a new private conversation, preselect available `source.choices` whose keys 
 
 Send only the user's selected keys in `choices`, with current-page draft values in `draft` keyed by choice key. Keep values out of `question`. The agent can request them with `readContext`. Show each answer's `coverage`, excluding tools with `ran: false`.
 
-Only offer tools and tables from the original page. For a selected table on that page, pass `tables[choice.key]` from `workspace.tables.get(choice.component)?.read()` when available. This includes applied filters and sorting, never rows or pending edits.
+Only offer tools and tables from the original page. A tool with `changes: true` saves records as soon as the agent calls it, so tell users before they select it. For a selected table on that page, pass `tables[choice.key]` from `workspace.tables.get(choice.component)?.read()` when available. This includes applied filters and sorting, never rows or pending edits.
 
 Before reading or changing a draft, match the attachment's `key` or suggestion's `choice` to a current `source.choices` entry. The same form and field names may refer to a different record.
 

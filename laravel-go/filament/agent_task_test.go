@@ -254,6 +254,45 @@ func TestAgentTaskDoesNotInvokeApplicationToolsWithStaleMembership(t *testing.T)
 	}
 }
 
+func TestAgentTasksOfferResourceToolsThatOnlyReadAndRecheckTheRequester(t *testing.T) {
+	app := newAgentApp(t, func(projects *filament.Resource[project]) {
+		projects.Actions(actions.NewEditAction()).
+			Agent(agents.NewAgent(projectAssistant).Tasks(true).ResourceTools(agents.NewResourceTools().Resource("projects", "read", "update")))
+	})
+	app.setRequesterMembership("editor")
+	app.fake.RespondFunc(func(aitest.RecordedRequest) (aitest.Reply, error) {
+		if len(app.fake.Requests()) == 1 {
+			app.setRequesterMembership("viewer")
+			return aitest.Call("projects_read", map[string]string{"key": "1"}), nil
+		}
+		return aitest.Text("Done"), nil
+	})
+	page := app.visit(app.as(1), "projects/1")
+	choices := map[string]string{}
+	for _, choice := range page.agent.Source.Choices {
+		if choice.Kind == "tool" {
+			choices[choice.Field] = choice.Key
+		}
+	}
+	delegate := func(tool string) *webtest.Response {
+		return page.ask("delegate", map[string]any{"source": page.agent.Source.Key, "question": "Read the project", "choices": []string{choices[tool]}})
+	}
+	delegate("projects_update").AssertStatus(422)
+	// A resource tool acts as the requester it was built for, so a changed membership stops the task.
+	if run := result(delegate("projects_read")).Result; run.Task.Status != "failed" {
+		t.Fatalf("used a resource tool that captured the editor role: %+v", run.Task)
+	}
+	for _, request := range app.fake.Requests() {
+		for _, message := range request.Request.Messages {
+			for _, output := range message.ToolResults() {
+				if !output.IsError {
+					t.Fatalf("got tool result %s for a resource tool that captured the editor role", output.Output)
+				}
+			}
+		}
+	}
+}
+
 func TestAgentTaskHandlerSeesMembershipRevokedBeforeTheReceiptClaim(t *testing.T) {
 	var role string
 	app := newAgentApp(t, func(projects *filament.Resource[project]) {

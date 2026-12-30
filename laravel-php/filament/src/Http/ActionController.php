@@ -14,6 +14,7 @@ use Filament\Localization;
 use Filament\Panel;
 use Filament\Resources\Api;
 use Filament\Resources\Record;
+use Filament\Resources\Resource;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
@@ -61,7 +62,7 @@ class ActionController
         if (is_string($requestId)) {
             abort_unless(ActionReceipts::isValidRequestId($requestId), 400);
 
-            return $this->receiptResponse($action, $requestId, $api);
+            return self::receiptResponse($action, $requestId, $api);
         }
 
         /** @var string | null $key */
@@ -155,19 +156,30 @@ class ActionController
             $input[$field] = static::toArrays($value);
         }
 
-        $context = app(Context::class, ['request' => $request]);
+        return self::run($action, app(Context::class, ['request' => $request]), $resource, $slug, $api, $operation, $recordKey, $input, $identifier, $requestId, $approvalId);
+    }
+
+    /**
+     * Runs an action or resource write with input already read from a request.
+     *
+     * @param  array<string, mixed>  $input
+     *
+     * @internal
+     */
+    public static function run(Action $action, Context $context, Resource $resource, string $slug, Api $api, ?string $operation, int | string | null $recordKey, array $input, ?string $identifier, ?string $requestId, ?string $approvalId): JsonResponse
+    {
         $started = false;
 
         try {
             $result = $action->runForApi($context, $recordKey, $input, $identifier, $requestId, $approvalId, $started, $operation === null ? null : $api);
         } catch (StaleRecord $exception) {
-            return $this->response(['meta' => ['outcome' => 'rejected'], 'errors' => [['status' => '409', 'code' => 'stale', 'detail' => $exception->getMessage()]]], 409);
+            return self::response(['meta' => ['outcome' => 'rejected'], 'errors' => [['status' => '409', 'code' => 'stale', 'detail' => $exception->getMessage()]]], 409);
         } catch (ActionFailed | ActionInterrupted $exception) {
             if ($operation === null || ($exception instanceof ActionInterrupted && ($started || $exception->outcome === 'unknown'))) {
-                return $this->unknown($exception);
+                return self::unknown($exception);
             }
 
-            return $this->response(['meta' => ['outcome' => 'rejected'], 'errors' => [['status' => '422', 'detail' => $exception->getMessage() ?: Localization::get('filament-actions::action.errors.failure')]]], 422);
+            return self::response(['meta' => ['outcome' => 'rejected'], 'errors' => [['status' => '422', 'detail' => $exception->getMessage() ?: Localization::get('filament-actions::action.errors.failure')]]], 422);
         } catch (ValidationException $exception) {
             $errors = [];
 
@@ -189,19 +201,19 @@ class ActionController
                 }
             }
 
-            return $this->response(['meta' => ['outcome' => 'rejected'], 'errors' => $errors], 422);
+            return self::response(['meta' => ['outcome' => 'rejected'], 'errors' => $errors], 422);
         } catch (AuthorizationException | ModelNotFoundException $exception) {
             throw $exception;
         } catch (Throwable $exception) {
             if (! $started && $exception instanceof ApprovalConflict) {
-                return $this->response(['meta' => ['outcome' => 'rejected'], 'errors' => [['status' => '409', 'detail' => $exception->getMessage()]]], 409);
+                return self::response(['meta' => ['outcome' => 'rejected'], 'errors' => [['status' => '409', 'detail' => $exception->getMessage()]]], 409);
             }
 
             if ($exception instanceof HttpExceptionInterface && $exception->getStatusCode() >= 400 && $exception->getStatusCode() < 500) {
                 throw $exception;
             }
 
-            return $this->unknown($exception);
+            return self::unknown($exception);
         }
 
         if ($result instanceof ActionReceipt && $result->outcome === 'accepted') {
@@ -209,14 +221,14 @@ class ActionController
         }
 
         if ($requestId !== null && ($operation === null || $result === null || $result instanceof ActionReceipt)) {
-            return $this->receiptResponse($action, $requestId, $api, submitted: true);
+            return self::receiptResponse($action, $requestId, $api, submitted: true);
         }
 
         // Even a validation exception from a result mapper may follow a committed write.
         try {
             if ($operation !== null) {
                 if ($approvalId !== null) {
-                    $action->getApproval()->rounds()->finish($approvalId, 'success');
+                    $action->getApproval()?->rounds()->finish($approvalId, 'success');
                 }
 
                 $saved = null;
@@ -231,15 +243,15 @@ class ActionController
                     }
                 }
 
-                return $this->response([
+                return self::response([
                     'meta' => ['outcome' => 'success'],
                     ...($saved === null ? [] : ['data' => ResourceController::record($saved, $slug)]),
                 ], $operation === 'create' ? 201 : 200);
             }
 
-            return $this->response(['meta' => $action->apiResult($context, $result, $approvalId)]);
+            return self::response(['meta' => $action->apiResult($context, $result, $approvalId)]);
         } catch (Throwable $exception) {
-            return $this->unknown($exception);
+            return self::unknown($exception);
         }
     }
 
@@ -249,32 +261,32 @@ class ActionController
         return ($value instanceof stdClass || is_array($value)) ? array_map(static::toArrays(...), (array) $value) : $value;
     }
 
-    private function receiptResponse(Action $action, string $requestId, Api $api, bool $submitted = false): JsonResponse
+    private static function receiptResponse(Action $action, string $requestId, Api $api, bool $submitted = false): JsonResponse
     {
         try {
             $receipt = $action->resolveResult($requestId, $api);
         } catch (StaleRecord | ValidationException $exception) {
-            return $this->unknown($exception);
+            return self::unknown($exception);
         }
 
         if ($submitted && $receipt->outcome === 'accepted') {
-            return $this->response(['meta' => ['outcome' => 'accepted', 'requestId' => $requestId]], 202);
+            return self::response(['meta' => ['outcome' => 'accepted', 'requestId' => $requestId]], 202);
         }
 
         $data = array_filter($receipt->data, JsonApi::isAttribute(...), ARRAY_FILTER_USE_KEY);
 
-        return $this->response(['meta' => ['outcome' => $receipt->outcome, ...($data === [] ? [] : ['result' => $data])]]);
+        return self::response(['meta' => ['outcome' => $receipt->outcome, ...($data === [] ? [] : ['result' => $data])]]);
     }
 
-    private function unknown(Throwable $exception): JsonResponse
+    private static function unknown(Throwable $exception): JsonResponse
     {
         report($exception);
 
-        return $this->response(['meta' => ['outcome' => 'unknown'], 'errors' => [['status' => '500', 'title' => Localization::get('filament-actions::action.errors.unknown')]]], 500);
+        return self::response(['meta' => ['outcome' => 'unknown'], 'errors' => [['status' => '500', 'title' => Localization::get('filament-actions::action.errors.unknown')]]], 500);
     }
 
     /** @param array<string, mixed> $document */
-    private function response(array $document, int $status = 200): JsonResponse
+    private static function response(array $document, int $status = 200): JsonResponse
     {
         return response()->json($document, $status, ['Content-Type' => JsonApi::MEDIA_TYPE, 'Cache-Control' => 'private, no-store']);
     }

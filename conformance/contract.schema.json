@@ -212,6 +212,11 @@
                 "editable": {
                     "type": "boolean",
                     "const": true
+                },
+                "changes": {
+                    "type": "boolean",
+                    "const": true,
+                    "description": "A tool that creates or updates records."
                 }
             },
             "required": [
@@ -735,6 +740,11 @@
                             "editable": {
                                 "type": "boolean",
                                 "const": true
+                            },
+                            "changes": {
+                                "type": "boolean",
+                                "const": true,
+                                "description": "A tool that creates or updates records."
                             }
                         },
                         "required": [

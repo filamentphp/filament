@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, HashSet};
+use std::mem;
 use std::sync::Arc;
 
 use laravel::OrAbort;
@@ -45,6 +46,9 @@ pub(super) struct Choice {
     pub component: Option<String>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub editable: bool,
+    /// Whether the tool creates or updates records.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub changes: bool,
     #[serde(skip)]
     pub is_default: bool,
     #[serde(skip)]
@@ -245,8 +249,10 @@ impl Source {
             tasks,
         };
         for tool in tools {
-            let definition = if task { json!(tool) } else { Value::Null };
-            source.add("tool", tool.name(), definition, None)?;
+            let definition = json!(task.then_some(&tool.definition));
+            let choice = source.add("tool", tool.definition.name(), definition, None)?;
+            choice.label = tool.label.unwrap_or_else(|| mem::take(&mut choice.label));
+            choice.changes = tool.changes;
         }
         if let Some(settings) = &page.agent_context {
             let defaults = settings.page.defaults.resolve(&context).await?;
@@ -294,6 +300,7 @@ impl Source {
             label: field.headline(),
             component: component.map(str::to_owned),
             editable: false,
+            changes: false,
             is_default: false,
             value,
             targets: Map::new(),

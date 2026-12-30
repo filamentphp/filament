@@ -3,6 +3,7 @@
 namespace Filament\Tests;
 
 use Closure;
+use Filament\Agents\ResourceTools;
 use Filament\Attribute as RecordAttribute;
 use Filament\Contracts\HasAttribute;
 use Filament\Forms\Components\Checkbox;
@@ -36,10 +37,14 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Foundation\Auth\User;
 use Illuminate\Http\Request;
 use Illuminate\JsonSchema\JsonSchema;
+use Illuminate\JsonSchema\JsonSchemaTypeFactory;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 use InvalidArgumentException;
+use Laravel\Ai\Contracts\Tool;
+use Laravel\Ai\ObjectSchema;
+use Laravel\Ai\Tools\Request as ToolRequest;
 use LogicException;
 use Opis\JsonSchema\Validator;
 use Symfony\Component\HttpFoundation\Response as HttpResponse;
@@ -1074,6 +1079,42 @@ it('serves only the selected reads through the API guard and panel middleware', 
 
     Auth::forgetGuards();
     $this->withToken('guest')->get('/api/staff/projects')->assertUnauthorized()->assertHeader('Content-Type', 'application/vnd.api+json');
+});
+
+it('offers agent tools that read exactly what the same caller reads through the API', function (): void {
+    registerProjectApis();
+    $cases = json_decode(file_get_contents(__DIR__ . '/../../../conformance/agent-tools.json'), true, flags: JSON_THROW_ON_ERROR);
+    $tools = function (string $panel, string $caller, array $resources): array {
+        Auth::forgetGuards();
+        $this->actingAs(new GenericUser(['id' => 1, 'role' => $caller, 'tenant' => 7]));
+
+        return ResourceTools::make($resources)->getTools($panel);
+    };
+    $find = static fn (array $tools, string $name): Tool => collect($tools)->first(static fn (Tool $tool): bool => $tool->name() === $name);
+    $resources = ['projects' => ['read', 'list'], 'catalog' => ['read', 'list']];
+
+    foreach ($cases['offered'] as $case) {
+        expect(array_map(static fn (Tool $tool): string => $tool->name(), $tools($case['panel'], $case['caller'], $case['resources'])))->toBe($case['tools']);
+    }
+
+    foreach ($cases['arguments'] as $case) {
+        $schema = new ObjectSchema($find($tools($case['panel'], 'manager', $resources), $case['tool'])->schema(new JsonSchemaTypeFactory))->toSchema();
+        expect(array_keys($schema['properties']))->toBe($case['properties']);
+
+        foreach (['filter', 'page'] as $group) {
+            if (isset($case[$group])) {
+                expect(array_keys($schema['properties'][$group]['properties']))->toBe($case[$group]);
+            }
+        }
+    }
+
+    foreach ($cases['calls'] as $case) {
+        $caller = $case['caller'] ?? 'manager';
+        $result = $find($tools($case['panel'], $caller, $resources), $case['tool'])->handle(new ToolRequest($case['arguments']));
+        Auth::forgetGuards();
+
+        expect(json_decode($result, true, flags: JSON_THROW_ON_ERROR))->toBe($this->withToken($caller)->get($case['path'])->json(), $case['path']);
+    }
 });
 
 it('reserves `id` and `type` for resource identity without changing direct reads or list selections', function (): void {

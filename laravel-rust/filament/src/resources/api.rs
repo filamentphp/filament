@@ -1,5 +1,7 @@
 pub(crate) mod open_api;
 mod source;
+#[cfg(feature = "agents")]
+pub(crate) mod tools;
 
 use std::any::Any;
 use std::collections::{BTreeMap, BTreeSet};
@@ -13,6 +15,7 @@ use laravel::http::{IntoResponse, Json, Request, Response};
 use laravel::model::Model;
 use laravel::routing::Router;
 use laravel::validation::{InvalidInput, Rules, ValidationError};
+use laravel_http::routing::parse_params;
 use percent_encoding::percent_decode_str;
 use serde::Serialize;
 use serde_json::{Map, Value};
@@ -31,6 +34,7 @@ use crate::models::TenantOwnership;
 use crate::panel::Settings;
 use crate::panel::inspection::ResourceExposure;
 use crate::persistence::ModelPersistence;
+use crate::persistence::model::ColumnBinding;
 use crate::tables::ResolveAccess;
 use crate::{Context, Schema};
 
@@ -294,11 +298,19 @@ impl<M: ResourceRecord, A> Resource<M, A> {
             .map(|api| &api.settings)
             .filter(|api| api.reads.enabled)
     }
+
+    /// The API settings whether or not the API is enabled, which agent tools also use.
+    pub(super) fn api_settings(&self) -> &Api<A> {
+        match &self.api {
+            Some(api) => &api.settings,
+            None => self.default_api.get_or_init(|| Box::new(Api::new())),
+        }
+    }
 }
 
 impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
     pub(crate) fn filter_api_result(&self, data: &mut Map<String, Value>) -> laravel::Result<()> {
-        let settings = &self.api.as_ref().expect("registered API").settings;
+        let settings = self.api_settings();
         if let Some(only) = settings.record_fields::<M>()? {
             for field in &only {
                 field.resolve::<M>()?;
@@ -364,6 +376,10 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
         describe: Describe<M, A>,
     ) -> Self {
         let current = self.api.map_or_default(|api| api.settings);
+        #[cfg(feature = "agents")]
+        {
+            self.agent_tools = Some(tools::Handlers::new());
+        }
         self.api = Some(Exposure {
             settings: api.configure(current),
             access,
@@ -393,8 +409,32 @@ impl<M: ResourceRecord, A> Resource<M, A> {
         for<'a> super::Find<'a, M, A>: IntoFuture<Output = laravel::Result<Option<Record<M::Id>>>>,
     {
         let request = context.request();
-        let api = &self.api.as_ref().expect("registered API").settings;
+        let key = match endpoint {
+            Endpoint::Record => Some(request.route("key").or_abort(404)?),
+            Endpoint::List(_) => None,
+        };
         let query = request.uri().query().unwrap_or_default();
+        let document = self
+            .read_document(access, context, endpoint, key, query)
+            .await?;
+        Ok(Json(document).into_response())
+    }
+
+    /// Reads a record by `key`, or a list, from the parameters of an API query string.
+    pub(super) async fn read_document(
+        &self,
+        access: &A,
+        context: &Context,
+        endpoint: Endpoint,
+        key: Option<&str>,
+        query: &str,
+    ) -> laravel::Result<Value>
+    where
+        M::Id: std::fmt::Display + serde::de::DeserializeOwned,
+        for<'a> Paginate<'a, M, A>: ReadWithSummaries<'a, M::Id>,
+        for<'a> super::Find<'a, M, A>: IntoFuture<Output = laravel::Result<Option<Record<M::Id>>>>,
+    {
+        let api = self.api_settings();
         let list = match endpoint {
             Endpoint::Record => None,
             Endpoint::List(None) => Some(self.paginate(access)),
@@ -420,23 +460,25 @@ impl<M: ResourceRecord, A> Resource<M, A> {
             if let Some(summaries) = summaries {
                 meta["summaries"] = summaries;
             }
-            return Ok(Json(Payload {
+            return Ok(serde_json::to_value(Payload {
                 meta: Some(meta),
                 data: page
                     .into_items()
                     .into_iter()
                     .map(object)
                     .collect::<Vec<_>>(),
-            })
-            .into_response());
+            })?);
         }
 
-        let lookup = self.api_lookup(access, request.route_as("key")?)?;
-        Ok(Json(Payload {
+        let key = parse_params(
+            &[("key".to_owned(), key.or_abort(404)?.to_owned())],
+            |error| format!("the `key` route parameter doesn't fit the model key: {error}"),
+        )?;
+        let lookup = self.api_lookup(access, key)?;
+        Ok(serde_json::to_value(Payload {
             data: object(lookup.await?.or_abort(404)?),
             meta: None,
-        })
-        .into_response())
+        })?)
     }
 }
 
@@ -479,49 +521,18 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
         record: Option<&M>,
         input: &Map<String, Value>,
     ) -> laravel::Result<ModelPersistence<M>> {
-        let api = self.enabled_api().or_abort(404)?;
-        let (only, mapping) = match record {
-            None => (&api.create_only, &self.create_write),
-            Some(_) => (&api.update_only, &self.edit_write),
+        let mapping = match record {
+            None => &self.create_write,
+            Some(_) => &self.edit_write,
         };
         let mut mapping = mapping.as_deref().or_abort(404)?.clone();
-        // Resource reads can override the ownership relationship used by persistence.
-        let ownership = [
-            self.tenant_ownership()?,
-            TenantOwnership::<M>::for_model(context)?,
-        ];
-        let mut declared = Vec::new();
-        Attributes::visit_declared::<M>(self.attributes.as_ref(), access, |attribute, name, _| {
-            if let Some(binding) = &attribute.binding
-                && is_json_api_attribute(name)
-                && binding.name() != M::META.key.name()
-                && ownership
-                    .iter()
-                    .flatten()
-                    .all(|owner| owner.column != binding.name())
-                && (record.is_none() || input.contains_key(name))
-                && only
-                    .as_ref()
-                    .is_none_or(|names| names.iter().any(|item| item.name == name))
-            {
-                declared.push((
-                    attribute.field.name,
-                    binding.clone(),
-                    attribute.case.clone(),
-                ));
-            }
-            Ok(())
-        })?;
+        let writable: BTreeMap<_, _> = self
+            .writable_api_attributes(access, context, record.is_none(), record, Some(input))
+            .await?
+            .into_iter()
+            .map(|attribute| (attribute.name, (attribute.binding, attribute.case)))
+            .collect();
         let context = context.for_record(record.cloned());
-        let mut writable = BTreeMap::new();
-        for (name, binding, case) in declared {
-            if let Some(case) = &case
-                && !case.update_access(&context).await?.allowed()
-            {
-                continue;
-            }
-            writable.insert(name, (binding, case));
-        }
         let mut unexpected = InvalidInput::new();
         for name in input
             .keys()
@@ -578,6 +589,63 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
             Err(ValidationError::Failed(error)) => Err(error),
         }
     }
+
+    /// The declared attributes the caller may write, in declaration order. An update with a
+    /// `record` considers only the attributes in `input`.
+    pub(super) async fn writable_api_attributes(
+        &self,
+        access: &A,
+        context: &Context,
+        creating: bool,
+        record: Option<&M>,
+        input: Option<&Map<String, Value>>,
+    ) -> laravel::Result<Vec<WritableAttribute>> {
+        let api = self.api_settings();
+        let only = if creating {
+            &api.create_only
+        } else {
+            &api.update_only
+        };
+        // Resource reads can override the ownership relationship used by persistence.
+        let ownership = [
+            self.tenant_ownership()?,
+            TenantOwnership::<M>::for_model(context)?,
+        ];
+        let mut declared = Vec::new();
+        Attributes::visit_declared::<M>(self.attributes.as_ref(), access, |attribute, name, _| {
+            if let Some(binding) = &attribute.binding
+                && is_json_api_attribute(name)
+                && binding.name() != M::META.key.name()
+                && ownership
+                    .iter()
+                    .flatten()
+                    .all(|owner| owner.column != binding.name())
+                && (record.is_none() || input.is_none_or(|input| input.contains_key(name)))
+                && only
+                    .as_ref()
+                    .is_none_or(|names| names.iter().any(|item| item.name == name))
+            {
+                declared.push(WritableAttribute {
+                    name: attribute.field.name,
+                    field: attribute.field,
+                    binding: binding.clone(),
+                    case: attribute.case.clone(),
+                });
+            }
+            Ok(())
+        })?;
+        let context = context.for_record(record.cloned());
+        let mut writable = Vec::new();
+        for attribute in declared {
+            if let Some(case) = &attribute.case
+                && !case.update_access(&context).await?.allowed()
+            {
+                continue;
+            }
+            writable.push(attribute);
+        }
+        Ok(writable)
+    }
 }
 
 impl<M: ResourceRecord, A> Resource<M, A> {
@@ -587,13 +655,7 @@ impl<M: ResourceRecord, A> Resource<M, A> {
         key: M::Id,
     ) -> laravel::Result<super::Find<'a, M, A>> {
         let mut lookup = self.find(access, key).for_api();
-        if let Some(only) = self
-            .api
-            .as_ref()
-            .or_abort(404)?
-            .settings
-            .record_fields::<M>()?
-        {
+        if let Some(only) = self.api_settings().record_fields::<M>()? {
             lookup = lookup.only(only);
         }
         Ok(lookup)
@@ -655,6 +717,17 @@ struct Payload<T> {
     meta: Option<Value>,
 }
 
+pub(super) struct WritableAttribute {
+    name: &'static str,
+    #[cfg_attr(
+        not(feature = "agents"),
+        expect(dead_code, reason = "only agent tools describe the writable fields")
+    )]
+    field: AttributeName,
+    binding: ColumnBinding,
+    case: Option<Arc<crate::Attribute>>,
+}
+
 pub(crate) trait Definition: Any + fmt::Debug + Send + Sync {
     fn embedded_table<'a>(&'a self, context: &'a Context) -> BoxFuture<'a, Schema>;
     fn validate_api(&self, panel: &str);
@@ -667,6 +740,25 @@ pub(crate) trait Definition: Any + fmt::Debug + Send + Sync {
         prefix: &str,
     ) -> BoxFuture<'a, Map<String, Value>>;
     fn exposes_api(&self) -> bool;
+    /// The names of the agent tools for these operations, each with the tool when the caller
+    /// may use it.
+    #[cfg(feature = "agents")]
+    fn agent_tools<'a>(
+        &'a self,
+        context: &'a Context,
+        operations: &'a [tools::Operation],
+    ) -> BoxFuture<'a, tools::Offered>;
+    /// Runs an agent tool, returning the API's JSON:API document.
+    #[cfg(feature = "agents")]
+    fn call_agent_tool<'a>(
+        &'a self,
+        context: &'a Context,
+        tool: &'a tools::Spec,
+        arguments: Value,
+    ) -> BoxFuture<'a, Value>;
+    /// The default agent of the resource's pages.
+    #[cfg(feature = "agents")]
+    fn agent(&self) -> Option<&crate::agents::RegisteredAgent>;
     fn inspect<'a>(
         &'a self,
         inspector: &'a Inspector,
@@ -682,6 +774,19 @@ trait ApiResource {
         inspector: &'a Inspector,
         exposure: &'a ResourceExposure<'a>,
     ) -> BoxFuture<'a, Map<String, Value>>;
+    #[cfg(feature = "agents")]
+    fn agent_tools<'a>(
+        &'a self,
+        context: &'a Context,
+        operations: &'a [tools::Operation],
+    ) -> BoxFuture<'a, tools::Offered>;
+    #[cfg(feature = "agents")]
+    fn call_agent_tool<'a>(
+        &'a self,
+        context: &'a Context,
+        tool: &'a tools::Spec,
+        arguments: Value,
+    ) -> BoxFuture<'a, Value>;
 }
 
 impl<M: Model, A: 'static> ApiResource for Resource<M, A> {
@@ -695,6 +800,31 @@ impl<M: Model, A: 'static> ApiResource for Resource<M, A> {
         exposure: &'a ResourceExposure<'a>,
     ) -> BoxFuture<'a, Map<String, Value>> {
         Box::pin(self.inspection_facts(inspector, exposure))
+    }
+
+    #[cfg(feature = "agents")]
+    fn agent_tools<'a>(
+        &'a self,
+        context: &'a Context,
+        operations: &'a [tools::Operation],
+    ) -> BoxFuture<'a, tools::Offered> {
+        match self.agent_tool_handlers() {
+            Ok(handlers) => (handlers.offer)(self, context, operations),
+            Err(error) => Box::pin(async { Err(error) }),
+        }
+    }
+
+    #[cfg(feature = "agents")]
+    fn call_agent_tool<'a>(
+        &'a self,
+        context: &'a Context,
+        tool: &'a tools::Spec,
+        arguments: Value,
+    ) -> BoxFuture<'a, Value> {
+        match self.agent_tool_handlers() {
+            Ok(handlers) => (handlers.call)(self, context, tool, arguments),
+            Err(error) => Box::pin(async { Err(error) }),
+        }
     }
 }
 
@@ -855,6 +985,30 @@ where
                 || api.writes(self.attributes.is_some()).next().is_some()
                 || self.actions.iter().any(|(_, action)| action.api.is_some())
         })
+    }
+
+    #[cfg(feature = "agents")]
+    fn agent_tools<'a>(
+        &'a self,
+        context: &'a Context,
+        operations: &'a [tools::Operation],
+    ) -> BoxFuture<'a, tools::Offered> {
+        ApiResource::agent_tools(self, context, operations)
+    }
+
+    #[cfg(feature = "agents")]
+    fn call_agent_tool<'a>(
+        &'a self,
+        context: &'a Context,
+        tool: &'a tools::Spec,
+        arguments: Value,
+    ) -> BoxFuture<'a, Value> {
+        ApiResource::call_agent_tool(self, context, tool, arguments)
+    }
+
+    #[cfg(feature = "agents")]
+    fn agent(&self) -> Option<&crate::agents::RegisteredAgent> {
+        self.default_agent()
     }
 
     fn inspect<'a>(

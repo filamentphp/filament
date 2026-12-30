@@ -210,7 +210,8 @@ func (c *agentConversations) delegate(input agentInput) (any, error) {
 	}
 	for _, key := range input.choices {
 		choice, ok := source.choice(key)
-		if !ok || choice.Kind == "draft" || choice.Kind == "table" || (choice.Kind == "tool" && source.tools[key].Spec().Kind != ai.ToolKindFunction) {
+		// Tasks run without anyone to confirm a change, so tools that save records stay with conversations.
+		if !ok || choice.Kind == "draft" || choice.Kind == "table" || choice.Changes || (choice.Kind == "tool" && source.tools[key].Spec().Kind != ai.ToolKindFunction) {
 			return nil, c.status(http.StatusUnprocessableEntity)
 		}
 	}

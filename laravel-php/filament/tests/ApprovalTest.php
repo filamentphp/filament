@@ -10,10 +10,12 @@ use Filament\Actions\ActionReceipt;
 use Filament\Actions\Approval;
 use Filament\Actions\ApprovalConflict;
 use Filament\Actions\Approvals;
+use Filament\Actions\CreateAction;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\ForceDeleteAction;
 use Filament\Actions\RestoreAction;
 use Filament\Actions\StaleRecord;
+use Filament\Agents\ResourceTools;
 use Filament\Facades\FilamentHistory;
 use Filament\Forms\Components\TextInput;
 use Filament\History\Tracking;
@@ -25,6 +27,7 @@ use Filament\Resources\Filters\TrashedFilter;
 use Filament\Resources\Pages\Page as ResourcePage;
 use Filament\Resources\RecordList;
 use Filament\Resources\Resource;
+use Filament\Schema;
 use Filament\Schemas\Components\Modal;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Timeline;
@@ -36,6 +39,7 @@ use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Support\Facades\DB;
+use Laravel\Ai\Tools\Request as ToolRequest;
 use LogicException;
 use RuntimeException;
 use Symfony\Component\HttpKernel\Exception\HttpException;
@@ -788,6 +792,26 @@ it('guards built-in resource actions with the same approval', function (): void 
     $allowed = true;
     $delete->run($this->case['target'], approval: $approval);
     expect(DB::table('orders')->pluck('id')->all())->toBe([$this->case['otherTarget']]);
+});
+
+it('runs agent create tools only with an approved request, without requesting approval itself', function (): void {
+    $this->orders->attributes([Attribute::make('refunded')])->form(Schema::start([TextInput::make('refunded')->integer()]))
+        ->actions([CreateAction::make()->requiresApproval($this->review)]);
+    Panel::make('staff')->resources([$this->orders])->pages([Page::make('support')])->register();
+    $tool = ResourceTools::make(['orders' => ['create']])->getTools('staff')[0];
+    $create = static fn (array $meta): array => json_decode($tool->handle(new ToolRequest(['attributes' => ['refunded' => 5], 'meta' => $meta])), true, flags: JSON_THROW_ON_ERROR);
+
+    expect($create([])['errors'][0]['status'])->toBe('409')
+        ->and(DB::table('filament_approval_rounds')->count())->toBe(0)
+        ->and(Order::count())->toBe(2);
+    // Requests belong to the panel that makes them, through the action's own interfaces.
+    $this->get('/staff/support', ['X-Inertia' => 'true'])->assertOk();
+    $approval = $this->orders->getAction('create')->requestApproval(data: ['refunded' => 5]);
+    $this->actingAs($this->reviewer);
+    $approval->approve();
+    $this->actingAs($this->requester);
+    expect($create(['approvalId' => $approval->id])['meta']['outcome'])->toBe('success')
+        ->and(Order::where('refunded', 5)->count())->toBe(1);
 });
 
 it('requires the reviewing panel’s own action even for requests without a record', function (bool $shared): void {

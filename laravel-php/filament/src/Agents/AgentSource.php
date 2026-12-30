@@ -25,7 +25,7 @@ use Laravel\Ai\Contracts\Tool;
 /** @internal */
 class AgentSource
 {
-    /** @var array<string, array{key: string, kind: string, field: string, label: string, component?: string, editable?: true}> */
+    /** @var array<string, array{key: string, kind: string, field: string, label: string, component?: string, editable?: true, changes?: true}> */
     public array $choices = [];
 
     /** @var list<string> */
@@ -79,6 +79,10 @@ class AgentSource
         foreach ($agent->getTools($context) as $name => $tool) {
             $choice = $this->add('tool', (string) $name, null);
             $this->tools[$choice] = $tool;
+
+            if ($tool instanceof ResourceTool) {
+                $this->choices[$choice] = [...$this->choices[$choice], 'label' => $tool->getLabel(), ...($tool->makesChanges() ? ['changes' => true] : [])];
+            }
         }
 
         $settings = $page->getAgentContext();
