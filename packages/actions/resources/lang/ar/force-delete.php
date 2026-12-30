@@ -10,12 +10,12 @@ return [
 
         'modal' => [
 
-            'heading' => 'حذف نهائي لـ :label',
+            'heading' => 'حذف :label نهائيًا',
 
             'actions' => [
 
                 'delete' => [
-                    'label' => 'حذف',
+                    'label' => 'حذف نهائي',
                 ],
 
             ],
@@ -25,7 +25,7 @@ return [
         'notifications' => [
 
             'deleted' => [
-                'title' => 'تم الحذف',
+                'title' => 'تم الحذف نهائيًا',
             ],
 
         ],
@@ -38,12 +38,12 @@ return [
 
         'modal' => [
 
-            'heading' => 'حذف نهائي لـ :label',
+            'heading' => 'حذف العناصر المحددة من :label نهائيًا',
 
             'actions' => [
 
                 'delete' => [
-                    'label' => 'حذف',
+                    'label' => 'حذف نهائي',
                 ],
 
             ],
@@ -53,7 +53,7 @@ return [
         'notifications' => [
 
             'deleted' => [
-                'title' => 'تم الحذف',
+                'title' => 'تم الحذف نهائيًا',
             ],
 
             'deleted_partial' => [
