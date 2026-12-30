@@ -558,6 +558,67 @@ test('repeated images share a preview request and retry throttling but not denia
     )
 })
 
+test('a live change rechecks image access once for each distinct reference', async (context) => {
+    const schema = [
+        {
+            type: 'text-input',
+            key: 'post.album',
+            props: {
+                name: 'album',
+                label: 'Album',
+                type: 'text',
+                live: { debounce: 0, onBlur: false },
+            },
+        },
+        field,
+    ]
+    const body = documentValue(paragraph(image('garden'), image('garden')))
+    const lookups = []
+    const page = await schemaPage(
+        context,
+        [
+            {
+                type: 'form',
+                key: 'post',
+                props: { state: { album: 'A', body } },
+                schema,
+            },
+        ],
+        () => ({ result: null, schema }),
+        async (page) => {
+            await page.route('**/preview/garden', (route) =>
+                route.fulfill({
+                    contentType: 'image/svg+xml',
+                    body: '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>',
+                }),
+            )
+            await page.route('http://filament.test/', (route) => {
+                const { state, reference } = route.request().postDataJSON()
+                lookups.push(state.album)
+                if (state.album !== 'A')
+                    return route.fulfill({ status: 404, json: {} })
+                return route.fulfill({
+                    json: {
+                        reference,
+                        mimeType: 'image/png',
+                        size: 3,
+                        previewUrl: '/preview/garden',
+                    },
+                })
+            })
+        },
+    )
+    const images = page.locator('img[src="/preview/garden"]')
+    await expect(images).toHaveCount(2)
+    const album = page.getByRole('textbox', { name: 'Album' })
+    await album.fill('B')
+    await expect(page.getByText('Image unavailable')).toHaveCount(2)
+    await expect(images).toHaveCount(0)
+    await album.fill('A')
+    await expect(images).toHaveCount(2)
+    assert.deepEqual(lookups, ['A', 'B', 'A'])
+})
+
 test('only verified preview URLs load and clipboard images cannot carry a source or unbounded size', async (context) => {
     const { body, sources, save } = await render(
         context,

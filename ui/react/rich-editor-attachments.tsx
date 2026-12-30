@@ -161,9 +161,10 @@ export function useAttachments(
         else controller.open()
     }
 
+    // A refreshed field can apply a different access policy to the same image IDs.
     const resolve = useMemo(
         () => imagePreviews(transfer.resolve),
-        [transfer.resolve],
+        [transfer.resolve, settings],
     )
     const images = {
         resolve:
