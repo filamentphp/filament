@@ -97,7 +97,7 @@ class AgentSource
         if ($page instanceof ResourcePage && (is_string($key) || is_int($key))) {
             $defaultRecord = $settings->getDefaultRecord($context);
             $attributes = array_values(array_unique([...$defaultRecord, ...$settings->getRecord($context)]));
-            $read = $attributes ? $page->getResource()->find($key, $attributes) : null;
+            $read = $attributes !== [] ? $page->getResource()->find($key, $attributes) : null;
 
             foreach ($read->attributes ?? [] as $field => $value) {
                 $this->add('record', $field, $value, default: in_array($field, $defaultRecord, true));

@@ -421,7 +421,7 @@ class RichContentRenderer implements Htmlable
             return [];
         }
 
-        if ($plugins) {
+        if ($plugins !== []) {
             $parser ??= app(PluginExtensions::class);
         }
 

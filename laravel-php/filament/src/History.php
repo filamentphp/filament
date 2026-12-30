@@ -129,7 +129,7 @@ class History
             $fields[] = $field;
         }
 
-        if (! $fields) {
+        if ($fields === []) {
             return;
         }
 

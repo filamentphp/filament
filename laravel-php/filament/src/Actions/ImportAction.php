@@ -307,7 +307,7 @@ class ImportAction extends FileAction
                     $mapping[$name] = $index;
                 }
 
-                if (! $mapping) {
+                if ($mapping === []) {
                     throw ValidationException::withMessages(['file' => Localization::get('filament-actions::import.validation.columns')]);
                 }
 

@@ -1200,7 +1200,7 @@ class Table extends Component
             ...$selection->summaries,
             ...$this->renderFilters($context, $selection),
             ...$this->renderGrouping($context, $selection),
-            ...($sorts ? ['sorts' => $sorts] : []),
+            ...($sorts !== [] ? ['sorts' => $sorts] : []),
             'sort' => $arguments['sort'] ?? null, 'direction' => $arguments['direction'] ?? 'asc',
             ...$pagination,
             'paginationPageOptions' => (($this->records !== null) && ! $this->isPaginated) || ($reordering && ! $reordering->paginated) ? [] : $selection->pageOptions,
@@ -1288,7 +1288,7 @@ class Table extends Component
             'key' => (string) $record->key,
             'cells' => $cells,
             ...($record->group === null ? [] : ['group' => $record->group]),
-            ...$columnVisibility ? ['columnVisibility' => (object) $columnVisibility] : [],
+            ...$columnVisibility !== [] ? ['columnVisibility' => (object) $columnVisibility] : [],
             ...$this->hasColumnsLayout() ? ['layout' => $this->renderLayout($this->columnsLayout, $context, $layoutRecord, $rowLoop, $shown)] : [],
             ...($subject !== null && $actions !== null ? $this->renderRecordActions($context, (string) $record->key, $subject, $actions) : []),
         ];

@@ -249,7 +249,7 @@ class ExportAction extends FileAction
             $formats[$format->value] = strtoupper($format->value);
         }
 
-        if (! $formats) {
+        if ($formats === []) {
             throw new LogicException('Configure at least one export format.');
         }
 
@@ -348,7 +348,7 @@ class ExportAction extends FileAction
             }
         }
 
-        if (! $headers) {
+        if ($headers === []) {
             throw ValidationException::withMessages([($mapping ? 'columnMap' : 'format') => Localization::get('filament-actions::export.validation.columns')]);
         }
 

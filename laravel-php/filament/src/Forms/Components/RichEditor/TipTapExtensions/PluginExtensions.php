@@ -151,7 +151,7 @@ class PluginExtensions
             }
         }
 
-        return $safe ? ['attrs' => $safe] : [];
+        return $safe !== [] ? ['attrs' => $safe] : [];
     }
 
     /**
