@@ -21,6 +21,8 @@ use crate::actions::UiHandler;
 use crate::forms::BoxFuture;
 use crate::models;
 use crate::panel::tenancy::Verified;
+use crate::props::Prop;
+use crate::realtime::{self, Realtime, Subscription};
 use crate::schemas::{Method, TimelineEntry, TimelinePage, TimelineSource};
 use crate::tables::Caller;
 
@@ -43,6 +45,7 @@ impl History {
             },
             authorize: None,
             recovery: None,
+            realtime: None,
         }
     }
 
@@ -65,6 +68,7 @@ impl History {
             },
             authorize: None,
             recovery: None,
+            realtime: None,
         }
     }
 }
@@ -75,6 +79,7 @@ pub struct RecordHistory<M: Model, A> {
     access: Resolve<A>,
     authorize: Option<Authorize<M, A>>,
     recovery: Option<Arc<Recovery<M, A>>>,
+    realtime: Option<Prop<bool>>,
 }
 
 struct Ledger<'a, M: Model, A> {
@@ -83,6 +88,8 @@ struct Ledger<'a, M: Model, A> {
     scope: String,
     fields: Vec<&'static str>,
     redacted: Vec<&'static str>,
+    /// The record's own channel, while the timeline may update live.
+    channel: Option<String>,
     review: Option<Review<'a, M, A>>,
 }
 
@@ -107,6 +114,22 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> RecordHistory<M, A> {
     #[must_use]
     pub fn without_recovery_action(mut self) -> Self {
         self.recovery = None;
+        self
+    }
+
+    /// Refreshes the timeline after each committed change to the record or its history. Only
+    /// models that [`Realtime::observe`] observes send signals.
+    ///
+    /// # Panics
+    /// Panics for a form expression. Use a fixed flag or a context callback.
+    #[must_use]
+    pub fn realtime(mut self, condition: impl Into<Prop<bool>>) -> Self {
+        let condition = condition.into();
+        assert!(
+            !condition.is_expression(),
+            "real-time history does not support form expressions"
+        );
+        self.realtime = (condition.value() != Some(&false)).then_some(condition);
         self
     }
 
@@ -198,6 +221,11 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> RecordHistory<M, A> {
         ))?;
         let encrypter = Encrypter::from_config(&laravel::config().app)?;
         let scope = hmac::sign(encrypter.key(), [binding]);
+        let channel = self
+            .realtime
+            .is_some()
+            .then(|| realtime::record_channel(&record))
+            .transpose()?;
         let review = match (&self.recovery, actor) {
             (Some(recovery), Some(actor)) if tracking.should_track(&record) => {
                 let retained = fields
@@ -216,8 +244,32 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> RecordHistory<M, A> {
             scope,
             fields,
             redacted,
+            channel,
             review,
         }))
+    }
+
+    async fn subscription(
+        &self,
+        context: &Context,
+        ledger: &Ledger<'_, M, A>,
+    ) -> laravel::Result<Option<Subscription>> {
+        let (Some(condition), Some(channel)) = (&self.realtime, &ledger.channel) else {
+            return Ok(None);
+        };
+        if !condition.resolve(context).await? {
+            return Ok(None);
+        }
+        let realtime = container::resolve::<Realtime>().await?;
+        if !realtime.is_observing::<M>() {
+            return Err(laravel::Error::msg(
+                "real-time history requires `Realtime::observe()` for its model",
+            ));
+        }
+        realtime
+            .bind(context, channel, ("history", &self.slug, &ledger.scope))
+            .await
+            .map(Some)
     }
 
     async fn compare(
@@ -312,20 +364,47 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> TimelineSource for RecordHi
                     ));
                 }
             }
+            if let Some(subscription) = self.subscription(context, &ledger).await? {
+                page.props
+                    .insert("realtime".to_owned(), serde_json::to_value(subscription)?);
+            }
             Ok(Some(page))
         })
     }
 
     fn methods(&self) -> BTreeMap<String, Method> {
-        if self.recovery.is_none() {
-            return BTreeMap::new();
+        let mut methods = BTreeMap::new();
+        if self.realtime.is_none() && self.recovery.is_none() {
+            return methods;
         }
         let source = Arc::new(Self {
             slug: self.slug.clone(),
             access: self.access,
             authorize: self.authorize.clone(),
             recovery: self.recovery.clone(),
+            realtime: self.realtime.clone(),
         });
+        if self.realtime.is_some() {
+            let join = Arc::clone(&source);
+            let join = Method::new(move |context: Context, arguments: Map<String, Value>| {
+                let source = Arc::clone(&join);
+                async move {
+                    let ledger = source.load(&context, false).await?.or_abort(404)?;
+                    let subscription = source
+                        .subscription(&context, &ledger)
+                        .await?
+                        .or_abort(404)?;
+                    if arguments.get("scope").and_then(Value::as_str) != Some(&subscription.scope) {
+                        return Err(laravel::abort(404));
+                    }
+                    subscription.authorize(arguments.get("socketId"))
+                }
+            });
+            methods.insert("authorizeRealtime".to_owned(), join);
+        }
+        if self.recovery.is_none() {
+            return methods;
+        }
         let preview = Arc::clone(&source);
         let preview = Method::new(move |context, target: Target| {
             let source = Arc::clone(&preview);
@@ -366,11 +445,12 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> TimelineSource for RecordHi
                     .await?
             }
         });
-        BTreeMap::from([
+        methods.extend([
             ("previewRecovery".to_owned(), preview),
             ("recover".to_owned(), recover),
             ("decide".to_owned(), decide),
-        ])
+        ]);
+        methods
     }
 }
 

@@ -63,6 +63,37 @@ You may refresh a whole repeatable entry, but not an individual item. Keep the c
 
 Refreshing a summary leaves a separate form's draft alone and doesn't check for conflicting saves. Filament resolves the page schema for every request, so if other summaries or forms must keep working after a record disappears, omit its summary from a dynamic schema instead of failing the page with a not-found error.
 
+## Refreshing when a resource's records change
+
+Use `RealtimeList()` to refresh a read-only component, such as a count, after a committed change to any of a resource's records. [Observe the resource model](#observing-model-changes) and pass the resource's slug:
+
+```go
+import (
+	"strconv"
+
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+
+	"app/models"
+)
+
+schemas.NewText(func(ctx *filament.Context) (string, error) {
+	query, err := ctx.NewQuery[models.Order]()
+	if err != nil {
+		return "", err
+	}
+	count, err := query.Where("status", "=", "open").Count(ctx)
+
+	return strconv.Itoa(count) + " open orders", err
+}).
+	Key("openOrders").
+	RealtimeList("orders")
+```
+
+Filament refreshes the component for each viewer. A viewer who can't view the resource's list doesn't receive its changes. Use `WithoutRealtimeList()` to stop. The component follows only the list, ignoring `Realtime()`, and can't also set `SubjectKey()`.
+
+The resource needs a model, not a [data source](../resources/data-sources), and follows the [live list](../tables/overview#refreshing-live-lists) requirements, including a direct relationship to the tenant on tenant panels.
+
 ## Refreshing an edit form
 
 Enable [conflict protection](../forms/persistence#resolving-concurrent-edits) and call `Realtime(true)` on the form itself, including when [editing in a modal](../actions/modals#editing-an-isolated-draft-in-a-modal):
@@ -257,5 +288,7 @@ Filament checks access and refreshes when joining or rejoining the channel and w
 If the connection drops or a refresh fails temporarily, read-only components keep their previous content and show an out-of-date notice with **Try again**.
 
 Without [polling](polling), Filament retries temporary refresh failures in the background up to three times. With polling, Filament retries at the next interval or real-time signal.
+
+While the connection is unavailable, read-only components, live lists, [record history](record-history#showing-new-entries-as-theyre-recorded) and [navigation badges](../panels/navigation#refreshing-badges-when-records-change) check for changes every 30 seconds. A component's own `Poll()` interval replaces this check.
 
 Edit forms keep the draft and offer **Try again** after a failed refresh or **Refresh now** while disconnected.

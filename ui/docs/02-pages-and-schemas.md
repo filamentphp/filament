@@ -304,7 +304,7 @@ void createInertiaApp({
 
 By default, `reverb()` uses the current hostname and HTTPS on port 443. Set `VITE_REVERB_HOST`, `VITE_REVERB_PORT` and `VITE_REVERB_SCHEME` to override the browser endpoint. Use `https` for secure pages.
 
-Without a client or a Reverb app key, components with real-time updates enabled still refresh when they mount and when you return to the tab. They won't receive change signals.
+Without a client or a Reverb app key, components with real-time updates enabled still refresh when they mount and when you return to the tab, but won't receive change signals. Read-only content also checks for changes every 30 seconds while it's visible.
 
 Read-only components show a warning when the connection drops or a refresh fails. You can retry the read while disconnected. The warning clears after the connection recovers and the component refreshes. If you lose access, Filament removes the content.
 

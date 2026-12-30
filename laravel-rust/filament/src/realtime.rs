@@ -105,8 +105,7 @@ impl Realtime {
                     let record = subject.downcast_ref::<M>().ok_or_else(|| {
                         laravel::Error::msg("the bound instance has an invalid type")
                     })?;
-                    let (_, channel) = destination(record)?;
-                    Ok(channel)
+                    record_channel(record)
                 },
             },
         );
@@ -210,10 +209,23 @@ impl Realtime {
                 })?;
             (model.channel)(&subject)?
         };
+        realtime
+            .bind(context, &channel, (&*context.surface_path, key, kind))
+            .await
+    }
+
+    /// Binds a private channel to the viewer, page and target, so the browser can only join it
+    /// through the same read.
+    pub(crate) async fn bind(
+        &self,
+        context: &Context,
+        channel: &str,
+        target: impl Serialize,
+    ) -> laravel::Result<Subscription> {
         let channel = format!("private-{channel}");
         let request = context.request();
         let user = context.viewer_key().await?;
-        let scope = match &realtime.scope {
+        let scope = match &self.scope {
             Some(resolve) => {
                 let scope = resolve(context.with_state(context.state().snapshot())).await?;
                 if scope.trim().is_empty() {
@@ -230,9 +242,7 @@ impl Realtime {
             scope,
             &context.panel.id,
             request.full_url(),
-            &*context.surface_path,
-            key,
-            kind,
+            target,
             &channel,
         ))?;
         Ok(Subscription { channel, scope })
@@ -260,6 +270,40 @@ impl fmt::Debug for Realtime {
             .field("models", &self.models.keys())
             .finish_non_exhaustive()
     }
+}
+
+/// Resource list builders shared by read-only components.
+#[doc(hidden)]
+#[cfg(feature = "database")]
+#[macro_export]
+macro_rules! __realtime_list_builders {
+    ([$($generics:tt)*] $type:ty) => {
+        impl<$($generics)*> $type {
+            /// Refreshes this keyed, read-only page component after a committed change to any
+            /// record of the resource with this slug, without `realtime()`. Viewers who can't
+            /// view the resource's records don't receive its changes.
+            #[must_use]
+            pub fn realtime_list(mut self, resource: impl Into<String>) -> Self {
+                self.component = self.component.realtime_list(resource);
+                self
+            }
+
+            /// Stops refreshing this component after changes to a resource's records.
+            #[must_use]
+            pub fn without_realtime_list(mut self) -> Self {
+                self.component = self.component.without_realtime_list();
+                self
+            }
+        }
+    };
+}
+
+/// No resource lists for data-only installations.
+#[doc(hidden)]
+#[cfg(not(feature = "database"))]
+#[macro_export]
+macro_rules! __realtime_list_builders {
+    ([$($generics:tt)*] $type:ty) => {};
 }
 
 #[derive(Serialize)]
@@ -375,6 +419,26 @@ async fn after_commit<M: Model>(record: &M, changes: Option<&Changes<M>>) -> lar
         Ok(())
     };
     models::after_commit(&connection, publish).await
+}
+
+/// Signals only the record's own channel after the current transaction commits, such as after
+/// its history changes, when writes of `M` broadcast signals.
+#[cfg(feature = "database")]
+pub(crate) async fn signal_record<M: Model>(record: &M) -> laravel::Result<()> {
+    if !container::resolve::<Realtime>()
+        .await
+        .is_ok_and(|realtime| realtime.is_observing::<M>())
+    {
+        return Ok(());
+    }
+    let (connection, channel) = destination(record)?;
+    models::after_commit(&connection, move || send(channel)).await
+}
+
+/// The record's own channel, which its observed writes and history entries signal.
+#[cfg(feature = "database")]
+pub(crate) fn record_channel<M: Model>(record: &M) -> laravel::Result<String> {
+    destination(record).map(|(_, channel)| channel)
 }
 
 pub(crate) async fn send(channel: String) -> laravel::Result<()> {

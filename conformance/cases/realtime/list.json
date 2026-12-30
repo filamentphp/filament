@@ -1,0 +1,137 @@
+{
+    "description": "A read-only component follows a resource's list for its viewer, refreshes through its own subscription, rejects other scopes and stops for a viewer who can't view the list.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/live-list",
+                "headers": {
+                    "X-Inertia": "true"
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "type": "text",
+                                    "key": "open",
+                                    "realtime": {
+                                        "channel": "$any",
+                                        "scope": "$any"
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/live-list",
+                "json": {
+                    "method": "filament:refreshSubject",
+                    "component": "open",
+                    "arguments": {
+                        "scope": "$realtimeScope"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": {
+                        "$etc": true,
+                        "type": "text",
+                        "key": "open",
+                        "realtime": {
+                            "channel": "$any",
+                            "scope": "$any"
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/live-list",
+                "json": {
+                    "method": "filament:authorizeRealtime",
+                    "component": "open",
+                    "arguments": {
+                        "scope": "$realtimeScope",
+                        "socketId": "invalid"
+                    }
+                }
+            },
+            "response": {
+                "status": 403
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/live-list",
+                "json": {
+                    "method": "filament:authorizeRealtime",
+                    "component": "open",
+                    "arguments": {
+                        "scope": "wrong",
+                        "socketId": "42.7"
+                    }
+                }
+            },
+            "response": {
+                "status": 404
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/live-list",
+                "headers": {
+                    "X-Hide-Posts": "1"
+                },
+                "json": {
+                    "method": "filament:refreshSubject",
+                    "component": "open",
+                    "arguments": {
+                        "scope": "$realtimeScope"
+                    }
+                }
+            },
+            "response": {
+                "status": 404
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/live-list",
+                "headers": {
+                    "X-Hide-Posts": "1"
+                },
+                "json": {
+                    "method": "filament:authorizeRealtime",
+                    "component": "open",
+                    "arguments": {
+                        "scope": "$realtimeScope",
+                        "socketId": "42.7"
+                    }
+                }
+            },
+            "response": {
+                "status": 404
+            }
+        }
+    ]
+}

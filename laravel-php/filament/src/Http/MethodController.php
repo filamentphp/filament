@@ -196,6 +196,12 @@ class MethodController
             return response()->json(['result' => FilamentBroadcastChannel::handle($subscription, $decoded['method'], $decoded['arguments'])]);
         }
 
+        if ($decoded['component'] === 'filament:navigation') {
+            abort_if($page->isSimple() || ! $request->route('filamentPage'), 404);
+
+            return response()->json(['result' => Panel::fromRequest($request)->handleRealtimeNavigation($context, $page, $decoded['method'], $decoded['arguments'])]);
+        }
+
         if ($decoded['component'] === 'filament:databaseNotifications') {
             $notifications = Panel::fromRequest($request)->getDatabaseNotifications($context) ?? abort(404);
 

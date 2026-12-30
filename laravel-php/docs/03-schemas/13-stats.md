@@ -174,7 +174,7 @@ Stat::make('Open projects', static function (Context $context): int {
     ->poll('10s');
 ```
 
-The whole stat refreshes, including its chart. To refresh a stat about one record when its changes are committed, follow [Refreshing a read-only component](realtime#refreshing-a-read-only-component). For these settings, Filament infers a [key](overview#setting-component-keys) from the fixed plain-text label and state path, such as `open-projects::stat`. Use `key()` if the label is dynamic, HTML or repeated. Use `lazyLoaded(false)` and `poll(null)` to turn these settings off.
+The whole stat refreshes, including its chart. To refresh a stat about one record when its changes are committed, follow [Refreshing a read-only component](realtime#refreshing-a-read-only-component). To refresh a count of a resource's records, use [`realtimeList()`](realtime#refreshing-when-a-resources-records-change). For these settings, Filament infers a [key](overview#setting-component-keys) from the fixed plain-text label and state path, such as `open-projects::stat`. Use `key()` if the label is dynamic, HTML or repeated. Use `lazyLoaded(false)`, `poll(null)` and `realtimeList(null)` to turn these settings off.
 
 If a load or refresh fails, users can retry with the current form values. Let errors propagate instead of returning `null`, which shows the placeholder.
 

@@ -1755,6 +1755,7 @@ export function Table({
     schema,
     retry,
     picker,
+    refreshedAt,
 }: {
     componentKey: string
     initial: TableProps
@@ -1767,6 +1768,7 @@ export function Table({
         onClear: () => void
         render: (selection: TablePickerState) => ReactNode
     }
+    refreshedAt?: number
 }) {
     const t = useTranslations()
     const { read } = useComponentMethod(componentKey)
@@ -1784,7 +1786,7 @@ export function Table({
     )
     const [filterErrors, setFilterErrors] = useState<MethodError['errors']>()
     const [filterResets, setFilterResets] = useState<string[]>([])
-    const [badgeVersion, setBadgeVersion] = useState(0)
+    const [badgesWritten, setBadgesWritten] = useState<number>()
     const [announcement, setAnnouncement] = useState<
         { bulk: string } | { message: string }
     >()
@@ -2180,7 +2182,7 @@ export function Table({
             current.current.componentKey !== componentKey
         )
             return
-        if (table.tabs) setBadgeVersion((version) => version + 1)
+        if (table.tabs) setBadgesWritten(performance.now())
         if (recordsUpdated) return
         if (request.current) {
             queued.current = true
@@ -3304,7 +3306,7 @@ export function Table({
                     (!row && (table.paginationPageOptions.length || selected))
                 )
                     queued.current = true
-                if (table.tabs) setBadgeVersion((version) => version + 1)
+                if (table.tabs) setBadgesWritten(performance.now())
             }}
             refresh={refreshAfterAction}
         />
@@ -3502,7 +3504,10 @@ export function Table({
                     componentKey={componentKey}
                     tabs={table.tabs}
                     activeTab={table.activeTab}
-                    badgeVersion={badgeVersion}
+                    changedAt={
+                        Math.max(badgesWritten ?? 0, refreshedAt ?? 0) ||
+                        undefined
+                    }
                     loading={loading && !searching}
                     select={(tab) =>
                         load({

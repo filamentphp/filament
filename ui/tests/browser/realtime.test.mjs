@@ -7,6 +7,7 @@ import {
     surfaceContent,
     surfaceField,
 } from './fixtures/repeater.mjs'
+import { socket } from './fixtures/socket.mjs'
 import { checkAccessibility, schemaPage } from './schema-page.mjs'
 
 const summary = (content) => ({
@@ -1482,4 +1483,205 @@ test('a failed read recovers in the background and a refused join clears the sum
     await reads[2].fulfill({ status: 404 })
     await expect(page.getByRole('status')).toContainText('no longer available')
     await expect(page.getByText('Recovered')).toHaveCount(0)
+})
+
+test('a live timeline replaces its newest entries after a change, keeps older ones and leaves when access is lost', async (context) => {
+    const entry = (id, occurredAt) => ({ id, occurredAt, data: { text: id } })
+    const source = (entries, nextCursor) => ({
+        key: 'history',
+        type: 'text',
+        props: {
+            scope: 'brief',
+            realtime: { channel: 'private-brief', scope: 'viewer' },
+        },
+        entries,
+        nextCursor,
+    })
+    const requests = []
+    const server = { published: false, denied: false }
+    const page = await schemaPage(
+        context,
+        [
+            {
+                type: 'timeline',
+                key: 'timeline',
+                props: {
+                    sources: [
+                        source(
+                            [entry('Renamed', '2026-12-30T10:00:00Z')],
+                            'c1',
+                        ),
+                    ],
+                },
+            },
+        ],
+        (request) => {
+            requests.push(request)
+            if (request.method === 'history:authorizeRealtime')
+                return { result: { auth: 'granted' } }
+            if (server.denied) return { message: 'Forbidden' }
+            if (request.arguments.cursors)
+                return {
+                    result: {
+                        sources: [
+                            source(
+                                [entry('Created', '2026-12-30T09:00:00Z')],
+                                null,
+                            ),
+                        ],
+                    },
+                }
+            return {
+                result: {
+                    sources: [
+                        source(
+                            [
+                                ...(server.published
+                                    ? [entry('Shipped', '2026-12-30T11:00:00Z')]
+                                    : [
+                                          entry(
+                                              'Requested',
+                                              '2026-12-30T10:30:00Z',
+                                          ),
+                                      ]),
+                                entry('Renamed', '2026-12-30T10:00:00Z'),
+                            ],
+                            'c1',
+                        ),
+                    ],
+                },
+            }
+        },
+        socket,
+    )
+    const activity = page.getByRole('list', { name: 'Activity' })
+    await expect
+        .poll(() => requests.map(({ method }) => method))
+        .toContain('getTimeline')
+    expect(requests[0]).toMatchObject({
+        method: 'history:authorizeRealtime',
+        arguments: { scope: 'viewer', socketId: '12.34' },
+    })
+    await page.getByRole('button', { name: 'Show older activity' }).click()
+    await expect(activity.getByRole('listitem')).toHaveText([
+        /Requested/,
+        /Renamed/,
+        /Created/,
+    ])
+
+    // The newest page no longer returns the request, so it disappears.
+    server.published = true
+    await page.evaluate(() => window.signalChange())
+    await expect(activity.getByRole('listitem')).toHaveText([
+        /Shipped/,
+        /Renamed/,
+        /Created/,
+    ])
+    await expect(
+        page.getByRole('button', { name: 'Show older activity' }),
+    ).toHaveCount(0)
+
+    await page.route('http://filament.test/', (route) =>
+        route.request().postDataJSON().method === 'getTimeline'
+            ? route.fulfill({ status: 403, json: { message: 'Forbidden' } })
+            : route.fallback(),
+    )
+    await page.waitForTimeout(1100)
+    await page.evaluate(() => window.signalChange())
+    await expect(activity).toHaveCount(0)
+})
+
+test('a live read that started before a link opened keeps the linked entry in view', async (context) => {
+    const entry = (id, occurredAt) => ({ id, occurredAt, data: { text: id } })
+    const source = (entries, nextCursor = null) => ({
+        key: 'history',
+        type: 'text',
+        props: {
+            scope: 'brief',
+            realtime: { channel: 'private-brief', scope: 'viewer' },
+        },
+        entries,
+        nextCursor,
+    })
+    const reads = []
+    const late = { delay: 0 }
+    const page = await schemaPage(
+        context,
+        [
+            {
+                type: 'timeline',
+                key: 'timeline',
+                props: {
+                    sources: [
+                        source(
+                            [entry('Shipped', '2026-12-30T11:00:00Z')],
+                            'c1',
+                        ),
+                    ],
+                },
+            },
+        ],
+        async (request) => {
+            if (request.method === 'history:authorizeRealtime')
+                return { result: { auth: 'granted' } }
+            reads.push(request.arguments.focus?.id ?? 'newest')
+            if (request.arguments.focus)
+                return {
+                    result: {
+                        sources: [
+                            source([entry('Renamed', '2026-12-30T10:00:00Z')]),
+                        ],
+                    },
+                }
+            await new Promise((resolve) => setTimeout(resolve, late.delay))
+            return {
+                result: {
+                    sources: [
+                        source(
+                            [entry('Shipped', '2026-12-30T11:00:00Z')],
+                            'c1',
+                        ),
+                    ],
+                },
+            }
+        },
+        socket,
+    )
+    await expect.poll(() => reads).toEqual(['newest'])
+    await page.waitForTimeout(1100)
+
+    late.delay = 800
+    await page.evaluate(() => window.signalChange())
+    await expect.poll(() => reads).toEqual(['newest', 'newest'])
+    await page.evaluate(() => {
+        location.hash = 'timeline=timeline&source=history&entry=Renamed'
+    })
+
+    await expect
+        .poll(() => reads, { timeout: 5000 })
+        .toEqual(['newest', 'newest', 'Renamed', 'Renamed'])
+    const activity = page.getByRole('list', { name: 'Activity' })
+    await expect(activity.getByRole('listitem')).toHaveText([/Renamed/])
+})
+
+test('live content checks every 30 seconds while real-time delivery is unavailable', async (context) => {
+    const reads = []
+    const page = await schemaPage(
+        context,
+        [summary('Draft')],
+        (request) => {
+            reads.push(request.method)
+            return { result: summary(`Read ${reads.length}`) }
+        },
+        (page) => page.clock.install(),
+    )
+    await expect(page.getByText('Read 1')).toBeVisible()
+    await page.clock.runFor(29_000)
+    expect(reads).toEqual(['filament:refreshSubject'])
+    await page.clock.runFor(1_500)
+    await expect(page.getByText('Read 2')).toBeVisible()
+    expect(reads).toEqual([
+        'filament:refreshSubject',
+        'filament:refreshSubject',
+    ])
 })

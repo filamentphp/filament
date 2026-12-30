@@ -234,7 +234,7 @@ schemas.NewStat("Open projects", func(ctx *filament.Context) (int, error) {
 	Poll(10 * time.Second)
 ```
 
-The whole stat refreshes, including its chart. To refresh a stat about one record when its changes are committed, follow [Refreshing a read-only component](realtime#refreshing-a-read-only-component). For these settings, Filament infers a [key](overview#setting-component-keys) from the fixed plain-text label and state path, such as `open-projects::stat`. Use `Key()` if the label is dynamic, HTML or repeated. Use `LazyLoaded(false)` and `WithoutPolling()` to turn these settings off.
+The whole stat refreshes, including its chart. To refresh a stat about one record when its changes are committed, follow [Refreshing a read-only component](realtime#refreshing-a-read-only-component). To refresh a count of a resource's records, use [`RealtimeList()`](realtime#refreshing-when-a-resources-records-change). For these settings, Filament infers a [key](overview#setting-component-keys) from the fixed plain-text label and state path, such as `open-projects::stat`. Use `Key()` if the label is dynamic, HTML or repeated. Use `LazyLoaded(false)`, `WithoutPolling()` and `WithoutRealtimeList()` to turn these settings off.
 
 If a load or refresh fails, users can retry with the current form values. Return errors instead of `nil`, which shows the placeholder.
 

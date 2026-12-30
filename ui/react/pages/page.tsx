@@ -17,6 +17,7 @@ import {
 import { FormTargets } from '../form-targets'
 import { sendNotification } from '../notification-queue'
 import { createLazyGroups, LazyGroupsContext } from '../lazy-content'
+import { useRealtimeNavigation } from '../navigation-updates'
 import { Notifications } from '../notifications'
 import { PageHeader } from '../page-header'
 import { usePageNavigation } from '../page-navigation'
@@ -93,6 +94,12 @@ export default function Page({ panel, page, localization }: PageProps) {
     }, [errorNotifications])
     const Layout = page.simple ? SimpleLayout : PanelLayout
     const lazyGroups = useMemo(createLazyGroups, [page.methodsUrl])
+    const navigation = useRealtimeNavigation(panel, page.methodsUrl)
+    const shown = useMemo(
+        () =>
+            navigation === panel.navigation ? panel : { ...panel, navigation },
+        [panel, navigation],
+    )
 
     const layout = (
         <TranslationProvider {...localization}>
@@ -103,7 +110,7 @@ export default function Page({ panel, page, localization }: PageProps) {
                 broadcastNotifications={panel.broadcastNotifications}
             >
                 <ErrorNotificationsContext.Provider value={errorNotifications}>
-                    <Layout panel={panel} page={page}>
+                    <Layout panel={shown} page={page}>
                         <MethodsUrlContext.Provider
                             key={page.methodsUrl}
                             value={page.methodsUrl}

@@ -438,6 +438,7 @@ class Schema
 
             DisplayItems::validateComponent($component, $displayOnly);
             $component->validate();
+            $component->validateRealtimeList();
             $component->getUpload()?->validate();
             $component->validateFixedSchema();
 

@@ -93,6 +93,7 @@ type Panel struct {
 
 	groups                           []*NavigationGroup
 	navigationItems                  []*NavigationItem
+	realtimeNavigationBadges         []string
 	topNavigation                    Prop[bool]
 	sidebarCollapsibleOnDesktop      Prop[bool]
 	sidebarFullyCollapsibleOnDesktop Prop[bool]
@@ -356,6 +357,14 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 			return err
 		}
 		p.pages = append(p.pages, pages...)
+	}
+	for _, slug := range p.realtimeNavigationBadges {
+		if p.resources[slug] == nil {
+			return location{"panel", p.id}.problem(fmt.Sprintf("RealtimeNavigationBadges names no resource with slug %q", slug))
+		}
+		if p.resources[slug].sourceBacked() {
+			return location{"panel", p.id}.problem(fmt.Sprintf("RealtimeNavigationBadges needs a model-backed resource, not data source %q; poll the page instead", slug))
+		}
 	}
 	if err := p.registerParticipantChecks(); err != nil {
 		return err
@@ -694,6 +703,7 @@ type panelProps struct {
 	Notifications          notificationSettings       `json:"notifications,omitzero"`
 	DatabaseNotifications  *databaseNotificationProps `json:"databaseNotifications,omitempty"`
 	BroadcastNotifications *realtimeSubscription      `json:"broadcastNotifications,omitempty"`
+	RealtimeNavigation     []*realtimeSubscription    `json:"realtimeNavigationBadges,omitempty"`
 	GlobalSearch           *globalSearchProps         `json:"globalSearch,omitempty"`
 	Agent                  *agentProps                `json:"agent,omitempty"`
 	Actions                []wireNode                 `json:"actions,omitempty"`
@@ -740,6 +750,10 @@ func (p *Panel) renderPage(r *web.Request, page *Page, view pageView) *web.Respo
 		}
 		if !view.current.simple {
 			if slices.Contains(p.pages, page) {
+				panel.RealtimeNavigation, err = p.realtimeNavigationSubscriptions(ctx)
+				if err != nil {
+					return web.Fail(err)
+				}
 				panel.GlobalSearch, err = p.globalSearchProps(ctx)
 				if err != nil {
 					return web.Fail(err)
@@ -1144,6 +1158,14 @@ func (p *Panel) callMethod(page *Page, afterSubmit web.Handler) web.Handler {
 
 		if body.Component == "filament:broadcastNotifications" {
 			return p.callBroadcastNotifications(p.withMemo(r, page), &body)
+		}
+
+		if body.Component == "filament:navigation" {
+			if page.simple || !slices.Contains(p.pages, page) {
+				return localization.Abort(r.Context(), http.StatusNotFound)
+			}
+
+			return p.callRealtimeNavigation(p.withMemo(r, page), page, &body)
 		}
 
 		if body.Component == "filament:databaseNotifications" {

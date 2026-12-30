@@ -324,6 +324,7 @@ it('passes the shared HTTP contract', function (string $name): void {
 
     $uploaded = null;
     $realtimeScope = null;
+    $navigationScope = null;
     $editBaseline = null;
     $detailsBaseline = null;
     $comparison = null;
@@ -361,6 +362,10 @@ it('passes the shared HTTP contract', function (string $name): void {
 
         if (($request->json->arguments->scope ?? null) === '$realtimeScope') {
             $request->json->arguments->scope = $realtimeScope ?? throw new LogicException('No real-time subscription.');
+        }
+
+        if (($request->json->arguments->scope ?? null) === '$navigationScope') {
+            $request->json->arguments->scope = $navigationScope ?? throw new LogicException('No navigation subscription.');
         }
 
         foreach ([$request, $step->response] as $message) {
@@ -405,8 +410,12 @@ it('passes the shared HTTP contract', function (string $name): void {
             $comparison = $response->json('conflict.fields.0.token');
         }
 
-        if ($request->method === 'GET' && in_array($request->path, ['/admin/record-updates', '/admin/shipment', '/admin/live-tasks'], true)) {
+        if ($request->method === 'GET' && in_array($request->path, ['/admin/record-updates', '/admin/shipment', '/admin/live-tasks', '/admin/live-list'], true)) {
             $realtimeScope = $response->json('props.page.schema.0.realtime.scope');
+        }
+
+        if ($request->method === 'GET' && $response->json('props.panel.realtimeNavigationBadges.0.scope') !== null) {
+            $navigationScope = $response->json('props.panel.realtimeNavigationBadges.0.scope');
         }
 
         if (isset($request->file) && $response->status() === 201) {
@@ -587,9 +596,9 @@ class ConformanceFixture
             ->attributes([Attribute::make('name')->sortable(), Attribute::make('region')])
             ->table(Table::make()->columns([TextColumn::make('name'), TextColumn::make('region')])->poll('10s'));
 
-        return Panel::make('admin')->middleware([ConformanceLocale::class])->errorNotifications(false)->resources([
+        return Panel::make('admin')->middleware([ConformanceLocale::class])->errorNotifications(false)->realtimeNavigationBadges(['posts'])->resources([
             $countries,
-            Resource::make(ConformanceEloquentPost::class)->slug('posts')->attributes([
+            Resource::make(ConformanceEloquentPost::class)->slug('posts')->authorizeResourceUsing(static fn (): bool => ! request()->hasHeader('X-Hide-Posts'))->attributes([
                 Attribute::make('title')->readable(static fn (): bool => ! request()->hasHeader('X-Hide-Title')),
                 Attribute::make('owner'),
             ]),
@@ -831,6 +840,7 @@ class ConformanceFixture
                     ->subjectKey(static fn (array $subject): string => "shipments.{$subject['id']}")
                     ->realtime(),
             ]),
+            Page::make('live-list')->content([Text::make('Open posts')->key('open')->realtimeList('posts')]),
             Page::make('live-tasks')->content([
                 Table::make()->key('tasks')->subjectKey('tasks.7')->realtime()
                     ->columns([TextColumn::make('name')])
@@ -851,7 +861,7 @@ class ConformanceFixture
             ]),
             Page::make('history')->content([
                 Timeline::make()->subject(static fn (): ConformanceEloquentPost => ConformanceEloquentPost::findOrFail(7))
-                    ->sources([History::record('posts')->authorizeUsing(static fn (): bool => ! request()->hasHeader('X-Hide-History'))]),
+                    ->sources([History::record('posts')->realtime()->authorizeUsing(static fn (): bool => ! request()->hasHeader('X-Hide-History'))]),
             ]),
             Page::make('enum-presentation')->content([
                 Table::make()->key('orders')

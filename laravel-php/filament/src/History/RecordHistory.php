@@ -7,6 +7,7 @@ use Filament\Actor;
 use Filament\Context;
 use Filament\History;
 use Filament\Panel;
+use Filament\Realtime;
 use Filament\Resources\Concerns\EvaluatesResourceCallbacks;
 use Filament\Schemas\Contracts\TimelineSource;
 use Filament\Schemas\Method;
@@ -27,6 +28,8 @@ class RecordHistory implements TimelineSource
 
     protected ?string $recoveryAction = null;
 
+    protected bool | Closure $isRealtime = false;
+
     public function __construct(
         protected string $resource,
     ) {}
@@ -42,6 +45,21 @@ class RecordHistory implements TimelineSource
     }
 
     public function getMethods(): array
+    {
+        return [
+            ...$this->isRealtime === false ? [] : ['authorizeRealtime' => Method::make(function (Context $context, array $arguments): mixed {
+                $target = $this->target($context->inside('')) ?? abort(404);
+                $subscription = $this->subscription($context->inside(''), $target[0], $target[1]) ?? abort(404);
+                abort_unless(($arguments['scope'] ?? null) === $subscription['scope'], 404);
+
+                return app(Realtime::class)->authorize($subscription['channel'], $arguments['socketId'] ?? null);
+            })],
+            ...$this->recoveryMethods(),
+        ];
+    }
+
+    /** @return array<string, Method> */
+    private function recoveryMethods(): array
     {
         return $this->recoveryAction === null ? [] : [
             'previewRecovery' => Method::make(fn (Context $context, array $arguments): array => $this->recovery($context, $arguments)->preview()),
@@ -64,6 +82,28 @@ class RecordHistory implements TimelineSource
                 });
             }),
         ];
+    }
+
+    public function realtime(bool | Closure $condition = true): static
+    {
+        $this->isRealtime = $condition;
+
+        return $this;
+    }
+
+    public function isRealtime(Model $record): bool
+    {
+        return $this->isRealtime instanceof Closure ? (bool) $this->evaluate($this->isRealtime, ['record' => $record]) : $this->isRealtime;
+    }
+
+    /** @return array{channel: string, scope: string} | null */
+    private function subscription(Context $context, Model $record, string $scope): ?array
+    {
+        if (! $this->isRealtime($record)) {
+            return null;
+        }
+
+        return app(Realtime::class)->bind($context, app(Realtime::class)->recordChannel($record), ['history', $this->resource, $scope]);
     }
 
     public function recoveryAction(?string $action): static
@@ -138,6 +178,18 @@ class RecordHistory implements TimelineSource
             return null;
         }
 
+        $page = $this->read($target, $cursor, $focus);
+
+        if ($subscription = $this->subscription($context, $target[0], $target[1])) {
+            $page->props['realtime'] = $subscription;
+        }
+
+        return $page;
+    }
+
+    /** @param array{Model, string, array<int, string>, list<string>, ?Recovery} $target */
+    private function read(array $target, ?string $cursor, ?string $focus): TimelinePage
+    {
         [$record, $scope, $readable, $redacted, $recovery] = $target;
 
         $approvals = $recovery?->approvals(array_diff($readable, $redacted));

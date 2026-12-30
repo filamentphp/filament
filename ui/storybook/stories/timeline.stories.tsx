@@ -1,3 +1,4 @@
+import { createPageResolver } from '@filament-hq/ui/pages'
 import {
     type ApprovalTimelineEntryData,
     type HistoryRecoveryPreview,
@@ -137,6 +138,79 @@ export const RecordHistory: Story = {
                 ],
             },
         ],
+    },
+}
+
+const [recordHistory] = RecordHistory.args?.sources ?? []
+const liveHistory: TimelineSourcePage = {
+    ...recordHistory,
+    props: {
+        ...recordHistory.props,
+        realtime: { channel: 'private-project-7', scope: 'viewer' },
+    },
+}
+
+/** A colleague's committed change arrives while the timeline is open. */
+export const LiveRecordHistory: Story = {
+    args: { sources: [liveHistory] },
+    parameters: {
+        server: (({ method }) =>
+            method === 'history:authorizeRealtime'
+                ? { result: { auth: 'granted' } }
+                : {
+                      result: {
+                          sources: [
+                              {
+                                  ...liveHistory,
+                                  entries: [
+                                      {
+                                          id: '3',
+                                          occurredAt:
+                                              '2026-05-08T08:15:00.000000Z',
+                                          data: {
+                                              source: 'model',
+                                              performedBy: {
+                                                  kind: 'user',
+                                                  name: '31',
+                                              },
+                                              requestedBy: null,
+                                              reason: null,
+                                              group: null,
+                                              fields: [
+                                                  {
+                                                      name: 'summary',
+                                                      before: 'Accessible main entrance',
+                                                      after: 'Accessible main entrance and ramp',
+                                                  },
+                                              ],
+                                          },
+                                      },
+                                      ...liveHistory.entries,
+                                  ],
+                              },
+                          ],
+                      },
+                  }) satisfies Server,
+    },
+    async beforeEach() {
+        const resolveAppPage = async () => () => null
+        await createPageResolver(resolveAppPage, {
+            realtime: () => ({
+                connection: { socket_id: '1.2', state: 'connected' },
+                connect() {},
+                disconnect() {},
+                subscribe: () => ({
+                    subscribed: true,
+                    subscriptionPending: false,
+                    bind() {},
+                    unbind() {},
+                }),
+                unsubscribe() {},
+            }),
+        })('filament/Page')
+        return async () => {
+            await createPageResolver(resolveAppPage)('filament/Page')
+        }
     },
 }
 

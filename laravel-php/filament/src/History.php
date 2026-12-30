@@ -144,14 +144,19 @@ class History
         ];
         $query = self::entries($record);
 
+        // Signal live timelines only once the entry exists, even if the model's own signal arrives first.
         if ($change instanceof RecoveryChange) {
             $query->insert($entry);
             $change->entryId = $entry['id'];
+            app(Realtime::class)->signalRecord($record);
 
             return;
         }
 
-        AfterCommit::run($record, static fn (): bool => $query->insert($entry));
+        AfterCommit::run($record, static function () use ($query, $entry, $record): void {
+            $query->insert($entry);
+            app(Realtime::class)->signalRecord($record);
+        });
     }
 
     /** @internal */

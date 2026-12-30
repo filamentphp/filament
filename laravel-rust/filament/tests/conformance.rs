@@ -59,11 +59,13 @@ use filament::forms::{
 use filament::infolists::{RepeatableEntry, TextEntry};
 use filament::navigation::{NavigationGroup, NavigationItem};
 use filament::props::{Prop, Props};
+use filament::resources::Resource;
 use filament::schemas::{
     Breakpoint, Button, Callout, Center, CollaborationCenter, Component, CustomComponent,
     EmptyState, Flex, Grid, Group, HeadingLevel, Icon, Image, Inbox, InboxItem, Method, Modal,
     Responsive, Section, Span, TableColumn, Text, Timeline, UnorderedList,
 };
+use filament::tables::TextColumn;
 use filament::{
     Alignment, Breadcrumb, Color, Context, FontFamily, FontWeight, HasLabel, Heroicon, HtmlString,
     IconPosition, IconSize, Page, Panel, Plugin, Realtime, Schema, Size, Subject, TextSize, Upload,
@@ -73,6 +75,7 @@ use laravel::Enum as _;
 use laravel::OrAbort;
 use laravel::auth::Access;
 use laravel::http::client::Attachment;
+use laravel::http::{Next, Request, Response, middleware};
 use laravel::model::model;
 use laravel::storage;
 use laravel::testing::TestResponse;
@@ -89,6 +92,19 @@ use user::User;
 #[derive(Default)]
 struct Post {
     id: u64,
+}
+
+/// The `admin` panel's viewer of its `posts` list, which `X-Hide-Posts` hides.
+#[derive(Clone)]
+struct Reader {
+    posts: bool,
+}
+
+#[middleware]
+async fn reader(mut request: Request, next: Next) -> laravel::Result<Response> {
+    let posts = request.header("X-Hide-Posts").is_none();
+    request.extensions_mut().insert(Reader { posts });
+    Ok(next.run(request).await)
 }
 
 /// The fixture panel, also built by `laravel-php/filament/tests/ConformanceTest.php` and
@@ -224,7 +240,17 @@ fn fixture() -> Panel {
 
     let countries = tables::countries();
     let source_table = Page::new("source-table").content([countries.get_table()]);
-    Panel::new("admin").resources([countries]).pages(vec![
+    let posts = Resource::<_, Reader>::new(Post::query)
+        .authorize_resource_using(|viewer: &Reader| viewer.posts)
+        .table(|table| table.columns([TextColumn::new(Post::id)]));
+
+    let panel = Panel::new("admin")
+        .middleware(reader)
+        .realtime_navigation_badges(["posts"])
+        .resources([countries])
+        .resources([posts]);
+
+    panel.pages(vec![
         Page::new("conformance").title("Conformance").content(
             [
                 Component::from(Text::new("Fill in the form.")),
@@ -474,6 +500,8 @@ fn fixture() -> Panel {
         })
         .realtime(true)]),
         tables::live_tasks(),
+        Page::new("live-list")
+            .content([Text::new("Open posts").key("open").realtime_list("posts")]),
         tables::enum_presentation(),
         source_table,
         tables::page(),
@@ -6406,7 +6434,8 @@ async fn every_conformance_case_passes() {
             .to_string();
         let mut case: Value = serde_json::from_str(&fs::read_to_string(&path).expect("case"))
             .expect("the case is JSON");
-        let panel = if name.starts_with("cases/history/") {
+        let history_case = name.starts_with("cases/history/");
+        let panel = if history_case {
             history::panel()
         } else {
             fixture().middleware(common::request_locale)
@@ -6442,13 +6471,16 @@ async fn every_conformance_case_passes() {
                         .requires_multi_factor_authentication(true),
                 );
                 providers.add(projects());
-                providers.add(
-                    Realtime::new()
-                        .observe::<Post>()
-                        .scope_using(|_| async { Ok("reader".to_owned()) }),
-                );
+                let realtime = Realtime::new().observe::<Post>();
+                // The live history timeline signals its article.
+                let realtime = if history_case {
+                    realtime.observe::<persistence::Article>()
+                } else {
+                    realtime
+                };
+                providers.add(realtime.scope_using(|_| async { Ok("reader".to_owned()) }));
             });
-        let app = if name.starts_with("cases/history/") {
+        let app = if history_case {
             history::app(builder).await.expect("history fixture")
         } else if name.starts_with("cases/persistence/") {
             let app = builder.with_migrations(persistence::migrations()).create();
@@ -6471,6 +6503,7 @@ async fn every_conformance_case_passes() {
 
         let mut uploaded: Option<Value> = None;
         let mut realtime_scope: Option<Value> = None;
+        let mut navigation_scope: Option<Value> = None;
         let mut baseline = Value::Null;
         let mut details_baseline = Value::Null;
         let mut comparison = Value::Null;
@@ -6481,6 +6514,10 @@ async fn every_conformance_case_passes() {
                 if data["arguments"]["scope"] == "$realtimeScope" {
                     data["arguments"]["scope"] =
                         realtime_scope.clone().expect("real-time subscription");
+                }
+                if data["arguments"]["scope"] == "$navigationScope" {
+                    data["arguments"]["scope"] =
+                        navigation_scope.clone().expect("navigation subscription");
                 }
             }
             for message in [&mut step["request"], &mut want] {
@@ -6528,13 +6565,24 @@ async fn every_conformance_case_passes() {
             if step["request"]["method"] == "GET"
                 && matches!(
                     step["request"]["path"].as_str(),
-                    Some("/admin/record-updates" | "/admin/shipment" | "/admin/live-tasks")
+                    Some(
+                        "/admin/record-updates"
+                            | "/admin/shipment"
+                            | "/admin/live-tasks"
+                            | "/admin/live-list"
+                    )
                 )
             {
                 realtime_scope = response
                     .json()
                     .pointer("/props/page/schema/0/realtime/scope")
                     .cloned();
+            }
+            if step["request"]["method"] == "GET"
+                && let Ok(body) = serde_json::from_str::<Value>(&response.text())
+                && let Some(scope) = body.pointer("/props/panel/realtimeNavigationBadges/0/scope")
+            {
+                navigation_scope = Some(scope.clone());
             }
             if step["request"].get("file").is_some() && want["status"] == 201 {
                 let body: Value = serde_json::from_str(&response.text()).expect("upload JSON");

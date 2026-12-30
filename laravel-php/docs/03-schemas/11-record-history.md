@@ -63,6 +63,26 @@ On a shared database, history follows the record when it moves between tenants. 
 
 Keep the model's morph alias or class name, connection name, database name, table name and primary key stable. Changing any of them disconnects the record from its earlier history. Moving the database to another server keeps it.
 
+### Showing new entries as they're recorded
+
+Call `realtime()` to add new entries to the top of the timeline after each change commits. [Observe the model](realtime#observing-model-changes) to signal its changes:
+
+```php
+use App\Filament\Resources\Projects\ProjectResource;
+use Filament\History;
+use Filament\Schemas\Components\Timeline;
+
+Timeline::make()
+    ->sources([
+        History::record(ProjectResource::class)
+            ->realtime(),
+    ]);
+```
+
+Filament reads the new entries for each viewer with the same access checks, and removes the timeline if the viewer loses access. [Reported changes](#reporting-writes-that-bypass-model-events) also refresh the timeline.
+
+<DynamicSetting language="php" methods="realtime()" expressions="none" />
+
 ## Restricting access to history
 
 Use `authorizeUsing()` to require additional permission. The callback receives the freshly loaded record:

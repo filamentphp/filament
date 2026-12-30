@@ -169,6 +169,10 @@ type Version<M, A> = Box<dyn Fn(&A, &M) -> laravel::Result<Value> + Send + Sync>
 type ConfigureTable<A> = Arc<dyn Fn(Table<A>) -> Table<A> + Send + Sync>;
 #[cfg(feature = "database")]
 type EmbeddedTable<M, A> = for<'a> fn(&'a Resource<M, A>, &'a Context) -> BoxFuture<'a, Schema>;
+/// The list channel of the resource with this slug, or `None` for a viewer who can't view its
+/// records.
+#[cfg(feature = "database")]
+pub(crate) type ListChannel = for<'a> fn(&'a Context, &'a str) -> BoxFuture<'a, Option<String>>;
 #[cfg(feature = "database")]
 type AuthorizeResource<A> = Box<dyn Fn(&A) -> BoxFuture<'_, Access> + Send + Sync>;
 #[cfg(feature = "database")]
@@ -342,6 +346,7 @@ pub struct Resource<M: ResourceRecord, A> {
     queryable_relationships: Option<Rule<A, display::Relationships<M>>>,
     table: Option<(Arc<Table<A>>, ConfigureTable<A>)>,
     embedded_table: Option<EmbeddedTable<M, A>>,
+    list_channel: Option<ListChannel>,
     table_access: Option<ResolveAccess<A>>,
     list: Option<Arc<RecordList<A>>>,
     lists: BTreeMap<&'static str, Arc<RecordList<A>>>,
@@ -395,6 +400,7 @@ impl<M: ResourceRecord, A> Resource<M, A> {
             queryable_relationships: None,
             table: None,
             embedded_table: None,
+            list_channel: None,
             table_access: None,
             list: Some(Arc::new(RecordList::new())),
             lists: BTreeMap::new(),
@@ -877,13 +883,7 @@ impl<M: Model, A> Resource<M, A> {
         self.table = Some((Arc::new(table), Arc::new(configure)));
         self.embedded_table = Some(|resource, context| {
             Box::pin(async move {
-                let access = resource.table_access.unwrap_or(|context| {
-                    if let Some(user) = context.request().extension::<PanelUser<A>>() {
-                        Box::pin(async move { Ok(Caller::Borrowed(&user.0)) })
-                    } else {
-                        request_extension_access(context)
-                    }
-                });
+                let access = resource.table_caller();
                 resource
                     .authorize_view_any(&*access(context).await?)
                     .await?;
@@ -895,7 +895,36 @@ impl<M: Model, A> Resource<M, A> {
                 Ok(Schema::new([table]))
             })
         });
+        self.list_channel = Some(|context, slug| {
+            Box::pin(async move {
+                let resource = context.panel.resource::<M, A>(slug)?;
+                let access = match resource.table_caller()(context).await {
+                    Ok(access) => access,
+                    Err(error) if matches!(error.status().as_u16(), 401 | 403) => return Ok(None),
+                    Err(error) => return Err(error),
+                };
+                if !resource.can_view_any(&access).await? {
+                    return Ok(None);
+                }
+                Realtime::list_channel::<M>(context, slug).await.map(Some)
+            })
+        });
         self
+    }
+
+    /// The caller that reads the resource's table: the page's access, or else the panel user
+    /// or the request's access.
+    fn table_caller(&self) -> ResolveAccess<A>
+    where
+        A: Send + Sync + 'static,
+    {
+        self.table_access.unwrap_or(|context| {
+            if let Some(user) = context.request().extension::<PanelUser<A>>() {
+                Box::pin(async move { Ok(Caller::Borrowed(&user.0)) })
+            } else {
+                request_extension_access(context)
+            }
+        })
     }
 
     /// Removes the table, restoring key-only attributes unless they're declared.
@@ -903,6 +932,7 @@ impl<M: Model, A> Resource<M, A> {
     pub fn without_table(mut self) -> Self {
         self.table = None;
         self.embedded_table = None;
+        self.list_channel = None;
         self
     }
 
@@ -1564,6 +1594,7 @@ pub(crate) struct Registration {
     pub(crate) record_target: Target,
     pub(crate) participants: BTreeMap<Option<String>, Arc<dyn Participants>>,
     pub(crate) register_list: fn(&Realtime, &Settings, &str),
+    pub(crate) list_channel: Option<ListChannel>,
     pub(crate) pages: Vec<Arc<Page>>,
     pub(crate) panels: pages::Panels,
     pub(crate) global_search: Option<global_search::Search>,
@@ -1605,6 +1636,7 @@ impl<T> RegisteredResource<T> {
                     };
                     realtime.register_list::<M>(&panel.id, slug, column);
                 },
+                list_channel: resource.list_channel,
                 pages: resource.register_pages(),
                 panels: Arc::clone(&resource.pages.panels),
                 global_search: resource.global_search.search,

@@ -2126,7 +2126,7 @@ impl Tree {
         at.requires_read_only |= self.with_ancestors(index).iter().any(|&index| {
             matches!(
                 self.entries[index].component.as_ref().map(|component| &*component.0),
-                Some(Inner::Node(node)) if node.polling_interval.is_some() || node.realtime.is_some() || node.lazy_loaded.is_some()
+                Some(Inner::Node(node)) if node.polling_interval.is_some() || node.has_realtime_configuration() || node.lazy_loaded.is_some()
             )
         });
         at
@@ -2312,19 +2312,45 @@ impl Tree {
         else {
             return Ok(None);
         };
-        let Some(condition) = &node.realtime else {
+        if !node.has_realtime_configuration() {
             return Ok(None);
-        };
+        }
         if at.is_mounted() || !self.realtime_target(index) {
             return Err(laravel::Error::msg(
                 "real-time updates require a keyed, read-only page component",
             ));
         }
-        if !condition.resolve(at).await? {
+        #[cfg(feature = "database")]
+        let list = node.realtime_list.as_deref();
+        #[cfg(not(feature = "database"))]
+        let list: Option<&str> = None;
+        if list.is_none()
+            && let Some(condition) = &node.realtime
+            && !condition.resolve(at).await?
+        {
             return Ok(None);
         }
         #[cfg(feature = "database")]
-        let list_channel = if let Some(list) = &node.list_subscription {
+        let list_channel = if let Some(slug) = list {
+            let list_channel = at
+                .panel
+                .resources
+                .iter()
+                .find(|resource| resource.slug == slug)
+                .and_then(|resource| resource.list_channel)
+                .ok_or_else(|| {
+                    laravel::Error::msg(format!(
+                        "realtime_list() requires a registered model-backed resource with a table, not [{slug}]"
+                    ))
+                })?;
+            // A list signal reveals when its model changes, so only viewers of the list may join.
+            match list_channel(at, slug).await {
+                Ok(Some(channel)) => Some(channel),
+                Ok(None) => return Ok(None),
+                Err(error) if matches!(error.status().as_u16(), 401 | 403) => return Ok(None),
+                Err(error) => return Err(error),
+            }
+        } else if let Some(list) = &node.list_subscription {
             list.authorize.resolve(at).await?;
             if node.subject_key.is_none() {
                 Some(list.channel.resolve(at).await?)
@@ -2419,7 +2445,10 @@ impl Tree {
 
                 if result.lazy_loaded.is_none() {
                     result.realtime = match updates {
-                        None if node.realtime.is_some() && !own.hidden && !inherited.hidden => {
+                        None if node.has_realtime_configuration()
+                            && !own.hidden
+                            && !inherited.hidden =>
+                        {
                             self.subscription(index, &at).await?
                         }
                         updates => updates,

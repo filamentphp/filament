@@ -10,10 +10,13 @@ use Filament\Forms\Set;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Persistence\ModelPersistence;
+use Filament\Resources\DataSource;
 use Filament\Resources\RecordList;
 use Filament\Resources\Resource;
+use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Modal;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Stat;
 use Filament\Schemas\Components\Text;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
@@ -410,3 +413,89 @@ it('rejects a live target containing an editable form at registration', function
         Section::make('Summary')->key('summary')->realtime()->schema([Form::make('draft')]),
     ])])->register();
 })->throws(LogicException::class, 'Real-time updates require a keyed, read-only page component.');
+
+it('refreshes each viewer\'s navigation badges after a committed change to a live list', function (): void {
+    $access = (object) ['allowed' => true];
+    $projects = Resource::make(LiveProject::class)->authorizeResourceUsing(static fn (): bool => $access->allowed);
+    Panel::make('admin')->resources([$projects])->realtimeNavigationBadges([$projects->getSlug()])->pages([
+        Page::make('orders')->navigationBadge(static fn (GenericUser $user): int => LiveProject::count() * $user->id),
+    ])->register();
+
+    $owner = new GenericUser(['id' => 1]);
+    $this->actingAs($owner);
+    $subscriptions = $this->get('/admin/orders', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.panel.navigation.0.items.0.badge', '0')->json('props.panel.realtimeNavigationBadges');
+    expect($subscriptions)->toHaveCount(1);
+    $read = ['component' => 'filament:navigation', 'method' => 'getNavigation'];
+    $join = ['component' => 'filament:navigation', 'method' => 'filament:authorizeRealtime', 'arguments' => ['scope' => $subscriptions[0]['scope'], 'socketId' => '12.34']];
+    $this->postJson('/admin/orders', $join)->assertOk()->assertJsonPath('result.auth', '12.34:' . $subscriptions[0]['channel']);
+
+    DB::beginTransaction();
+    LiveProject::create(['name' => 'Ash']);
+    expect($this->broadcaster->messages)->toBeEmpty();
+    DB::commit();
+    expect($this->broadcaster->messages[0][0])->toContain($subscriptions[0]['channel']);
+    $this->postJson('/admin/orders', $read)->assertOk()->assertJsonPath('result.0.items.0.badge', '1')
+        ->assertJsonPath('result.0.items.0.active', true);
+
+    // Another viewer joins its own subscription and reads its own counts.
+    $this->actingAs(new GenericUser(['id' => 3]));
+    $this->postJson('/admin/orders', $join)->assertNotFound();
+    $this->postJson('/admin/orders', $read)->assertOk()->assertJsonPath('result.0.items.0.badge', '3');
+
+    $access->allowed = false;
+    $this->get('/admin/orders', ['X-Inertia' => 'true'])->assertOk()->assertJsonMissingPath('props.panel.realtimeNavigationBadges');
+    $this->postJson('/admin/orders', $read)->assertNotFound();
+});
+
+it('refreshes a stat with `realtimeList()` for each viewer after a committed change to the list', function (): void {
+    $access = (object) ['allowed' => true];
+    $projects = Resource::make(LiveProject::class)->authorizeResourceUsing(static fn (): bool => $access->allowed);
+    Panel::make('admin')->resources([$projects])->pages([Page::make('dashboard')->content([
+        Stat::make('Open projects', static fn (): int => LiveProject::count() * auth()->id())->realtimeList($projects->getSlug()),
+    ])])->register();
+
+    $this->actingAs(new GenericUser(['id' => 1]));
+    $page = $this->get('/admin/dashboard', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0');
+    expect($page['key'])->toBe('open-projects::stat')->and($page['props']['value'])->toBe('0');
+    $refresh = ['component' => 'open-projects::stat', 'method' => 'filament:refreshSubject', 'arguments' => ['scope' => $page['realtime']['scope']]];
+    $this->postJson('/admin/dashboard', ['component' => 'open-projects::stat', 'method' => 'filament:authorizeRealtime', 'arguments' => ['scope' => $page['realtime']['scope'], 'socketId' => '12.34']])
+        ->assertOk()->assertJsonPath('result.auth', '12.34:' . $page['realtime']['channel']);
+
+    DB::beginTransaction();
+    LiveProject::create(['name' => 'Ash']);
+    expect($this->broadcaster->messages)->toBeEmpty();
+    DB::commit();
+    expect($this->broadcaster->messages[0][0])->toContain($page['realtime']['channel']);
+    $this->postJson('/admin/dashboard', $refresh)->assertOk()->assertJsonPath('result.props.value', '1');
+
+    // Another viewer reads its own count through its own subscription.
+    $this->actingAs(new GenericUser(['id' => 3]));
+    $this->postJson('/admin/dashboard', $refresh)->assertNotFound();
+    expect($this->get('/admin/dashboard', ['X-Inertia' => 'true'])->json('props.page.schema.0.props.value'))->toBe('3');
+
+    $access->allowed = false;
+    $this->get('/admin/dashboard', ['X-Inertia' => 'true'])->assertOk()->assertJsonMissingPath('props.page.schema.0.realtime');
+});
+
+it('rejects `realtimeList()` on a table or with a subject key at registration', function (Component $component): void {
+    Panel::make('admin')->resources([Resource::make(LiveProject::class)])->pages([Page::make('dashboard')->content([$component])])->register();
+})->with([
+    'table' => fn (): Table => Table::make()->key('projects')->columns([TextColumn::make('name')])->records(static fn (): array => [])->realtimeList('live-projects'),
+    'subject key' => fn (): Text => Text::make('Open')->key('open')->subjectKey('projects')->realtimeList('live-projects'),
+])->throws(LogicException::class, 'Use `realtimeList()` on a read-only component without `subjectKey()`.');
+
+it('leaves the navigation static without `realtimeNavigationBadges()`', function (): void {
+    Panel::make('admin')->resources([Resource::make(LiveProject::class)])->pages([Page::make('orders')->navigationBadge(1)])->register();
+    $this->actingAs(new GenericUser(['id' => 1]));
+
+    $this->get('/admin/orders', ['X-Inertia' => 'true'])->assertOk()->assertJsonMissingPath('props.panel.realtimeNavigationBadges');
+    $this->postJson('/admin/orders', ['component' => 'filament:navigation', 'method' => 'getNavigation'])->assertNotFound();
+});
+
+it('rejects a data source resource in `realtimeNavigationBadges()`', function (): void {
+    $countries = Resource::fromSource(DataSource::make('countries')->records(static fn (): array => []));
+
+    expect(static fn () => Panel::make('admin')->resources([$countries])->realtimeNavigationBadges(['countries'])->register())
+        ->toThrow(LogicException::class, 'Poll the page instead');
+});

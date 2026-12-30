@@ -71,6 +71,7 @@ type ResourceReader interface {
 	tenantScopedModel() reflect.Type
 	participantChecks() (reflect.Type, map[string]*participantAuthorization)
 	listOwner(*Panel) (reflect.Type, db.Field, error)
+	sourceBacked() bool
 }
 
 // Resource scopes reads and action lookups to the current caller.
@@ -810,6 +811,8 @@ func (r *Resource[T]) resourceModel() reflect.Type { return reflect.TypeFor[T]()
 func (r *Resource[T]) resourcePanels() []*Panel { return r.panels }
 
 func (r *Resource[T]) registerPanel(panel *Panel) { r.panels = append(r.panels, panel) }
+
+func (r *Resource[T]) sourceBacked() bool { return r.source != nil }
 
 func (r *Resource[T]) listOwner(panel *Panel) (reflect.Type, db.Field, error) {
 	if r.source != nil {

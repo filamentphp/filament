@@ -90,6 +90,8 @@ Each badge runs a count query, even with simple or cursor pagination. Use `badge
 
 <DynamicSetting language="rust" methods="badge_when()" expressions="server" />
 
+When the table uses [`realtime(true)`](../tables/overview#refreshing-live-lists) or [`poll()`](../schemas/polling), the counts refresh for each viewer.
+
 ### Setting the default active tab
 
 Filament selects the first tab when the URL doesn't specify one. Use `default_active_tab()` to select another:

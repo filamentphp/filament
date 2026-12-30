@@ -100,6 +100,7 @@ export function subscribeToSubject(
     replace: (
         node: Exclude<SchemaComponent, { hidden: true }> | null,
         sequence: number,
+        changedAt: number,
     ) => void,
     rejoinIfAvailable: (sequence: number) => void,
     stale: (retry: () => Promise<void>, sequence: number) => void,
@@ -109,6 +110,7 @@ export function subscribeToSubject(
         visible: () => boolean
         read: (signal: AbortSignal) => Promise<SchemaComponent>
     },
+    visible?: () => boolean,
 ) {
     const controller = new AbortController()
     let pending: Promise<void> | undefined
@@ -118,6 +120,8 @@ export function subscribeToSubject(
     let trailing = false
     let timer: ReturnType<typeof setTimeout> | undefined
     let nextRefresh = 0
+    // The latest change the next read covers, so dependent reads can skip changes it already includes.
+    let changedAt = 0
 
     async function read<Result>(method: string, socketId?: string) {
         const body = {
@@ -163,14 +167,26 @@ export function subscribeToSubject(
     }
 
     function changed() {
+        changedAt = Math.max(changedAt, performance.now())
+        schedule()
+    }
+
+    function schedule() {
         if (pending) {
             dirty = true
         } else if (!timer) {
-            timer = setTimeout(refresh, Math.max(50, nextRefresh - Date.now()))
+            timer = setTimeout(
+                () => run(0),
+                Math.max(50, nextRefresh - Date.now()),
+            )
         }
     }
 
-    function refresh(): Promise<void> {
+    // Callers outside the queue, such as Try again, read everything up to now.
+    const refresh = () => run(performance.now())
+
+    function run(at: number): Promise<void> {
+        changedAt = Math.max(changedAt, at)
         clearTimeout(timer)
         timer = undefined
         if (pending) {
@@ -180,7 +196,7 @@ export function subscribeToSubject(
         pending = refreshPending().finally(() => {
             pending = undefined
             nextRefresh = Date.now() + 1000
-            if (dirty && !controller.signal.aborted) changed()
+            if (dirty && !controller.signal.aborted) schedule()
         })
         return pending
     }
@@ -188,6 +204,8 @@ export function subscribeToSubject(
     async function refreshPending() {
         if (controller.signal.aborted) return
         dirty = false
+        const covered = changedAt
+        changedAt = 0
         const started = generation
         const sequence = nextRefreshSequence()
         try {
@@ -212,14 +230,14 @@ export function subscribeToSubject(
                     (result.realtime?.scope !== scope ||
                         result.realtime.channel !== channel))
             ) {
-                replace(null, response.sequence)
+                replace(null, response.sequence, covered)
                 if (dirty) rejoinIfAvailable(response.sequence)
                 dirty = false
                 return
             }
             // Keep showing progress under continuous writes, with one follow-up queued.
             if (!dirty || trailing) {
-                replace(result, response.sequence)
+                replace(result, response.sequence, covered)
                 if (disconnected) stale(refresh, response.sequence)
             }
             trailing = dirty
@@ -240,7 +258,7 @@ export function subscribeToSubject(
                     void refresh()
                     return
                 }
-                replace(null, sequence)
+                replace(null, sequence, 0)
                 rejoinIfAvailable(sequence)
             },
         },
@@ -266,8 +284,127 @@ export function subscribeToSubject(
             polling.visible,
             controller.signal,
         )
+    else if (visible)
+        poll(
+            realtimeFallbackInterval,
+            () => pending ?? refresh(),
+            () => disconnected && visible(),
+            controller.signal,
+        )
 
     return unsubscribe
+}
+
+/** How often live content checks for changes while real-time delivery is unavailable. */
+export const realtimeFallbackInterval = 30_000
+
+/**
+ * Combines changes into one read at a time, at most once a second. A change that
+ * happened before the latest read was sent is already included, so it doesn't read again.
+ */
+export function refreshQueue(read: () => Promise<void>, signal: AbortSignal) {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let pending = false
+    let dirty = false
+    let next = 0
+    let sent = -Infinity
+
+    function start() {
+        clearTimeout(timer)
+        timer = undefined
+        if (signal.aborted) return
+        if (pending) {
+            dirty = true
+            return
+        }
+        dirty = false
+        pending = true
+        sent = performance.now()
+        void read()
+            .catch(() => {})
+            .finally(() => {
+                pending = false
+                next = performance.now() + 1000
+                if (dirty) schedule()
+            })
+    }
+
+    function schedule(changedAt = performance.now()) {
+        if (signal.aborted || changedAt < sent) return
+        if (pending) dirty = true
+        else timer ??= setTimeout(start, Math.max(50, next - performance.now()))
+    }
+
+    signal.addEventListener('abort', () => clearTimeout(timer), { once: true })
+
+    return { start, schedule }
+}
+
+/**
+ * Refreshes derived content, such as navigation badges or a timeline, after a change
+ * on any of its channels, and checks periodically while live delivery is unavailable.
+ */
+export function followSubscriptions<Target extends RealtimeSubscription>(
+    subscriptions: Target[],
+    grant: (
+        subscription: Target,
+        socketId: string,
+        signal: AbortSignal,
+    ) => Promise<unknown>,
+    refresh: () => void,
+    signal: AbortSignal,
+) {
+    const offline = new Set<Target>()
+
+    for (const subscription of subscriptions) {
+        const controller = new AbortController()
+        let stopped = false
+        const stop = () => {
+            if (stopped) return
+            stopped = true
+            unsubscribe()
+        }
+        signal.addEventListener('abort', stop, { once: true })
+        const unsubscribe = listen(
+            subscription.channel,
+            controller,
+            {
+                async authorize(socketId) {
+                    const sequence = nextRefreshSequence()
+                    try {
+                        const result = await grant(
+                            subscription,
+                            socketId,
+                            AbortSignal.any([
+                                controller.signal,
+                                AbortSignal.timeout(15000),
+                            ]),
+                        )
+                        return { result: result as Grant, sequence }
+                    } catch (error) {
+                        if (denied(error)) return { result: null, sequence }
+                        throw error
+                    }
+                },
+                unavailable() {
+                    offline.delete(subscription)
+                    stop()
+                    // Recheck the content with current permissions.
+                    refresh()
+                },
+            },
+            async () => refresh(),
+            () => offline.delete(subscription),
+            () => offline.add(subscription),
+        )
+    }
+
+    poll(
+        realtimeFallbackInterval,
+        async () => refresh(),
+        () => offline.size > 0,
+        signal,
+    )
 }
 
 export function subscribeToForm(

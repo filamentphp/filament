@@ -132,6 +132,8 @@ export interface Panel {
     notifications?: NotificationSettings
     databaseNotifications?: DatabaseNotificationsProps
     broadcastNotifications?: RealtimeSubscription
+    /** The live lists whose changes refresh the navigation, joined by the signed-in viewer. */
+    realtimeNavigationBadges?: RealtimeSubscription[]
     globalSearch?: GlobalSearchProps
     agent?: AgentProps
     /** Actions in the top bar or below a simple page. */
@@ -1801,7 +1803,8 @@ export interface TimelineEntry {
 export interface TimelineSourcePage {
     key: string
     type: string
-    props: Record<string, FormValue>
+    /** Source-specific props. `realtime` refreshes the source after a change, through its `authorizeRealtime` method. */
+    props: Record<string, FormValue> & { realtime?: RealtimeSubscription }
     entries: TimelineEntry[]
     nextCursor: string | null
 }

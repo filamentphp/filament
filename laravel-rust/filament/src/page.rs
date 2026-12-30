@@ -952,7 +952,7 @@ impl Page {
             }
             if let Some(Inner::Node(node)) = entry.component.as_ref().map(|component| &*component.0)
             {
-                if node.realtime.is_some()
+                if node.has_realtime_configuration()
                     && (filesystems.is_none()
                         || !entry
                             .key

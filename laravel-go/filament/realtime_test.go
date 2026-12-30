@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -744,4 +745,151 @@ func TestRealtimeRequiresAKeyedReadOnlyPageComponent(t *testing.T) {
 			t.Errorf("expected invalid real-time update target %T, got %v", component, err)
 		}
 	}
+}
+
+func TestRealtimeNavigationBadgesRefreshEachViewersNavigationAfterACommittedListChange(t *testing.T) {
+	configureReverb(t)
+	allowed := true
+	projects := filament.NewResource[project]().Slug("projects").AuthorizeResourceUsing(func(context.Context) error { return auth.Allow(allowed) })
+	multipliers := map[string]int{"one": 1, "three": 3}
+	orders := filament.NewPage("orders").NavigationBadge(func(ctx *filament.Context) (int, error) {
+		count, err := db.Table("projects").Count(ctx)
+
+		return count * multipliers[auth.ID(ctx)], err
+	})
+	client := newClient(t, realtime.New().Observe[project](), filament.NewPanel("admin").Resources(projects).RealtimeNavigationBadges("projects").Pages(orders))
+	ctx := client.Context()
+	owner := client.ActingAs(&subjectUser{ID: "one"})
+	response := owner.Get("/admin/orders").AssertOK().AssertProp("panel.navigation.0.items.0.label", "Orders").
+		AssertProp("panel.navigation.0.items.0.badge", "0")
+	subscriptions := response.Prop[[]map[string]string]("panel.realtimeNavigationBadges")
+	if len(subscriptions) != 1 {
+		t.Fatalf("got %d subscriptions, want one", len(subscriptions))
+	}
+	endpoint := response.Prop[string]("page.methodsUrl")
+	channel := broadcast.Private(strings.TrimPrefix(subscriptions[0]["channel"], "private-"))
+	grant, err := broadcast.From(ctx).Authorize("12.34", channel, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := call("filament:navigation", "getNavigation", nil, nil)
+	join := call("filament:navigation", "filament:authorizeRealtime", map[string]any{"scope": subscriptions[0]["scope"], "socketId": "12.34"}, nil)
+	owner.PostJSON(endpoint, join).AssertOK().AssertJSONPath("result.auth", grant.Auth)
+
+	broadcasts := broadcasttest.New(client)
+	if err := db.Transaction(ctx, func(ctx context.Context) error {
+		if err := model.Create(ctx, &project{Name: "Ash"}); err != nil {
+			return err
+		}
+		broadcasts.AssertNothingBroadcasted()
+
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if messages := broadcasts.Broadcasts(); len(messages) != 1 || !slices.Contains(messages[0].Channels, channel) {
+		t.Fatalf("expected one signal on the navigation's list channel, got %+v", messages)
+	}
+	owner.PostJSON(endpoint, read).AssertOK().AssertJSONPath("result.0.items.0.badge", "1").AssertJSONPath("result.0.items.0.active", true)
+
+	// Another viewer joins only its own subscription and reads its own counts.
+	other := client.ActingAs(&subjectUser{ID: "three"})
+	other.PostJSON(endpoint, join).AssertNotFound()
+	other.PostJSON(endpoint, read).AssertOK().AssertJSONPath("result.0.items.0.badge", "3")
+
+	allowed = false
+	owner.Get("/admin/orders").AssertOK().AssertPropMissing("panel.realtimeNavigationBadges")
+	owner.PostJSON(endpoint, read).AssertNotFound()
+}
+
+func TestNavigationStaysStaticWithoutRealtimeNavigationBadges(t *testing.T) {
+	client := newClient(t, realtime.New().Observe[project](), filament.NewPanel("admin").Resources(filament.NewResource[project]()).
+		Pages(filament.NewPage("orders").NavigationBadge(1))).ActingAs(&subjectUser{ID: "one"})
+	endpoint := client.Get("/admin/orders").AssertOK().AssertPropMissing("panel.realtimeNavigationBadges").Prop[string]("page.methodsUrl")
+	client.PostJSON(endpoint, call("filament:navigation", "getNavigation", nil, nil)).AssertNotFound()
+}
+
+func TestRealtimeListRefreshesAReadOnlyComponentForEachViewerAfterACommittedListChange(t *testing.T) {
+	configureReverb(t)
+	allowed := true
+	projects := filament.NewResource[project]().Slug("projects").AuthorizeResourceUsing(func(context.Context) error { return auth.Allow(allowed) })
+	multipliers := map[string]int{"one": 1, "three": 3}
+	open := schemas.NewText(func(ctx *filament.Context) (string, error) {
+		count, err := db.Table("projects").Count(ctx)
+
+		return strconv.Itoa(count * multipliers[auth.ID(ctx)]), err
+	}).Key("open").RealtimeList("projects")
+	client := newClient(t, realtime.New().Observe[project](), filament.NewPanel("admin").Resources(projects).
+		Pages(filament.NewPage("edit").Content([]filament.Component{open})))
+	ctx := client.Context()
+	owner := client.ActingAs(&subjectUser{ID: "one"})
+	subscription := owner.Get(editPage).AssertOK().AssertProp("page.schema.0.props.content", "0").
+		Prop[map[string]string]("page.schema.0.realtime")
+	channel := broadcast.Private(strings.TrimPrefix(subscription["channel"], "private-"))
+	grant, err := broadcast.From(ctx).Authorize("12.34", channel, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	refresh := call("open", "filament:refreshSubject", map[string]any{"scope": subscription["scope"]}, nil)
+	join := call("open", "filament:authorizeRealtime", map[string]any{"scope": subscription["scope"], "socketId": "12.34"}, nil)
+	owner.PostJSON(methodsURL, join).AssertOK().AssertJSONPath("result.auth", grant.Auth)
+
+	broadcasts := broadcasttest.New(client)
+	if err := db.Transaction(ctx, func(ctx context.Context) error {
+		if err := model.Create(ctx, &project{Name: "Ash"}); err != nil {
+			return err
+		}
+		broadcasts.AssertNothingBroadcasted()
+
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if messages := broadcasts.Broadcasts(); len(messages) != 1 || !slices.Contains(messages[0].Channels, channel) {
+		t.Fatalf("expected one signal on the component's list channel, got %+v", messages)
+	}
+	owner.PostJSON(methodsURL, refresh).AssertOK().AssertJSONPath("result.props.content", "1")
+
+	// Another viewer reads its own count through its own subscription.
+	other := client.ActingAs(&subjectUser{ID: "three"})
+	other.PostJSON(methodsURL, refresh).AssertNotFound()
+	other.Get(editPage).AssertOK().AssertProp("page.schema.0.props.content", "3")
+
+	allowed = false
+	owner.Get(editPage).AssertOK().AssertPropMissing("page.schema.0.realtime")
+	owner.PostJSON(methodsURL, refresh).AssertNotFound()
+}
+
+func TestRealtimeListRequiresAReadOnlyComponentFollowingAModelBackedResource(t *testing.T) {
+	text := func() *schemas.Text { return schemas.NewText("Open").Key("open") }
+	for _, test := range []struct {
+		component func(projects *filament.Resource[project]) filament.Component
+		problem   string
+	}{
+		{func(projects *filament.Resource[project]) filament.Component {
+			return projects.GetTable().Key("projects").RealtimeList("projects")
+		}, "without SubjectKey"},
+		{func(*filament.Resource[project]) filament.Component {
+			return text().SubjectKey("projects").RealtimeList("projects")
+		}, "without SubjectKey"},
+		{func(*filament.Resource[project]) filament.Component { return text().RealtimeList("missing") }, `no resource with slug "missing"`},
+		{func(*filament.Resource[project]) filament.Component { return text().RealtimeList("countries") }, "poll the component instead"},
+		{func(*filament.Resource[project]) filament.Component {
+			return schemas.NewText("Open").RealtimeList("projects")
+		}, "keyed, read-only page component"},
+	} {
+		projects := filament.NewResource[project]().Slug("projects").Table(tables.NewTable().Columns(tables.NewTextColumn("name")))
+		countries := filament.NewResourceFromSource(filament.NewDataSource().Name("countries").
+			Records(func(*filament.Context, filament.DataSourceOptions) ([]filament.Record, error) { return nil, nil })).
+			Slug("countries").Attributes([]filament.ResourceAttribute{filament.NewAttribute("name")})
+		component := test.component(projects)
+		panel := filament.NewPanel("admin").Resources(projects, countries).
+			Pages(filament.NewPage("edit").Content([]filament.Component{component}))
+		if err := startupError(panel); err == nil || !strings.Contains(err.Error(), test.problem) {
+			t.Errorf("expected %q for %T, got %v", test.problem, component, err)
+		}
+	}
+
+	newPage(t, schemas.NewText("Open").Key("open").RealtimeList("projects").WithoutRealtimeList()).Get(editPage).AssertOK().
+		AssertPropMissing("page.schema.0.realtime")
 }

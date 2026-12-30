@@ -713,6 +713,13 @@
                 "broadcastNotifications": {
                     "$ref": "#/definitions/RealtimeSubscription"
                 },
+                "realtimeNavigationBadges": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/RealtimeSubscription"
+                    },
+                    "description": "The live lists whose changes refresh the navigation, joined by the signed-in viewer."
+                },
                 "globalSearch": {
                     "$ref": "#/definitions/GlobalSearchProps"
                 },
@@ -9015,7 +9022,13 @@
                     "type": "object",
                     "additionalProperties": {
                         "$ref": "#/definitions/FormValue"
-                    }
+                    },
+                    "properties": {
+                        "realtime": {
+                            "$ref": "#/definitions/RealtimeSubscription"
+                        }
+                    },
+                    "description": "Source-specific props. `realtime` refreshes the source after a change, through its `authorizeRealtime` method."
                 },
                 "entries": {
                     "type": "array",

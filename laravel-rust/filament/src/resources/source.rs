@@ -495,6 +495,8 @@ impl<T: 'static> From<Arc<SourceResource>> for RegisteredResource<T> {
                 record_target: |_, _| Ok(None),
                 participants: BTreeMap::new(),
                 register_list: |_, _, _| {},
+                // A data source has no list signals; its tables poll instead.
+                list_channel: None,
                 pages: resource.register_pages(),
                 panels: Arc::clone(&resource.pages.panels),
                 global_search: None,

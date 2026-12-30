@@ -10,6 +10,8 @@ mod json_api;
 pub(crate) mod origin;
 mod plugin;
 #[cfg(feature = "database")]
+mod realtime_navigation;
+#[cfg(feature = "database")]
 pub(crate) mod tenancy;
 
 #[cfg(feature = "database")]
@@ -168,6 +170,8 @@ impl Panel {
                 resources: Vec::new(),
                 #[cfg(feature = "database")]
                 global_search: global_search::Settings::default(),
+                #[cfg(feature = "database")]
+                realtime_navigation_badges: Vec::new(),
                 #[cfg(feature = "database")]
                 tenancy: None,
                 #[cfg(feature = "database")]
@@ -643,6 +647,8 @@ pub(crate) struct Settings {
     #[cfg(feature = "database")]
     global_search: global_search::Settings,
     #[cfg(feature = "database")]
+    realtime_navigation_badges: Vec<String>,
+    #[cfg(feature = "database")]
     tenancy: Option<tenancy::Tenancy>,
     #[cfg(feature = "database")]
     tenant_routes: tenancy::TenantRoutes,
@@ -786,6 +792,18 @@ impl Settings {
         .await
     }
 
+    async fn navigation_props(
+        &self,
+        context: &Context,
+        page: &Page,
+    ) -> laravel::Result<Vec<GroupProps>> {
+        let path = self.current_path(context.request());
+        self.navigation(context)
+            .await?
+            .props(page, path, context, &self.collapsible_navigation_groups)
+            .await
+    }
+
     fn brand_name(&self) -> String {
         self.brand_name
             .clone()
@@ -866,13 +884,13 @@ impl Settings {
                     .map(|agent| agent.props()),
                 None => None,
             },
+            #[cfg(feature = "database")]
+            realtime_navigation_badges: match current {
+                Some(page) => context.realtime_navigation_subscriptions(page).await?,
+                None => Vec::new(),
+            },
             navigation: match current {
-                Some(page) => {
-                    self.navigation(context)
-                        .await?
-                        .props(page, path, context, &self.collapsible_navigation_groups)
-                        .await?
-                }
+                Some(page) => self.navigation_props(context, page).await?,
                 None => Vec::new(),
             },
             top_navigation: show_navigation && self.top_navigation.resolve(context).await?,
@@ -1011,6 +1029,19 @@ impl Settings {
 
             for problem in page.problems(filesystems).await? {
                 problems.push(format!("{location}{problem}"));
+            }
+        }
+
+        #[cfg(feature = "database")]
+        for slug in &self.realtime_navigation_badges {
+            if !self
+                .resources
+                .iter()
+                .any(|resource| resource.slug == *slug && resource.list_channel.is_some())
+            {
+                problems.push(format!(
+                    "{panel}: realtime_navigation_badges() requires a registered model-backed resource with a table, not [{slug}]"
+                ));
             }
         }
 
@@ -1554,6 +1585,13 @@ fn form_header(request: &Request) -> laravel::Result<Option<Cow<'_, str>>> {
 }
 
 /// Returns `None` for a successful direct submission so the route can choose its redirect.
+#[cfg_attr(
+    feature = "database",
+    expect(
+        clippy::too_many_lines,
+        reason = "one match routes every panel-level component before the page's own"
+    )
+)]
 async fn dispatch(
     page: &Page,
     context: &Context,
@@ -1636,6 +1674,14 @@ async fn dispatch(
         }
         #[cfg(feature = "database")]
         ("filament:globalSearch", _) => return Err(laravel::abort(404)),
+        #[cfg(feature = "database")]
+        (realtime_navigation::COMPONENT, Dispatch::Page) => {
+            return realtime_navigation::respond(context, page, input)
+                .await
+                .map(Some);
+        }
+        #[cfg(feature = "database")]
+        (realtime_navigation::COMPONENT, _) => return Err(laravel::abort(404)),
         #[cfg(feature = "agents")]
         ("filament:agent", Dispatch::Page) => {
             return Box::pin(Conversations::respond(context, page, input))
@@ -1781,6 +1827,9 @@ struct PanelProps {
     #[cfg(feature = "agents")]
     #[serde(skip_serializing_if = "Option::is_none")]
     agent: Option<Value>,
+    #[cfg(feature = "database")]
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    realtime_navigation_badges: Vec<Subscription>,
     navigation: Vec<GroupProps>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     top_navigation: bool,

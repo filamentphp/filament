@@ -13,6 +13,7 @@ import { useComponentMethod } from './component-methods'
 import { focusFragment } from './follow-fragment'
 import { HistoryEntry } from './history-entry'
 import { MethodError } from './method-error'
+import { denied, followSubscriptions, refreshQueue } from './realtime'
 import {
     timelineEntryUrl,
     timelineRenderers,
@@ -73,6 +74,41 @@ function append(previous: TimelineSourcePage[], pages: TimelineSourcePage[]) {
     return merged
 }
 
+// Adds a source's newest entries without unloading the older ones already shown.
+function prepend(previous: TimelineSourcePage[], pages: TimelineSourcePage[]) {
+    const merged = []
+    for (const page of pages) {
+        const current = previous.find((source) => source.key === page.key)
+        if (!current) {
+            merged.push(page)
+            continue
+        }
+        if (
+            current.type !== page.type ||
+            current.props.scope !== page.props.scope
+        )
+            return undefined
+
+        // Keep only older entries the new page doesn't cover, so entries the server dropped disappear.
+        const oldest = page.entries.at(-1)?.occurredAt
+        const entries = new Map(page.entries.map((entry) => [entry.id, entry]))
+        if (page.nextCursor !== null)
+            for (const entry of current.entries)
+                if (
+                    !entries.has(entry.id) &&
+                    (oldest === undefined || entry.occurredAt <= oldest)
+                )
+                    entries.set(entry.id, entry)
+
+        merged.push({
+            ...page,
+            entries: [...entries.values()],
+            nextCursor: current.nextCursor,
+        })
+    }
+    return merged
+}
+
 export function Timeline({
     component,
     disabled = false,
@@ -93,6 +129,12 @@ export function Timeline({
     const [loading, setLoading] = useState(false)
     const current = result?.initial === sources ? result : undefined
     const pages = current?.pages ?? sources
+    const shown = useRef({ current, pages, method })
+    shown.current = { current, pages, method }
+    const live = pages.flatMap(({ key, props }) =>
+        props.realtime ? [{ ...props.realtime, key }] : [],
+    )
+    const liveKey = JSON.stringify(live)
 
     useLayoutEffect(() => {
         owner.current = sources
@@ -133,7 +175,7 @@ export function Timeline({
                 return
 
             const next = older
-                ? append(pages, response.sources)
+                ? append(shown.current.pages, response.sources)
                 : response.sources
             if (!next) {
                 setResult({ initial: sources, pages: [] })
@@ -185,6 +227,59 @@ export function Timeline({
     useEffect(() => {
         if (current?.focus) void focusFragment(target.current)
     }, [current])
+
+    useEffect(() => {
+        const subscriptions = JSON.parse(liveKey) as typeof live
+        if (!subscriptions.length) return
+        const controller = new AbortController()
+        const { signal } = controller
+        const queue = refreshQueue(async () => {
+            if (owner.current !== sources) return
+            const focus = shown.current.current?.focus
+            try {
+                const response = await shown.current.method.call<TimelineProps>(
+                    'getTimeline',
+                    { focus },
+                    signal,
+                )
+                if (signal.aborted || owner.current !== sources) return
+                // A link opened or closed during the read, so read again for the view now shown.
+                if (shown.current.current?.focus !== focus)
+                    return queue.schedule()
+                setResult((previous) => {
+                    const current =
+                        previous?.initial === sources ? previous : undefined
+                    if (current?.focus !== focus) return previous
+                    if (current && focus)
+                        return { ...current, pages: response.sources }
+                    return {
+                        initial: sources,
+                        pages:
+                            prepend(
+                                current?.pages ?? sources,
+                                response.sources,
+                            ) ?? response.sources,
+                        linked: current?.linked,
+                    }
+                })
+            } catch (failure) {
+                if (!signal.aborted && denied(failure))
+                    setResult({ initial: sources, pages: [] })
+            }
+        }, signal)
+        followSubscriptions(
+            subscriptions,
+            ({ key, scope }, socketId, timeout) =>
+                shown.current.method.call(
+                    `${key}:authorizeRealtime`,
+                    { scope, socketId },
+                    timeout,
+                ),
+            () => queue.schedule(),
+            signal,
+        )
+        return () => controller.abort()
+    }, [component, sources, liveKey])
 
     const renderers = pages.map((page) => {
         const renderer = timelineRenderers.get(page.type)

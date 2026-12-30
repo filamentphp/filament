@@ -10,6 +10,7 @@ use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Submission;
 use Filament\Persistence\ModelPersistence;
+use Filament\Resources;
 use Filament\Schema;
 use Filament\Schemas\Columns;
 use Filament\Schemas\Concerns\CanBeLazyLoaded;
@@ -19,6 +20,7 @@ use Filament\Schemas\Method;
 use Filament\Schemas\Slot;
 use Filament\Schemas\Surface;
 use Filament\Subject;
+use Filament\Tables\Table;
 use Filament\Upload;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Contracts\View\View;
@@ -132,6 +134,8 @@ abstract class Component
 
     /** @var bool | Closure(mixed ...): bool */
     protected bool | Closure $isRealtime = false;
+
+    protected ?string $realtimeList = null;
 
     /** @var string | Closure(mixed ...): (string | null) | null */
     protected string | Closure | null $pollingInterval = null;
@@ -518,12 +522,37 @@ abstract class Component
     /** @internal */
     public function hasRealtimeConfiguration(): bool
     {
-        return $this->isRealtime !== false;
+        return $this->isRealtime !== false || $this->realtimeList !== null;
     }
 
     public function isRealtime(Context $context): bool
     {
-        return $this->evaluateBoolean($this->isRealtime, $context->inside(''));
+        return $this->realtimeList !== null || $this->evaluateBoolean($this->isRealtime, $context->inside(''));
+    }
+
+    /**
+     * Refreshes the component after committed changes to a resource's records, by class or slug.
+     *
+     * @param  class-string<Resources\Resource> | string | null  $resource
+     */
+    public function realtimeList(?string $resource): static
+    {
+        $this->realtimeList = $resource;
+
+        return $this;
+    }
+
+    public function getRealtimeList(): ?string
+    {
+        return $this->realtimeList;
+    }
+
+    /** @internal */
+    public function validateRealtimeList(): void
+    {
+        if ($this->realtimeList !== null && ($this instanceof Table || $this instanceof Form || $this->subjectKey !== null)) {
+            throw new LogicException('Use `realtimeList()` on a read-only component without `subjectKey()`. Tables follow their own resource list.');
+        }
     }
 
     /** @param string | Closure(mixed ...): (string | null) | null $interval */

@@ -6,6 +6,7 @@ import {
     surfaceContent,
     surfaceField,
 } from './fixtures/repeater.mjs'
+import { socket } from './fixtures/socket.mjs'
 import { checkAccessibility, schemaPage } from './schema-page.mjs'
 
 const keys = ['9007199254740993', 'oak/2', 'pine:3', 'locked', 'cedar', 'birch']
@@ -36,7 +37,7 @@ const toolbar = (actions = [archive]) => ({
     ],
 })
 
-function fixture({ actions, cap, pageOnly } = {}) {
+function fixture({ actions, cap, pageOnly, tabs, rowActions } = {}) {
     const requests = []
     let selected = new Set()
     let all = false
@@ -65,6 +66,13 @@ function fixture({ actions, cap, pageOnly } = {}) {
                 selectable: key !== 'locked',
                 ...(selected.has(key) && { selected: true }),
                 cells: [{ type: 'text-column', props: { state: key } }],
+                ...(rowActions && {
+                    recordActions: [
+                        button(`projects.recordActions-${key}.touch`, 'Touch', {
+                            bulk: false,
+                        }),
+                    ],
+                }),
             }))
         return {
             columns: [{ name: 'name', label: 'Name', sortable: true }],
@@ -87,6 +95,10 @@ function fixture({ actions, cap, pageOnly } = {}) {
             paginationPageOptions: [3],
             total: 6,
             hasRecordUrl: true,
+            ...(tabs && {
+                tabs: [{ key: 'all', label: 'All projects', hasBadge: true }],
+                activeTab: 'all',
+            }),
             ...(cap !== undefined && { maxSelectableRecords: cap }),
             ...(pageOnly && { selectsCurrentPageOnly: true }),
             ...(selected.size && {
@@ -143,6 +155,7 @@ function fixture({ actions, cap, pageOnly } = {}) {
         node,
         respond,
         requests,
+        token: () => `snapshot-${token}`,
         expire: () => {
             expire = true
         },
@@ -178,6 +191,122 @@ function liveFixture(options) {
         },
     }
 }
+
+function countedFixture(options) {
+    const example = fixture({ ...options, tabs: true })
+    example.node.realtime = { channel: 'private-projects', scope: 'viewer' }
+    let counts = 0
+    return {
+        ...example,
+        counts: () =>
+            example.requests.filter(({ method }) => method === 'getTabBadges')
+                .length,
+        refreshes: () =>
+            example.requests.filter(
+                ({ method }) => method === 'filament:refreshSubject',
+            ).length,
+        respond: (request) => {
+            if (request.method === 'getTabBadges') {
+                example.requests.push(request)
+                return { result: { all: String(5 + ++counts) } }
+            }
+            if (request.method === 'filament:authorizeRealtime')
+                return { result: { auth: 'granted' } }
+            if (request.method === 'filament:refreshSubject') {
+                example.requests.push(request)
+                return { result: structuredClone(example.node) }
+            }
+            return example.respond(request)
+        },
+    }
+}
+
+test('a live change refreshes tab counts without touching a frozen selection or announcing a clear', async (context) => {
+    const example = countedFixture()
+    const page = await schemaPage(
+        context,
+        [example.node],
+        example.respond,
+        socket,
+    )
+    const badge = page.locator('.fi-tabs-item .fi-badge')
+    // Joining catches up on changes made since the page rendered.
+    await expect(badge).toHaveText('7')
+    await page.getByRole('checkbox', { name: 'Select current page' }).click()
+    await page.getByRole('button', { name: 'Next', exact: true }).click()
+    await page
+        .getByRole('button', { name: 'Select all matching', exact: true })
+        .click()
+    await page
+        .getByRole('checkbox', { name: 'Select record cedar', exact: true })
+        .press('Space')
+    const indicator = page.locator('.fi-ta-selection-indicator')
+    await expect(indicator).toContainText(
+        '4 records selected across all matching results (1 excluded)',
+    )
+    const token = example.token()
+    const counts = example.counts()
+
+    await page.evaluate(() => window.signalChange())
+    await expect(badge).toHaveText('8')
+    expect(example.counts()).toBe(counts + 1)
+    const read = example.requests.findLast(
+        ({ method }) => method === 'getRecords',
+    )
+    expect(read.arguments).toMatchObject({ selection: token, page: 2 })
+    expect(read.arguments).not.toHaveProperty('selectAll')
+    await expect(indicator).toContainText(
+        '4 records selected across all matching results (1 excluded)',
+    )
+    await expect(
+        page.locator('.fi-ta [role="status"][aria-live="polite"]'),
+    ).not.toContainText('Selection cleared.')
+})
+
+test('polling a table also refreshes its tab counts', async (context) => {
+    const example = countedFixture()
+    delete example.node.realtime
+    example.node.pollingInterval = 300
+    const page = await schemaPage(context, [example.node], (request) =>
+        request.method === 'filament:refresh'
+            ? { result: structuredClone(example.node) }
+            : example.respond(request),
+    )
+    const badge = page.locator('.fi-tabs-item .fi-badge')
+    await expect(badge).toHaveText('6')
+    await expect(badge).toHaveText('7')
+    await expect(badge).toHaveText('8')
+})
+
+test('a row write and its live signal refresh the tab counts once', async (context) => {
+    const example = countedFixture({ rowActions: true })
+    const page = await schemaPage(
+        context,
+        [example.node],
+        example.respond,
+        socket,
+    )
+    await expect(page.locator('.fi-tabs-item .fi-badge')).toHaveText('7')
+    await expect.poll(example.refreshes).toBe(1)
+    // Let the join's reads settle before writing.
+    await page.waitForTimeout(1200)
+    const counts = example.counts()
+    await page.route('http://filament.test/', async (route) => {
+        const request = route.request().postDataJSON()
+        if (request.method !== 'action') return route.fallback()
+        await route.fulfill({ json: { result: null } })
+        await page.evaluate(() => window.signalChange())
+    })
+    await page
+        .getByRole('row', { name: /cedar|9007199254740993/ })
+        .first()
+        .getByRole('button', { name: 'Touch' })
+        .click()
+    await expect.poll(example.refreshes).toBe(2)
+    await expect.poll(example.counts).toBe(counts + 1)
+    await page.waitForTimeout(1500)
+    expect(example.counts()).toBe(counts + 1)
+})
 
 test('table selection supports keyboard, mixed page state, cross-page snapshots, exclusions and clear', async (context) => {
     const example = fixture()

@@ -10,11 +10,14 @@ import type {
 export const visibleWhenEmbedded = Symbol('visibleWhenEmbedded')
 export const retryRefresh = Symbol('retryRefresh')
 export const liveProps = Symbol('liveProps')
+/** When the latest automatic refresh's change happened, from `performance.now()`. */
+export const refreshedAt = Symbol('refreshedAt')
 export const ownsPlacement = Symbol('ownsPlacement')
 
 export interface ComponentRendererContext {
     [retryRefresh]?: () => Promise<void>
     [liveProps]?: Record<string, unknown>
+    [refreshedAt]?: number
     children: ReactNode
     schema: SchemaComponent[]
     key: string

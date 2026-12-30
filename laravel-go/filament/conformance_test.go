@@ -62,7 +62,7 @@ func historyConformancePanel() *filament.Panel {
 			post, err := model.Find[persistedArticle](ctx, 7)
 			return &post, err
 		})).Sources([]filament.TimelineSource{
-			history.Record(posts).AuthorizeUsing(func(ctx *filament.Context, _ *persistedArticle) error {
+			history.Record(posts).Realtime(true).AuthorizeUsing(func(ctx *filament.Context, _ *persistedArticle) error {
 				return auth.Allow(ctx.Request().Header.Get("X-Hide-History") == "")
 			}),
 		}),
@@ -659,7 +659,13 @@ func conformanceFixture() *filament.Panel {
 		AuthorizeRecordUsing(func(_ context.Context, row *filament.Record) error { return auth.Allow(row.Key != "hidden") }).
 		Table(tables.NewTable().Columns(tables.NewTextColumn("name"), tables.NewTextColumn("region")).Poll(10 * time.Second))
 
-	return filament.NewPanel("admin").Middleware(web.MiddlewareFunc(requestLocale)).Resources(countries).Pages(
+	posts := filament.NewResource[persistedArticle]().Slug("posts").AuthorizeResourceUsing(func(ctx context.Context) error {
+		here, ok := ctx.(*filament.Context)
+
+		return auth.Allow(!ok || here.Request().Header.Get("X-Hide-Posts") == "")
+	})
+
+	return filament.NewPanel("admin").Middleware(web.MiddlewareFunc(requestLocale)).Resources(countries, posts).RealtimeNavigationBadges("posts").Pages(
 		filament.NewPage("source-table").Content(filament.NewSchema(countries.GetTable())),
 		filament.NewPage("discussions").Content([]filament.Component{
 			schemas.NewTimeline().Sources([]filament.TimelineSource{
@@ -1308,6 +1314,7 @@ func conformanceFixture() *filament.Panel {
 					return fmt.Sprintf("shipments.%v", (*shipment)["id"]), nil
 				}).Realtime(true),
 		}),
+		filament.NewPage("live-list").Content([]filament.Component{schemas.NewText("Open posts").Key("open").RealtimeList("posts")}),
 		filament.NewPage("numbers").Title("Numbers").Content([]filament.Component{conformanceNumbers()}),
 		filament.NewPage("text-colors").Content([]filament.Component{conformanceTextColors()}),
 		filament.NewPage("custom-colors").Content([]filament.Component{conformanceCustomColors()}),
@@ -3864,11 +3871,10 @@ func TestEveryConformanceCasePasses(t *testing.T) {
 			changes := history.New()
 			plugins := filament.NewPanel("plugins").Plugin(newConformancePlugin().Currency("GBP")).Pages(filament.NewPage("overview"))
 			isHistory := strings.HasPrefix(filepath.ToSlash(name), "cases/history/")
+			updates.Observe[persistedArticle]()
 			if isHistory {
 				panel = historyConformancePanel()
 				changes.Observe(history.NewTracking[persistedArticle]().Fields("title").WithoutValues("owner"))
-			} else {
-				updates.Observe[persistedArticle]()
 			}
 			client := newApp(t, true, panel, navigationConformancePanel(), sidebar, top, drafts, shopConformancePanel(), staff, secure, projects, plugins, updates, changes, conformanceRoutes{}).WithoutRedirects()
 			if isHistory {
@@ -3876,7 +3882,7 @@ func TestEveryConformanceCasePasses(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			var uploaded, realtimeScope, editBaseline, detailsBaseline, comparison string
+			var uploaded, realtimeScope, navigationScope, editBaseline, detailsBaseline, comparison string
 			if strings.HasPrefix(filepath.ToSlash(name), "cases/persistence/") {
 				if err := model.Create(client.Context(), &persistedArticle{ID: 7, Title: "Original", Owner: "not for the browser"}); err != nil {
 					t.Fatal(err)
@@ -3933,6 +3939,12 @@ func TestEveryConformanceCasePasses(t *testing.T) {
 					}
 					arguments["scope"] = realtimeScope
 				}
+				if arguments["scope"] == "$navigationScope" {
+					if navigationScope == "" {
+						t.Fatal("no previous navigation subscription")
+					}
+					arguments["scope"] = navigationScope
+				}
 				response := client.Do(conformanceRequest(t, step.Request))
 
 				if problems := checkConformance(step.Request, expected, response, contract); len(problems) > 0 {
@@ -3951,8 +3963,22 @@ func TestEveryConformanceCasePasses(t *testing.T) {
 						comparison = conflict.Fields[0]["token"].(string)
 					}
 				}
-				if step.Request["method"] == http.MethodGet && (step.Request["path"] == "/admin/record-updates" || step.Request["path"] == "/admin/shipment" || step.Request["path"] == "/admin/live-tasks") {
+				if step.Request["method"] == http.MethodGet && (step.Request["path"] == "/admin/record-updates" || step.Request["path"] == "/admin/shipment" || step.Request["path"] == "/admin/live-tasks" || step.Request["path"] == "/admin/live-list") {
 					realtimeScope = response.Prop[string]("page.schema.0.realtime.scope")
+				}
+				if step.Request["method"] == http.MethodGet {
+					var page struct {
+						Props struct {
+							Panel struct {
+								RealtimeNavigationBadges []struct {
+									Scope string `json:"scope"`
+								} `json:"realtimeNavigationBadges"`
+							} `json:"panel"`
+						} `json:"props"`
+					}
+					if json.Unmarshal([]byte(response.Body), &page) == nil && len(page.Props.Panel.RealtimeNavigationBadges) > 0 {
+						navigationScope = page.Props.Panel.RealtimeNavigationBadges[0].Scope
+					}
 				}
 				headers, _ := step.Request["headers"].(map[string]any)
 				if headers["X-Filament-Upload"] != nil && response.Status == http.StatusCreated {

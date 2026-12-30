@@ -2,6 +2,7 @@
 
 use Filament\Actor;
 use Filament\Facades\FilamentHistory;
+use Filament\Facades\FilamentRealtime;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\TextInput;
 use Filament\History;
@@ -15,6 +16,8 @@ use Filament\Resources\Resource;
 use Filament\Schemas\Components\Timeline;
 use Illuminate\Auth\Access\Response;
 use Illuminate\Auth\GenericUser;
+use Illuminate\Broadcasting\Broadcasters\NullBroadcaster;
+use Illuminate\Contracts\Broadcasting\Broadcaster;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Database\Schema\Blueprint;
@@ -203,4 +206,51 @@ it('attributes a panel form save to the signed-in user', function (): void {
         ->and($panel['data'])->toMatchArray(['source' => 'panel', 'performedBy' => ['kind' => 'user', 'name' => '5', 'guard' => 'web', 'type' => GenericUser::class]])
         ->and($panel['data']['fields'])->toBe([['name' => 'summary', 'before' => '', 'after' => 'Edited']])
         ->and($outside['data'])->toMatchArray(['source' => 'model', 'performedBy' => null]);
+});
+
+it('signals a live timeline only after its entry is stored and rechecks the viewer on every join', function (): void {
+    $broadcaster = new class extends NullBroadcaster
+    {
+        public array $entries = [];
+
+        public function broadcast(array $channels, $event, array $payload = []): void
+        {
+            $this->entries[] = [$channels[0], DB::table('filament_history')->count()];
+        }
+
+        public function validAuthenticationResponse($request, $result): array
+        {
+            return ['auth' => $request->socket_id . ':' . $request->channel_name];
+        }
+    };
+    app()->instance(Broadcaster::class, $broadcaster);
+    FilamentRealtime::observe(HistoryBrief::class);
+    $brief = $this->brief;
+    $access = $this->access;
+    Panel::make('live')->resources([HistoryBriefResource::make()->attributes([Attribute::make('summary')])])
+        ->pages([Page::make('brief')->content([
+            Timeline::make()->subject(static fn (): HistoryBrief => $brief)->sources([
+                History::record(HistoryBriefResource::class)->realtime()
+                    ->authorizeUsing(static fn (): Response => $access->history ? Response::allow() : Response::deny()),
+            ]),
+        ])])->register();
+
+    $this->actingAs(new GenericUser(['id' => 1]));
+    $subscription = $this->get('/live/brief', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0.props.sources.0.props.realtime');
+    $join = ['component' => 'timeline', 'method' => 'history:authorizeRealtime', 'arguments' => ['scope' => $subscription['scope'], 'socketId' => '12.34']];
+    $this->postJson('/live/brief', $join)->assertOk()->assertJsonPath('result.auth', '12.34:' . $subscription['channel']);
+
+    DB::transaction(static fn () => $brief->update(['summary' => 'Final']));
+    // The model's own signal may arrive first, but the last one follows the stored entry.
+    expect(end($broadcaster->entries))->toBe([$subscription['channel'], 1]);
+    // A manual report has no model event to signal it.
+    $broadcaster->entries = [];
+    FilamentHistory::reportChange($brief, ['summary' => 'Final'], ['summary' => 'Imported']);
+    expect($broadcaster->entries)->toBe([[$subscription['channel'], 2]]);
+
+    $this->actingAs(new GenericUser(['id' => 2]));
+    $this->postJson('/live/brief', $join)->assertNotFound();
+    $access->history = false;
+    $this->get('/live/brief', ['X-Inertia' => 'true'])->assertOk()->assertJsonMissingPath('props.page.schema.0.props.sources.0');
+    $this->postJson('/live/brief', [...$join, 'arguments' => ['scope' => 'any', 'socketId' => '12.34']])->assertNotFound();
 });

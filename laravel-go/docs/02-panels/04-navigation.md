@@ -74,6 +74,21 @@ Filament calculates the badge when it builds the navigation. Blank text hides th
 
 <DynamicSetting language="go" methods="NavigationBadge() NavigationBadgeColor() NavigationBadgeTooltip()" expressions="none" />
 
+### Refreshing badges when records change
+
+Use `RealtimeNavigationBadges()` to rebuild the navigation after a committed change to a resource's model. [Observe the model](../schemas/realtime#observing-model-changes) and pass the slug of each resource whose changes affect a badge:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filament.NewPanel("admin").
+	RealtimeNavigationBadges("orders")
+```
+
+Filament recalculates the badges for each viewer. A viewer who can't view a resource's list doesn't receive its changes.
+
+Each resource needs a model, not a [data source](../resources/data-sources), and follows the [live list](../tables/overview#refreshing-live-lists) requirements, including a direct relationship to the tenant on tenant panels.
+
 ## Sorting navigation items
 
 To move a page in the navigation, use `NavigationSort()`. Items sort from the lowest number, and pages without a sort count as `-1`:
