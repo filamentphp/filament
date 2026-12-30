@@ -71,3 +71,7 @@ registerComponents({
 ## Reusing icon settings
 
 For a custom icon entry, pass `IconEntryProps` to `IconEntry` from `@filament-hq/ui/react` with the same `slots` and `children` as above. It renders each item separately and uses the tooltip, boolean meaning or displayed value as the icon's accessible name.
+
+## Reusing color swatches
+
+Pass `ColorEntryProps` to `ColorEntry` from `@filament-hq/ui/react` with the same `slots` and `children` as above. It checks each color before applying it, names the swatch for screen readers and handles clipboard feedback. Pass a single value as `state`, or set `state` to `null` and supply `items` for a palette. Each item has its own `state`, `tooltip` and optional `copyable`, `copyableState` and `copyMessage` settings.

@@ -65,6 +65,103 @@ async function renderEntries(context, schema, { secure = false } = {}) {
     return page
 }
 
+function color(label, state, settings) {
+    return { ...entry(label, state, settings), type: 'color-entry' }
+}
+
+test('`ColorEntry` paints literal colors and names swatches without exposing unsafe CSS', async (context) => {
+    const page = await renderEntries(context, [
+        color('Palette', null, {
+            items: [
+                { state: '#036' },
+                { state: 'hsl(120 100% 50%)', tooltip: 'Grass' },
+                { state: 'rgb(1, 2, 3)' },
+                { state: 'rgba(4, 5, 6, 0.5)' },
+            ],
+        }),
+        color('Unsafe', null, {
+            items: [
+                'red;position:fixed',
+                'url(/asset)',
+                'var(--fi-primary)',
+                'rgb(var(--channel) 0 0)',
+            ].map((state) => ({ state })),
+        }),
+        color('Empty', null, {
+            emptyTooltip: 'Not configured',
+            copyable: true,
+        }),
+    ])
+    for (const [name, background] of [
+        ['#036', 'rgb(0, 51, 102)'],
+        ['Grass', 'rgb(0, 255, 0)'],
+        ['rgb(1, 2, 3)', 'rgb(1, 2, 3)'],
+        ['rgba(4, 5, 6, 0.5)', 'rgba(4, 5, 6, 0.5)'],
+    ]) {
+        await expect(page.getByRole('img', { name })).toHaveCSS(
+            'background-color',
+            background,
+        )
+    }
+    const unsafe = page.getByRole('group', { name: 'Unsafe' })
+    await expect(unsafe.locator('.fi-in-color-item')).toHaveCount(4)
+    await expect(unsafe.locator('[style], [role="img"]')).toHaveCount(0)
+    await expect(page.getByRole('button')).toHaveCount(0)
+    await page.keyboard.press('Tab')
+    await expect(page.getByRole('tooltip')).toHaveText('Grass')
+    await page.keyboard.press('Tab')
+    await expect(page.getByRole('tooltip')).toHaveText('Not configured')
+})
+
+test('`ColorEntry` copies each value with keyboard feedback and keeps linked swatches inside one control', async (context) => {
+    const page = await renderEntries(
+        context,
+        [
+            color('Palette', null, {
+                items: [
+                    {
+                        state: '#abc',
+                        copyable: true,
+                        copyableState: 'Sky',
+                        copyMessage: 'Sky copied',
+                        tooltip: 'Sky blue',
+                    },
+                    { state: '#def', copyable: true },
+                ],
+            }),
+            color('Website', 'red;position:fixed', {
+                copyable: true,
+                tooltip: 'Website color',
+                url: '#site',
+            }),
+        ],
+        { secure: true },
+    )
+    const clipboard = () => page.evaluate(() => navigator.clipboard.readText())
+    const first = page.getByRole('button', { name: 'Copy #abc' })
+    await first.press('Enter')
+    await expect.poll(clipboard).toBe('Sky')
+    await expect(page.getByRole('tooltip')).toHaveText('Sky copied')
+    await expect(page.getByRole('status').first()).toHaveText('Sky copied')
+    await expect(page.getByRole('status').first()).toBeEmpty()
+    await page.getByRole('button', { name: 'Copy #def' }).press('Space')
+    await expect.poll(clipboard).toBe('#def')
+    const link = page.getByRole('link', { name: 'Website color' })
+    await expect(link.getByRole('button')).toHaveCount(0)
+    await link.locator('.fi-in-color-item').click()
+    await expect.poll(clipboard).toBe('red;position:fixed')
+    await expect(page).toHaveURL(/#site$/)
+})
+
+test('`ColorEntry` announces unavailable copying on an insecure page', async (context) => {
+    const page = await renderEntries(context, [
+        color('Brand', '#123456', { copyable: true }),
+    ])
+    await page.getByRole('button', { name: 'Copy #123456' }).click()
+    await expect(page.getByRole('tooltip')).toContainText('Could not copy')
+    await expect(page.getByRole('status')).toContainText('Could not copy')
+})
+
 test('`IconEntry` names each status and keeps false and hidden icons distinct from an empty value', async (context) => {
     const icon = (label, state, settings) => ({
         ...entry(label, state, settings),

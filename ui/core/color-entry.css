@@ -1,0 +1,37 @@
+.fi-in-color {
+    @apply flex w-full gap-1.5;
+
+    &.fi-wrapped {
+        @apply flex-wrap;
+    }
+
+    .fi-align-center & {
+        @apply justify-center;
+    }
+
+    .fi-align-end &,
+    .fi-align-right:dir(ltr) &,
+    .fi-align-left:dir(rtl) & {
+        @apply justify-end;
+    }
+
+    .fi-align-justify &,
+    .fi-align-between & {
+        @apply justify-between;
+    }
+
+    & > .fi-in-color-item {
+        @apply rounded-fi size-6 shrink-0;
+
+        outline: var(--fi-border-width) solid var(--fi-surface-ring-color);
+
+        &:focus-visible {
+            outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
+            outline-offset: var(--fi-focus-offset);
+        }
+    }
+
+    & > .fi-clipboard-feedback {
+        @apply sr-only;
+    }
+}

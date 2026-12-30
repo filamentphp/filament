@@ -7,6 +7,7 @@ use Filament\Attribute as AttributeDefinition;
 use Filament\Contracts\HasAttribute;
 use Filament\Contracts\HasLabel;
 use Filament\Forms\Components\TextInput;
+use Filament\Infolists\Components\ColorEntry;
 use Filament\Infolists\Components\IconEntry;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Page;
@@ -2243,15 +2244,15 @@ it('loads only requested relationships and aggregates for the whole page', funct
 it('shares related lists between columns and entries and batches each relationship for 50 rows', function (): void {
     DB::statement('create table organizations (id integer primary key, name text)');
     DB::statement("insert into organizations values (7, 'North'), (9, 'South')");
-    DB::statement('create table tasks (id integer primary key, project_id integer, title text, hours integer)');
-    DB::statement("insert into tasks values (1, 1, 'Design', 0), (2, 1, 'Build', 5), (3, 2, 'Test', 3)");
+    DB::statement('create table tasks (id integer primary key, project_id integer, title text, hours integer, color text)');
+    DB::statement("insert into tasks values (1, 1, 'Design', 0, '#abc'), (2, 1, 'Build', 5, '#abc'), (3, 2, 'Test', 3, '#123')");
     DB::statement("with recursive numbers(n) as (values(10) union all select n + 1 from numbers where n < 60)
         insert into projects select n, 7, 1, 'Same', 'open', 123 from numbers");
 
     $projects = Resource::make(Project::class)
         ->relationships(['organization', 'tasks'])
         ->list(RecordList::make()->groups(['organization.id', 'tasks.title']))
-        ->attributes([Attribute::make('organization.id'), Attribute::make('organization.name'), Attribute::make('tasks.title'), Attribute::make('tasks.hours'), Attribute::make('tasks_count')])
+        ->attributes([Attribute::make('organization.id'), Attribute::make('organization.name'), Attribute::make('tasks.title'), Attribute::make('tasks.hours'), Attribute::make('tasks.color'), Attribute::make('tasks_count')])
         ->table(Table::make()->columns([
             TextColumn::make('organization.name'),
             TextColumn::make('tasks.title'),
@@ -2260,7 +2261,10 @@ it('shares related lists between columns and entries and batches each relationsh
         ])->paginated([50]));
     Panel::make('admin')->resources([$projects])->pages([
         Page::make('overview')->content([$projects->getTable()]),
-        Page::make('detail')->content([TextEntry::make('tasks.title')->subject($projects->getRecordSubject(1))]),
+        Page::make('detail')->content(Schema::make()->subject($projects->getRecordSubject(1))->components([
+            TextEntry::make('tasks.title'),
+            ColorEntry::make('tasks.color')->distinctList(),
+        ])),
     ])->register();
 
     DB::enableQueryLog();
@@ -2282,7 +2286,8 @@ it('shares related lists between columns and entries and batches each relationsh
         ->assertJsonValidationErrors('arguments.grouping');
 
     $detail = $this->get('/admin/detail', ['X-Inertia' => 'true'])->assertOk();
-    expect($detail->json('props.page.schema.0.props.items.*.text'))->toBe(['Design', 'Build']);
+    expect($detail->json('props.page.schema.0.props.items.*.text'))->toBe(['Design', 'Build'])
+        ->and($detail->json('props.page.schema.1.props.items.*.state'))->toBe(['#abc']);
 });
 
 it('checks the full parent for both column and resource view rules on related values', function (ProjectSummary $summary, bool $onColumn): void {

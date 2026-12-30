@@ -50,6 +50,7 @@ use Filament\History\Change;
 use Filament\History\Tracking;
 use Filament\IconPosition;
 use Filament\IconSize;
+use Filament\Infolists\Components\ColorEntry;
 use Filament\Infolists\Components\Entry;
 use Filament\Infolists\Components\IconEntry;
 use Filament\Infolists\Components\KeyValueEntry;
@@ -1281,6 +1282,7 @@ class ConformanceFixture
                 TextEntry::make('earlier')->state(static fn () => now()->subHours(49))->since()->sinceTooltip(),
             ])),
             static::iconEntriesPage(),
+            static::colorEntriesPage(),
             static::repeatableEntriesPage(),
             static::keyValueEntriesPage(),
             static::keyValuePage(),
@@ -1649,6 +1651,31 @@ class ConformanceFixture
                     ->size(Expression::when($tracked, then: IconSize::ExtraSmall, otherwise: IconSize::TwoExtraLarge)),
                 IconEntry::make('checks')->state(Expression::when($tracked, then: 'sent', otherwise: ''))->default([true, null, false])
                     ->trueIcon(Heroicon::CheckBadge)->trueColor('info')->falseIcon(false)->wrap(false)->listWithLineBreaks(),
+            ])),
+        ]));
+    }
+
+    protected static function colorEntriesPage(): Page
+    {
+        $unused = static fn (): never => throw new RuntimeException('Unexpected empty entry callback');
+
+        return Page::make('color-entries')->content(Schema::make()->subject(['brand_color' => '#123abc'])->components([
+            ColorEntry::make('brand_color')->copyable()->copyMessage(' '),
+            ColorEntry::make('background')->placeholder('Not set')->emptyTooltip('No theme')->tooltip($unused)->copyable($unused),
+            ColorEntry::make('overlay')->state([])->separator(',')->default('rgba(10, 20, 30, 0.5)')->alignEnd(),
+            ColorEntry::make('gaps')->state([null, ' ']),
+            ColorEntry::make('palette')->state('#fff||hsl(210 50% 40%)')->separator('|')->wrap(false)->url('/theme')
+                ->tooltip(static fn (string $state): string => match ($state) {
+                    '#fff' => 'Light',
+                    '' => 'Unset',
+                    default => 'Dark',
+                })
+                ->copyable(static fn (string $state): bool => str_starts_with($state, 'hsl('))
+                ->copyableState(static fn (string $state): string => "Color: {$state}")
+                ->copyMessage('Accent copied'),
+            Form::make('preview')->schema(Schema::make()->fromState()->components([
+                TextInput::make('accent'),
+                ColorEntry::make('accent')->default('rgb(4, 5, 6)')->copyable(Expression::state('accent')->isFilled()),
             ])),
         ]));
     }

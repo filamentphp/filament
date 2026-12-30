@@ -13,6 +13,7 @@ use Filament\Schemas\Components\Component;
 use Filament\Schemas\Slot;
 use Filament\Subject\HasRequiredAttributes;
 use Filament\Support\State\LazyLoadedStateGroup;
+use Illuminate\Database\Eloquent\Model;
 use LogicException;
 use ReflectionMethod;
 use stdClass;
@@ -257,7 +258,7 @@ abstract class Entry extends Component
         return $this->isStateLazyLoaded($context) ? null : $this->resolveState($context)[0];
     }
 
-    /** @return array{mixed, bool, ?string} */
+    /** @return array{0: mixed, 1: bool, 2: ?string, 3?: list<Model>} */
     protected function resolveState(Context $context): array
     {
         $scope = $context->getEntryScope();
@@ -341,7 +342,8 @@ abstract class Entry extends Component
     {
         // A browser rule can't reproduce a custom `getState()` projection.
         if (new ReflectionMethod($this, 'getState')->getDeclaringClass()->name === self::class) {
-            [$state, $usesDefault, $statePath] = $this->resolveState($context);
+            $resolved = $this->resolveState($context);
+            [$state, $usesDefault, $statePath] = $resolved;
             $context->setEntryStateExpression($this->canDisplayStateInBrowser() ? $this->getStateExpression($context, $usesDefault, $statePath) : null);
         } else {
             $state = $this->getState($context);
@@ -351,6 +353,10 @@ abstract class Entry extends Component
         $parameters = ['state' => $state];
         $context->layoutParameters = $parameters;
 
+        if (isset($resolved[3])) {
+            $parameters['relatedRecords'] = $resolved[3];
+        }
+
         return [
             ...$this->getEntryProps($context, $parameters, ['state' => static::browserState($state)]),
             'alignment' => Alignment::resolve($this->alignment, $context, 'alignment', $this, $parameters),
@@ -359,7 +365,7 @@ abstract class Entry extends Component
     }
 
     /**
-     * @param  array<string, mixed>  $parameters
+     * @param  array{state: mixed, relatedRecords?: list<Model>}  $parameters
      * @return array<string, mixed>
      */
     protected function getValueProps(Context $context, mixed $state, array $parameters): array

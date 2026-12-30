@@ -15,10 +15,11 @@ use Filament\FontWeight;
 use Filament\Html;
 use Filament\IconPosition;
 use Filament\Infolists\Concerns\CanAggregateRelatedModels;
+use Filament\Infolists\Concerns\CanBeCopied;
+use Filament\Infolists\Concerns\CanListWithLineBreaks;
 use Filament\Infolists\Concerns\HasColor;
-use Filament\Infolists\Concerns\HasEntryList;
 use Filament\Infolists\Concerns\HasIcon;
-use Filament\Localization;
+use Filament\Infolists\Concerns\HasSeparatedEntryList;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Concerns\HasTextSize;
 use Filament\TextSize;
@@ -32,10 +33,12 @@ use UnitEnum;
 class TextEntry extends Entry
 {
     use CanAggregateRelatedModels;
+    use CanBeCopied;
     use CanFormatDates;
+    use CanListWithLineBreaks;
     use HasColor;
-    use HasEntryList;
     use HasIcon;
+    use HasSeparatedEntryList;
     use HasTextSize;
 
     protected const array DEFAULT_TEXT_PROPS = [
@@ -84,21 +87,11 @@ class TextEntry extends Entry
     protected int | Closure | null $lineClamp = null;
 
     /** @var bool | Expression<bool> | Closure(mixed ...): bool */
-    protected bool | Expression | Closure $isCopyable = false;
-
-    protected string | Closure | null $copyableState = null;
-
-    /** @var string | Expression<string | null> | Closure(mixed ...): (string | null) | null */
-    protected string | Expression | Closure | null $copyMessage = null;
-
-    /** @var bool | Expression<bool> | Closure(mixed ...): bool */
     protected bool | Expression | Closure $isBulleted = false;
 
     protected int | Closure | null $listLimit = null;
 
     protected bool | Closure $isLimitedListExpandable = false;
-
-    protected string | Closure | null $separator = null;
 
     public function getType(): string
     {
@@ -300,29 +293,6 @@ class TextEntry extends Entry
     }
 
     /** @param bool | Expression<bool> | Closure $condition */
-    public function copyable(bool | Expression | Closure $condition = true): static
-    {
-        $this->isCopyable = $condition;
-
-        return $this;
-    }
-
-    public function copyableState(string | Closure | null $state): static
-    {
-        $this->copyableState = $state;
-
-        return $this;
-    }
-
-    /** @param string | Expression<string | null> | Closure | null $message */
-    public function copyMessage(string | Expression | Closure | null $message): static
-    {
-        $this->copyMessage = $message;
-
-        return $this;
-    }
-
-    /** @param bool | Expression<bool> | Closure $condition */
     public function bulleted(bool | Expression | Closure $condition = true): static
     {
         $this->isBulleted = $condition;
@@ -340,13 +310,6 @@ class TextEntry extends Entry
     public function expandableLimitedList(bool | Closure $condition = true): static
     {
         $this->isLimitedListExpandable = $condition;
-
-        return $this;
-    }
-
-    public function separator(string | Closure | null $separator = ','): static
-    {
-        $this->separator = $separator;
 
         return $this;
     }
@@ -372,29 +335,9 @@ class TextEntry extends Entry
         return $value;
     }
 
-    /** @param array<string, mixed> $parameters */
-    protected function evaluateString(string | Closure | null $setting, Context $context, array $parameters): ?string
-    {
-        $value = $this->evaluate($setting, $context->inside(''), $parameters);
-
-        if (($value !== null) && (! is_string($value))) {
-            throw new LogicException('A text entry setting expected a string.');
-        }
-
-        return $value;
-    }
-
     protected function normalizeResolvedState(mixed $state, Context $context): mixed
     {
-        if (is_string($state) && ($this->separator !== null)) {
-            $separator = $this->evaluateString($this->separator, $context, []);
-
-            if (($separator !== null) && ($separator !== '')) {
-                $state = explode($separator, $state);
-            }
-        }
-
-        return $this->normalizeList($state);
+        return $this->normalizeList($this->splitState($state, $context));
     }
 
     protected function normalizeItem(mixed $state): mixed
@@ -434,20 +377,6 @@ class TextEntry extends Entry
             throw new LogicException('A list limit must be a positive integer.');
         }
 
-        $isCopyable = $this->evaluateBoolean($this->isCopyable, $context, 'copyable', $parameters);
-        $copyMessage = null;
-
-        // The copy message is only needed while copying can be on, and a blank one shows the default.
-        if ($isCopyable || ($this->isCopyable instanceof Expression)) {
-            $copyMessage = $this->evaluateText(
-                ($this->copyMessage instanceof Expression) ? $this->copyMessage->orIfBlank(Localization::get('filament::components/copyable.messages.copied')) : $this->copyMessage,
-                $context,
-                'copyMessage',
-                $parameters,
-            );
-            $copyMessage = filled($copyMessage) ? $copyMessage : Localization::get('filament::components/copyable.messages.copied');
-        }
-
         $props = [
             ...($isList ? [
                 'tooltip' => null,
@@ -467,8 +396,7 @@ class TextEntry extends Entry
             'html' => $isHtml || $isMarkdown,
             'markdown' => $isMarkdown,
             'prose' => $this->evaluateBoolean($this->isProse, $context, 'prose', $parameters),
-            'copyable' => $isCopyable,
-            'copyMessage' => $copyMessage,
+            ...$this->getCopyProps($context, $parameters),
             'listWithLineBreaks' => $isListWithLineBreaks,
             'bulleted' => $isBulleted,
         ];

@@ -496,6 +496,7 @@ export interface SchemaComponentProps {
     'action-group': ActionGroupProps
     'text-entry': TextEntryProps
     'icon-entry': IconEntryProps
+    'color-entry': ColorEntryProps
     'repeatable-entry': RepeatableEntryProps
     'repeatable-item': Record<string, never>
     'key-value-entry': KeyValueEntryProps
@@ -1335,6 +1336,21 @@ export interface IconEntryProps extends EntryProps, IconEntryItem {
     items?: IconEntryItem[]
     wrap?: boolean
     listWithLineBreaks?: boolean
+}
+
+/** The original value is plain text. Only a checked color paints the swatch. */
+export interface ColorEntryItem {
+    state: EntryProps['state']
+    tooltip: string | null
+    copyable?: boolean
+    copyableState?: string
+    copyMessage?: string
+}
+
+/** One swatch, or a palette with independent tooltips and copy settings. */
+export interface ColorEntryProps extends EntryProps, ColorEntryItem {
+    items?: ColorEntryItem[]
+    wrap?: boolean
 }
 
 /**

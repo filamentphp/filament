@@ -1,6 +1,7 @@
 <?php
 
 use Filament\Attribute;
+use Filament\Color;
 use Filament\Context;
 use Filament\Contracts\HasAttribute;
 use Filament\Contracts\HasColor;
@@ -15,6 +16,7 @@ use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\SelectOption;
+use Filament\Infolists\Components\ColorEntry;
 use Filament\Infolists\Components\IconEntry;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Page;
@@ -319,6 +321,16 @@ it('uses the attribute type and label for an icon entry without changing its sta
     expect($props->label)->toBe('Payment status')
         ->and($props->boolean)->toBeTrue()
         ->and($props->state)->toBeFalse();
+});
+
+it('displays the backing value of a color attribute and passes the enum to callbacks', function (): void {
+    $entry = ColorEntry::fromAttribute(InvoiceAttribute::Status)->subject(['status' => Color::Green])
+        ->tooltip(static fn (Color $state): string => $state->name);
+    $props = Filament\Schema::render([$entry], new Context(Request::create('/')))[0]['props'];
+
+    expect($props->label)->toBe('Payment status')
+        ->and($props->state)->toBe('green')
+        ->and($props->tooltip)->toBe('Green');
 });
 
 it('builds fields, columns, entries and filters from an attribute and overrides it for one component', function (): void {

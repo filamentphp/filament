@@ -29,6 +29,7 @@ export type {
     FlexProps,
     CollectionItemProps,
     Color,
+    ColorEntryProps,
     ActionGroupProps,
     ActionProps,
     BulkActionResult,
@@ -214,6 +215,7 @@ export { TextColumn } from './table'
 export { Text } from './text'
 export { SchemaIcon } from './schema-icon'
 export { Entry, EntryLayout } from './infolists/entry'
+export { ColorEntry } from './infolists/color-entry'
 export { IconEntry } from './infolists/icon-entry'
 export { KeyValueEntry } from './infolists/key-value-entry'
 export { RepeatableEntry } from './infolists/repeatable-entry'

@@ -7,6 +7,7 @@ use Filament\Forms\Components\Form;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\FormState;
+use Filament\Infolists\Components\ColorEntry;
 use Filament\Infolists\Components\Entry;
 use Filament\Infolists\Components\IconEntry;
 use Filament\Infolists\Components\RepeatableEntry;
@@ -37,6 +38,27 @@ it('only accepts custom slot positions on custom entries', function (): void {
     };
 
     expect($entry->slot('header', $fields)->getSlots()[0]->getSchema()->getComponents())->toBe($fields);
+});
+
+it('keeps each color paired with its related record when skipping blank and duplicate colors', function (): void {
+    $brand = new class extends Model {};
+    $brand->setRelation('variants', collect([
+        (clone $brand)->forceFill(['name' => 'Light', 'color' => '#fff']),
+        (clone $brand)->forceFill(['name' => 'Unset', 'color' => null]),
+        (clone $brand)->forceFill(['name' => 'Duplicate', 'color' => '#fff']),
+        (clone $brand)->forceFill(['name' => 'Dark', 'color' => '#111']),
+    ]));
+    $entry = ColorEntry::make('variants.color')->subject($brand)->distinctList()
+        ->tooltip(static fn (Model $relatedRecord): string => $relatedRecord->name)
+        ->copyable(static fn (Model $relatedRecord): bool => $relatedRecord->name === 'Dark')
+        ->copyableState(static fn (string $state, Model $relatedRecord): string => "{$relatedRecord->name}: {$state}")
+        ->copyMessage(static fn (Model $relatedRecord): string => "Copied {$relatedRecord->name}");
+
+    $items = Schema::render([$entry], new Context(Request::create('/')))[0]['props']->items;
+    expect($items)->toBe([
+        ['state' => '#fff', 'tooltip' => 'Light'],
+        ['state' => '#111', 'tooltip' => 'Dark', 'copyable' => true, 'copyMessage' => 'Copied Dark', 'copyableState' => 'Dark: #111'],
+    ]);
 });
 
 it('uses each repeated model’s boolean cast and leaves untyped values alone', function (): void {
