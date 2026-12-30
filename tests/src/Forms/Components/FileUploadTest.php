@@ -3637,9 +3637,6 @@ describe('state hydration', function (): void {
 
         $uploadedFiles = array_values($component->instance()->form->getComponent('status')->getUploadedFiles());
 
-        Storage::fake('local');
-        Storage::disk('local')->put('uploads/contract.pdf', 'data');
-
         $component
             ->set('data.name', 'New name')
             ->call('save')

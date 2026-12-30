@@ -224,8 +224,8 @@ class BaseFileUpload extends Field implements Contracts\HasNestedRecursiveValida
                     return null;
                 }
 
-                // FilePond loads the contents of files without a type before they can be removed,
-                // which would fail as well.
+                // FilePond loads the contents of files without a type, or with a previewable image, audio
+                // or video type, before they can be removed, which would fail as well.
                 $type = 'application/octet-stream';
             }
         }
