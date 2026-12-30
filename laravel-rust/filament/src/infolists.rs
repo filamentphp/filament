@@ -1,9 +1,10 @@
 //! Infolists: read-only entries in ordinary [schemas](crate::Schema).
 //!
-//! Use [`TextEntry`] for plain text, [`IconEntry`] for icons, [`KeyValueEntry`] for named values,
-//! [`RepeatableEntry`] for collections, or build a custom entry with [`Entry::custom`] and
-//! [`entry_builders!`](crate::entry_builders).
+//! Use [`TextEntry`] for plain text, [`IconEntry`] for icons, [`ColorEntry`] for color swatches,
+//! [`KeyValueEntry`] for named values, [`RepeatableEntry`] for collections, or build a custom
+//! entry with [`Entry::custom`] and [`entry_builders!`](crate::entry_builders).
 
+mod color_entry;
 mod entry;
 mod icon_entry;
 mod key_value_entry;
@@ -20,6 +21,7 @@ use crate::props::{Prop, Props, attributes, default_label, non_empty};
 use crate::schemas::{CustomComponent, Hint};
 use crate::{Attribute, Context};
 
+pub use color_entry::ColorEntry;
 pub use entry::Entry;
 #[cfg(feature = "database")]
 pub(crate) use entry::{DisplaySubject, OptionFilter, ReadDisplay, RelatedProjection};
@@ -31,7 +33,29 @@ pub use text_entry::{FormattedState, TextEntry};
 
 /// Settings shared by entries that display one or more individually styled values.
 macro_rules! list_builders {
+    (@separator $owner:ty, $settings:ident) => {
+        impl $owner {
+            /// Splits text state into a list at this separator. Empty text removes it.
+            #[must_use]
+            pub fn separator(mut self, separator: impl Into<Prop<String>>) -> Self {
+                self.component.$settings().separator = super::unless_empty(separator.into());
+                self
+            }
+        }
+    };
+    (@wrap $owner:ty, $settings:ident) => {
+        impl $owner {
+            /// Sets whether the values wrap. Defaults to `true`.
+            #[must_use]
+            pub fn wrap(mut self, wrap: impl Into<Prop<bool>>) -> Self {
+                self.component.$settings().wrap = wrap.into();
+                self
+            }
+        }
+    };
     ($owner:ty, $settings:ident) => {
+        super::list_builders!(@wrap $owner, $settings);
+
         impl $owner {
             /// Sets the color of each value. A callback reads the value with [`Context::entry_state`].
             #[must_use]
@@ -61,13 +85,6 @@ macro_rules! list_builders {
                 self
             }
 
-            /// Sets whether the values wrap. Defaults to `true`.
-            #[must_use]
-            pub fn wrap(mut self, wrap: impl Into<Prop<bool>>) -> Self {
-                self.component.$settings().wrap = wrap.into();
-                self
-            }
-
             /// Sets whether each value of a list sits on its own line.
             #[must_use]
             pub fn list_with_line_breaks(mut self, enabled: impl Into<Prop<bool>>) -> Self {
@@ -78,6 +95,67 @@ macro_rules! list_builders {
     };
 }
 use list_builders;
+
+fn unless_empty(text: Prop<String>) -> Option<Prop<String>> {
+    (text.value().is_none_or(|text| !text.is_empty())).then_some(text)
+}
+
+macro_rules! copy_builders {
+    ($owner:ty, $settings:ident) => {
+        impl $owner {
+            /// Sets whether clicking a value copies it.
+            #[must_use]
+            pub fn copyable(mut self, copyable: impl Into<Prop<bool>>) -> Self {
+                self.component.$settings().copy.copyable = copyable.into();
+                self
+            }
+
+            /// Sets the message shown after copying. Blank text restores the translated default.
+            #[must_use]
+            pub fn copy_message(mut self, message: impl Into<Prop<String>>) -> Self {
+                self.component.$settings().copy.message =
+                    message.into().or_translated_if_blank(super::COPY_MESSAGE);
+                self
+            }
+        }
+    };
+}
+use copy_builders;
+
+const COPY_MESSAGE: &str = "filament::components/copyable.messages.copied";
+
+#[derive(Clone, Debug)]
+struct CopySettings {
+    copyable: Prop<bool>,
+    message: Prop<String>,
+}
+
+impl CopySettings {
+    fn is_local(&self) -> bool {
+        self.copyable.is_local() && self.message.is_local()
+    }
+
+    async fn props(&self, props: Props, context: &Context) -> laravel::Result<Props> {
+        let copyable = self.copyable.resolve(context).await?;
+        if !copyable && !self.copyable.is_expression() {
+            return Ok(props);
+        }
+
+        props
+            .resolved("copyable", copyable, &self.copyable, context)
+            .prop("copyMessage", &self.message, context)
+            .await
+    }
+}
+
+impl Default for CopySettings {
+    fn default() -> Self {
+        Self {
+            copyable: false.into(),
+            message: Prop::translated(COPY_MESSAGE),
+        }
+    }
+}
 
 /// Adds the label-wrapper setters entries share to `$owner`, which keeps them in the
 /// [`Presentation`] at `$field`.

@@ -113,6 +113,16 @@ func (e *EntryLabelBase[Self]) EntryDisplayItems(ctx *Context) (DisplayItems, er
 	return NewDisplayItems(ctx.entryValue(e.name))
 }
 
+// ReadsRelatedAttribute reports whether the entry reads its state directly
+// from a resource relationship rather than a map, form or explicit state.
+func (e *EntryBase[Self]) ReadsRelatedAttribute(ctx *Context) bool {
+	scope := ctx.where.entryScope
+
+	return e.state == nil && !scope.fromState && !e.loaded(ctx) && ctx.subject != nil &&
+		(ctx.subject.modelType != nil || ctx.where.displayValues != nil) &&
+		(scope.subjectPath != "" || strings.Contains(e.name, "."))
+}
+
 // State overrides the schema's source with text, a number, a bool, nil, a
 // callback returning (any, error), or an [Expression]. The browser follows
 // the expression unless the default is a callback.
@@ -353,7 +363,7 @@ func (e *EntryLabelBase[Self]) Slot[V SlotContent](name string, components V) Se
 	case "aboveLabel", "belowLabel", "beforeLabel", "afterLabel", "aboveContent", "belowContent", "beforeContent", "afterContent":
 	default:
 		kind := any(e.self).(Component).Node().Type
-		if kind == "repeatable-entry" || kind == "key-value-entry" || kind == "icon-entry" || (kind == "text-entry" && name != "prefixActions" && name != "suffixActions") {
+		if kind == "repeatable-entry" || kind == "key-value-entry" || kind == "icon-entry" || kind == "color-entry" || (kind == "text-entry" && name != "prefixActions" && name != "suffixActions") {
 			panic(fmt.Sprintf("filament: unsupported slot [%s] on [%s]", name, kind))
 		}
 	}
@@ -655,12 +665,12 @@ func (e *EntryBase[Self]) resolveState(ctx *Context) (resolvedEntryState, error)
 		// Select one scalar without copying the whole subject for every entry.
 		source.value = ctx.entryValue(e.name)
 	}
-	for _, setting := range []entrySetting{source, e.fallback} {
+	for index, setting := range []entrySetting{source, e.fallback} {
 		state, err := setting.resolveState(ctx)
 		if err != nil {
 			return resolved, err
 		}
-		state, wireState, err := e.normalizeState(ctx, state)
+		state, wireState, err := e.normalizeState(ctx, state, index == 1)
 		if err != nil {
 			return resolved, err
 		}
@@ -680,7 +690,7 @@ func (e *EntryBase[Self]) resolveState(ctx *Context) (resolvedEntryState, error)
 
 // normalizeState returns the state to display and its browser copy, or nil
 // for a missing value.
-func (e *EntryBase[Self]) normalizeState(ctx *Context, state any) (any, any, error) {
+func (e *EntryBase[Self]) normalizeState(ctx *Context, state any, fallback bool) (any, any, error) {
 	values, ok := any(e.self).(EntryStateNormalizer)
 	if !ok {
 		wireState, err := e.EntryWireState(state)
@@ -691,7 +701,13 @@ func (e *EntryBase[Self]) normalizeState(ctx *Context, state any) (any, any, err
 		return state, wireState, nil
 	}
 
-	state, err := values.NormalizeEntryState(ctx, state)
+	normalize := values.NormalizeEntryState
+	if defaults, ok := values.(interface {
+		NormalizeEntryDefault(*Context, any) (any, error)
+	}); fallback && ok {
+		normalize = defaults.NormalizeEntryDefault
+	}
+	state, err := normalize(ctx, state)
 	if err != nil || state == nil {
 		return nil, nil, err
 	}
@@ -755,12 +771,19 @@ func (e *EntryBase[Self]) wireExpression(node *expressionNode, setting *entrySet
 // EntryWireState checks a scalar value, such as one item of a list, and
 // returns its browser representation, or nil for a blank value.
 func (e *EntryBase[Self]) EntryWireState(state any) (any, error) {
+	value, err := e.EntryWireValue(state)
+	if blank(value) {
+		return nil, err
+	}
+
+	return value, err
+}
+
+// EntryWireValue checks a scalar and preserves blank strings in a list.
+func (e *EntryBase[Self]) EntryWireValue(state any) (any, error) {
 	wireState, ok := entryWireState(state)
 	if !ok {
 		return nil, fmt.Errorf("filament: entry %q requires a scalar value or nil, got %T", e.name, state)
-	}
-	if blank(wireState) {
-		return nil, nil
 	}
 
 	return wireState, nil

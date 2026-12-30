@@ -1,0 +1,109 @@
+{
+    "description": "Color entries preserve the original value, resolve palette settings per swatch and follow a field without sending a request.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/color-entries",
+                "headers": { "X-Inertia": "true" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "type": "color-entry",
+                                    "props": {
+                                        "$etc": true,
+                                        "label": "Brand color",
+                                        "state": "#123abc",
+                                        "wrap": true,
+                                        "copyable": true,
+                                        "copyMessage": "Copied"
+                                    }
+                                },
+                                {
+                                    "type": "color-entry",
+                                    "props": {
+                                        "$etc": true,
+                                        "state": null,
+                                        "placeholder": "Not set",
+                                        "emptyTooltip": "No theme",
+                                        "tooltip": null
+                                    }
+                                },
+                                {
+                                    "type": "color-entry",
+                                    "props": {
+                                        "$etc": true,
+                                        "state": "rgba(10, 20, 30, 0.5)",
+                                        "alignment": "end"
+                                    }
+                                },
+                                {
+                                    "type": "color-entry",
+                                    "props": {
+                                        "$etc": true,
+                                        "items": [
+                                            { "state": null, "tooltip": null },
+                                            { "state": " ", "tooltip": null }
+                                        ]
+                                    }
+                                },
+                                {
+                                    "type": "color-entry",
+                                    "props": {
+                                        "$etc": true,
+                                        "state": null,
+                                        "wrap": false,
+                                        "url": "/theme",
+                                        "items": [
+                                            { "state": "#fff", "tooltip": "Light" },
+                                            { "state": "", "tooltip": "Unset" },
+                                            {
+                                                "state": "hsl(210 50% 40%)",
+                                                "tooltip": "Dark",
+                                                "copyable": true,
+                                                "copyableState": "Color: hsl(210 50% 40%)",
+                                                "copyMessage": "Accent copied"
+                                            }
+                                        ]
+                                    }
+                                },
+                                {
+                                    "$etc": true,
+                                    "type": "form",
+                                    "schema": [
+                                        { "$etc": true, "type": "text-input" },
+                                        {
+                                            "type": "color-entry",
+                                            "props": {
+                                                "$etc": true,
+                                                "state": "rgb(4, 5, 6)",
+                                                "copyMessage": "Copied"
+                                            },
+                                            "expressions": {
+                                                "state": {
+                                                    "entryState": [
+                                                        { "state": "accent" },
+                                                        { "value": "rgb(4, 5, 6)" }
+                                                    ]
+                                                },
+                                                "copyable": { "filled": { "state": "accent" } }
+                                            }
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        }
+    ]
+}

@@ -14,13 +14,12 @@ import (
 
 // IconEntry displays a value or a list of values as status icons.
 type IconEntry struct {
-	listEntry[*IconEntry]
+	styledListEntry[*IconEntry]
 
-	boolean       *filament.Prop[bool]
-	whenTrue      booleanIcon
-	whenFalse     booleanIcon
-	size          filament.Prop[filament.IconSize]
-	serverDefault bool
+	boolean   *filament.Prop[bool]
+	whenTrue  booleanIcon
+	whenFalse booleanIcon
+	size      filament.Prop[filament.IconSize]
 }
 
 type booleanIcon struct {
@@ -42,14 +41,6 @@ func NewIconEntry(name string) *IconEntry {
 // NewIconEntryFromAttribute uses the attribute's name, label and enum choices.
 func NewIconEntryFromAttribute(attributeCase filament.HasAttribute) *IconEntry {
 	return filament.FromAttribute(attributeCase, NewIconEntry)
-}
-
-// Default replaces a missing value. Lists and enum defaults need server presentation.
-func (e *IconEntry) Default(value any) *IconEntry {
-	kind := reflect.ValueOf(value).Kind()
-	e.serverDefault = kind == reflect.Array || kind == reflect.Slice || kind == reflect.Pointer || enums.Recognizes(value)
-
-	return e.EntryBase.Default(value)
 }
 
 // Size sets each icon's size. The browser defaults to [filament.IconSizeLarge].
@@ -130,12 +121,9 @@ func (e *IconEntry) LocalItemSupport() filament.LocalItemSupport {
 	return filament.LocalItemSupport{Component: e}
 }
 
-// DisplaysStateInBrowser reports whether a state expression can include the default.
-func (e *IconEntry) DisplaysStateInBrowser() bool { return !e.serverDefault }
-
 // NormalizeEntryState keeps false and zero but skips blank statuses.
 func (e *IconEntry) NormalizeEntryState(_ *filament.Context, state any) (any, error) {
-	return normalizeList(state, func(item any) (any, error) {
+	return normalizeList(state, false, func(item any) (any, error) {
 		if flag, ok := item.(*bool); ok {
 			if flag == nil {
 				return nil, nil
@@ -200,13 +188,8 @@ func (e *IconEntry) listItem(ctx *filament.Context, state any, options []filamen
 	if err := e.itemProps(ctx, props, state, options, boolean); err != nil {
 		return nil, err
 	}
-	// Only top-level props can carry browser expressions.
-	prepared, err := filament.PrepareProps(ctx, props)
-	if err != nil {
-		return nil, err
-	}
 
-	return prepared["props"].(map[string]any), nil
+	return prepareListItem(ctx, props)
 }
 
 func (e *IconEntry) itemProps(ctx *filament.Context, props map[string]any, state any, options []filament.SelectOption, boolean filament.Prop[bool]) error {

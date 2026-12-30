@@ -18,7 +18,6 @@ import (
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/internal/dates"
 	"github.com/filamentphp/filament-laravel-go/internal/enums"
-	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"github.com/filamentphp/filament-laravel-go/internal/slots"
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
 )
@@ -27,7 +26,8 @@ import (
 // adding a form field. Without server formatting, the browser displays the
 // state itself and can follow a state expression.
 type TextEntry struct {
-	listEntry[*TextEntry]
+	styledListEntry[*TextEntry]
+	copyableListEntry[*TextEntry]
 
 	formatState           func(ctx *filament.Context, state any) (any, error)
 	timezone              filament.Prop[string]
@@ -53,13 +53,9 @@ type TextEntry struct {
 	weight                filament.Prop[filament.FontWeight]
 	fontFamily            filament.Prop[filament.FontFamily]
 	lineClamp             filament.Prop[int]
-	copyable              filament.Prop[bool]
-	copyableState         filament.Prop[string]
-	copyMessage           filament.Prop[string]
 	bulleted              filament.Prop[bool]
 	listLimit             filament.Prop[int]
 	expandableLimitedList filament.Prop[bool]
-	separator             filament.Prop[string]
 }
 
 var _ filament.EntryStateNormalizer = (*TextEntry)(nil)
@@ -87,6 +83,7 @@ func NewTextEntry(name string) *TextEntry {
 		wordLimitEnd:      filament.NewProp[string]("..."),
 	}
 	entry.listEntry = newListEntry(entry, name)
+	entry.copyableListEntry = copyableListEntry[*TextEntry]{owner: entry}
 
 	return entry
 }
@@ -507,28 +504,6 @@ func (e *TextEntry) LineClamp[V int | func(ctx *filament.Context) (int, error)](
 	return e
 }
 
-// Copyable lets the user copy each value to the clipboard.
-func (e *TextEntry) Copyable[V bool | func(ctx *filament.Context) (bool, error) | filament.Expression[bool]](copyable V) *TextEntry {
-	e.copyable = filament.NewProp[bool](copyable)
-
-	return e
-}
-
-// CopyableState sets the text copied instead of each displayed value. The
-// callback runs for each value.
-func (e *TextEntry) CopyableState[V string | func(ctx *filament.Context) (string, error)](state V) *TextEntry {
-	e.copyableState = filament.NewProp[string](state)
-
-	return e
-}
-
-// CopyMessage sets the message shown after copying, "Copied" by default. Blank text restores it.
-func (e *TextEntry) CopyMessage[V string | func(ctx *filament.Context) (string, error) | filament.Expression[string]](message V) *TextEntry {
-	e.copyMessage = filament.NewProp[string](message)
-
-	return e
-}
-
 // Bulleted puts each item of a list on its own bulleted line.
 func (e *TextEntry) Bulleted[V bool | func(ctx *filament.Context) (bool, error) | filament.Expression[bool]](bulleted V) *TextEntry {
 	e.bulleted = filament.NewProp[bool](bulleted)
@@ -547,14 +522,6 @@ func (e *TextEntry) LimitList[V int | func(ctx *filament.Context) (int, error)](
 // hides, when each item has its own line.
 func (e *TextEntry) ExpandableLimitedList[V bool | func(ctx *filament.Context) (bool, error)](expandable V) *TextEntry {
 	e.expandableLimitedList = filament.NewProp[bool](expandable)
-
-	return e
-}
-
-// Separator splits text state into a list, such as with ",". Empty text
-// removes the separator.
-func (e *TextEntry) Separator[V string | func(ctx *filament.Context) (string, error)](separator V) *TextEntry {
-	e.separator = filament.NewProp[string](separator)
 
 	return e
 }
@@ -585,17 +552,12 @@ func (e *TextEntry) DisplaysStateInBrowser() bool {
 // NormalizeEntryState splits text with the separator and accepts a list of
 // scalars or times, leaving out blank items.
 func (e *TextEntry) NormalizeEntryState(ctx *filament.Context, state any) (any, error) {
-	if text, ok := state.(string); ok && isSet(e.separator) {
-		separator, err := e.separator.Resolve(ctx)
-		if err != nil {
-			return nil, err
-		}
-		if separator != "" {
-			state = strings.Split(text, separator)
-		}
+	state, err := e.separateState(ctx, state)
+	if err != nil {
+		return nil, err
 	}
 
-	return normalizeList(state, func(item any) (any, error) {
+	return normalizeList(state, false, func(item any) (any, error) {
 		if _, isTime := item.(time.Time); isTime {
 			return item, nil
 		}
@@ -693,18 +655,8 @@ func (e *TextEntry) addValueProps(ctx *filament.Context, state any, props map[st
 	if _, err := optional(ctx, props, "prose", e.prose, false); err != nil {
 		return err
 	}
-	copyable, err := optional(ctx, props, "copyable", e.copyable, false)
-	if err != nil {
+	if _, err := e.copyProps(ctx, props); err != nil {
 		return err
-	}
-	// The message is only needed while copying can be on, including in the browser.
-	if _, fixed := e.copyable.Value(); copyable || !fixed && !filament.HasCallbacks(e.copyable) {
-		message := filament.OrIfBlank(e.copyMessage, localization.Get(ctx, "filament::components/copyable.messages.copied"))
-		copyMessage, err := message.Resolve(ctx)
-		if err != nil {
-			return err
-		}
-		props["copyMessage"] = filament.ResolvedProp(copyMessage, message)
 	}
 
 	lineBreaks, err := e.listWithLineBreaks.Resolve(ctx)

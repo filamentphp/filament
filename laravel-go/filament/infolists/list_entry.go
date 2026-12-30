@@ -9,13 +9,20 @@ import (
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
 )
 
-// Text and icon entries accept a scalar or a list of independently styled values.
+// A list entry accepts a scalar or a list of independently presented values.
 type listEntry[Self any] struct {
 	filament.EntryBase[Self]
 
-	owner              Self
+	owner         Self
+	wrap          filament.Prop[bool]
+	serverDefault bool
+}
+
+// Only text and icon entries support styles and line breaks.
+type styledListEntry[Self any] struct {
+	listEntry[Self]
+
 	style              enums.Style
-	wrap               filament.Prop[bool]
 	listWithLineBreaks filament.Prop[bool]
 }
 
@@ -23,33 +30,16 @@ func newListEntry[Self any](owner Self, name string) listEntry[Self] {
 	return listEntry[Self]{EntryBase: filament.NewEntryBase(owner, name), owner: owner, wrap: filament.NewProp[bool](true)}
 }
 
-// Color sets the color. For a list, the callback runs for each item.
-func (e *listEntry[Self]) Color[V filament.Color | func(ctx *filament.Context) (filament.Color, error) | filament.Expression[filament.Color]](color V) Self {
-	e.style.Color, e.style.WithoutColor = filament.NewProp[filament.Color](color), false
+// Default replaces a missing value. Lists and enum defaults need server presentation.
+func (e *listEntry[Self]) Default(value any) Self {
+	kind := reflect.ValueOf(value).Kind()
+	e.serverDefault = kind == reflect.Array || kind == reflect.Slice || kind == reflect.Pointer || enums.Recognizes(value)
 
-	return e.owner
+	return e.EntryBase.Default(value)
 }
 
-// WithoutColor suppresses the enum's color.
-func (e *listEntry[Self]) WithoutColor() Self {
-	e.style.Color, e.style.WithoutColor = filament.Prop[filament.Color]{}, true
-
-	return e.owner
-}
-
-// Icon sets the icon. For a list, the callback runs for each item.
-func (e *listEntry[Self]) Icon[V string | func(ctx *filament.Context) (string, error) | filament.Expression[string]](icon V) Self {
-	e.style.Icon, e.style.WithoutIcon = filament.NewProp[string](icon), false
-
-	return e.owner
-}
-
-// WithoutIcon suppresses the enum's icon.
-func (e *listEntry[Self]) WithoutIcon() Self {
-	e.style.Icon, e.style.WithoutIcon = filament.Prop[string]{}, true
-
-	return e.owner
-}
+// DisplaysStateInBrowser reports whether a state expression can include the default.
+func (e *listEntry[Self]) DisplaysStateInBrowser() bool { return !e.serverDefault }
 
 // Wrap sets whether the content wraps, true by default.
 func (e *listEntry[Self]) Wrap[V bool | func(ctx *filament.Context) (bool, error) | filament.Expression[bool]](wrap V) Self {
@@ -58,14 +48,42 @@ func (e *listEntry[Self]) Wrap[V bool | func(ctx *filament.Context) (bool, error
 	return e.owner
 }
 
+// Color sets the color. For a list, the callback runs for each item.
+func (e *styledListEntry[Self]) Color[V filament.Color | func(ctx *filament.Context) (filament.Color, error) | filament.Expression[filament.Color]](color V) Self {
+	e.style.Color, e.style.WithoutColor = filament.NewProp[filament.Color](color), false
+
+	return e.owner
+}
+
+// WithoutColor suppresses the enum's color.
+func (e *styledListEntry[Self]) WithoutColor() Self {
+	e.style.Color, e.style.WithoutColor = filament.Prop[filament.Color]{}, true
+
+	return e.owner
+}
+
+// Icon sets the icon. For a list, the callback runs for each item.
+func (e *styledListEntry[Self]) Icon[V string | func(ctx *filament.Context) (string, error) | filament.Expression[string]](icon V) Self {
+	e.style.Icon, e.style.WithoutIcon = filament.NewProp[string](icon), false
+
+	return e.owner
+}
+
+// WithoutIcon suppresses the enum's icon.
+func (e *styledListEntry[Self]) WithoutIcon() Self {
+	e.style.Icon, e.style.WithoutIcon = filament.Prop[string]{}, true
+
+	return e.owner
+}
+
 // ListWithLineBreaks puts each item of a list on its own line.
-func (e *listEntry[Self]) ListWithLineBreaks[V bool | func(ctx *filament.Context) (bool, error) | filament.Expression[bool]](lineBreaks V) Self {
+func (e *styledListEntry[Self]) ListWithLineBreaks[V bool | func(ctx *filament.Context) (bool, error) | filament.Expression[bool]](lineBreaks V) Self {
 	e.listWithLineBreaks = filament.NewProp[bool](lineBreaks)
 
 	return e.owner
 }
 
-func (e *listEntry[Self]) displayOptions(ctx *filament.Context) []filament.SelectOption {
+func (e *styledListEntry[Self]) displayOptions(ctx *filament.Context) []filament.SelectOption {
 	if attribute := e.AttributeCase(); attribute != nil {
 		return fields.DisplayOptions(attribute.Attribute(), ctx.SubjectType()).([]filament.SelectOption)
 	}
@@ -73,7 +91,7 @@ func (e *listEntry[Self]) displayOptions(ctx *filament.Context) []filament.Selec
 	return nil
 }
 
-func (e *listEntry[Self]) styleProps(ctx *filament.Context, props map[string]any, value any, component string) (filament.Color, string, error) {
+func (e *styledListEntry[Self]) styleProps(ctx *filament.Context, props map[string]any, value any, component string) (filament.Color, string, error) {
 	var defaultColor func() filament.Color
 	if source, ok := value.(filament.HasColor); ok {
 		defaultColor = source.Color
@@ -124,7 +142,7 @@ func styleFallback[T ~string](ctx *filament.Context, setting filament.Prop[T], f
 	return filament.NewProp[T](expression), err
 }
 
-func normalizeList(state any, normalizeItem func(any) (any, error)) (any, error) {
+func normalizeList(state any, keepEmpty bool, normalizeItem func(any) (any, error)) (any, error) {
 	list := reflect.ValueOf(state)
 	if list.Kind() != reflect.Slice && list.Kind() != reflect.Array {
 		return normalizeItem(state)
@@ -135,7 +153,7 @@ func normalizeList(state any, normalizeItem func(any) (any, error)) (any, error)
 		if err != nil {
 			return nil, err
 		}
-		if item != nil {
+		if keepEmpty || item != nil {
 			items = append(items, item)
 		}
 	}
@@ -153,6 +171,16 @@ func (e *listEntry[Self]) normalizeScalar(state any) (any, error) {
 	}
 
 	return state, nil
+}
+
+// Only top-level props can carry browser expressions.
+func prepareListItem(ctx *filament.Context, props map[string]any) (map[string]any, error) {
+	prepared, err := filament.PrepareProps(ctx, props)
+	if err != nil {
+		return nil, err
+	}
+
+	return prepared["props"].(map[string]any), nil
 }
 
 // optional resolves setting into props, left out at the browser's default.

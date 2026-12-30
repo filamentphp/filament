@@ -9,8 +9,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use filament::actions::{Action, ActionGroup};
 use filament::expression::{case, state, switch};
 use filament::forms::{Form, Repeater, Select, TextInput};
-use filament::infolists::{IconEntry, RepeatableEntry, TextEntry};
-use filament::schemas::{Breakpoint, Component, Modal, Section, TableColumn, Text};
+use filament::infolists::{ColorEntry, IconEntry, RepeatableEntry, TextEntry};
+use filament::schemas::{
+    Breakpoint, Component, CustomComponent, Modal, Section, TableColumn, Text,
+};
 use filament::{Alignment, Context, Page, Panel, Schema};
 use laravel::testing::prelude::*;
 use serde_json::Value;
@@ -286,6 +288,7 @@ async fn local_previews_bind_to_external_scalar_paths_without_copying_their_valu
                 RepeatableEntry::new("teams").schema((
                     TextEntry::new("/title"),
                     IconEntry::new("/title").boolean(true).without_false_icon(),
+                    ColorEntry::new("/title").copyable(true),
                 )),
             ))
             .from_state(true),
@@ -302,18 +305,19 @@ async fn local_previews_bind_to_external_scalar_paths_without_copying_their_valu
     let local = &props["localItems"];
     assert!(!local.to_string().contains("Actual title"));
     let entries = &local["schema"][2]["schema"][0]["schema"];
-    for index in [0, 1] {
+    for index in [0, 1, 2] {
         assert_eq!(
             entries[index]["expressions"]["state"]["entryState"][0]["state"],
             "title"
         );
     }
     assert_eq!(entries[1]["props"]["falseIcon"], false);
+    assert_eq!(entries[2]["props"]["copyable"], true);
 }
 
 #[laravel::test]
 async fn unsupported_previews_keep_structural_edits_on_the_server() {
-    for preview in [
+    for preview in vec![
         RepeatableEntry::new("other"),
         RepeatableEntry::new("teams").schema([TextEntry::new("/undeclared")]),
         RepeatableEntry::new("teams").state(json!([])),
@@ -323,6 +327,16 @@ async fn unsupported_previews_keep_structural_edits_on_the_server() {
         })]),
         RepeatableEntry::new("teams").schema([IconEntry::new("name").true_icon(
             |_: Context| async { panic!("an icon callback must not run for a synthetic row") },
+        )]),
+        RepeatableEntry::new("teams").schema([ColorEntry::new("name").copyable(
+            |_: Context| async { panic!("a copy callback must not run for a synthetic row") },
+        )]),
+        RepeatableEntry::new("teams").schema([ColorEntry::new("name").default(json!(["#fff"]))]),
+        RepeatableEntry::new("teams").schema([ColorEntry::custom(
+            "name",
+            CustomComponent::new("swatch", |_: Context| async {
+                Err::<Value, _>(laravel::Error::msg("unexpected custom props callback"))
+            }),
         )]),
     ] {
         let app = common::form_app(

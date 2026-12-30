@@ -3,9 +3,9 @@ use std::any::TypeId;
 use serde_json::Value;
 
 use super::Entry;
-use super::entry::{Settings, item_context};
+use super::entry::{ListSettings, Settings};
 use crate::has_label::{TextStyle, option_for};
-use crate::props::{Prop, Props, browser_number, non_empty};
+use crate::props::{Prop, Props, non_empty};
 use crate::resources::AttributeName;
 use crate::schemas::{Component, CustomComponent};
 use crate::{Attribute, Attributes, Color, Context, IconSize};
@@ -177,24 +177,15 @@ impl IconSettings {
             .await?
             .prop("openUrlInNewTab", &entry.open_url_in_new_tab, context)
             .await?;
-        let Value::Array(values) = context.entry_state() else {
-            return self.item(props, context, entry).await;
-        };
-
-        let mut items = Vec::with_capacity(values.len());
-        for value in values {
-            let context = item_context(context, value);
-            let item = Props::new().insert("state", browser_number(value.clone()));
-            items.push(Value::Object(
-                self.item(item, &context, entry).await?.values,
-            ));
+        if context.entry_state().is_array() {
+            props = props.insert("url", Value::Null);
         }
-        props.values.insert("items".to_owned(), Value::Array(items));
-        Ok(props
-            .insert("tooltip", Value::Null)
-            .insert("url", Value::Null))
-    }
 
+        self.item_props(props, context, entry).await
+    }
+}
+
+impl ListSettings for IconSettings {
     async fn item(
         &self,
         props: Props,

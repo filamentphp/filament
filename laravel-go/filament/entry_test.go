@@ -57,6 +57,7 @@ func TestOnlyCustomEntriesAcceptCustomSlotPositions(t *testing.T) {
 	for name, configure := range map[string]func(){
 		"text":       func() { infolists.NewTextEntry("name").Slot("header", fields) },
 		"icon":       func() { infolists.NewIconEntry("active").Slot("prefixActions", fields) },
+		"color":      func() { infolists.NewColorEntry("color").Slot("prefixActions", fields) },
 		"repeatable": func() { infolists.NewRepeatableEntry("teams").Slot("prefixActions", fields) },
 	} {
 		t.Run(name, func(t *testing.T) {

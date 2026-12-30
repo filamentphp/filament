@@ -2,7 +2,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use filament::forms::{Form, TextInput};
-use filament::infolists::TextEntry;
+use filament::infolists::{ColorEntry, TextEntry};
 use filament::resources::{Api, Attribute, AttributeGroup, Record, RecordList, Resource};
 use filament::schemas::Section;
 use filament::tables::{Direction, PaginationMode, Table, TextColumn};
@@ -835,8 +835,19 @@ async fn related_collections_and_counts_share_a_single_query_for_fifty_rows() ->
                 .paginated([50])
         });
     let settings = Page::new("settings").content([projects.get_table().key("work")]);
-    let detail = Page::new("detail")
-        .content([TextEntry::new("tasks.title").subject(projects.get_record_subject(1))]);
+    let detail = Page::new("detail").content(
+        Schema::new((
+            TextEntry::new("tasks.title"),
+            ColorEntry::new("tasks.title").distinct_list(|_| async { Ok(true) }),
+            ColorEntry::new("tasks.title")
+                .distinct_list(true)
+                .distinct_list(false),
+            ColorEntry::new("tasks.title")
+                .state(json!(["#fff", "#fff"]))
+                .distinct_list(true),
+        ))
+        .subject(projects.get_record_subject(1)),
+    );
     let app = table_app(
         Panel::new("admin")
             .resources([projects])
@@ -917,13 +928,37 @@ async fn related_collections_and_counts_share_a_single_query_for_fifty_rows() ->
             ))
             .await
             .assert_status(422);
-        app.get("/admin/detail")
+        db::table("tasks")
+            .insert(values! {id: 6, project_id: 1, title: "Design 50%", open: true, marker: 1})
+            .await?;
+        queries.lock().unwrap().clear();
+        let detail = app
+            .get("/admin/detail")
             .acting_as(&user)
             .header("X-Inertia", "true")
             .await
             .assert_ok()
             .assert_json_path("props.page.schema.0.props.items.0.text", "Design 50%")
-            .assert_json_path("props.page.schema.0.props.items.1.text", "Review Z");
+            .assert_json_path("props.page.schema.0.props.items.1.text", "Review Z")
+            .json();
+        let schema = &detail["props"]["page"]["schema"];
+        assert_eq!(
+            schema[1]["props"]["items"],
+            json!([
+                {"state": "Design 50%", "tooltip": null}, {"state": "Review Z", "tooltip": null}
+            ])
+        );
+        assert_eq!(schema[2]["props"]["items"][2]["state"], "Design 50%");
+        assert_eq!(schema[3]["props"]["items"][1]["state"], "#fff");
+        assert_eq!(
+            queries
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|query| query.contains("tasks"))
+                .count(),
+            1
+        );
         Ok(())
     })
     .await

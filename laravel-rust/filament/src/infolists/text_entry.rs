@@ -8,8 +8,8 @@ use std::sync::Arc;
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use super::Entry;
 use super::entry::{Settings, item_context};
+use super::{CopySettings, Entry, unless_empty};
 use crate::forms::{CallbackFuture, SelectOption};
 use crate::has_label::{TextStyle, option_for};
 use crate::props::{Prop, Props, non_empty};
@@ -25,7 +25,6 @@ type FormatFn = Arc<dyn Fn(Context, Value) -> CallbackFuture<FormattedState> + S
 const DATE: &str = "%b %-d, %Y";
 const DATE_TIME: &str = "%b %-d, %Y %H:%M:%S";
 const TIME: &str = "%H:%M:%S";
-const COPY_MESSAGE: &str = "filament::components/copyable.messages.copied";
 
 /// Displays a labelled value, or a list of values, as text without registering a form field.
 ///
@@ -41,6 +40,8 @@ pub struct TextEntry {
 
 crate::entry_builders!(TextEntry);
 super::list_builders!(TextEntry, text_mut);
+super::list_builders!(@separator TextEntry, text_mut);
+super::copy_builders!(TextEntry, text_mut);
 
 impl TextEntry {
     /// The path supplies the default label and selects a value from a JSON subject or
@@ -528,24 +529,10 @@ impl TextEntry {
         self
     }
 
-    /// Sets whether clicking a value copies it.
-    #[must_use]
-    pub fn copyable(mut self, copyable: impl Into<Prop<bool>>) -> Self {
-        self.text().copyable = copyable.into();
-        self
-    }
-
     /// Copies this text instead of each displayed value. Empty text removes it.
     #[must_use]
     pub fn copyable_state(mut self, state: impl Into<Prop<String>>) -> Self {
         self.text().copyable_state = unless_empty(state.into());
-        self
-    }
-
-    /// Sets the message shown after copying. Defaults to "Copied", which blank text restores.
-    #[must_use]
-    pub fn copy_message(mut self, message: impl Into<Prop<String>>) -> Self {
-        self.text().copy_message = message.into().or_translated_if_blank(COPY_MESSAGE);
         self
     }
 
@@ -568,13 +555,6 @@ impl TextEntry {
     #[must_use]
     pub fn expandable_limited_list(mut self, expandable: impl Into<Prop<bool>>) -> Self {
         self.text().expandable_limited_list = expandable.into();
-        self
-    }
-
-    /// Splits text state into a list at this separator. Empty text removes it.
-    #[must_use]
-    pub fn separator(mut self, separator: impl Into<Prop<String>>) -> Self {
-        self.text().separator = unless_empty(separator.into());
         self
     }
 }
@@ -732,14 +712,13 @@ pub(super) struct TextSettings {
     font_family: Prop<Option<FontFamily>>,
     line_clamp: Prop<Option<usize>>,
     wrap: Prop<bool>,
-    copyable: Prop<bool>,
+    copy: CopySettings,
     copyable_state: Option<Prop<String>>,
-    copy_message: Prop<String>,
     list_with_line_breaks: Prop<bool>,
     bulleted: Prop<bool>,
     limit_list: Prop<Option<usize>>,
     expandable_limited_list: Prop<bool>,
-    separator: Option<Prop<String>>,
+    pub(super) separator: Option<Prop<String>>,
 }
 
 impl TextSettings {
@@ -840,8 +819,7 @@ impl TextSettings {
     }
 
     pub(super) fn supports_local_items(&self) -> bool {
-        self.can_display_state_in_browser()
-            && self.timezone.is_local()
+        self.timezone.is_local()
             && self.date_formats.is_local()
             && self.html.is_local()
             && self.markdown.is_local()
@@ -855,22 +833,11 @@ impl TextSettings {
             && self.font_family.is_local()
             && self.line_clamp.is_local()
             && self.wrap.is_local()
-            && self.copyable.is_local()
-            && self.copy_message.is_local()
+            && self.copy.is_local()
             && self.list_with_line_breaks.is_local()
             && self.bulleted.is_local()
             && self.limit_list.is_local()
             && self.expandable_limited_list.is_local()
-    }
-
-    pub(super) async fn split(&self, state: Value, context: &Context) -> laravel::Result<Value> {
-        if let (Some(separator), Value::String(text)) = (&self.separator, &state)
-            && let separator = separator.resolve(context).await?
-            && !separator.is_empty()
-        {
-            return Ok(text.split(separator.as_str()).map(Value::from).collect());
-        }
-        Ok(state)
     }
 
     #[expect(
@@ -938,7 +905,6 @@ impl TextSettings {
         if line_clamp == Some(0) {
             return Err(laravel::Error::msg("a line clamp must be positive"));
         }
-        let copyable = self.copyable.resolve(context).await?;
         let list_with_line_breaks = self.list_with_line_breaks.resolve(context).await?;
         let bulleted = self.bulleted.resolve(context).await?;
 
@@ -959,15 +925,11 @@ impl TextSettings {
             .insert("html", html)
             .insert("markdown", markdown)
             .prop("prose", &self.prose, context)
+            .await?;
+        props = self
+            .copy
+            .props(props, context)
             .await?
-            .resolved("copyable", copyable, &self.copyable, context);
-        // The copy message is only needed while copying can be on.
-        if copyable || self.copyable.is_expression() {
-            props = props
-                .prop("copyMessage", &self.copy_message, context)
-                .await?;
-        }
-        props = props
             .resolved(
                 "listWithLineBreaks",
                 list_with_line_breaks,
@@ -1255,9 +1217,8 @@ impl Default for TextSettings {
             font_family: Prop::fixed(None),
             line_clamp: Prop::fixed(None),
             wrap: true.into(),
-            copyable: false.into(),
+            copy: CopySettings::default(),
             copyable_state: None,
-            copy_message: Prop::translated(COPY_MESSAGE),
             list_with_line_breaks: false.into(),
             bulleted: false.into(),
             limit_list: Prop::fixed(None),
@@ -1289,10 +1250,6 @@ fn default_props() -> [(&'static str, Value); 19] {
         ("limitList", Value::Null),
         ("moreListItemsCount", Value::Null),
     ]
-}
-
-fn unless_empty(text: Prop<String>) -> Option<Prop<String>> {
-    (text.value().is_none_or(|text| !text.is_empty())).then_some(text)
 }
 
 async fn optional_text(
