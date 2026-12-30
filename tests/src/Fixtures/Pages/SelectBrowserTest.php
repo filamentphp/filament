@@ -12,6 +12,7 @@ use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tests\Fixtures\Models\Team;
 use Illuminate\Support\HtmlString;
+use Livewire\Attributes\On;
 use Livewire\Attributes\Url;
 
 class SelectBrowserTest extends Page
@@ -25,6 +26,8 @@ class SelectBrowserTest extends Page
     public ?array $data = [];
 
     public bool $isSelectDisabled = false;
+
+    public bool $hasStickyModalReference = false;
 
     #[Url]
     public bool $fallbackLabels = false;
@@ -305,6 +308,54 @@ class SelectBrowserTest extends Page
                     ->extraInputAttributes(['data-testid' => 'native-dynamic-options-value-select']),
             ])
             ->statePath('data');
+    }
+
+    /**
+     * @return array<Action>
+     */
+    protected function getHeaderActions(): array
+    {
+        return [
+            $this->makeStickyModalAction('shortStickyModal')
+                ->extraModalFooterActions([
+                    $this->makeStickyModalAction('nestedStickyModal'),
+                ]),
+            $this->makeStickyModalAction('longStickyModal', notesCount: 25),
+        ];
+    }
+
+    protected function makeStickyModalAction(string $name, int $notesCount = 0): Action
+    {
+        $testId = (string) str($name)->kebab();
+        $notes = array_map(
+            static fn (int $number): TextInput => TextInput::make("note{$number}"),
+            array_slice(range(0, $notesCount), 1),
+        );
+        $leadingNotesCount = intdiv($notesCount, 2);
+
+        return Action::make($name)
+            ->stickyModalHeader()
+            ->stickyModalFooter()
+            ->schema([
+                TextInput::make('reference')
+                    ->visible(fn (): bool => $this->hasStickyModalReference)
+                    ->extraInputAttributes(['data-testid' => "{$testId}-reference"]),
+                ...array_slice($notes, 0, $leadingNotesCount),
+                Select::make('country')
+                    ->options(array_map(static fn (int $number): string => "Country {$number}", range(0, 30)))
+                    ->searchable()
+                    ->extraAttributes(['data-testid' => "{$testId}-select"]),
+                ...array_slice($notes, $leadingNotesCount),
+            ])
+            ->action(static fn () => null)
+            ->extraAttributes(['data-testid' => "{$testId}-trigger"])
+            ->extraModalWindowAttributes(['data-testid' => $testId]);
+    }
+
+    #[On('show-sticky-modal-reference')]
+    public function showStickyModalReference(): void
+    {
+        $this->hasStickyModalReference = true;
     }
 
     public function save(): void
