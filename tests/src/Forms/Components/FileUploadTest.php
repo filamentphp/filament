@@ -2,11 +2,14 @@
 
 namespace Filament\Tests\Forms\Components;
 
+use Aws\CommandInterface;
+use Aws\S3\Exception\S3Exception;
 use Closure;
 use Filament\Forms\Components\BaseFileUpload;
 use Filament\Forms\Components\Field;
 use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Repeater;
+use Filament\Forms\Components\TextInput;
 use Filament\Schemas\Components\Group;
 use Filament\Schemas\Schema;
 use Filament\Tests\Fixtures\FakeS3Disk;
@@ -15,6 +18,9 @@ use Filament\Tests\Fixtures\Models\Post;
 use Filament\Tests\Fixtures\Models\User;
 use Filament\Tests\Fixtures\Models\UserWithJsonAccessor;
 use Filament\Tests\TestCase;
+use GuzzleHttp\Promise\Create;
+use GuzzleHttp\Promise\PromiseInterface;
+use GuzzleHttp\Psr7\Response;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Http\UploadedFile;
@@ -25,7 +31,9 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
+use League\Flysystem\FileAttributes;
 use League\Flysystem\Filesystem;
+use League\Flysystem\FilesystemException;
 use League\Flysystem\Local\LocalFilesystemAdapter;
 use League\MimeTypeDetection\ExtensionMimeTypeDetector;
 use Livewire\Facades\GenerateSignedUploadUrlFacade;
@@ -33,6 +41,7 @@ use Livewire\Features\SupportFileUploads\FileUploadConfiguration;
 use Livewire\Features\SupportFileUploads\GenerateSignedUploadUrl;
 use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 use Livewire\Features\SupportTesting\Testable;
+use RuntimeException;
 
 use function Filament\Tests\livewire;
 
@@ -3405,6 +3414,20 @@ class TestComponentWithFileUploadRecord extends Livewire
     }
 }
 
+class TestComponentWithFileUploadRecordAndName extends TestComponentWithFileUploadRecord
+{
+    public function form(Schema $form): Schema
+    {
+        return $form
+            ->components([
+                TextInput::make('name'),
+                FileUpload::make('status'),
+            ])
+            ->model($this->record)
+            ->statePath('data');
+    }
+}
+
 class TestComponentWithFileUploadRecordPreventingTampering extends Livewire
 {
     public User $record;
@@ -3559,6 +3582,18 @@ class TestComponentWithFileUploadRecordPreventingTamperingAndCustomMessage exten
 }
 
 describe('state hydration', function (): void {
+    $makeS3Disk = static fn (int $statusCode): FilesystemAdapter => Storage::build([
+        'driver' => 's3',
+        'key' => 'test-key',
+        'secret' => 'test-secret',
+        'region' => 'us-east-1',
+        'bucket' => 'test-bucket',
+        'retries' => 0,
+        'handler' => static fn (CommandInterface $command): PromiseInterface => Create::rejectionFor(
+            new S3Exception('Unavailable', $command, ['response' => new Response($statusCode)]),
+        ),
+    ]);
+
     $makeField = function (callable $configure): FileUpload {
         $field = FileUpload::make('document');
 
@@ -3592,6 +3627,52 @@ describe('state hydration', function (): void {
 
         expect(array_values($field->getRawState()))->toBe(['uploads/exists.jpg']);
     });
+
+    it('keeps the stored path of a record that is saved after the disk could not be reached', function (FilesystemAdapter $disk): void {
+        Storage::set('local', $disk);
+
+        $user = User::factory()->create(['name' => 'Old name', 'status' => 'uploads/contract.pdf']);
+
+        $component = livewire(TestComponentWithFileUploadRecordAndName::class, ['record' => $user]);
+
+        $uploadedFiles = array_values($component->instance()->form->getComponent('status')->getUploadedFiles());
+
+        $component
+            ->set('data.name', 'New name')
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        expect($user->refresh())
+            ->name->toBe('New name')
+            ->status->toBe('uploads/contract.pdf');
+
+        // The file is still displayed, so that it can be replaced or removed.
+        expect($uploadedFiles)->toHaveCount(1)
+            ->and($uploadedFiles[0]['name'])->toBe('contract.pdf')
+            ->and($uploadedFiles[0]['size'])->toBe(0)
+            ->and($uploadedFiles[0]['type'])->toBe('application/octet-stream')
+            ->and($uploadedFiles[0]['url'])->toContain('uploads/contract.pdf');
+    })->with([
+        'S3 is unavailable' => fn (): FilesystemAdapter => $makeS3Disk(503),
+        'S3 denies access' => fn (): FilesystemAdapter => $makeS3Disk(403),
+        'connection fails' => function (): FilesystemAdapter {
+            // The FTP adapter throws its own exceptions when it cannot connect.
+            $adapter = new class(sys_get_temp_dir()) extends LocalFilesystemAdapter
+            {
+                public function fileExists(string $location): bool
+                {
+                    throw new class extends RuntimeException implements FilesystemException {};
+                }
+
+                public function fileSize(string $path): FileAttributes
+                {
+                    throw new class extends RuntimeException implements FilesystemException {};
+                }
+            };
+
+            return new FilesystemAdapter(new Filesystem($adapter), $adapter);
+        },
+    ]);
 
     it('filters out blank string files', function () use ($makeField): void {
         Storage::fake('local');
