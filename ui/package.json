@@ -49,14 +49,14 @@
         "tailwindcss": "^4.1.0"
     },
     "devDependencies": {
-        "@types/node": "26.6.11",
-        "@types/react": "19.3.3",
+        "@types/node": "26.6.12",
+        "@types/react": "19.3.4",
         "@types/react-dom": "19.3.0",
         "axe-core": "4.14.1",
         "heroicons": "2.2.0",
         "pusher-js": "^8.6.0",
         "stylelint": "18.2.0",
-        "typescript": "7.0.2",
+        "typescript": "7.1.2",
         "vite-plus": "1.12.0"
     }
 }
