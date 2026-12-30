@@ -8,18 +8,90 @@ return [
 
         'heading' => 'Ustunlar',
 
+        'position' => ':count tadan :position-örin.',
+
+        'position_in_group' => ':group guruhida :count tadan :position-örin.',
+
+        'reordered' => ':column ustuni :count tadan :position-öringa köçirildi.',
+
+        'reordered_deferred' => ':column ustuni :count tadan :position-öringa köçirildi. Özgarişlarni saqlaş uçun ustunlarni qöllang.',
+
+        'reordered_in_group' => ':column ustuni :group guruhida :count tadan :position-öringa köçirildi.',
+
+        'reordered_in_group_deferred' => ':column ustuni :group guruhida :count tadan :position-öringa köçirildi. Özgarişlarni saqlaş uçun ustunlarni qöllang.',
+
+        'actions' => [
+
+            'apply' => [
+                'label' => 'Ustunlarni qöllaş',
+            ],
+
+            'move_up' => [
+                'label' => ':column ustunini yuqoriga köçiriş',
+            ],
+
+            'move_down' => [
+                'label' => ':column ustunini pastga köçiriş',
+            ],
+
+            'reorder' => [
+                'label' => 'Ustun tartibini özgartiriş',
+            ],
+
+            'reset' => [
+                'label' => 'Qayta örnatiş',
+            ],
+
+        ],
+
     ],
 
     'columns' => [
 
+        'actions' => [
+            'label' => '{1} Amal|[2,*] Amallar',
+        ],
+
+        'editable' => [
+            'saving' => 'Özgariş saqlanmoqda...',
+            'saved' => 'Özgariş saqlandi.',
+            'failure' => 'Saqlanganini tasdiqlab bölmadi. Qayta urinişdan oldin sahifani yangilang.',
+            'unavailable' => 'Bu elementni endi tahrirlab bölmaydi.',
+        ],
+
+        'icon' => [
+
+            'boolean' => [
+                'true' => 'Ha',
+                'false' => 'Yöq',
+            ],
+
+        ],
+
+        'select' => [
+
+            'loading_message' => 'Yuklanmoqda...',
+
+            'no_options_message' => 'Variantlar mavjud emas.',
+
+            'no_search_results_message' => 'Sörovingizga mos keladigan natijalar yöq.',
+
+            'placeholder' => 'Variant tanlaş',
+
+            'searching_message' => 'Qidirilmoqda...',
+
+            'search_prompt' => 'Qidiruv uçun matn kiriting...',
+
+        ],
+
         'text' => [
 
             'actions' => [
-                'collapse_list' => ":counttadan kamroq ko'rsatish",
-                'expand_list' => ":counttadan ko'proq ko'rsatish",
+                'collapse_list' => ':count ta kam körsatiş',
+                'expand_list' => 'Yana :count tasini körsatiş',
             ],
 
-            'more_list_items' => "va :counttadan ko'proq",
+            'more_list_items' => 'va yana :count ta',
 
         ],
 
@@ -28,21 +100,21 @@ return [
     'fields' => [
 
         'bulk_select_page' => [
-            'label' => 'Ommaviy amallar uchun tanlash/bekor qilish.',
+            'label' => 'Ommaviy amallar uçun tanlaş/bekor qiliş.',
         ],
 
         'bulk_select_record' => [
-            'label' => ':key elementi ommaviy harakatlari uchun tanlash/bekor qilish.',
+            'label' => ':key elementi ommaviy harakatlari uçun tanlaş/bekor qiliş.',
         ],
 
         'bulk_select_group' => [
-            'label' => 'Sarlavha guruhi uchun tanlash/bekor qilish.',
+            'label' => ':title guruhini ommaviy amallar uçun tanlaş/bekor qiliş.',
         ],
 
         'search' => [
-            'label' => 'Qidirish',
-            'placeholder' => 'Qidirish',
-            'indicator' => 'Qidirish',
+            'label' => 'Qidiriş',
+            'placeholder' => 'Qidiriş',
+            'indicator' => 'Qidiriş',
         ],
 
     ],
@@ -52,19 +124,19 @@ return [
         'heading' => 'Xulosa',
 
         'subheadings' => [
-            'all' => 'Barcha :labellar',
+            'all' => 'Barça :labellar',
             'group' => ':group xulosa',
-            'page' => 'Ushbu sahifa',
+            'page' => 'Uşbu sahifa',
         ],
 
         'summarizers' => [
 
             'average' => [
-                'label' => "O'rtacha",
+                'label' => 'Örtaça',
             ],
 
             'count' => [
-                'label' => 'Hisoblash',
+                'label' => 'Soni',
             ],
 
             'sum' => [
@@ -78,15 +150,27 @@ return [
     'actions' => [
 
         'disable_reordering' => [
-            'label' => 'Yozuvlarni qayta tartiblashni tugatish',
+            'label' => 'Yozuvlarni qayta tartiblaşni tugatiş',
         ],
 
         'enable_reordering' => [
-            'label' => 'Yozuvlarni qayta tartiblash',
+            'label' => 'Yozuvlarni qayta tartiblaş',
+        ],
+
+        'reorder_record' => [
+            'label' => ':key elementining tartibini özgartiriş',
+        ],
+
+        'move_record_up' => [
+            'label' => ':labelni yuqoriga köçiriş',
+        ],
+
+        'move_record_down' => [
+            'label' => ':labelni pastga köçiriş',
         ],
 
         'filter' => [
-            'label' => 'Filtrlash',
+            'label' => 'Filtrlaş',
         ],
 
         'group' => [
@@ -98,7 +182,11 @@ return [
         ],
 
         'column_manager' => [
-            'label' => 'Ustunlarni almashtirish',
+            'label' => 'Ustunlarni almaştiriş',
+        ],
+
+        'toggle_record_content' => [
+            'label' => ':key elementini yoyiş/yiğiş',
         ],
 
     ],
@@ -107,7 +195,7 @@ return [
 
         'heading' => ':model mavjud emas',
 
-        'description' => 'Boshlash uchun :model yarating',
+        'description' => 'Boşlaş uçun :model yarating',
 
     ],
 
@@ -115,17 +203,21 @@ return [
 
         'actions' => [
 
+            'apply' => [
+                'label' => 'Filtrlarni qöllaş',
+            ],
+
             'remove' => [
-                'label' => "Filtrni o'chirish",
+                'label' => 'Filtrni öçiriş',
             ],
 
             'remove_all' => [
-                'label' => 'Barcha filtrlarni olib tashlash',
-                'tooltip' => 'Barcha filtrlarni olib tashlash',
+                'label' => 'Barça filtrlarni olib taşlaş',
+                'tooltip' => 'Barça filtrlarni olib taşlaş',
             ],
 
             'reset' => [
-                'label' => "Qayta o'rnatish",
+                'label' => 'Qayta örnatiş',
             ],
 
         ],
@@ -135,22 +227,28 @@ return [
         'indicator' => 'Faol filtrlar',
 
         'multi_select' => [
-            'placeholder' => 'Barchasi',
+            'placeholder' => 'Barçasi',
         ],
 
         'select' => [
-            'placeholder' => 'Barchasi',
+
+            'placeholder' => 'Barçasi',
+
+            'relationship' => [
+                'empty_option_label' => 'Yöq',
+            ],
+
         ],
 
         'trashed' => [
 
-            'label' => "O'chirilgan ma'lumotlar",
+            'label' => "Öçirilgan ma'lumotlar",
 
-            'only_trashed' => "Faqat o'chirilgan ma'lumotlar",
+            'only_trashed' => "Faqat öçirilgan ma'lumotlar",
 
-            'with_trashed' => "O'chirilgan ma'lumotlar bilan",
+            'with_trashed' => "Öçirilgan ma'lumotlar bilan",
 
-            'without_trashed' => "O'chirilgan ma'lumotlarsiz",
+            'without_trashed' => "Öçirilgan ma'lumotlarsiz",
 
         ],
 
@@ -161,17 +259,16 @@ return [
         'fields' => [
 
             'group' => [
-                'label' => 'Guruhlash',
-                'placeholder' => 'Guruhlash',
+                'label' => 'Guruhlaş',
             ],
 
             'direction' => [
 
-                'label' => "Guruh yo'nalishi",
+                'label' => 'Guruh yönalişi',
 
                 'options' => [
-                    'asc' => "Ko'tarilish (ASC)",
-                    'desc' => 'Tushish (DESC)',
+                    'asc' => 'Kötariliş (ASC)',
+                    'desc' => 'Tuşiş (DESC)',
                 ],
 
             ],
@@ -180,7 +277,16 @@ return [
 
     ],
 
-    'reorder_indicator' => "Ma'lumotlarni tartibda sudrab olib tashlang.",
+    'loading' => 'Yuklanmoqda...',
+
+    'reorder_indicator' => 'Yozuvlarni sudrab, kerakli tartibda joylaştiring.',
+
+    'reordering' => [
+        'position' => ':label, :count tadan :position-örin.',
+        'moved' => ':label :count tadan :position-öringa köçirildi.',
+    ],
+
+    'result_count' => '{0} Natijalar yöq|{1} :count ta natija|[2,*] :count ta natija',
 
     'selection_indicator' => [
 
@@ -189,11 +295,11 @@ return [
         'actions' => [
 
             'select_all' => [
-                'label' => ':count - barchasini belgilash',
+                'label' => ':count - barçasini belgilaş',
             ],
 
             'deselect_all' => [
-                'label' => 'Barchasini belgilamaslik',
+                'label' => 'Barçasini belgilamaslik',
             ],
 
         ],
@@ -205,16 +311,16 @@ return [
         'fields' => [
 
             'column' => [
-                'label' => 'Saralash',
+                'label' => 'Saralaş',
             ],
 
             'direction' => [
 
-                'label' => 'Saralash',
+                'label' => 'Saralaş yönalişi',
 
                 'options' => [
-                    'asc' => "Ko'tarilish (ASC)",
-                    'desc' => 'Tushish (DESC)',
+                    'asc' => 'Kötariliş (ASC)',
+                    'desc' => 'Tuşiş (DESC)',
                 ],
 
             ],
@@ -222,5 +328,7 @@ return [
         ],
 
     ],
+
+    'default_model_label' => 'yozuv',
 
 ];

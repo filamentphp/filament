@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 return [
 
-    'label' => "So'rov yaratuvchi",
+    'label' => 'Sörov yaratuvçi',
 
     'form' => [
 
@@ -16,8 +16,13 @@ return [
 
             'label' => 'Guruhlar',
 
+            'group' => [
+                'label' => 'Guruh',
+            ],
+
             'block' => [
-                'label' => 'Ajralish (YOKI)',
+                'label' => 'Ajraliş (YOKI)',
+                'picker_group' => 'Mantiq',
                 'or' => 'yoki',
             ],
 
@@ -35,7 +40,9 @@ return [
 
     ],
 
-    'no_rules' => "(Qoidalar yo'q)",
+    'no_rules' => '(Qoidalar yöq)',
+
+    'max_rules_reached_tooltip' => 'Qoidalar soni eng köpi bilan :count ta bölişi mumkin.',
 
     'item_separators' => [
         'and' => 'VA',
@@ -47,13 +54,13 @@ return [
         'is_filled' => [
 
             'label' => [
-                'direct' => "To'ldirilgan bo'lsa",
-                'inverse' => "Bo'sh bo'lsa",
+                'direct' => 'Töldirilgan bölsa',
+                'inverse' => 'Böş bölsa',
             ],
 
             'summary' => [
-                'direct' => ":attribute to'lgan bo'lsa",
-                'inverse' => ":attribute bo'sh bo'lsa",
+                'direct' => ':attribute tölgan bölsa',
+                'inverse' => ':attribute böş bölsa',
             ],
 
         ],
@@ -63,13 +70,13 @@ return [
             'is_true' => [
 
                 'label' => [
-                    'direct' => "Rost bo'lsa",
-                    'inverse' => "Yolg'on bo'lsa",
+                    'direct' => 'Rost bölsa',
+                    'inverse' => 'Yolğon bölsa',
                 ],
 
                 'summary' => [
-                    'direct' => ":attribute rost bo'lsa",
-                    'inverse' => ":attribute yolg'on bo'lsa",
+                    'direct' => ':attribute rost bölsa',
+                    'inverse' => ':attribute yolğon bölsa',
                 ],
 
             ],
@@ -86,8 +93,8 @@ return [
                 ],
 
                 'summary' => [
-                    'direct' => ":date dan keyin :attribute bo'lsa",
-                    'inverse' => ":date :attribute dan keyin bo'lmasa",
+                    'direct' => ':date dan keyin :attribute bölsa',
+                    'inverse' => ':date :attribute dan keyin bölmasa',
                 ],
 
             ],
@@ -95,13 +102,13 @@ return [
             'is_before' => [
 
                 'label' => [
-                    'direct' => "Oldin bo'lsa",
-                    'inverse' => "Oldin bo'lmasa",
+                    'direct' => 'Oldin bölsa',
+                    'inverse' => 'Oldin bölmasa',
                 ],
 
                 'summary' => [
-                    'direct' => ":date dan oldin :attribute bo'lsa",
-                    'inverse' => ":date :attribute dan oldin bo'lmasa",
+                    'direct' => ':date dan oldin :attribute bölsa',
+                    'inverse' => ':date :attribute dan oldin bölmasa',
                 ],
 
             ],
@@ -109,13 +116,13 @@ return [
             'is_date' => [
 
                 'label' => [
-                    'direct' => "Sana bo'lsa",
-                    'inverse' => "Sana bo'lmasa",
+                    'direct' => 'Sana bölsa',
+                    'inverse' => 'Sana bölmasa',
                 ],
 
                 'summary' => [
-                    'direct' => ":attribute :date bo'lsa",
-                    'inverse' => ":attribute :date bo'lmasa",
+                    'direct' => ':attribute :date bölsa',
+                    'inverse' => ':attribute :date bölmasa',
                 ],
 
             ],
@@ -123,13 +130,13 @@ return [
             'is_month' => [
 
                 'label' => [
-                    'direct' => "Oy bo'lsa",
-                    'inverse' => "Oy bo'lmasa",
+                    'direct' => 'Oy bölsa',
+                    'inverse' => 'Oy bölmasa',
                 ],
 
                 'summary' => [
-                    'direct' => ":attribute :month bo'lsa",
-                    'inverse' => ":attribute :month bo'lmasa",
+                    'direct' => ':attribute :month bölsa',
+                    'inverse' => ':attribute :month bölmasa',
                 ],
 
             ],
@@ -137,15 +144,59 @@ return [
             'is_year' => [
 
                 'label' => [
-                    'direct' => "Yil bo'lsa",
-                    'inverse' => "Yil bo'lmasa",
+                    'direct' => 'Yil bölsa',
+                    'inverse' => 'Yil bölmasa',
                 ],
 
                 'summary' => [
-                    'direct' => ":attribute :year bo'lsa",
-                    'inverse' => ":attribute :year bo'lmasa",
+                    'direct' => ':attribute :year bölsa',
+                    'inverse' => ':attribute :year bölmasa',
                 ],
 
+            ],
+
+            'unit_labels' => [
+                'second' => 'Soniya',
+                'minute' => 'Daqiqa',
+                'hour' => 'Soat',
+                'day' => 'Kun',
+                'week' => 'Hafta',
+                'month' => 'Oy',
+                'quarter' => 'Çorak',
+                'year' => 'Yil',
+            ],
+
+            'presets' => [
+                'past_decade' => 'Sönggi ön yil',
+                'past_5_years' => 'Sönggi 5 yil',
+                'past_2_years' => 'Sönggi 2 yil',
+                'past_year' => 'Sönggi bir yil',
+                'past_6_months' => 'Sönggi 6 oy',
+                'past_quarter' => 'Sönggi çorak',
+                'past_month' => 'Sönggi bir oy',
+                'past_2_weeks' => 'Sönggi 2 hafta',
+                'past_week' => 'Sönggi bir hafta',
+                'past_hour' => 'Sönggi bir soat',
+                'past_minute' => 'Sönggi bir daqiqa',
+                'this_decade' => 'Şu ön yillik',
+                'this_year' => 'Şu yil',
+                'this_quarter' => 'Şu çorak',
+                'this_month' => 'Şu oy',
+                'today' => 'Bugun',
+                'this_hour' => 'Şu soat',
+                'this_minute' => 'Şu daqiqa',
+                'next_minute' => 'Keyingi daqiqa',
+                'next_hour' => 'Keyingi soat',
+                'next_week' => 'Keyingi hafta',
+                'next_2_weeks' => 'Keyingi 2 hafta',
+                'next_month' => 'Keyingi oy',
+                'next_quarter' => 'Keyingi çorak',
+                'next_6_months' => 'Keyingi 6 oy',
+                'next_year' => 'Keyingi yil',
+                'next_2_years' => 'Keyingi 2 yil',
+                'next_5_years' => 'Keyingi 5 yil',
+                'next_decade' => 'Keyingi ön yil',
+                'custom' => 'Boşqa',
             ],
 
             'form' => [
@@ -160,6 +211,40 @@ return [
 
                 'year' => [
                     'label' => 'Yil',
+                ],
+
+                'mode' => [
+
+                    'label' => 'Sana turi',
+
+                    'options' => [
+                        'absolute' => 'Aniq sana',
+                        'relative' => 'Nisbiy davr',
+                    ],
+
+                ],
+
+                'preset' => [
+                    'label' => 'Vaqt oraliği',
+                ],
+
+                'relative_value' => [
+                    'label' => 'Neçta',
+                ],
+
+                'relative_unit' => [
+                    'label' => 'Vaqt birligi',
+                ],
+
+                'tense' => [
+
+                    'label' => 'Zamon',
+
+                    'options' => [
+                        'past' => 'Ötgan',
+                        'future' => 'Kelasi',
+                    ],
+
                 ],
 
             ],
@@ -185,8 +270,8 @@ return [
             'is_max' => [
 
                 'label' => [
-                    'direct' => "Maksimal bo'lsa",
-                    'inverse' => "Dan katta bo'lsa",
+                    'direct' => 'Maksimal bölsa',
+                    'inverse' => 'Dan katta bölsa',
                 ],
 
                 'summary' => [
@@ -200,12 +285,12 @@ return [
 
                 'label' => [
                     'direct' => 'Minimal',
-                    'inverse' => 'Dan kichkina',
+                    'inverse' => 'Dan kiçkina',
                 ],
 
                 'summary' => [
                     'direct' => ':attribute minimal :number',
-                    'inverse' => ':attribute :number dan kichkina',
+                    'inverse' => ':attribute :number dan kiçkina',
                 ],
 
             ],
@@ -213,8 +298,8 @@ return [
             'aggregates' => [
 
                 'average' => [
-                    'label' => "O'rtacha",
-                    'summary' => "O'rtacha :attribute",
+                    'label' => 'Örtaça',
+                    'summary' => 'Örtaça :attribute',
                 ],
 
                 'max' => [
@@ -295,13 +380,13 @@ return [
             'is_empty' => [
 
                 'label' => [
-                    'direct' => "Bo'sh bo'lsa",
-                    'inverse' => "Bo'sh bo'lmasa",
+                    'direct' => 'Böş bölsa',
+                    'inverse' => 'Böş bölmasa',
                 ],
 
                 'summary' => [
-                    'direct' => ":relationship bo'sh",
-                    'inverse' => ":relationship bo'sh emas",
+                    'direct' => ':relationship böş',
+                    'inverse' => ':relationship böş emas',
                 ],
 
             ],
@@ -316,8 +401,8 @@ return [
                     ],
 
                     'multiple' => [
-                        'direct' => "O'z ichiga oladi",
-                        'inverse' => "O'z ichiga olmaydi",
+                        'direct' => 'Öz içiga oladi',
+                        'inverse' => 'Öz içiga olmaydi',
                     ],
 
                 ],
@@ -330,8 +415,8 @@ return [
                     ],
 
                     'multiple' => [
-                        'direct' => ":relationship :values ni o'z ichiga oladi",
-                        'inverse' => ":relationship :values ni o'z ichiga olmaydi",
+                        'direct' => ':relationship :values ni öz içiga oladi',
+                        'inverse' => ':relationship :values ni öz içiga olmaydi',
                     ],
 
                     'values_glue' => [
@@ -404,13 +489,13 @@ return [
             'contains' => [
 
                 'label' => [
-                    'direct' => "O'z ichiga oladi",
-                    'inverse' => "O'z ichiga olmagan",
+                    'direct' => 'Öz içiga oladi',
+                    'inverse' => 'Öz içiga olmagan',
                 ],
 
                 'summary' => [
-                    'direct' => ":attribute :text ni o'z ichiga oladi",
-                    'inverse' => ":attribute :text o'z ichiga olmaydi",
+                    'direct' => ':attribute :text ni öz içiga oladi',
+                    'inverse' => ':attribute :text öz içiga olmaydi',
                 ],
 
             ],
@@ -446,13 +531,13 @@ return [
             'starts_with' => [
 
                 'label' => [
-                    'direct' => 'Bilan boshlanadi',
-                    'inverse' => 'Bilan boshlanmaydi',
+                    'direct' => 'Bilan boşlanadi',
+                    'inverse' => 'Bilan boşlanmaydi',
                 ],
 
                 'summary' => [
-                    'direct' => ':attribute :text bilan boshlanadi',
-                    'inverse' => ':attribute :text bilan boshlanmaydi',
+                    'direct' => ':attribute :text bilan boşlanadi',
+                    'inverse' => ':attribute :text bilan boşlanmaydi',
                 ],
 
             ],
@@ -472,11 +557,11 @@ return [
     'actions' => [
 
         'add_rule' => [
-            'label' => "Qoida qo'shish",
+            'label' => 'Qoida qöşiş',
         ],
 
         'add_rule_group' => [
-            'label' => "Qoida guruhini qo'shish",
+            'label' => 'Qoida guruhini qöşiş',
         ],
 
     ],

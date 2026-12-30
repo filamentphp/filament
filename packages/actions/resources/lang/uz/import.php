@@ -4,11 +4,11 @@ declare(strict_types=1);
 
 return [
 
-    'label' => ':labelni import qilish',
+    'label' => ':labelni import qiliş',
 
     'modal' => [
 
-        'heading' => ':labelni import qilish',
+        'heading' => ':labelni import qiliş',
 
         'form' => [
 
@@ -19,7 +19,7 @@ return [
                 'placeholder' => 'CSV faylini yuklang',
 
                 'rules' => [
-                    'duplicate_columns' => '{0} Faylda bittadan ortiq boʻsh ustun sarlavhasi boʻlmasligi kerak.|{1,*} Faylda ikki nusxadagi ustun sarlavhalari boʻlmasligi kerak: :columns.',
+                    'duplicate_columns' => '{0} Faylda bittadan ortiq böş ustun sarlavhasi bölmasligi kerak.|{1,*} Faylda ikki nusxadagi ustun sarlavhalari bölmasligi kerak: :columns.',
                 ],
 
             ],
@@ -34,7 +34,7 @@ return [
         'actions' => [
 
             'download_example' => [
-                'label' => "Na'muna CSV faylni yuklab oling",
+                'label' => 'Namuna CSV faylni yuklab oling',
             ],
 
             'import' => [
@@ -54,7 +54,7 @@ return [
             'actions' => [
 
                 'download_failed_rows_csv' => [
-                    'label' => "Muvaffaqiyatsiz satr haqida ma'lumotni yuklab oling|Muvaffaqiyatsiz qatorlar haqida ma'lumotni yuklab oling",
+                    'label' => "{1} Muvaffaqiyatsiz satr haqida ma'lumotni yuklab oling|[2,*] Muvaffaqiyatsiz satrlar haqida ma'lumotni yuklab oling",
                 ],
 
             ],
@@ -63,12 +63,12 @@ return [
 
         'max_rows' => [
             'title' => 'Yuklangan CSV fayl juda katta',
-            'body' => "Bir vaqtning o'zida :count dan ortiq qatorni import qila olmaysiz.",
+            'body' => 'Bir vaqtning özida :count dan ortiq qatorni import qila olmaysiz.',
         ],
 
         'started' => [
-            'title' => 'Import boshlandi',
-            'body' => 'Importingiz boshlandi va :count qatorlari fonda qayta ishlanadi.',
+            'title' => 'Import boşlandi',
+            'body' => 'Importingiz boşlandi va :count qatorlari fonda qayta işlanadi.',
         ],
 
     ],
@@ -81,7 +81,7 @@ return [
         'file_name' => 'import-:import_id-:csv_name-failed-rows',
         'error_header' => 'xatolik',
         'system_error' => 'Tizim xatosi, yordam xizmatiga murojaat qiling.',
-        'column_mapping_required_for_new_record' => ':attribute ustuni fayldagi ustunga moslashtirilmagan, lekin u yangi yozuvlar yaratish uchun talab qilinadi.',
+        'column_mapping_required_for_new_record' => ':attribute ustuni fayldagi ustunga moslaştirilmagan, lekin u yangi yozuvlar yaratiş uçun talab qilinadi.',
     ],
 
 ];

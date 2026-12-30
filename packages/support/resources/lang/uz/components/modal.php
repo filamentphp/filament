@@ -7,7 +7,7 @@ return [
     'actions' => [
 
         'close' => [
-            'label' => 'Yopish',
+            'label' => 'Yopiş',
         ],
 
     ],

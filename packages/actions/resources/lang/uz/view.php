@@ -6,16 +6,16 @@ return [
 
     'single' => [
 
-        'label' => "Ko'rish",
+        'label' => 'Köriş',
 
         'modal' => [
 
-            'heading' => ":labelni ko'rish",
+            'heading' => ':labelni köriş',
 
             'actions' => [
 
                 'close' => [
-                    'label' => 'Yopish',
+                    'label' => 'Yopiş',
                 ],
 
             ],

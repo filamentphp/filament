@@ -6,16 +6,16 @@ return [
 
     'single' => [
 
-        'label' => 'Takrorlash',
+        'label' => 'Takrorlaş',
 
         'modal' => [
 
-            'heading' => ':labelni takrorlash',
+            'heading' => ':labelni takrorlaş',
 
             'actions' => [
 
                 'replicate' => [
-                    'label' => 'Takrorlash',
+                    'label' => 'Takrorlaş',
                 ],
 
             ],

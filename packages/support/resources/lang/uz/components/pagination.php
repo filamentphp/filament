@@ -6,7 +6,7 @@ return [
 
     'label' => 'Sahifalar navigatsiyasi',
 
-    'overview' => "{1} 1 natija ko'rsatilmoqda |[2,*] :firstdan :lastgacha jami natijalar :totalta",
+    'overview' => '{1} 1 natija körsatilmoqda |[2,*] :firstdan :lastgaça jami natijalar :totalta',
 
     'fields' => [
 
@@ -15,7 +15,7 @@ return [
             'label' => 'Har bir sahifaga',
 
             'options' => [
-                'all' => 'Barchasi',
+                'all' => 'Barçasi',
             ],
 
         ],
@@ -24,8 +24,16 @@ return [
 
     'actions' => [
 
+        'first' => [
+            'label' => 'Birinçi',
+        ],
+
         'go_to_page' => [
-            'label' => ":pagechi sahifaga o'tish",
+            'label' => ':pageçi sahifaga ötiş',
+        ],
+
+        'last' => [
+            'label' => 'Oxirgi',
         ],
 
         'next' => [

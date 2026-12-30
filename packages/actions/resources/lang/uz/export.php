@@ -4,17 +4,29 @@ declare(strict_types=1);
 
 return [
 
-    'label' => ':labelni export qilish',
+    'label' => ':labelni export qiliş',
 
     'modal' => [
 
-        'heading' => ':labelni export qilish',
+        'heading' => ':labelni export qiliş',
 
         'form' => [
 
             'columns' => [
 
                 'label' => 'Ustunlar',
+
+                'actions' => [
+
+                    'select_all' => [
+                        'label' => 'Barçasini belgilaş',
+                    ],
+
+                    'deselect_all' => [
+                        'label' => 'Barçasini belgilamaslik',
+                    ],
+
+                ],
 
                 'form' => [
 
@@ -51,11 +63,11 @@ return [
             'actions' => [
 
                 'download_csv' => [
-                    'label' => 'Yuklab olish .csv',
+                    'label' => 'Yuklab oliş .csv',
                 ],
 
                 'download_xlsx' => [
-                    'label' => 'Yuklab olish .xlsx',
+                    'label' => 'Yuklab oliş .xlsx',
                 ],
 
             ],
@@ -63,13 +75,18 @@ return [
         ],
 
         'max_rows' => [
-            'title' => 'Export qilish uchun juda katta',
-            'body' => "Bir vaqtning o'zida :count satrdan ortiq eksport qila olmaysiz.",
+            'title' => 'Export qiliş uçun juda katta',
+            'body' => 'Bir vaqtning özida :count satrdan ortiq eksport qila olmaysiz.',
+        ],
+
+        'no_columns' => [
+            'title' => 'Ustunlar tanlanmagan',
+            'body' => 'Iltimos, export qiliş uçun kamida bitta ustunni tanlang.',
         ],
 
         'started' => [
-            'title' => 'Export boshlandi',
-            'body' => "Eksportingiz boshlandi va :count qatorlari fonda qayta ishlanadi. Yuklab olish tugallangandan so'ng siz yuklab olish havolasi bilan bildirishnoma olasiz.",
+            'title' => 'Export boşlandi',
+            'body' => 'Eksportingiz boşlandi va :count qatorlari fonda qayta işlanadi. Yuklab oliş tugallangandan söng siz yuklab oliş havolasi bilan bildirişnoma olasiz.',
         ],
 
     ],

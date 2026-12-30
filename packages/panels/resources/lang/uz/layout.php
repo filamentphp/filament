@@ -6,50 +6,81 @@ return [
 
     'direction' => 'ltr',
 
+    'skip_to_content' => [
+        'label' => 'Asosiy mazmunga ötiş',
+    ],
+
     'actions' => [
 
         'billing' => [
-            'label' => 'Obuna boshqaruvi',
+            'label' => 'Obuna boşqaruvi',
         ],
 
         'logout' => [
-            'label' => 'Chiqish',
+            'label' => 'Çiqiş',
         ],
 
         'open_database_notifications' => [
-            'label' => 'Bildirishnomalarni ochish',
+            'label' => 'Bildirişnomalarni oçiş',
+            'label_with_unread_count' => '{1} Bildirişnomalar, :count ta öqilmagan bildirişnoma|[2,*] Bildirişnomalar, :count ta öqilmagan bildirişnoma',
         ],
 
         'open_user_menu' => [
-            'label' => 'Foydalanuvchi menyusi',
+            'label' => 'Foydalanuvçi menyusi',
         ],
 
         'sidebar' => [
 
             'collapse' => [
-                'label' => "Yon panelni yig'ish",
+                'label' => 'Yon panelni yiğiş',
             ],
 
             'expand' => [
-                'label' => 'Yon panelni yoyish',
+                'label' => 'Yon panelni yoyiş',
             ],
 
         ],
 
         'theme_switcher' => [
 
+            'label' => 'Mavzu',
+
             'dark' => [
-                'label' => "To'q rejimni ishlatish",
+                'label' => 'Töq rejimni işlatiş',
             ],
 
             'light' => [
-                'label' => 'Yorqin rejimni ishlatish',
+                'label' => 'Yorqin rejimni işlatiş',
             ],
 
             'system' => [
-                'label' => 'Tizim rejimidan foydalanish',
+                'label' => 'Tizim rejimidan foydalaniş',
             ],
 
+        ],
+
+    ],
+    'navigation' => [
+        'label' => 'Yon panel navigatsiyasi',
+    ],
+
+    'topbar' => [
+        'label' => 'Yuqori panel',
+    ],
+
+    'avatar' => [
+        'alt' => ':name avatari',
+    ],
+
+    'logo' => [
+        'alt' => ':name logotipi',
+    ],
+
+    'tenant_menu' => [
+
+        'search_field' => [
+            'label' => 'Taşkilotlarni qidiriş',
+            'placeholder' => 'Qidiriş',
         ],
 
     ],

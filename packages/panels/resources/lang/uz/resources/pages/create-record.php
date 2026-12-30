@@ -4,24 +4,24 @@ declare(strict_types=1);
 
 return [
 
-    'title' => 'Yangi :label yaratish',
+    'title' => 'Yangi :label yaratiş',
 
-    'breadcrumb' => 'Yaratish',
+    'breadcrumb' => 'Yaratiş',
 
     'form' => [
 
         'actions' => [
 
             'cancel' => [
-                'label' => 'Bekor qilish',
+                'label' => 'Bekor qiliş',
             ],
 
             'create' => [
-                'label' => 'Yaratish',
+                'label' => 'Yaratiş',
             ],
 
             'create_another' => [
-                'label' => 'Yaratish va yana boshqa yaratish',
+                'label' => 'Yaratiş va yana boşqa yaratiş',
             ],
 
         ],

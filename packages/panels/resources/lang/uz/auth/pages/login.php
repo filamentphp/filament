@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 return [
 
-    'title' => 'Tizimga kirish',
+    'title' => 'Tizimga kiriş',
 
     'heading' => 'Hisobingizga kiring',
 
@@ -12,7 +12,7 @@ return [
 
         'register' => [
             'before' => 'yoki',
-            'label' => "hisob qaydnomasini ro'yxatdan o'tkazing",
+            'label' => 'hisob qaydnomasini röyxatdan ötkazing',
         ],
 
         'request_password_reset' => [
@@ -24,7 +24,7 @@ return [
     'form' => [
 
         'email' => [
-            'label' => 'Elektron pochta manzili',
+            'label' => 'Elektron poçta manzili',
         ],
 
         'password' => [
@@ -38,7 +38,31 @@ return [
         'actions' => [
 
             'authenticate' => [
-                'label' => 'Hisob qaydnomasiga kirish',
+                'label' => 'Hisob qaydnomasiga kiriş',
+            ],
+
+        ],
+
+    ],
+
+    'multi_factor' => [
+
+        'heading' => 'Şaxsingizni tasdiqlang',
+
+        'subheading' => 'Tizimga kirişni davom ettiriş uçun şaxsingizni tasdiqlaşingiz kerak.',
+
+        'form' => [
+
+            'provider' => [
+                'label' => 'Qanday tasdiqlaşni xohlaysiz?',
+            ],
+
+            'actions' => [
+
+                'authenticate' => [
+                    'label' => 'Kirişni tasdiqlaş',
+                ],
+
             ],
 
         ],
@@ -47,15 +71,15 @@ return [
 
     'messages' => [
 
-        'failed' => "Siz kiritgan foydalanuvchi nomi yoki parol noto'g'ri.",
+        'failed' => 'Siz kiritgan foydalanuvçi nomi yoki parol notöğri.',
 
     ],
 
     'notifications' => [
 
         'throttled' => [
-            'title' => 'Kirish uchun urinishlar soni juda koʻp',
-            'body' => "Iltimos, :seconds soniyadan keyin qayta urinib ko'ring.",
+            'title' => 'Kiriş uçun urinişlar soni juda köp',
+            'body' => 'Iltimos, :seconds soniyadan keyin qayta urinib köring.',
         ],
 
     ],

@@ -9,12 +9,17 @@ return [
         'text' => [
 
             'actions' => [
-                'collapse_list' => ":countta kam ko'rsatish",
-                'expand_list' => "Yana :counttasini k'rsatish",
+                'collapse_list' => ':countta kam körsatiş',
+                'expand_list' => 'Yana :count tasini körsatiş',
             ],
 
             'more_list_items' => 'va yana :countta',
 
+        ],
+
+        'icon' => [
+            'true' => 'Ha',
+            'false' => 'Yöq',
         ],
 
         'key_value' => [
@@ -22,7 +27,7 @@ return [
             'columns' => [
 
                 'key' => [
-                    'label' => "Kalit so'zi",
+                    'label' => 'Kalit sözi',
                 ],
 
                 'value' => [
@@ -31,7 +36,7 @@ return [
 
             ],
 
-            'placeholder' => "Ma'lumot yo'q",
+            'placeholder' => "Ma'lumot yöq",
 
         ],
 

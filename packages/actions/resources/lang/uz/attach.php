@@ -6,16 +6,16 @@ return [
 
     'single' => [
 
-        'label' => 'Biriktirish',
+        'label' => 'Biriktiriş',
 
         'modal' => [
 
-            'heading' => ':labelni biriktirish',
+            'heading' => ':labelni biriktiriş',
 
             'fields' => [
 
                 'record_id' => [
-                    'label' => 'Yozib olish',
+                    'label' => 'Yozuv',
                 ],
 
             ],
@@ -23,11 +23,11 @@ return [
             'actions' => [
 
                 'attach' => [
-                    'label' => 'Biriktirish',
+                    'label' => 'Biriktiriş',
                 ],
 
                 'attach_another' => [
-                    'label' => 'Biriktirish va yana boshqa biriktirish',
+                    'label' => 'Biriktiriş va yana boşqa biriktiriş',
                 ],
 
             ],

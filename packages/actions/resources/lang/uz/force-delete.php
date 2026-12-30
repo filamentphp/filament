@@ -6,15 +6,16 @@ return [
 
     'single' => [
 
-        'label' => "Majburiy o'chirish",
+        'label' => 'Majburiy öçiriş',
 
         'modal' => [
 
-            'heading' => ":labelni majburiy o'chirish",
+            'heading' => ':labelni majburiy öçiriş',
 
             'actions' => [
+
                 'delete' => [
-                    'label' => "O'chirish",
+                    'label' => 'Öçiriş',
                 ],
 
             ],
@@ -24,7 +25,7 @@ return [
         'notifications' => [
 
             'deleted' => [
-                'title' => "O'chirildi",
+                'title' => 'Öçirildi',
             ],
 
         ],
@@ -33,16 +34,16 @@ return [
 
     'multiple' => [
 
-        'label' => "Tanlanganlarni majburiy o'chirish",
+        'label' => 'Tanlanganlarni majburiy öçiriş',
 
         'modal' => [
 
-            'heading' => ":labelni majburiy o'chirish",
+            'heading' => ':labelni majburiy öçiriş',
 
             'actions' => [
 
                 'delete' => [
-                    'label' => "O'chirish",
+                    'label' => 'Öçiriş',
                 ],
 
             ],
@@ -52,7 +53,19 @@ return [
         'notifications' => [
 
             'deleted' => [
-                'title' => "O'chirildi",
+                'title' => 'Öçirildi',
+            ],
+
+            'deleted_partial' => [
+                'title' => ':total tadan :count tasi öçirildi',
+                'missing_authorization_failure_message' => ':count ta yozuvni öçirişga ruxsatingiz yöq.',
+                'missing_processing_failure_message' => ':count ta yozuvni öçirib bölmadi.',
+            ],
+
+            'deleted_none' => [
+                'title' => 'Öçirib bölmadi',
+                'missing_authorization_failure_message' => ':count ta yozuvni öçirişga ruxsatingiz yöq.',
+                'missing_processing_failure_message' => ':count ta yozuvni öçirib bölmadi.',
             ],
 
         ],

@@ -6,16 +6,16 @@ return [
 
     'single' => [
 
-        'label' => 'Qayta tiklash',
+        'label' => 'Qayta tiklaş',
 
         'modal' => [
 
-            'heading' => ':labelni qayta tiklash',
+            'heading' => ':labelni qayta tiklaş',
 
             'actions' => [
 
                 'restore' => [
-                    'label' => 'Qayta tiklash',
+                    'label' => 'Qayta tiklaş',
                 ],
 
             ],
@@ -34,16 +34,16 @@ return [
 
     'multiple' => [
 
-        'label' => 'Tanlangan elementlarni qayta tiklash',
+        'label' => 'Tanlangan elementlarni qayta tiklaş',
 
         'modal' => [
 
-            'heading' => ':labelni qayta tiklash',
+            'heading' => ':labelni qayta tiklaş',
 
             'actions' => [
 
                 'restore' => [
-                    'label' => 'Qayta tiklash',
+                    'label' => 'Qayta tiklaş',
                 ],
 
             ],
@@ -54,6 +54,18 @@ return [
 
             'restored' => [
                 'title' => 'Qayta tiklandi',
+            ],
+
+            'restored_partial' => [
+                'title' => ':total tadan :count tasi qayta tiklandi',
+                'missing_authorization_failure_message' => ':count ta yozuvni qayta tiklaşga ruxsatingiz yöq.',
+                'missing_processing_failure_message' => ':count ta yozuvni qayta tiklab bölmadi.',
+            ],
+
+            'restored_none' => [
+                'title' => 'Qayta tiklab bölmadi',
+                'missing_authorization_failure_message' => ':count ta yozuvni qayta tiklaşga ruxsatingiz yöq.',
+                'missing_processing_failure_message' => ':count ta yozuvni qayta tiklab bölmadi.',
             ],
 
         ],

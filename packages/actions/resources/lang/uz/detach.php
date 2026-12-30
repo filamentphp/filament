@@ -6,16 +6,16 @@ return [
 
     'single' => [
 
-        'label' => 'Ajratish',
+        'label' => 'Ajratiş',
 
         'modal' => [
 
-            'heading' => ':labelni ajratish',
+            'heading' => ':labelni ajratiş',
 
             'actions' => [
 
                 'detach' => [
-                    'label' => 'Ajratish',
+                    'label' => 'Ajratiş',
                 ],
 
             ],
@@ -25,7 +25,7 @@ return [
         'notifications' => [
 
             'detached' => [
-                'title' => 'Ajratish',
+                'title' => 'Ajratildi',
             ],
 
         ],
@@ -34,16 +34,16 @@ return [
 
     'multiple' => [
 
-        'label' => 'Tanlanganlarni ajratish',
+        'label' => 'Tanlanganlarni ajratiş',
 
         'modal' => [
 
-            'heading' => ':labelni ajratish ',
+            'heading' => ':labelni ajratiş ',
 
             'actions' => [
 
                 'detach' => [
-                    'label' => 'Ajratish',
+                    'label' => 'Ajratiş',
                 ],
 
             ],
@@ -53,7 +53,7 @@ return [
         'notifications' => [
 
             'detached' => [
-                'title' => 'Ajratish',
+                'title' => 'Ajratildi',
             ],
 
         ],

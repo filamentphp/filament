@@ -4,20 +4,22 @@ declare(strict_types=1);
 
 return [
 
-    'title' => ':labelni tahrirlash',
+    'title' => ':labelni tahrirlaş',
 
-    'breadcrumb' => 'Tahrirlash',
+    'breadcrumb' => 'Tahrirlaş',
+
+    'navigation_label' => 'Tahrirlaş',
 
     'form' => [
 
         'actions' => [
 
             'cancel' => [
-                'label' => 'Bekor qilish',
+                'label' => 'Bekor qiliş',
             ],
 
             'save' => [
-                'label' => 'Saqlash',
+                'label' => 'Saqlaş',
             ],
 
         ],
@@ -27,7 +29,7 @@ return [
     'content' => [
 
         'tab' => [
-            'label' => 'Tahrirlash',
+            'label' => 'Tahrirlaş',
         ],
 
     ],

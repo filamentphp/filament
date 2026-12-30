@@ -4,14 +4,16 @@ declare(strict_types=1);
 
 return [
 
-    'title' => ":labelni ko'rish",
+    'title' => ':labelni köriş',
 
-    'breadcrumb' => "Ko'rish",
+    'breadcrumb' => 'Köriş',
+
+    'navigation_label' => 'Köriş',
 
     'content' => [
 
         'tab' => [
-            'label' => "Ko'rish",
+            'label' => 'Köriş',
         ],
 
     ],

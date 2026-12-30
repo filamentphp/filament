@@ -7,11 +7,11 @@ return [
     'actions' => [
 
         'logout' => [
-            'label' => 'Chiqish',
+            'label' => 'Çiqiş',
         ],
 
     ],
 
-    'welcome' => 'Hush kelibsiz',
+    'welcome' => 'Xuş kelibsiz',
 
 ];
