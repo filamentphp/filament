@@ -70,6 +70,34 @@ trait CanPaginateRecords
         return $records->onEachSide(0);
     }
 
+    /**
+     * The current page may no longer exist, for example after all of its records have been deleted.
+     */
+    protected function isTablePageOutOfRange(Paginator | CursorPaginator $records): bool
+    {
+        if ($records->isNotEmpty()) {
+            return false;
+        }
+
+        return ($records instanceof CursorPaginator)
+            ? ($records->cursor() !== null)
+            : ($records->currentPage() > 1);
+    }
+
+    protected function getLastTablePage(Paginator | CursorPaginator $records, Builder $query): int
+    {
+        // The last cursor page can not be found from the cursor of an empty page.
+        if ($records instanceof CursorPaginator) {
+            return 1;
+        }
+
+        if ($records instanceof LengthAwarePaginator) {
+            return $records->lastPage();
+        }
+
+        return max((int) ceil($query->toBase()->getCountForPagination() / max($records->perPage(), 1)), 1);
+    }
+
     #[Unexposed]
     public function getTableRecordsPerPage(): int | string | null
     {
