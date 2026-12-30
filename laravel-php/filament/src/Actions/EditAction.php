@@ -41,6 +41,7 @@ class EditAction extends RecordAction
     public static function make(?string $key = null): static
     {
         return parent::make($key ?? static::getDefaultName())->action(SaveRecord::class)
+            ->openFromUrl()
             ->label(static fn (): string => Localization::get('filament-actions::edit.single.label'))
             ->successNotificationTitle(static fn (): string => Localization::get(static::SUCCESS_TITLE_KEY));
     }

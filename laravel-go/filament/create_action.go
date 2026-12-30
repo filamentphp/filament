@@ -47,7 +47,7 @@ func (r *Resource[T]) CanCreate(ctx context.Context) (bool, error) {
 
 // NewCreateAction opens the resource's form to create a record.
 func NewCreateAction() *Action {
-	action := NewAction("create").SuccessNotificationTitle(translated("filament-actions::create.single.notifications.created.title")).Icon(func(ctx *Context) (string, error) {
+	action := NewAction("create").OpenFromURL(true).SuccessNotificationTitle(translated("filament-actions::create.single.notifications.created.title")).Icon(func(ctx *Context) (string, error) {
 		if ctx.where.inMenu {
 			return HeroiconPlus, nil
 		}

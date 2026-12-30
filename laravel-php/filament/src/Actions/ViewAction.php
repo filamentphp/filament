@@ -37,6 +37,7 @@ class ViewAction extends RecordAction
     public static function make(?string $key = null): static
     {
         return parent::make($key ?? static::getDefaultName())
+            ->openFromUrl()
             ->label(static fn (): string => Localization::get('filament-actions::view.single.label'))
             ->color('gray');
     }

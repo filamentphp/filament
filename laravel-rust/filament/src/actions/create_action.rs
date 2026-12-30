@@ -53,6 +53,7 @@ impl<M: ResourceRecord> CreateAction<M> {
                     String::new()
                 })
             })
+            .open_from_url(true)
             .resource_action(false);
         Self {
             action: Arc::new(action.with_handler_kind(BUILT_IN)),

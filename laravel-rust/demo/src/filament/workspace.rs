@@ -2,8 +2,9 @@ mod follow_up_calls;
 pub mod project_views;
 mod projects;
 
-use filament::actions::{Action, CreateAction, EditAction};
+use filament::actions::{Action, CreateAction, EditAction, ViewAction};
 use filament::auth::AppAuthentication;
+use filament::forms::TextInput;
 use filament::infolists::TextEntry;
 use filament::pages::tenancy::{EditTenantProfile, RegisterTenant};
 use filament::resources::pages::{
@@ -157,9 +158,7 @@ pub fn panel() -> Panel<User, Organization> {
                         })]),
                 ),
             ])])
-        .resources([Resource::<_, User>::new(ProjectTemplate::query)
-            .scope_to_tenant(false)
-            .attributes([Attribute::new(ProjectTemplate::name)])]);
+        .resources([shared_templates()]);
 
     let page = projects::page(panel.clone());
     let workspace = panel.clone();
@@ -218,4 +217,39 @@ async fn record_url(context: Context, page: &str) -> laravel::Result<String> {
         .page(page)
         .record(project.as_ref())
         .build()
+}
+
+/// Opens a view dialog when a row is clicked, and Edit links admins to the full edit page.
+fn shared_templates() -> Resource<ProjectTemplate, User> {
+    let templates = Resource::<_, User>::new(ProjectTemplate::query)
+        .scope_to_tenant(false)
+        .attributes([
+            Attribute::new(ProjectTemplate::name),
+            Attribute::new(ProjectTemplate::created_at),
+        ])
+        .record_title_attribute(ProjectTemplate::name)
+        .authorize_edit_using(|user: &User, _: &ProjectTemplate| user.is_admin)
+        .form([TextInput::new(ProjectTemplate::name)
+            .required(true)
+            .max_length(100)])
+        .infolist([
+            TextEntry::new("name"),
+            TextEntry::new("created_at").label("Created").date_time(),
+        ])
+        .actions([&ViewAction::new(), &EditAction::new()]);
+    let view = templates.action("view").expect("registered view action");
+    let edit = templates.action("edit").expect("registered edit action");
+    templates
+        .table(move |table| {
+            table
+                .columns([TextColumn::new(ProjectTemplate::name).sortable(true)])
+                .record_actions([view.clone(), edit.clone()])
+        })
+        .pages([
+            (
+                "index",
+                ListRecords::route("/").subheading("Templates are shared across all workspaces."),
+            ),
+            ("edit", EditRecord::route("/{record}/edit")),
+        ])
 }

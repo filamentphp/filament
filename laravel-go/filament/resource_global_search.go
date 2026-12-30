@@ -432,8 +432,65 @@ func (r *Resource[T]) globalSearchURL(ctx context.Context, model *T, record *Rec
 
 		return r.URL().Page(name).Record(key).Absolute(false).Build(ctx)
 	}
+	if !r.HasPage("index") {
+		return "", nil
+	}
+
+	// Without an accessible record page, open the record's dialog on the list.
+	recordKey, err := keys.Model(record.Key)
+	if err != nil {
+		return "", err
+	}
+	for _, name := range []string{"view", "edit"} {
+		if !r.hasRecordDialog(name) {
+			continue
+		}
+		if name == "edit" {
+			allowed, err := r.CanEdit(ctx, model)
+			if err != nil {
+				return "", err
+			}
+			if !allowed {
+				continue
+			}
+		}
+		query := url.Values{"tableAction": {name}, "tableActionRecord": {recordKey}}
+		allowed, err := r.canOpenRecordPage(ctx, panel, model, resourceRouteName(panel.id, r.slug, "index"), "", query.Encode())
+		if err != nil {
+			return "", err
+		}
+		if allowed {
+			return r.URL().Query(query).Absolute(false).Build(ctx)
+		}
+	}
 
 	return "", nil
+}
+
+// hasRecordDialog reports a row action with this key, at the top level or in
+// a statically declared group, that opens from the URL.
+func (r *Resource[T]) hasRecordDialog(name string) bool {
+	if r.table == nil {
+		return false
+	}
+	components := slices.Clone(r.table.recordActions)
+	for len(components) > 0 {
+		component := components[len(components)-1]
+		components = components[:len(components)-1]
+		if action, ok := component.(interface {
+			actionComponent
+			opensFromURL() bool
+		}); ok && action.componentBase().key == name {
+			return action.opensFromURL()
+		}
+		if _, group := component.(interface{ actionGroup() }); group {
+			if children, fixed := component.(baseComponent).componentBase().schema.Value(); fixed && children != nil {
+				components = append(components, children.components...)
+			}
+		}
+	}
+
+	return false
 }
 
 func (p *Panel) globalSearchPage(ctx context.Context, destination string) (*Page, string, error) {

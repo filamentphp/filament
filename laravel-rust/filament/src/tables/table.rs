@@ -56,7 +56,7 @@ use crate::resources::search::{ListSearch, column_searches};
 #[cfg(feature = "database")]
 use crate::resources::{
     Attribute, Attributes, DisplayPlan, DisplaySource, IntoRelationships, ListQuery, ListSource,
-    Paginate, RecordPage, Relationships, Resource,
+    Paginate, RecordPage, Relationships, Resource, record_key,
 };
 use crate::resources::{
     AttributeName, CursorScope, IntoDefaultSort, IntoItems, InvalidSelection, ListLayers,
@@ -1440,6 +1440,10 @@ impl<A> Table<A> {
         }
         arguments.direction()?;
         arguments.opening_url = true;
+        #[cfg(feature = "database")]
+        {
+            arguments.opening = true;
+        }
         let caller = self.caller(context).await?;
         let mut selection = self.select(context, &caller, &mut arguments).await?;
         #[cfg(feature = "database")]
@@ -1452,6 +1456,43 @@ impl<A> Table<A> {
             .await
     }
 
+    /// Renders one row, even from another page, so a dialog link can open its action.
+    async fn get_record(
+        &self,
+        mut context: Context,
+        request: Map<String, Value>,
+    ) -> laravel::Result<Value>
+    where
+        A: Send + Sync + 'static,
+    {
+        request.get("key").and_then(Value::as_str).or_abort(404)?;
+        let mut arguments: Arguments = serde_json::from_value(Value::Object(request))
+            .map_err(|_| invalid_selection_input("arguments"))?;
+        arguments.direction()?;
+        #[cfg(feature = "database")]
+        {
+            arguments.opening = true;
+        }
+        arguments.reordering = false;
+        // Only getRecords may apply new display preferences.
+        arguments.rendering = true;
+        arguments.column_manager = None;
+
+        context.columns_layout = Some(self.has_columns_layout());
+        let context = &context;
+        let caller = self.caller(context).await?;
+        let selection = self.select(context, &caller, &mut arguments).await?;
+        if let Some(index) = arguments.selected(&selection.records.rows)?
+            && let Some(row) = selection.row(index)
+        {
+            let record = Display::new(self, false)
+                .render_record(context, &selection, index, Some(row), None)
+                .await?;
+            return Ok(json!({"record": record}));
+        }
+        Ok(json!({"record": null}))
+    }
+
     async fn resolve_record(
         &self,
         context: &Context,
@@ -1460,6 +1501,10 @@ impl<A> Table<A> {
     where
         A: Send + Sync + 'static,
     {
+        #[cfg(feature = "database")]
+        {
+            arguments.opening = true;
+        }
         let caller = self.caller(context).await?;
         let selection = self.select(context, &caller, &mut arguments).await?;
         let Some(index) = arguments.selected(&selection.records.rows)? else {
@@ -1470,6 +1515,26 @@ impl<A> Table<A> {
 
     fn has_editable_columns(&self) -> bool {
         self.columns.iter().any(|column| column.cell.is_editable())
+    }
+
+    fn register_get_record(self: &Arc<Self>, component: &mut CustomComponent)
+    where
+        A: Send + Sync + 'static,
+    {
+        if self.record_actions.is_empty() {
+            return;
+        }
+        let source = Arc::clone(self);
+        let method = Method::new(move |context, arguments| {
+            let table = Arc::clone(&source);
+            async move {
+                table
+                    .get_record(context, arguments)
+                    .await
+                    .map_err(selection_error)
+            }
+        });
+        component.methods.insert("getRecord".to_owned(), method);
     }
 
     fn register_methods(self: &Arc<Self>, component: &mut CustomComponent)
@@ -1804,7 +1869,7 @@ impl<A> Table<A> {
     async fn selected_records<M: Model + Serialize>(
         &self,
         context: &Context,
-        source: Builder<M>,
+        mut source: Builder<M>,
         arguments: &mut Arguments,
         access: &A,
         resource: Option<DisplaySource<'_, M, A>>,
@@ -1822,6 +1887,12 @@ impl<A> Table<A> {
         let layers = self.layers(named);
         let mode = arguments.reorder_mode(mode)?;
         let mut plan = DisplayPlan::new(context, resource.as_ref(), access, self, &layers).await?;
+        let (mut page, mut cursor) = (arguments.page, arguments.cursor.clone());
+        if let Some(key) = arguments.linked_key().and_then(record_key::<M>) {
+            // A dialog link can name a record on any page of the filtered list.
+            source = source.filter(M::META.key.expr().eq(key));
+            (page, cursor) = (1, None);
+        }
         let paginate = |page, cursor: Option<&str>| -> laravel::Result<_> {
             let mut query = Paginate::new(
                 ListSource::Query {
@@ -1846,7 +1917,7 @@ impl<A> Table<A> {
             arguments.apply(query)
         };
 
-        let read = paginate(arguments.page, arguments.cursor.as_deref())?;
+        let read = paginate(page, cursor.as_deref())?;
         let prepared = read.prepare_page(Some(&plan)).await?;
         let manager = ColumnManager::resolve(context, self, &prepared.list, arguments).await?;
         if arguments.rendering && !arguments.controls_only {
@@ -2175,6 +2246,7 @@ impl<A: Send + Sync + 'static> From<Table<A>> for Component {
         let table = Arc::new(table);
         component.table = Some(table.clone());
         table.register_methods(&mut component);
+        table.register_get_record(&mut component);
         component.record_actions = table.record_action_schema();
         component = if let Some(content) = table.fixed_empty_state() {
             component.slot("emptyState", [content])
@@ -2340,6 +2412,14 @@ struct Arguments {
     picker: Option<Picker>,
     #[serde(skip)]
     opening_url: bool,
+    /// Whether the request opens the keyed record, as an action or a record URL does.
+    #[cfg(feature = "database")]
+    #[serde(skip)]
+    opening: bool,
+    /// A dialog link names a record on any page of the list, not just the requested one.
+    #[cfg(feature = "database")]
+    #[serde(default)]
+    linked: bool,
     #[serde(skip)]
     edit: Option<ColumnEdit>,
     // Opening a URL or resolving a row or bulk action never applies display preferences.
@@ -2348,6 +2428,14 @@ struct Arguments {
 }
 
 impl Arguments {
+    /// The record a dialog link opens, which may be on any page of the filtered list.
+    #[cfg(feature = "database")]
+    fn linked_key(&self) -> Option<&str> {
+        (self.opening && self.linked && self.active_reordering().is_none())
+            .then_some(self.key.as_deref())
+            .flatten()
+    }
+
     #[cfg(feature = "database")]
     fn apply<'a, M: crate::resources::ResourceRecord, A>(
         &self,
@@ -2496,6 +2584,10 @@ impl Default for Arguments {
             #[cfg(feature = "database")]
             picker: None,
             opening_url: false,
+            #[cfg(feature = "database")]
+            opening: false,
+            #[cfg(feature = "database")]
+            linked: false,
             edit: None,
             rendering: false,
         }
@@ -2841,7 +2933,9 @@ impl<'a, A> Display<'a, A> {
                     context,
                     &record.key,
                     row.subject,
-                    matches!(self.url, RecordUrl::Disabled),
+                    // A row that links to the view page keeps that link.
+                    matches!(self.url, RecordUrl::Disabled)
+                        && !selection.view_links.contains(&index),
                     &mut result,
                 )
                 .await?;

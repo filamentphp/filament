@@ -663,6 +663,23 @@ class Table extends Component
     }
 
     /**
+     * A row that links to the view page keeps that link instead of a default row action.
+     *
+     * @param  array<string, mixed>  $row
+     * @return array<string, mixed>
+     */
+    private function withViewLink(array $row, bool $linksToViewPage): array
+    {
+        if (! $linksToViewPage) {
+            return $row;
+        }
+
+        unset($row['recordAction']);
+
+        return [...$row, 'hasRecordUrl' => true];
+    }
+
+    /**
      * @return array<string, Attribute>
      *
      * @internal
@@ -722,6 +739,7 @@ class Table extends Component
 
                 return $result;
             }),
+            ...$this->recordActions === [] ? [] : ['getRecord' => Method::make($this->getRecord(...))],
             'openRecord' => Method::make(function (Context $context, array $arguments): string {
                 $view = $this->opensViewPage($context);
                 [$records, , $selection, $subjects, $resource] = $this->selectedRecords($context, $arguments, true, withSubjects: $view);
@@ -749,6 +767,45 @@ class Table extends Component
         }
 
         return $this->read($context, []);
+    }
+
+    /**
+     * Renders one row, even from another page, so a dialog link can open its action.
+     *
+     * @param  array<array-key, mixed>  $arguments
+     * @return array{record: array<string, mixed> | null}
+     */
+    private function getRecord(Context $context, array $arguments): array
+    {
+        $key = $arguments['key'] ?? null;
+
+        if (! is_string($key)) {
+            abort(404);
+        }
+
+        [$records, , $selection, $subjects, , , , $readOnly, $manager] = $this->selectedRecords($context, $arguments, opening: true, withSubjects: true, rendering: true);
+        $subject = $subjects[$key] ?? null;
+
+        if ($subject === null) {
+            return ['record' => null];
+        }
+
+        assert($manager instanceof ColumnManager);
+        $trashed = $subject->instance instanceof Model && Resource::isRecordTrashed($subject->instance);
+
+        return ['record' => $this->renderRecord($context, $records[$key], $selection, array_values($manager->visible), $subject, Schema::from($this->getRecordActions()), $trashed || isset($readOnly[$key]))];
+    }
+
+    /**
+     * A dialog link can name a record on any page of the filtered list.
+     *
+     * @param  array<array-key, mixed>  $arguments
+     */
+    private function linkedRecordKey(bool $opening, ?TableReordering $reordering, array $arguments): ?string
+    {
+        $key = $arguments['key'] ?? null;
+
+        return $opening && ($reordering === null) && is_string($key) && (($arguments['linked'] ?? false) === true) ? $key : null;
     }
 
     private function getTabBadges(Context $context): object
@@ -995,8 +1052,7 @@ class Table extends Component
             return [
                 'columns' => array_map(static fn (Column $column): string => $column->getName(), $columns),
                 'record' => [
-                    ...$this->renderRecord($context, $records[$key], $selection, $columns, $subjects[$key], $actions === [] ? null : Schema::from($actions), isset($readOnly[$key])),
-                    ...($this->opensViewPage($context) && $this->hasViewRoute($subjects[$key]) ? ['hasRecordUrl' => true] : []),
+                    ...$this->withViewLink($this->renderRecord($context, $records[$key], $selection, $columns, $subjects[$key], $actions === [] ? null : Schema::from($actions), isset($readOnly[$key])), $this->opensViewPage($context) && $this->hasViewRoute($subjects[$key])),
                     ...($checkboxes[$key] ?? []),
                 ],
             ];
@@ -1054,8 +1110,7 @@ class Table extends Component
 
         foreach (array_values($records) as $index => $record) {
             $rows[] = [
-                ...$this->renderRecord($context, $record, $selection, $columns, $subjects[$record->key] ?? null, $schema, $this->pickerLabels !== null || isset($readOnly[$record->key]), $this->rowLoop($index, count($records))),
-                ...($view && isset($subjects[$record->key]) && $this->hasViewRoute($subjects[$record->key]) ? ['hasRecordUrl' => true] : []),
+                ...$this->withViewLink($this->renderRecord($context, $record, $selection, $columns, $subjects[$record->key] ?? null, $schema, $this->pickerLabels !== null || isset($readOnly[$record->key]), $this->rowLoop($index, count($records))), $view && isset($subjects[$record->key]) && $this->hasViewRoute($subjects[$record->key])),
                 ...($checkboxes[$record->key] ?? []),
             ];
         }
@@ -1541,7 +1596,8 @@ class Table extends Component
                 }
 
                 $subjects = [];
-                $results = $resource->paginateSource($inputs, $listName, $page, $cursor, $scope, $subjects);
+                $linked = $this->linkedRecordKey($opening, $reordering, $arguments);
+                $results = $resource->paginateSource($inputs, $listName, $linked === null ? $page : 1, $linked === null ? $cursor : null, $scope, $subjects, $linked);
 
                 return [array_values($results->items()), ListSelection::pagination($results), $selection, $subjects, $resource, null, $manager];
             }
@@ -1681,6 +1737,11 @@ class Table extends Component
                 $rows = array_map(fn (Model $model): Record => $this->toRecord($model, $inputs->attributes, $aliases), $query->get()->all());
 
                 return [array_values($rows), ['page' => 1, 'perPage' => $selection->perPage, 'total' => count($rows)], $selection, $models, $resource, $source, $manager];
+            }
+
+            if (($linked = $this->linkedRecordKey($opening, $reordering, $arguments)) !== null) {
+                $query->whereKey($linked);
+                [$page, $position] = [1, null];
             }
 
             $results = $this->paginateFilteredQuery($query, $inputs, $page, $position);

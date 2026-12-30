@@ -93,6 +93,21 @@ impl ListRecords {
     }
 }
 
+/// A [`ListRecords`] page for a resource that manages its records in dialogs, without default
+/// breadcrumbs.
+#[derive(Debug)]
+pub struct ManageRecords;
+
+impl ManageRecords {
+    /// Sets the path relative to the resource slug.
+    #[must_use]
+    pub fn route(path: impl Into<String>) -> Page {
+        let mut page = ListRecords::route(path);
+        page.manages_records = true;
+        page
+    }
+}
+
 /// A resource page displaying the create action's form.
 #[derive(Debug)]
 pub struct CreateRecord;
@@ -269,7 +284,7 @@ impl Page {
             panic!("a list table requires a list page");
         };
         let Some(default) = tabs.default_key() else {
-            return resource.table_for(None, access);
+            return resource.table_for(None, access).default_to_record_dialogs();
         };
         let (_, tab) = tabs
             .items
@@ -284,6 +299,7 @@ impl Page {
         resource
             .table_for(tab.list.as_deref(), access)
             .resource_tabs(&resource.slug, tabs.clone())
+            .default_to_record_dialogs()
     }
 }
 

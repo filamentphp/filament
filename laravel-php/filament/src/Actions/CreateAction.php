@@ -44,6 +44,7 @@ class CreateAction extends RecordAction
     public static function make(?string $key = null): static
     {
         return parent::make($key ?? static::getDefaultName())->action(SaveRecord::class)
+            ->openFromUrl()
             ->label(static fn (CreateAction $action): string => Localization::get('filament-actions::create.single.label', ['label' => $action->records()->getModelLabel()]))
             ->successNotificationTitle(static fn (): string => Localization::get(static::SUCCESS_TITLE_KEY));
     }

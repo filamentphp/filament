@@ -98,6 +98,8 @@ pub use attribute_name::{AttributeName, IntoAttributeNames, IntoRequirements};
 #[cfg(feature = "database")]
 pub(crate) use data_source::panel_routes as data_routes;
 #[cfg(feature = "database")]
+pub(crate) use data_source::record_key;
+#[cfg(feature = "database")]
 pub use data_source::{DataSource, DataSourceOptions};
 #[cfg(feature = "database")]
 pub use display::IntoRelationships;

@@ -12,7 +12,7 @@ import (
 
 // NewEditAction opens the resource's form to edit the current record.
 func NewEditAction() *Action {
-	action := NewAction("edit").Label(translated("filament-actions::edit.single.label")).
+	action := NewAction("edit").OpenFromURL(true).Label(translated("filament-actions::edit.single.label")).
 		SuccessNotificationTitle(translated("filament-actions::edit.single.notifications.saved.title")).
 		Icon(func(ctx *Context) (string, error) {
 			if ctx.where.inMenu {

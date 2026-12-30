@@ -34,6 +34,10 @@ trait HasRecordActions
 
     protected string | Expression | Closure | null $recordAction = null;
 
+    private bool $hasRecordAction = false;
+
+    private bool $defaultsToRecordDialogs = false;
+
     /** @param list<Action | ActionGroup> | ActionGroup $actions */
     public function recordActions(array | ActionGroup $actions, RecordActionsPosition | string | Closure | null $position = null): static
     {
@@ -103,6 +107,19 @@ trait HasRecordActions
     public function recordAction(string | Expression | Closure | null $action): static
     {
         $this->recordAction = $action;
+        $this->hasRecordAction = true;
+
+        return $this;
+    }
+
+    /**
+     * @internal
+     *
+     * Without a record URL or action, a row opens its `view` action, then its `edit` action.
+     */
+    public function defaultToRecordDialogs(): static
+    {
+        $this->defaultsToRecordDialogs = true;
 
         return $this;
     }
@@ -137,20 +154,38 @@ trait HasRecordActions
         $root = ($owner->key ?? $this->getKey()) . '.recordActions-' . bin2hex($key);
         $tree = new Tree($schema, $here, $here->state, $root, parent: $owner);
         $actions = $tree->render($here, $here->state, $owner);
-        $name = ($this->recordUrl === null && ! $tree->isDisabled) ? $here->evaluate($this->recordAction, $this) : null;
+        $isDefault = ! $this->hasRecordAction;
+        $names = [];
 
-        if (is_string($name) && is_subclass_of($name, Action::class) && method_exists($name, 'getDefaultName')) {
-            $name = $name::getDefaultName();
+        if (($this->recordUrl === null) && ! $tree->isDisabled) {
+            $names = $isDefault ? ($this->defaultsToRecordDialogs ? ['view', 'edit'] : []) : [$here->evaluate($this->recordAction, $this)];
         }
 
         $props = ['recordActions' => $actions];
 
-        if (filled($name)) {
+        foreach ($names as $name) {
+            if (is_string($name) && is_subclass_of($name, Action::class) && method_exists($name, 'getDefaultName')) {
+                $name = $name::getDefaultName();
+            }
+
+            if (blank($name)) {
+                continue;
+            }
+
             $target = array_find($tree->entries, static fn (ResolvedComponent $entry): bool => $entry->component instanceof Action && $entry->component->getKey() === $name);
 
-            if ($target !== null && ! $target->isServerHidden($here, $here->state) && ! $target->isServerDisabled($here, $here->state)) {
-                $props['recordAction'] = $target->key;
+            if ($target === null || $target->isServerHidden($here, $here->state) || $target->isServerDisabled($here, $here->state)) {
+                continue;
             }
+
+            // A default never replaces a link the user can already see in the row.
+            if ($isDefault && ($target->component instanceof Action) && $target->component->isUrlAction()) {
+                continue;
+            }
+
+            $props['recordAction'] = $target->key;
+
+            break;
         }
 
         return $props;

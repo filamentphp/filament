@@ -184,7 +184,7 @@ Table::new()
     })
 ```
 
-Use `without_record_action()` to remove the setting. Action keyboard shortcuts apply only to the row with focus.
+Use `without_record_action()` to remove the setting, including a [resource list page's default](../resources/listing-records#managing-records-in-dialogs). Action keyboard shortcuts apply only to the row with focus.
 
 <DynamicSetting language="rust" methods="record_action()" expressions="server" />
 

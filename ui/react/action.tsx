@@ -60,7 +60,11 @@ import {
     type OperationScope,
     OperationScopeContext,
 } from './operation-scope'
-import { type ModalActions, SurfaceActivityContext } from './surface-context'
+import {
+    type ModalActions,
+    SurfaceActivityContext,
+    TableScopeContext,
+} from './surface-context'
 import { useTranslations } from './translations'
 import { useSurface } from './use-surface'
 import { withTooltip } from './tooltip'
@@ -218,7 +222,10 @@ export function Action({
     )
     const surfaces = useSurface(componentKey)
     const targets = useContext(FormTargetsContext)
+    const tableScope = useContext(TableScopeContext)
     const activity = useContext(SurfaceActivityContext)
+    // A write from a dialog opened by a table action skips the table's transport.
+    const inTable = tableScope?.activity === activity
     const modal = scope.modalActions ?? activity
     const form = useContext(FormContext)
     const enclosingForm = useFieldState()
@@ -328,10 +335,13 @@ export function Action({
         }
     }
     const succeeded = async (
+        wrote: boolean,
         skipRedirect: boolean,
         refresh?: ReturnType<typeof bindRefresh>,
         success?: MethodResponse['actionSuccess'],
     ) => {
+        if (wrote && !inTable)
+            for (const table of targets?.tables ?? []) table()
         // A response with `actionSuccess` sends its own notification about the saved record.
         if (!success && (successNotification || successNotificationTitle)) {
             sendNotification({
@@ -627,6 +637,7 @@ export function Action({
                 )
             if (action || refresh)
                 await succeeded(
+                    !!action?.writing,
                     !!response.replacement,
                     action ? refresh : undefined,
                 )
@@ -761,7 +772,7 @@ export function Action({
                     (dialogs?.get(address)?.canApply() ??
                         !latest.current.blocked),
                 succeeded: (skipRedirect, success) =>
-                    void succeeded(skipRedirect, refresh, success),
+                    void succeeded(true, skipRedirect, refresh, success),
                 failed: () => failed(false),
                 failure: failureNotice ?? undefined,
                 action:
@@ -808,21 +819,13 @@ export function Action({
     }, [dialogs, surface, componentKey, address, operation.lifetime])
     useEffect(() => {
         if (!surface || unavailable || !componentKey || !targets) return
-        if (
-            openFromUrl &&
-            !activity &&
-            !targets.actions.openedFromUrl.has(componentKey) &&
-            new URLSearchParams(location.search).get('action') === componentKey
-        ) {
+        const link = openFromUrl && !activity && urlLink(componentKey)
+        if (link && !targets.actions.openedFromUrl.has(link)) {
             // The parent form installs its write queue after its children's effects.
             let cancelled = false
             queueMicrotask(() => {
-                if (
-                    cancelled ||
-                    targets.actions.openedFromUrl.has(componentKey)
-                )
-                    return
-                targets.actions.openedFromUrl.add(componentKey)
+                if (cancelled || targets.actions.openedFromUrl.has(link)) return
+                targets.actions.openedFromUrl.add(link)
                 opener.current(group?.trigger() ?? element.current ?? undefined)
             })
             return () => {
@@ -830,6 +833,22 @@ export function Action({
             }
         }
     })
+
+    // `?action=` names the action or its full key. A row action also needs
+    // `?tableActionRecord=` to name its record. Each link opens one dialog.
+    function urlLink(key: string) {
+        const query = new URLSearchParams(location.search)
+        const record = tableScope?.recordKey
+        if (record !== undefined)
+            return query.get('tableActionRecord') === record &&
+                query.get('tableAction') === actionName
+                ? `tableAction:${actionName}:${record}`
+                : undefined
+        const requested = query.get('action')
+        return requested && (requested === key || requested === actionName)
+            ? `action:${requested}`
+            : undefined
+    }
 
     const invokeWith = (values: Record<string, unknown>) => {
         if (surface) open(element.current ?? undefined, values)

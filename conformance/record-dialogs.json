@@ -1,0 +1,40 @@
+{
+    "path": "/app/projects",
+    "perPage": 1,
+    "projects": [
+        {
+            "id": 1,
+            "name": "Atlas",
+            "archived": false
+        },
+        {
+            "id": 2,
+            "name": "Borealis",
+            "archived": true
+        },
+        {
+            "id": 3,
+            "name": "Cygnus",
+            "archived": false
+        }
+    ],
+    "linked": {
+        "key": "3",
+        "name": "Cygnus",
+        "heading": "Edit Cygnus"
+    },
+    "unavailable": [
+        "2",
+        "99"
+    ],
+    "openFromUrl": [
+        "create",
+        "edit",
+        "view"
+    ],
+    "search": {
+        "query": "Cygnus",
+        "url": "/app/projects?tableAction=view&tableActionRecord=3",
+        "withoutViewUrl": "/app/projects?tableAction=edit&tableActionRecord=3"
+    }
+}

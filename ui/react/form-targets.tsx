@@ -85,6 +85,8 @@ interface Targets {
     }
     forms: Map<string, HTMLFormElement>
     refreshers: Map<string, (only?: string[]) => Promise<boolean>>
+    /** Reloads each table on the page after a write outside it. */
+    tables: Set<() => void>
     busyForms: Set<string>
     setFormBusy: (key: string, active: boolean) => void
     submitActions: Map<string, HTMLElement>
@@ -218,6 +220,10 @@ export function FormTargets({
 
     const [forms] = useState(() => new Map<string, HTMLFormElement>())
     const [refreshers] = useState<Targets['refreshers']>(() => new Map())
+    // Dialogs share the page's tables, so saving in one refreshes the list behind it.
+    const [tables] = useState(
+        () => surrounding?.tables ?? new Set<() => void>(),
+    )
     const [busyForms, updateBusyForms] = useState(() => new Set<string>())
     const [setFormBusy] = useState(() => (key: string, active: boolean) => {
         updateBusyForms((current) => {
@@ -240,6 +246,7 @@ export function FormTargets({
             actions,
             forms,
             refreshers,
+            tables,
             busyForms,
             setFormBusy,
             submitActions,
@@ -257,6 +264,7 @@ export function FormTargets({
         actions,
         forms,
         refreshers,
+        tables,
         busyForms,
         setFormBusy,
         submitActions,

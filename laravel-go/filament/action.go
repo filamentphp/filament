@@ -826,6 +826,19 @@ func (a *ActionBase[Self]) hasOperation() bool {
 	return a.handler.call != nil || a.url.dynamic() || a.url.value != "" || a.submit != nil || a.refreshForm != nil || a.close
 }
 
+// A callback or expression may open the dialog, so only a fixed false rules it out.
+func (a *ActionBase[Self]) opensFromURL() bool {
+	open, ok := a.options["openFromUrl"].(Prop[bool])
+	value, fixed := open.Value()
+
+	return ok && (value || !fixed)
+}
+
+// isURLAction reports a plain link, with nothing to run or open.
+func (a *ActionBase[Self]) isURLAction() bool {
+	return (a.url.dynamic() || a.url.value != "") && a.handler.call == nil && len(a.surfaces) == 0 && !a.opensModal()
+}
+
 func (a *ActionBase[Self]) formToRefresh() any { return a.refreshForm }
 
 func (a *ActionBase[Self]) formComponentToSave() string { return a.handler.formComponentToSave }

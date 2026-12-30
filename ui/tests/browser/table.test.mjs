@@ -148,6 +148,197 @@ test('a table header names the table and its modal refreshes the displayed page 
     await expect(page.getByLabel('Project name')).toHaveValue('Unfinished')
 })
 
+test('saving a page action outside the table refreshes the displayed page', async (context) => {
+    const selection = { page: 2, perPage: 1, sort: 'name', direction: 'desc' }
+    const props = { ...table.props, ...selection }
+    const calls = []
+    const page = await schemaPage(
+        context,
+        [
+            modalButton('headerActions.create', { label: 'New project' }),
+            { ...table, props },
+        ],
+        (request) => {
+            calls.push(request)
+            if (request.method === 'prepareSurface')
+                return { result: surfaceContent({}, [surfaceField()]) }
+            if (request.method === 'applySurface')
+                return {
+                    result: {
+                        result: null,
+                        submitted: {
+                            state: request.arguments.request.state,
+                            schema: [surfaceField()],
+                        },
+                        completion: { close: true },
+                    },
+                }
+            return {
+                result: { ...props, records: [record('42', 'Pine', 'open')] },
+            }
+        },
+    )
+    await page.getByRole('button', { name: 'New project' }).click()
+    const dialog = page.getByRole('dialog')
+    await dialog.getByLabel('Member name').fill('Pine')
+    await dialog.getByRole('button', { name: 'Apply' }).click()
+    await expect(page.getByRole('cell', { name: 'Pine' })).toBeVisible()
+    expect(calls.map(({ method }) => method)).toEqual([
+        'prepareSurface',
+        'applySurface',
+        'getRecords',
+    ])
+    expect(calls[1].table).toBeUndefined()
+    expect(calls[2].arguments).toEqual({ ...selection, filters: {} })
+})
+
+test('a write from inside a row dialog refreshes the table', async (context) => {
+    const view = modalButton('projects.recordActions-3432.view', {
+        label: 'View',
+    })
+    const calls = []
+    const page = await schemaPage(
+        context,
+        [
+            {
+                ...table,
+                props: {
+                    ...table.props,
+                    hasRecordUrl: false,
+                    records: [
+                        {
+                            ...record('42', 'Oak', 'open'),
+                            recordActions: [view],
+                        },
+                    ],
+                },
+            },
+        ],
+        (request) => {
+            calls.push(request)
+            if (request.method === 'prepareSurface')
+                return {
+                    result: surfaceContent({}, [
+                        {
+                            type: 'button',
+                            key: 'projects.recordActions-3432.view.rename',
+                            props: {
+                                label: 'Rename',
+                                action: { method: 'rename', writing: true },
+                            },
+                        },
+                    ]),
+                }
+            if (request.method === 'surface')
+                return { result: { result: null } }
+            return {
+                result: {
+                    ...table.props,
+                    records: [record('42', 'Pine', 'open')],
+                },
+            }
+        },
+    )
+    await page.getByRole('button', { name: 'View for Oak (42)' }).click()
+    await page
+        .getByRole('dialog')
+        .getByRole('button', { name: 'Rename' })
+        .click()
+    await expect(page.getByRole('cell', { name: 'Pine' })).toBeAttached()
+    expect(calls.map(({ method }) => method)).toEqual([
+        'prepareSurface',
+        'surface',
+        'getRecords',
+    ])
+    expect(calls[1].table).toMatchObject({ component: 'projects', key: '42' })
+})
+
+for (const found of [true, false]) {
+    test(`a record dialog link ${found ? 'opens the dialog for a record on another page' : 'reports a record that is no longer available'}`, async (context) => {
+        const edit = modalButton('projects.recordActions-3432.edit')
+        edit.props.openFromUrl = true
+        const calls = []
+        const respond = (request) => {
+            calls.push(request)
+            if (request.method === 'getRecord')
+                return {
+                    result: {
+                        record: found
+                            ? {
+                                  ...record('42', 'Pine', 'open'),
+                                  recordActions: [edit],
+                              }
+                            : null,
+                    },
+                }
+            if (request.method === 'prepareSurface')
+                return { result: surfaceContent({}, [surfaceField()]) }
+            return { result: table.props }
+        }
+        const page = await schemaPage(
+            context,
+            [
+                {
+                    ...table,
+                    props: {
+                        ...table.props,
+                        recordActionsPosition: 'after_columns',
+                    },
+                },
+            ],
+            respond,
+            async (page) => {
+                await page.addInitScript(() =>
+                    history.replaceState(
+                        null,
+                        '',
+                        '/?tableAction=edit&tableActionRecord=42',
+                    ),
+                )
+                await page.route(
+                    /^http:\/\/filament\.test\/\?/,
+                    async (route) =>
+                        route.request().method() === 'POST'
+                            ? route.fulfill({
+                                  json: respond(route.request().postDataJSON()),
+                              })
+                            : route.fallback(),
+                )
+            },
+        )
+        const displayed = { page: 1, perPage: 1, sort: null, direction: 'asc' }
+        if (!found) {
+            await expect(
+                page.getByText('This record is no longer available.'),
+            ).toBeVisible()
+            expect(calls.map(({ method }) => method)).toEqual(['getRecord'])
+            return
+        }
+        await expect(page.getByRole('dialog')).toBeVisible()
+        await expect
+            .poll(() => calls.map(({ method }) => method))
+            .toEqual(['getRecord', 'prepareSurface'])
+        // `linked` asks the server to find the record on any page.
+        expect(calls[0].arguments).toMatchObject({
+            ...displayed,
+            key: '42',
+            linked: true,
+        })
+        expect(calls[1]).toMatchObject({
+            component: 'projects.recordActions-3432.edit',
+            table: {
+                component: 'projects',
+                key: '42',
+                ...displayed,
+                linked: true,
+            },
+        })
+        // The row on this page stays as it was.
+        await expect(page.getByRole('cell', { name: 'Oak' })).toBeAttached()
+        await expect(page.getByRole('cell', { name: 'Pine' })).toHaveCount(0)
+    })
+}
+
 test('table schemas place controls around the records and omit unavailable rows', async (context) => {
     const toolbar = (...schema) => ({
         type: 'table-toolbar',
@@ -4749,10 +4940,16 @@ test('only rows with an accessible view page offer keyboard navigation', async (
             { ...record('8', 'Elm', 'open'), hasRecordUrl: true },
         ],
     }
-    const page = await schemaPage(context, [{ ...table, props }], (request) => ({
-        result: `#${request.arguments.key}`,
-    }))
-    await expect(page.getByRole('button', { name: /Open record:/ })).toHaveCount(1)
+    const page = await schemaPage(
+        context,
+        [{ ...table, props }],
+        (request) => ({
+            result: `#${request.arguments.key}`,
+        }),
+    )
+    await expect(
+        page.getByRole('button', { name: /Open record:/ }),
+    ).toHaveCount(1)
     await page.getByRole('button', { name: /Open record: Elm/ }).press('Enter')
     await expect(page).toHaveURL('http://filament.test/#8')
 })

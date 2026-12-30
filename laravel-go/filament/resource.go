@@ -413,6 +413,9 @@ func (r *Resource[T]) GetTableForList(name string) *Table {
 		listName := read.table.listName(read.tab)
 		if resource.source != nil {
 			request.List = listName
+			if read.key != "" {
+				request.Page, request.Cursor = 1, ""
+			}
 			return resource.sourcePage(ctx, read, request)
 		}
 		list := resource.listDefinition(listName)

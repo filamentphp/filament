@@ -79,7 +79,9 @@ By default, the modal focuses the first input or the cancel action in a confirma
 
 ### Opening an action from a URL
 
-Use `open_from_url(true)` on the action to open its modal by its full key, such as `?action=tools.invite`. Never put sensitive values in the URL.
+Use `open_from_url(true)` on the action to open its modal by its name or full key, such as `?action=invite` or `?action=tools.invite`. To open a table row's action, pass its name and the record's key, such as `?tableAction=edit&tableActionRecord=42`. The link only opens the modal, and Filament checks access to the record and action first. Never put sensitive values in the URL.
+
+The built-in create, edit and view actions open from a URL by default. To turn this off, call `open_from_url(false)` on the action you place, such as `projects.action("edit")?.open_from_url(false)`.
 
 <DynamicSetting language="rust" methods="open_from_url()" expressions="browser" />
 

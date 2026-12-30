@@ -138,7 +138,7 @@ Table::make()
     ->recordAction(static fn (Project $record): ?string => $record->getAttribute('status') === 'archived' ? null : 'edit');
 ```
 
-Use `recordAction(null)` to remove the setting. Action keyboard shortcuts apply only to the row with focus.
+Use `recordAction(null)` to remove the setting, including a [resource list page's default](../resources/listing-records#managing-records-in-dialogs). Action keyboard shortcuts apply only to the row with focus.
 
 <DynamicSetting language="php" methods="recordAction()" expressions="server" />
 

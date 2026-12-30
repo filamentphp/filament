@@ -39,6 +39,7 @@ return [
     'filament-actions::approval.status.rejected',
     'filament-actions::approval.superseded',
     'filament-actions::approval.to',
+    'filament-actions::edit.single.unavailable',
     'filament-actions::feedback.action_changed',
     'filament-actions::feedback.busy',
     'filament-actions::feedback.cross_origin_post',

@@ -34,6 +34,15 @@ func NewListRecords(path string) *Page {
 	return page
 }
 
+// NewManageRecords starts a list page for a resource that manages its records
+// in dialogs. It shows no breadcrumbs unless the page sets its own.
+func NewManageRecords(path string) *Page {
+	page := NewListRecords(path)
+	page.manageRecords = true
+
+	return page
+}
+
 type listTabs struct {
 	tabs             []*ListTab
 	defaultActiveTab string
@@ -418,7 +427,10 @@ func (r *Resource[T]) resourcePages() ([]*Page, error) {
 
 func (r *Resource[T]) listPageTable(settings listTabs) (*Table, error) {
 	if len(settings.tabs) == 0 {
-		return r.GetTable(), nil
+		table := r.GetTable()
+		table.defaultsToRecordDialogs = true
+
+		return table, nil
 	}
 	settings.defaultActiveTab = cmp.Or(settings.defaultActiveTab, settings.tabs[0].key)
 	var active *ListTab
@@ -438,6 +450,7 @@ func (r *Resource[T]) listPageTable(settings listTabs) (*Table, error) {
 	}
 	table := r.GetTableForList(active.list)
 	table.listTabs = settings
+	table.defaultsToRecordDialogs = true
 	// Only keep page overrides here. The selected list supplies the defaults at read time.
 	table.defaults = RecordList{}
 

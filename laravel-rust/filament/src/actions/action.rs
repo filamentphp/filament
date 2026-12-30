@@ -1696,12 +1696,37 @@ impl Action {
         self
     }
 
-    /// Restricts a standalone trigger to navigation, without a component method endpoint.
-    pub(crate) fn url_only(mut self) -> Self {
-        let navigates = matches!(
+    /// Whether the operation navigates to a URL that isn't blank.
+    fn navigates(&self) -> bool {
+        matches!(
             &self.operation,
             Some(Operation::Navigate(url)) if url.value().is_none_or(|url| !url.trim().is_empty())
-        );
+        )
+    }
+
+    /// Records whether the placement only navigates and whether its dialog opens from a URL,
+    /// for tables and global search to read after it becomes a component.
+    fn describe_url_behavior(&mut self) {
+        let is_url_action = self.navigates()
+            && self.component.methods.is_empty()
+            && self.component.surfaces.is_empty();
+        #[cfg(feature = "database")]
+        let opens_from_url = self
+            .settings
+            .open_from_url
+            .as_ref()
+            .is_some_and(|condition| condition.value() != Some(&false));
+        let node = self.component.action_node();
+        node.is_url_action = is_url_action;
+        #[cfg(feature = "database")]
+        {
+            node.opens_from_url = opens_from_url;
+        }
+    }
+
+    /// Restricts a standalone trigger to navigation, without a component method endpoint.
+    pub(crate) fn url_only(mut self) -> Self {
+        let navigates = self.navigates();
         self.component = self.component.validate_using(move |component| {
             if navigates && component.methods.is_empty() && component.surfaces.is_empty() {
                 Ok(())
@@ -2763,6 +2788,7 @@ impl From<Action> for Component {
                 return action.component.into();
             }
         };
+        action.describe_url_behavior();
         #[cfg(feature = "database")]
         let record = action.record.filter(|_| action.requires_read_identifier);
         #[cfg(feature = "database")]

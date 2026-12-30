@@ -24,7 +24,7 @@ filament.NewResource[models.Project]().
 	Pages(map[string]*filament.Page{"view": filament.NewViewRecord("/{record}")})
 ```
 
-Filament checks the resource's scope, tenant and read permissions. It opens the record's [view page](viewing-records), then tries the [edit page](editing-records) if the user can edit the record, and omits results without an accessible destination.
+Filament checks the resource's scope, tenant and read permissions. It opens the record's [view page](viewing-records), then tries the [edit page](editing-records) if the user can edit the record. Without either page, it opens the record's view or edit [dialog on the list](listing-records#managing-records-in-dialogs) when the resource's table has that row action. Filament omits results without an accessible destination.
 
 If the model's `RouteKeyName()` uses a column other than its primary key, include that column as a readable resource attribute.
 

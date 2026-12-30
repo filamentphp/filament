@@ -12288,7 +12288,7 @@
                     ]
                 }
             ],
-            "description": "One page of a `table`, also returned by its `getRecords` method."
+            "description": "One page of a `table`, also returned by its `getRecords` method. Its `getRecord` method returns one row by `key`, from any page of the filtered list when `linked` is true."
         },
         "RecordGroup": {
             "type": "object",

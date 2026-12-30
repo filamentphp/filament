@@ -123,12 +123,22 @@ impl<const N: usize> From<[Breadcrumb; N]> for Prop<Vec<Breadcrumb>> {
 
 /// A page of a panel, served at the panel's path followed by its slug, such as `/admin/settings`.
 #[derive(Clone, Debug)]
+#[cfg_attr(
+    feature = "database",
+    expect(
+        clippy::struct_excessive_bools,
+        reason = "each flag is an independent page setting"
+    )
+)]
 pub struct Page {
     slug: String,
     pub(crate) access_authorization: Option<Prop<Access>>,
     pub(crate) resource: Option<ResourcePage>,
     #[cfg(feature = "database")]
     pub(crate) route_kind: Option<Kind>,
+    /// Whether a resource manages its records on this list page, which has no resource breadcrumbs.
+    #[cfg(feature = "database")]
+    pub(crate) manages_records: bool,
     #[cfg(feature = "database")]
     pub(crate) bind_record: Option<BindRecord>,
     #[cfg(feature = "database")]
@@ -174,6 +184,8 @@ impl Page {
             resource: None,
             #[cfg(feature = "database")]
             route_kind: None,
+            #[cfg(feature = "database")]
+            manages_records: false,
             #[cfg(feature = "database")]
             bind_record: None,
             #[cfg(feature = "database")]
@@ -768,7 +780,11 @@ impl Page {
         if let Some(items) = &self.breadcrumbs {
             return items.resolve(context).await;
         }
-        let Some(resource) = &self.resource else {
+        let resource = self.resource.as_ref();
+        // The resource manages its records on this one page.
+        #[cfg(feature = "database")]
+        let resource = resource.filter(|_| !self.manages_records);
+        let Some(resource) = resource else {
             return Ok(self
                 .breadcrumb
                 .iter()

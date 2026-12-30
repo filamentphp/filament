@@ -7,6 +7,7 @@ import type {
     TableProps,
 } from '@filament-hq/ui/react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
+import type { ReactElement } from 'react'
 
 import {
     actionGroup,
@@ -704,6 +705,129 @@ export const Arabic: Story = {
             />
         </TranslationProvider>
     ),
+}
+
+function viewAction(project: Project, close: string): SchemaComponent {
+    return button(
+        'View',
+        {
+            actionName: 'view',
+            openFromUrl: true,
+            surface: 'modal',
+            trigger: 'link',
+            size: 'sm',
+            color: 'gray',
+        },
+        {
+            key: `projects.recordActions-${project.key}.view`,
+            surfaces: {
+                modal: {
+                    key: 'modal',
+                    applyForm: null,
+                    unsavedChangesAlert: false,
+                    props: {
+                        heading: project.name,
+                        description: null,
+                        submitActionLabel: close,
+                        cancelActionLabel: close,
+                    },
+                    content: {
+                        schema: [
+                            textEntry('Owner', project.owner),
+                            textEntry('Open tasks', String(project.tasks)),
+                            slot('footer', [
+                                button(close, {
+                                    modalLabel: 'cancel',
+                                    close: true,
+                                    color: 'gray',
+                                }),
+                            ]),
+                        ],
+                    },
+                },
+            },
+        },
+    )
+}
+
+/**
+ * A `?tableAction=view&tableActionRecord=…` link opens the row's dialog, even
+ * for a record on another page, and reports a record that is no longer available.
+ */
+function dialogLinkStory(
+    record: string,
+    close: string,
+    wrap = (story: ReactElement) => story,
+): Story {
+    const withView = (selection: Selection) => {
+        const props = page(selection)
+        return {
+            ...props,
+            recordActionsPosition: 'after_columns' as const,
+            records: props.records.map((row) => ({
+                ...row,
+                recordAction: `projects.recordActions-${row.key}.view`,
+                recordActions: [
+                    viewAction(
+                        projects.find(({ key }) => key === row.key)!,
+                        close,
+                    ),
+                ],
+            })),
+        }
+    }
+    const server: Server = ({ method, arguments: selection }) => {
+        if (method !== 'getRecord')
+            return { result: withView(selection as unknown as Selection) }
+        const project = projects.find(({ key }) => key === selection.key)
+        return {
+            result: {
+                record: project
+                    ? withView({
+                          ...firstPage,
+                          perPage: projects.length,
+                      }).records.find(({ key }) => key === project.key)
+                    : null,
+            },
+        }
+    }
+
+    return {
+        parameters: { server },
+        beforeEach: () => {
+            const previous = location.href
+            const url = new URL(previous)
+            url.searchParams.set('tableAction', 'view')
+            url.searchParams.set('tableActionRecord', record)
+            history.replaceState(history.state, '', url)
+            return () => history.replaceState(history.state, '', previous)
+        },
+        render: () =>
+            wrap(
+                <SchemaStory
+                    wide
+                    schema={[table(withView({ ...firstPage, perPage: 5 }))]}
+                />,
+            ),
+    }
+}
+
+export const RecordDialogLink = dialogLinkStory('1015', 'Close')
+export const RecordDialogLinkUnavailableArabic: Story = {
+    ...dialogLinkStory('9999', 'إغلاق', (story) => (
+        <TranslationProvider
+            locale="ar"
+            translations={{
+                'filament-actions::edit.single.unavailable':
+                    'لم يعد هذا السجل متاحًا.',
+                'filament::components/pagination.overview':
+                    'عرض :first إلى :last من :total نتيجة',
+            }}
+        >
+            {story}
+        </TranslationProvider>
+    )),
+    globals: { direction: 'rtl' },
 }
 
 function filterStory(settings: Partial<TableProps>): Story {
@@ -1444,10 +1568,15 @@ export const ViewRecord: Story = {
         server: (({ method, arguments: selection }) =>
             method === 'openRecord'
                 ? { result: `#project-${String(selection.key)}` }
-                : { result: viewRows(selection as unknown as Selection) }) satisfies Server,
+                : {
+                      result: viewRows(selection as unknown as Selection),
+                  }) satisfies Server,
     },
     render: () => (
-        <SchemaStory wide schema={[table(viewRows({ ...firstPage, perPage: 5 }))]} />
+        <SchemaStory
+            wide
+            schema={[table(viewRows({ ...firstPage, perPage: 5 }))]}
+        />
     ),
 }
 

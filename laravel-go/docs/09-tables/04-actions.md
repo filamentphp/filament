@@ -165,7 +165,7 @@ func ProjectTable(table *tables.Table, edit *actions.Action) *tables.Table {
 }
 ```
 
-The action may be inside a group. Return `""` from the callback for rows that shouldn't open an action, or use `WithoutRecordAction()` to remove the setting. Action keyboard shortcuts apply only to the row with focus.
+The action may be inside a group. Return `""` from the callback for rows that shouldn't open an action, or use `WithoutRecordAction()` to remove the setting, including a [resource list page's default](../resources/listing-records#managing-records-in-dialogs). Action keyboard shortcuts apply only to the row with focus.
 
 <DynamicSetting language="go" methods="RecordAction()" expressions="server" />
 

@@ -61,7 +61,7 @@ class ListRecords extends Page
         $resource = $this->getResource();
 
         if ($tabs === []) {
-            return $resource->getTable();
+            return $resource->getTable()->defaultToRecordDialogs();
         }
 
         $default = $this->getDefaultActiveTab() ?? array_key_first($tabs);
@@ -80,6 +80,6 @@ class ListRecords extends Page
             }
         }
 
-        return $resource->getTableForList($tabs[$default]->getList())->listTabs($tabs, (string) $default);
+        return $resource->getTableForList($tabs[$default]->getList())->listTabs($tabs, (string) $default)->defaultToRecordDialogs();
     }
 }

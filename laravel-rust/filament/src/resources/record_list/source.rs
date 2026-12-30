@@ -23,6 +23,8 @@ pub(crate) struct SourceSelection {
     page: u64,
     cursor: Option<String>,
     option_search: Option<String>,
+    /// Limits the read to these record keys, such as a dialog link's record.
+    pub keys: Option<Vec<String>>,
 }
 
 fn unsupported() -> laravel::Error {
@@ -253,7 +255,7 @@ impl SourceSelection {
                     list_name: self.name.clone(),
                     list: input,
                     search: self.option_search.clone(),
-                    keys: None,
+                    keys: self.keys.clone(),
                 },
                 Some(resource),
             )
@@ -463,6 +465,7 @@ impl Paginate<'_, Record<String>, Context> {
             page: self.page,
             cursor: self.cursor.take(),
             option_search: request.and_then(|input| input.option_search.clone()),
+            keys: None,
         };
         if let Some(provider) = provider {
             selection.narrow(context, &provider, true)?;

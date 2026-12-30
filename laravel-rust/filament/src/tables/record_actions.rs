@@ -43,7 +43,12 @@ pub(super) struct RecordActions {
     position: Option<Prop<RecordActionsPosition>>,
     alignment: Option<Prop<Alignment>>,
     label: Option<TextSetting>,
+    /// The row click action, or `None` to use the default.
     pub(super) target: Option<Prop<Option<String>>>,
+    /// Whether a row without a record URL or action opens its `view`, then its `edit` action.
+    defaults_to_record_dialogs: bool,
+    /// Whether `without_record_action()` turned off the default row action.
+    without_default: bool,
 }
 
 impl RecordActions {
@@ -97,19 +102,43 @@ impl RecordActions {
         )
         .await?;
         row["recordActions"] = json!(tree.render_all(&tree.roots, &context, state).await?);
-        if resolve_target && let Some(target) = &self.target
-            && let Some(name) = target.resolve(&context).await?
-            && !name.trim().is_empty()
-            && let Some(index) = tree.entries.iter().position(|entry| {
-                matches!(entry.component.as_ref().map(|component| &*component.0),
-                    Some(Inner::Node(node)) if node.is_action && node.kind == "button" && node.key.as_ref() == Some(&name))
-            })
-        {
+        let names = match &self.target {
+            Some(target) if resolve_target => target.resolve(&context).await?.into_iter().collect(),
+            None if resolve_target && self.defaults_to_record_dialogs && !self.without_default => {
+                vec!["view".to_owned(), "edit".to_owned()]
+            }
+            _ => Vec::new(),
+        };
+        for name in names.iter().filter(|name| !name.trim().is_empty()) {
+            let Some((index, node)) = tree.entries.iter().enumerate().find_map(|(index, entry)| {
+                match entry.component.as_ref().map(|component| &*component.0) {
+                    Some(Inner::Node(node))
+                        if node.is_action
+                            && node.kind == "button"
+                            && node.key.as_ref() == Some(name) =>
+                    {
+                        Some((index, node))
+                    }
+                    _ => None,
+                }
+            }) else {
+                continue;
+            };
+            // A default never replaces a link the user can already see in the row.
+            if self.target.is_none()
+                && node
+                    .action
+                    .as_ref()
+                    .is_some_and(|action| action.is_url_action)
+            {
+                continue;
+            }
             // A browser expression may enable or reveal the target without reloading the row.
             let mut flags = tree.inherited(index, &context, state).await?;
             flags.include(tree.own(index, &context, state).await?);
             if !flags.renders_hidden && !flags.locked {
                 row["recordAction"] = json!(tree.entries[index].key);
+                break;
             }
         }
         Ok(())
@@ -117,6 +146,29 @@ impl RecordActions {
 }
 
 impl<A> Table<A> {
+    /// Whether the record action with this key, at the top level or in a group with a fixed
+    /// schema, opens its dialog from a URL.
+    #[cfg(feature = "database")]
+    pub(crate) fn has_record_dialog(&self, name: &str) -> bool {
+        let mut components: Vec<_> = self.record_actions.schema.components.iter().collect();
+        while let Some(component) = components.pop() {
+            let Inner::Node(node) = &*component.0 else {
+                continue;
+            };
+            if node.is_action_group() {
+                if let Some(schema) = node.schema.value() {
+                    components.extend(schema.components.iter());
+                }
+            } else if node.is_action && node.key.as_deref() == Some(name) {
+                return node
+                    .action
+                    .as_ref()
+                    .is_some_and(|action| action.opens_from_url);
+            }
+        }
+        false
+    }
+
     /// Replaces the actions and groups displayed for every record.
     #[must_use]
     pub fn record_actions(
@@ -226,10 +278,20 @@ impl<A> Table<A> {
         self
     }
 
-    /// Removes the row click action without removing its trigger.
+    /// Removes the row click action, including a resource list's default, without removing its
+    /// trigger.
     #[must_use]
     pub fn without_record_action(mut self) -> Self {
         self.record_actions.target = None;
+        self.record_actions.without_default = true;
+        self
+    }
+
+    /// Opens a row's `view`, then its `edit` action when the row has no record URL or
+    /// explicit record action.
+    #[cfg(feature = "database")]
+    pub(crate) fn default_to_record_dialogs(mut self) -> Self {
+        self.record_actions.defaults_to_record_dialogs = true;
         self
     }
 }

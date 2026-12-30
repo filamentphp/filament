@@ -1528,7 +1528,7 @@ export type TableLayout = TableColumnVisibility & {
           ))
     )
 
-/** One page of a `table`, also returned by its `getRecords` method. */
+/** One page of a `table`, also returned by its `getRecords` method. Its `getRecord` method returns one row by `key`, from any page of the filtered list when `linked` is true. */
 export type TableProps = Pagination & {
     extraAttributes?: ExtraAttributes
     heading?: TextContent

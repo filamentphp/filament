@@ -1113,7 +1113,7 @@ pub(super) fn options(page: u64, per_page: u64, keys: Option<Vec<String>>) -> Da
 }
 
 /// The model key the text names, if it formats back to the same text.
-fn record_key<M: Model>(key: &str) -> Option<M::Key> {
+pub(crate) fn record_key<M: Model>(key: &str) -> Option<M::Key> {
     serde_json::from_value(Value::String(key.to_owned()))
         .or_else(|_| serde_json::from_str(key))
         .ok()

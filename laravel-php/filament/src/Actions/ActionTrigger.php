@@ -121,6 +121,12 @@ abstract class ActionTrigger extends Component implements RendersDisabledState
         return $this;
     }
 
+    /** @internal */
+    final public function opensFromUrl(): bool
+    {
+        return ($this->flags['openFromUrl'] ?? false) !== false;
+    }
+
     /** @param bool | Expression<bool> | Closure $condition */
     protected function flag(string $name, bool | Expression | Closure $condition): static
     {

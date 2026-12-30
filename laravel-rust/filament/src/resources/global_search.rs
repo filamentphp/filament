@@ -9,7 +9,7 @@ use laravel::url::RouteParam;
 use percent_encoding::percent_decode_str;
 use serde::Serialize;
 use serde_json::{Value, json};
-use url::Url;
+use url::{Url, form_urlencoded};
 
 use super::data_source::title_label;
 use super::record_list::scoped_models;
@@ -577,6 +577,50 @@ impl<M: Model + Serialize + RouteParam, A: Authenticatable> Resource<M, A> {
                     .context(context)
                     .page(name)
                     .record(key)
+                    .absolute(false)
+                    .build()
+                    .map(Some);
+            }
+        }
+        self.record_dialog_url(context, access, model, record).await
+    }
+
+    /// Without an accessible record page, the list URL that opens the record's `view`, then
+    /// its `edit` dialog.
+    async fn record_dialog_url(
+        &self,
+        context: &Context,
+        access: &A,
+        model: &M,
+        record: &Record<M::Key>,
+    ) -> laravel::Result<Option<String>> {
+        let Some(index) = context.panel.resource_page(&self.slug, "index") else {
+            return Ok(None);
+        };
+        let key = record.key.to_string();
+        for name in ["view", "edit"] {
+            if (name == "edit" && !self.can_edit(access, model).await?)
+                || !self
+                    .table
+                    .as_ref()
+                    .is_some_and(|(table, _)| table.has_record_dialog(name))
+            {
+                continue;
+            }
+            let query = form_urlencoded::Serializer::new(String::new())
+                .append_pair("tableAction", name)
+                .append_pair("tableActionRecord", &key)
+                .finish();
+            if PageLocation::destination(index, &key, Some(&query))
+                .bind(context)
+                .await?
+                .is_some()
+            {
+                return self
+                    .url()
+                    .context(context)
+                    .query("tableAction", name)
+                    .query("tableActionRecord", &key)
                     .absolute(false)
                     .build()
                     .map(Some);

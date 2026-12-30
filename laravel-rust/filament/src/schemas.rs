@@ -1063,6 +1063,12 @@ pub(crate) struct ActionNode {
     /// The definition before applying the page or table's action defaults.
     #[cfg(feature = "database")]
     pub(crate) host_action: Option<Arc<Action>>,
+    /// For an action, whether its dialog may open from a URL, unless a callback or expression
+    /// turns it off for the request.
+    #[cfg(feature = "database")]
+    pub(crate) opens_from_url: bool,
+    /// For an action, whether it only navigates to a URL, without methods or surfaces.
+    pub(crate) is_url_action: bool,
     /// For a bulk placement, its own settings, which replace the registered definition's.
     #[cfg(feature = "database")]
     pub(crate) bulk: Option<Arc<Action>>,

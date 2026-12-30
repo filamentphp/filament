@@ -251,7 +251,10 @@ func (p *tableProjection) resolveFields[T any](ctx *Context, resource *Resource[
 
 func tablePage[T any](ctx *Context, query *model.Builder[T], resource *Resource[T], list *RecordList, only []string, read listRead, request ListOptions) (*RecordPage, *resolvedList, error) {
 	table := read.table
-	key, _ := modelKey[T]()
+	key, keyType := modelKey[T]()
+	if read.key != "" {
+		request.Page, request.Cursor = 1, ""
+	}
 	projection, err := resource.tableFields(ctx, &read, only)
 	if err != nil {
 		return nil, nil, err
@@ -361,7 +364,15 @@ func tablePage[T any](ctx *Context, query *model.Builder[T], resource *Resource[
 	// Select leaves the model builder, losing With and On. Only project an
 	// untouched standalone builder: Laravel doesn't expose those settings.
 	// tenantquery:allow model.Query: Compare with a fresh builder without executing it.
-	if resource == nil && read.reordering == nil && !selection.scopeQueryKeys && !reflect.DeepEqual(query, model.Query[T]()) {
+	grouped := resource == nil && read.reordering == nil && !selection.scopeQueryKeys && !reflect.DeepEqual(query, model.Query[T]())
+	if read.key != "" {
+		if lookup, ok := parseKey(keyType, read.key); ok {
+			query = query.WhereEq(key.Column, lookup)
+		} else {
+			query = query.WhereRaw("0 = 1")
+		}
+	}
+	if grouped {
 		// Deduplicate joined models without comparing JSON. Match the cursor's
 		// index order so SQLite can stop grouping as soon as the page is full.
 		group := []string{key.Column}

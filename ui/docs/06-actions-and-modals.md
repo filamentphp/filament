@@ -84,7 +84,7 @@ To check a retryable action's result, call `call('actionResult', { requestId }, 
 
 When a form has `requiresRequestId`, send `requestId` in the `submit` arguments alongside any button arguments. Reuse it only for the same submission. **Create & create another** starts a new draft, so its next submission needs a new ID.
 
-The form displays `errors` beside fields with matching state paths and below wrapped `layoutOnly` components with matching form-relative keys. It also lists the messages in the summary.
+The form displays `errors` beside fields with matching state paths and below wrapped `layoutOnly` components with matching form-relative keys. The summary lists the messages that no displayed field or component shows.
 
 ### Rendering table header and toolbar actions
 

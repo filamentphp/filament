@@ -6,6 +6,7 @@ import (
 
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/forms"
 	"github.com/filamentphp/filament-laravel-go/infolists"
 	"github.com/filamentphp/filament-laravel-go/schemas"
 	"github.com/filamentphp/filament-laravel-go/tables"
@@ -18,9 +19,7 @@ import (
 )
 
 func Panel() *filament.Panel {
-	templates := filament.NewResource[models.ProjectTemplate]().
-		ScopeToTenant(false).
-		Attributes([]filament.ResourceAttribute{filament.NewAttribute("name")})
+	templates := sharedTemplates()
 	projectList := filament.NewResource[models.Project]().
 		AuthorizeCreateUsing(func(ctx context.Context) error {
 			return auth.Allow(models.CurrentUser(ctx).IsAdmin)
@@ -135,4 +134,39 @@ func Panel() *filament.Panel {
 		Pages(projects(projectList, templates), filament.NewPage("inbox").Content([]filament.Component{
 			schemas.NewInbox().Sources(followUpCalls),
 		}), filament.NewPage("views").Title("Browser views").Content([]filament.Component{ProjectViews{}}))
+}
+
+// sharedTemplates opens a view dialog when a row is clicked, and Edit links admins to the full edit page.
+func sharedTemplates() *filament.Resource[models.ProjectTemplate] {
+	templates := filament.NewResource[models.ProjectTemplate]().
+		ScopeToTenant(false).
+		Attributes([]filament.ResourceAttribute{filament.NewAttribute("name"), filament.NewAttribute("created_at")}).
+		RecordTitleAttribute("name").
+		AuthorizeEditUsing(func(ctx context.Context, _ *models.ProjectTemplate) error {
+			return auth.Allow(models.CurrentUser(ctx).IsAdmin)
+		}).
+		Form(filament.NewSchema(forms.NewTextInput("name").Required(true).MaxLength(100))).
+		Infolist(filament.NewSchema(
+			infolists.NewTextEntry("name"),
+			infolists.NewTextEntry("created_at").Label("Created").DateTime(),
+		)).
+		Actions(actions.NewViewAction(), actions.NewEditAction())
+	view, err := actions.Lookup(templates, "view")
+	if err != nil {
+		panic(err)
+	}
+
+	edit, err := actions.Lookup(templates, "edit")
+	if err != nil {
+		panic(err)
+	}
+
+	return templates.
+		Table(tables.NewTable().
+			Columns(tables.NewTextColumn("name").Sortable(true)).
+			RecordActions(view, edit)).
+		Pages(map[string]*filament.Page{
+			"index": filament.NewListRecords("/").Subheading("Templates are shared across all workspaces."),
+			"edit":  filament.NewEditRecord("/{record}/edit"),
+		})
 }

@@ -364,7 +364,12 @@ func (r *Resource[T]) sourcePage(ctx context.Context, read listRead, options ...
 		}
 	}
 	resource := r.sourceResource()
-	page, err := r.source.load(ctx, DataSourceOptions{ListOptions: selection.options}, selection, resource)
+	load := DataSourceOptions{ListOptions: selection.options}
+	if read.key != "" {
+		// A dialog link names a record on any page of the filtered list.
+		load.Keys = []string{read.key}
+	}
+	page, err := r.source.load(ctx, load, selection, resource)
 	if err != nil {
 		return nil, nil, err
 	}

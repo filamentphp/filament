@@ -112,14 +112,14 @@ func (t *Table) WithoutRecordActionsColumnLabel() *Table {
 
 // RecordAction selects the action to open when a row without a RecordURL is clicked.
 func (t *Table) RecordAction[V textSetting](name V) *Table {
-	t.recordAction = new(NewProp[string](name))
+	t.recordAction, t.hasRecordAction = new(NewProp[string](name)), true
 
 	return t
 }
 
 // WithoutRecordAction clears the row click action without removing its trigger.
 func (t *Table) WithoutRecordAction() *Table {
-	t.recordAction = nil
+	t.recordAction, t.hasRecordAction = nil, true
 
 	return t
 }
@@ -212,17 +212,36 @@ func (t *Table) renderRecordActions(ctx *Context, key string, row map[string]any
 	}
 	nodes, err := resolved.renderRoots(ctx, ctx.State)
 	row["recordActions"] = nodes
-	if err != nil || t.recordURL != nil || t.recordAction == nil || ctx.where.locked {
+	// A row that links to the view page keeps that link.
+	if err != nil || t.recordURL != nil || row["hasRecordUrl"] == true || ctx.where.locked {
 		return err
 	}
-	name, err := t.recordAction.Resolve(ctx)
-	if err != nil || strings.TrimSpace(name) == "" {
-		return err
+	var names []string
+	switch {
+	case t.recordAction != nil:
+		name, err := t.recordAction.Resolve(ctx)
+		if err != nil {
+			return err
+		}
+		names = []string{name}
+	case t.defaultsToRecordDialogs && !t.hasRecordAction:
+		names = []string{"view", "edit"}
 	}
-	for _, entry := range resolved.entries {
-		if action, ok := entry.component.(actionComponent); ok && action.componentBase().key == name {
-			if canOpenRecordAction(nodes, entry.key) {
+	for _, name := range names {
+		if strings.TrimSpace(name) == "" {
+			continue
+		}
+		for _, entry := range resolved.entries {
+			action, ok := entry.component.(actionComponent)
+			if !ok || action.componentBase().key != name {
+				continue
+			}
+			// A default never replaces a link the user can already see in the row.
+			link, _ := entry.component.(interface{ isURLAction() bool })
+			if canOpenRecordAction(nodes, entry.key) && (t.hasRecordAction || link == nil || !link.isURLAction()) {
 				row["recordAction"] = entry.key
+
+				return nil
 			}
 
 			break

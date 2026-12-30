@@ -38,6 +38,7 @@ export const english: Record<string, string> = {
     "filament-actions::approval.status.rejected": "Rejected",
     "filament-actions::approval.superseded": "Replaced by a newer request",
     "filament-actions::approval.to": "to",
+    "filament-actions::edit.single.unavailable": "This record is no longer available.",
     "filament-actions::feedback.action_changed": "This action changed. Close the dialog and try again.",
     "filament-actions::feedback.busy": "Wait for the current change to finish.",
     "filament-actions::feedback.cross_origin_post": "POST navigation requires a same-origin URL.",

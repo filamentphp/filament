@@ -37,7 +37,9 @@ use App\Models\ProjectTemplate;
 use App\Models\User;
 use Filament\Actions\Action;
 use Filament\Actions\CreateAction;
+use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
+use Filament\Actions\ViewAction;
 use Filament\Auth\MultiFactor\App\AppAuthentication;
 use Filament\Facades\FilamentHistory;
 use Filament\Facades\FilamentRealtime;
@@ -56,6 +58,7 @@ use Filament\Resources\Pages\CreateRecord;
 use Filament\Resources\Pages\EditRecord;
 use Filament\Resources\Pages\ListRecords;
 use Filament\Resources\Pages\ListTab;
+use Filament\Resources\Pages\ManageRecords;
 use Filament\Resources\Pages\RecordPage;
 use Filament\Resources\Pages\ViewRecord;
 use Filament\Resources\Record;
@@ -144,14 +147,24 @@ class FilamentServiceProvider extends ServiceProvider
         $countries = $this->countries();
         Route::middleware('auth')->group($countries->register(...));
 
+        $sharedTemplates = Resource::make(ProjectTemplate::class)
+            ->recordTitleAttribute('name')
+            ->form(Schema::make()->components([TextInput::make('name')->required()->maxLength(100)]))
+            ->actions([CreateAction::make(), ViewAction::make(), EditAction::make(), DeleteAction::make()]);
+
         Panel::make('app')
             ->brandName('App')
             ->sidebarFullyCollapsibleOnDesktop()
             ->middleware(['auth'])
             ->resources([
-                Resource::make(ProjectTemplate::class)
-                    ->table(Table::make()->columns([TextColumn::make('name')->sortable()])->defaultSort('name'))
-                    ->pages(['index' => ListRecords::route('/')->subheading('These templates are shared across all workspaces.')]),
+                $sharedTemplates
+                    ->table(Table::make()
+                        ->columns([TextColumn::make('name')->sortable()->searchable()])
+                        ->defaultSort('name')
+                        ->recordActions([$sharedTemplates->getAction('view'), $sharedTemplates->getAction('edit'), $sharedTemplates->getAction('delete')]))
+                    ->pages(['index' => ManageRecords::route('/')
+                        ->subheading('These templates are shared across all workspaces.')
+                        ->headerActions([$sharedTemplates->getAction('create')])]),
                 Resource::make(Organization::class)
                     ->modelLabel('workspace')
                     ->authorizeResourceUsing(static fn (User $user): bool => $user->is_admin)
@@ -170,7 +183,24 @@ class FilamentServiceProvider extends ServiceProvider
 
         $templates = Resource::make(ProjectTemplate::class)
             ->scopeToTenant(false)
-            ->attributes([Attribute::make('name')]);
+            ->attributes([Attribute::make('name'), Attribute::make('created_at')])
+            ->recordTitleAttribute('name')
+            ->authorizeEditUsing(static fn (User $user): bool => $user->is_admin)
+            ->form(Schema::make()->components([TextInput::make('name')->required()->maxLength(100)]))
+            ->infolist(Schema::make()->components([
+                TextEntry::make('name'),
+                TextEntry::make('created_at')->label('Created')->dateTime(),
+            ]))
+            ->actions([ViewAction::make(), EditAction::make()]);
+        // Clicking a row opens the view dialog, and Edit links admins to the full edit page.
+        $templates
+            ->table(Table::make()
+                ->columns([TextColumn::make('name')->sortable()])
+                ->recordActions([$templates->getAction('view'), $templates->getAction('edit')]))
+            ->pages([
+                'index' => ListRecords::route('/')->subheading('Templates are shared across all workspaces.'),
+                'edit' => EditRecord::route('/{record}/edit'),
+            ]);
 
         $projects = Resource::make(Project::class)
             ->authorizeCreateUsing(static fn (User $user): bool => $user->is_admin)

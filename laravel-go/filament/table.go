@@ -57,6 +57,7 @@ type Table struct {
 	actionsAlignment *Prop[Alignment]
 	actionsLabel     anyProp
 	recordAction     *Prop[string]
+	hasRecordAction  bool
 	emptyState       func(*Context, *EmptyState) (Component, error)
 	fixedEmptyState  bool
 	emptyHeading     *Prop[string]
@@ -79,6 +80,8 @@ type Table struct {
 	pluralModelLabel string
 	// list identifies the resource list for inspection and cursor validation.
 	list *tableList
+	// defaultsToRecordDialogs opens a row's view or edit action on a resource list page.
+	defaultsToRecordDialogs bool
 }
 
 type tableList struct {
@@ -562,6 +565,7 @@ const (
 	renderTable tableRead = iota
 	getRecords
 	openRecord
+	getRecord
 	resolveRecord
 	resolveBulk
 	resolveActionFilters
@@ -585,6 +589,7 @@ type tableArguments struct {
 	PerPage           *int            `json:"perPage"`
 	Cursor            *string         `json:"cursor"`
 	Key               string          `json:"key,omitempty"`
+	Linked            bool            `json:"linked,omitempty"`
 	Selection         *string         `json:"selection"`
 	Reordering        bool            `json:"reordering,omitempty"`
 	// An explicit null is a malformed selection change, not an omitted one.
@@ -596,8 +601,9 @@ type tableArguments struct {
 	ColumnState   json.RawMessage `json:"columnState,omitempty"`
 }
 
-// Methods reloads the selected page for reads and row opening. A list page
-// with tabs also offers a separate read for deferred badge counts.
+// Methods reloads the selected page for reads and row opening. A table with
+// record actions also renders one row by key, and a list page with tabs
+// offers a separate read for deferred badge counts.
 func (t *Table) Methods() map[string]Method {
 	methods := map[string]Method{
 		"getRecords": NewMethod(func(ctx *Context, arguments tableArguments) (any, error) {
@@ -612,6 +618,9 @@ func (t *Table) Methods() map[string]Method {
 	}
 	if t.reorderColumn != nil {
 		methods["reorderTable"] = Method{isolated: true, call: t.reorderTable}
+	}
+	if len(t.recordActions) > 0 {
+		methods["getRecord"] = Method{call: t.getRecord}
 	}
 	if len(t.tabs) > 0 {
 		methods["getTabBadges"] = NewMethod(func(ctx *Context, _ struct{}) (map[string]string, error) {
@@ -628,6 +637,19 @@ func (t *Table) Methods() map[string]Method {
 	}
 
 	return methods
+}
+
+// getRecord renders one row, even from another page, so a dialog link can open its action.
+func (t *Table) getRecord(ctx *Context, input map[string]any) (any, error) {
+	if _, ok := input["key"].(string); !ok {
+		return nil, web.Errorf(http.StatusNotFound, "%s", localization.Get(ctx, "filament::errors.not_found"))
+	}
+	arguments, err := decodeMethodArguments[tableArguments](ctx, input)
+	if err != nil {
+		return nil, err
+	}
+
+	return t.read(ctx, arguments, getRecord)
 }
 
 // clone copies a table so that changing the copy leaves the original unchanged.
@@ -840,7 +862,11 @@ func (t *Table) selectedRecords(ctx *Context, arguments tableArguments, operatio
 		sortColumns:   t.columns,
 		controls:      rendering || operation == resolveBulk,
 		controlsOnly:  operation == resolveActionFilters,
-		withSubjects:  view != nil || operation == refreshRecord || operation == saveOrder || (rendering || operation == resolveRecord) && len(t.recordActions) > 0,
+		withSubjects:  view != nil || operation == refreshRecord || operation == saveOrder || (rendering || operation == getRecord || operation == resolveRecord) && len(t.recordActions) > 0,
+	}
+	if arguments.Linked && (operation == openRecord || operation == getRecord || operation == resolveRecord) {
+		// A dialog link names a record on any page of the filtered list.
+		read.key = arguments.Key
 	}
 	if arguments.Reordering && available != nil {
 		arguments.Grouping, arguments.GroupingDirection = nil, nil
@@ -853,7 +879,7 @@ func (t *Table) selectedRecords(ctx *Context, arguments tableArguments, operatio
 		}
 		read.bulkActions = true
 	}
-	if rendering {
+	if rendering || operation == getRecord {
 		read.arguments = &arguments
 	}
 	if arguments.ResetFilters != nil {
@@ -926,7 +952,7 @@ func (t *Table) read(ctx *Context, arguments tableArguments, operation tableRead
 	if resolved := ctx.where.tree; t.picker == nil && operation != openRecord && resolved != nil && (t.reorderColumn != nil || len(t.recordActions) > 0 || t.hasEditableColumns()) {
 		// Row controls and reordering inherit the table's disabled state, including on getRecords reads.
 		index := resolved.indexOf(ctx.where.key)
-		if operation == getRecords {
+		if operation == getRecords || operation == getRecord {
 			var err error
 			ctx, err = resolved.contextAround(ctx, index, ctx.State)
 			if err != nil {
@@ -969,6 +995,20 @@ func (t *Table) read(ctx *Context, arguments tableArguments, operation tableRead
 		}
 
 		return url, err
+	}
+	if operation == getRecord {
+		result := map[string]any{"record": nil}
+		index := slices.Index(selected.identities, arguments.Key)
+		if index < 0 {
+			return result, nil
+		}
+		here, err := selected.actionContext(ctx, index)
+		if err != nil || here == nil {
+			return result, err
+		}
+		result["record"], err = t.renderRecord(ctx, here, selected, index, selected.visibleColumns(), nil)
+
+		return result, err
 	}
 
 	props, err := t.props(ctx, arguments, selected)

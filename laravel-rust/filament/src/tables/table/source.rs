@@ -69,19 +69,22 @@ impl Table {
                     } else {
                         name
                     };
+                    // A dialog link can name a record on any page of the filtered list.
+                    let linked = arguments.linked_key().map(str::to_owned);
                     let mut query = arguments
                         .apply(resource.paginate(context))?
-                        .page(arguments.page);
+                        .page(if linked.is_some() { 1 } else { arguments.page });
                     if let Some(name) = name {
                         query = query.list(name);
                     }
                     if let Some(size) = arguments.per_page {
                         query = query.per_page(size);
                     }
-                    if let Some(cursor) = &arguments.cursor {
+                    if let Some(cursor) = arguments.cursor.as_ref().filter(|_| linked.is_none()) {
                         query = query.cursor(cursor);
                     }
                     let mut selection = query.source_selection(None, Some(table)).await?;
+                    selection.keys = linked.map(|key| vec![key]);
                     let manager =
                         ColumnManager::resolve(context, table, &selection.list, arguments).await?;
                     let mut inputs = BTreeMap::new();

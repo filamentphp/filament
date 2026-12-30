@@ -38,6 +38,87 @@ Filament checks [resource access](overview#authorizing-resource-access) before s
 
 Resources have no pages by default. If you omit `index`, Filament leaves the resource out of navigation. You can still read its records and [enable the API](api).
 
+## Managing records in dialogs
+
+For a simple resource, register `NewManageRecords()` as `index` instead and manage every record on that page. The [create](../actions/create), [view](../actions/view), [edit](../actions/edit) and [delete](../actions/delete) actions open dialogs:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/tables"
+)
+
+type Project struct {
+	ID   int64
+	Name string
+}
+
+func Projects() (*filament.Resource[Project], error) {
+	projects := filament.NewResource[Project]().
+		Form(filament.NewSchema(
+			forms.NewTextInput("name").Required(true),
+		)).
+		Actions(
+			actions.NewCreateAction(),
+			actions.NewViewAction(),
+			actions.NewEditAction(),
+			actions.NewDeleteAction(),
+		)
+
+	buttons := map[string]*actions.Action{}
+	for _, name := range []string{"create", "view", "edit", "delete"} {
+		button, err := actions.Lookup(projects, name)
+		if err != nil {
+			return nil, err
+		}
+		buttons[name] = button
+	}
+
+	return projects.
+		Table(tables.NewTable().
+			Columns(tables.NewTextColumn("name")).
+			RecordActions(buttons["view"], buttons["edit"], buttons["delete"])).
+		Pages(map[string]*filament.Page{
+			"index": filament.NewManageRecords("/").
+				HeaderActions(buttons["create"]),
+		}), nil
+}
+```
+
+`NewManageRecords()` registers a list page without breadcrumbs. Dialogs use the same authorization, hooks, notifications and [conflict protection](overview#protecting-editors-against-conflicts) as the resource's [create](creating-records) and [edit](editing-records) pages. After a save, Filament refreshes the table and keeps its tab, filters, sort order and page.
+
+You may register any of those pages alongside `NewManageRecords()`, for example a full `edit` page with a view dialog. On any resource list page, clicking a row opens its `view` action, or its `edit` action when it has no `view` action, unless the table has a record URL or `RecordAction()`, or a `view` page links the row. Use [`RecordAction()`](../tables/actions#opening-an-action-when-a-row-is-clicked) to choose another action, or `WithoutRecordAction()` to turn this off.
+
+### Linking to a record's dialog
+
+Link to a row action's dialog with `tableAction` and `tableActionRecord`, or to a header action's dialog with `action`:
+
+```go
+import (
+	"context"
+	"net/url"
+	"strconv"
+
+	"github.com/filamentphp/filament-laravel-go"
+)
+
+func ProjectDialogLinks(ctx context.Context, projects filament.ResourceReader, id int64) (edit, create string, err error) {
+	edit, err = projects.URL().
+		Query(url.Values{"tableAction": {"edit"}, "tableActionRecord": {strconv.FormatInt(id, 10)}}).
+		Build(ctx)
+	if err != nil {
+		return "", "", err
+	}
+	create, err = projects.URL().Query(url.Values{"action": {"create"}}).Build(ctx)
+
+	return edit, create, err
+}
+```
+
+The dialog opens even when the record is on another page of the table, as long as its default tab and filters include the record. The link only opens it, and Filament checks access to the record and action first. To stop an action opening from a URL, use [`OpenFromURL(false)`](../actions/modals#opening-an-action-from-a-url).
+
 ## Using tabs to filter the records
 
 Call `Tabs()` on `NewListRecords()` to display tabs above the table. Use `List()` to select a [named list](overview#defining-named-lists), or `ModifyQueryUsing()` to narrow the query:

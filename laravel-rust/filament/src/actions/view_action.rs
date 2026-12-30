@@ -111,6 +111,7 @@ impl ViewAction {
         let action = Action::new("view")
             .label(Prop::translated("filament-actions::view.single.label"))
             .color(Color::Gray)
+            .open_from_url(true)
             .icon(|context: Context| async move {
                 Ok(if context.in_menu {
                     Heroicon::Eye.as_str().to_owned()

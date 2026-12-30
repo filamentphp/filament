@@ -555,6 +555,8 @@ type listRead struct {
 	controlsOnly  bool // Resolve the filters, sorts and their forms without reading records.
 	bulkActions   bool
 	withSubjects  bool
+	// key limits a model query to the row a dialog link opens, on any page.
+	key           string
 	unpaginated   bool
 	describe      bool
 	fromAPI       bool

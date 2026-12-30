@@ -34,7 +34,7 @@ func (r *Resource[T]) GetInfolist() *Schema { return r.infolist.snapshot() }
 
 // NewViewAction displays the current resource record in a read-only modal.
 func NewViewAction() *Action {
-	action := NewAction("view").Label(translated("filament-actions::view.single.label")).Color(ColorGray).Icon(func(ctx *Context) (string, error) {
+	action := NewAction("view").OpenFromURL(true).Label(translated("filament-actions::view.single.label")).Color(ColorGray).Icon(func(ctx *Context) (string, error) {
 		if ctx.where.inMenu {
 			return HeroiconEye, nil
 		}

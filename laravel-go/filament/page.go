@@ -27,6 +27,7 @@ type Page struct {
 	resourceIndex           *Page
 	name                    string
 	listRecords             bool
+	manageRecords           bool
 	createRecord            bool
 	recordPage              bool
 	editRecord              bool

@@ -132,6 +132,8 @@ The [reviewer-applied approval cases](reviewer-applied.json) request a price cha
 
 The [view action case](view-action.json) opens a stale project, checks the current title and readable values in the disabled form, and rejects a forged submission. Revoking view permission prevents the dialog from opening again.
 
+The [record dialog cases](record-dialogs.json) register a Manage page for projects, sorted by name with one per page, and leave archived projects out of the resource query. The page has no breadcrumbs. `getRecord` renders the `linked` project's row from page 1 with view and edit actions that open from a URL, and its edit dialog opens with that row as the table key. Each `unavailable` key returns no row and its dialog doesn't open. The header create action also opens from a URL. Searching for `search.query` links to the view dialog, to the edit dialog once the table has no view action, and to nothing once editing is denied.
+
 The [delete action cases](delete-action.json) check the confirmation dialog, the current tenant's list URL and the remaining projects after each deletion.
 
 The [relationship action cases](relationship-actions.json) page through eligible members, reject a visible member who cannot be linked, and check that an invalid selection leaves the whole batch unchanged. Unlinking a stale selection reports that the record is no longer related.
