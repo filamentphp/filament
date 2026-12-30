@@ -55,6 +55,10 @@ trait HasTabs
     #[Unexposed]
     public function updatedActiveTab(): void
     {
+        if ($this->getTable()->shouldDeselectAllRecordsWhenFiltered()) {
+            $this->deselectAllTableRecords();
+        }
+
         $this->resetPage();
     }
 

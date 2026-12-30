@@ -212,6 +212,21 @@ it('uses no-panel filters without changing default queries or pagination updates
         ->assertCanNotSeeTableRecords([$published]);
 });
 
+it('deselects all records when the active tab changes', function (bool $shouldDeselectRecords): void {
+    Table::configureUsing(
+        static fn (Table $table): Table => $table->deselectAllRecordsWhenFiltered($shouldDeselectRecords),
+        during: static function () use ($shouldDeselectRecords): void {
+            livewire(ListPostsWithTabs::class)
+                ->assertNotDispatched('deselectAllTableRecords')
+                ->set('activeTab', 'draft')
+                ->{$shouldDeselectRecords ? 'assertDispatched' : 'assertNotDispatched'}('deselectAllTableRecords');
+        },
+    );
+})->with([
+    'by default' => true,
+    'unless `deselectAllRecordsWhenFiltered()` is `false`' => false,
+]);
+
 it('can render post titles', function (): void {
     Post::factory()->count(10)->create();
 
