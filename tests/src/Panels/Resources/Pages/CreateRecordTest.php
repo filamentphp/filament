@@ -216,15 +216,17 @@ it('remembers the reset form including preserved data for unsaved changes alerts
             'author_id' => auth()->id(),
             'title' => 'First post',
             'rating' => 4,
+            'tags' => ['café/bar'],
         ])
         ->call('createAnother')
         ->assertHasNoFormErrors()
         ->assertSchemaStateSet([
             'title' => null,
             'rating' => 4,
+            'tags' => ['café/bar'],
         ]);
 
-    $component->assertSet('savedDataHash', md5(json_encode($component->get('data'), JSON_THROW_ON_ERROR)));
+    $component->assertSet('savedDataHash', md5((string) str(json_encode($component->get('data'), JSON_UNESCAPED_UNICODE))->replace('\\', '')));
 });
 
 it('can create another and preserve repeater data', function (): void {

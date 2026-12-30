@@ -176,15 +176,15 @@ class CreateRecord extends Page
             $hydratedDefaultState = null;
             $this->form->hydrateState($hydratedDefaultState, shouldCallHydrationHooks: false);
             $this->form->dispatchClientSideStateReset();
-        }
 
-        $this->rememberData();
+            $this->rememberData();
 
-        if ($another) {
             $this->isCreating = false;
 
             return;
         }
+
+        $this->rememberData();
 
         $redirectUrl = $this->getRedirectUrl();
 
