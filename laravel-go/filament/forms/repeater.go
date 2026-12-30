@@ -87,7 +87,7 @@ var (
 // one empty item until [Repeater.DefaultItems] or [Repeater.Default] says
 // otherwise. Until [Repeater.Label] sets one, its label comes from the name.
 func NewRepeater(name string) *Repeater {
-	repeater := &Repeater{defaultItems: filament.NewProp[int](1)}
+	repeater := &Repeater{}
 	repeater.repeatingField = newRepeatingField(repeater, "filament-forms::components.repeater.actions.")
 	repeater.CollectionBase = filament.NewCollectionBase(repeater, "repeater", name)
 	fields.CollectionGuards(repeater, func(itemContext context.Context) (bool, error) {
@@ -96,7 +96,7 @@ func NewRepeater(name string) *Repeater {
 		return repeater.reorderableSetting().Resolve(ctx.(*filament.Context))
 	})
 
-	return repeater
+	return repeater.DefaultItems(1)
 }
 
 // NewRepeaterFromAttribute returns a repeater named after the case, with its
@@ -302,7 +302,7 @@ func (r *Repeater) ValidateItemSchema(componentCount int) error {
 // such as []any{map[string]any{"name": "Dan"}}: a fixed list, or a
 // func(ctx *filament.Context) (any, error). It replaces [Repeater.DefaultItems].
 func (r *Repeater) Default[V []any | []map[string]any | func(ctx *filament.Context) (any, error)](items V) *Repeater {
-	r.defaults = newDefaultItems(items)
+	r.defaults = newDefaultItems(r, items)
 
 	return r
 }
@@ -313,6 +313,8 @@ func (r *Repeater) Default[V []any | []map[string]any | func(ctx *filament.Conte
 func (r *Repeater) DefaultItems[V int | func(ctx *filament.Context) (int, error)](count V) *Repeater {
 	r.defaultItems = filament.NewProp[int](count)
 	r.defaults = defaultItems{}
+	_, fixed := r.defaultItems.Value()
+	fields.FixedItemDefaults(r, fixed)
 
 	return r
 }

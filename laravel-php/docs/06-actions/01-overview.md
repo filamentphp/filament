@@ -376,7 +376,7 @@ Action::make('chooseVisibility')
 
 ### Filling the form on the server
 
-Pass a callback to `fillForm()` to apply the form's normal fill transformations instead of [copying browser values](modals#initializing-from-the-current-owner-draft):
+Pass a callback to `fillForm()` to supply trusted initial values. Filament applies the form's normal fill transformations:
 
 ```php
 use Filament\Forms\Components\TextInput;
@@ -384,11 +384,11 @@ use Filament\Forms\Get;
 use Filament\Forms\Set;
 use Filament\Actions\Action;
 
-Action::make('editTitle')
-    ->fillForm(static fn (Get $get): array => ['title' => trim((string) $get('title'))])
+Action::make('suggestTitle')
+    ->fillForm(static fn (): array => ['title' => 'Annual report ' . now()->year])
     ->schema(static fn (Get $get): array => [
         TextInput::make('title')
-            ->label($get('type') === 'book' ? 'Book title' : 'Title')
+            ->label($get('type') === 'report' ? 'Report title' : 'Title')
             ->required(),
     ])
     ->action(static function (array $data, Set $set): void {
@@ -397,6 +397,8 @@ Action::make('editTitle')
 ```
 
 Keep the callback read-only since it may run again on later requests. Authorize access before loading records.
+
+Don't return opening arguments or values from the surrounding draft in this callback. Use [a state expression](#collecting-input-before-running-an-action) to copy a draft value or [`fillFormFromArgument()`](#filling-a-form-from-an-argument) for browser input.
 
 If the handler adds repeater items, check the parent's item limit **before writing to the database**. Filament checks the limit after the transaction ends, so retrying a rejected edit could repeat the write.
 
@@ -420,7 +422,7 @@ Action::make('editBanner')
     ->action(static fn (array $data): array => $data);
 ```
 
-Filament treats the values as edits, including nested repeater rows. Server-hidden and disabled fields keep their server values. The form validates the edits on submit. Never return untrusted arguments from a `fillForm()` callback, which supplies trusted initial values.
+Filament treats the values as edits, including nested repeater rows. Server-hidden and disabled fields keep their server values. The form validates the edits on submit.
 
 `fillFormFromArgument()` and `fillForm()` replace each other. Pass `null` to clear the prefill.
 

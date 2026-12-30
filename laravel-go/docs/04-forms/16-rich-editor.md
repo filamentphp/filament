@@ -472,7 +472,9 @@ On the field or renderer, `CustomBlocks([]forms.RichContentCustomBlock{})` disab
 
 If the field no longer registers a block or the user can't run its action, they can keep, move or remove existing copies. The form rejects new copies and changes to their settings. Use the `custom_block` key in [`ValidationMessages()`](validation#validation-messages) to change the error message.
 
-Filament treats blocks supplied by `FillForm()` as existing copies. If the browser supplies the editor content, use [`FillFormFromArgument()`](../actions/overview#filling-a-form-from-an-argument) instead.
+In an action dialog, Filament checks existing blocks and mentions against the record, the server fill or a fixed default in a fixed schema. Load authorized content in a `FillForm()` callback instead of the field's `FillUsing()` callback.
+
+Filament trusts the values your `FillForm()` callback returns. Don't return browser input. Use [a state expression](../actions/overview#collecting-input-before-running-an-action) to copy a draft value or [`FillFormFromArgument()`](../actions/overview#filling-a-form-from-an-argument) for opening arguments.
 
 Form validation doesn't cover imports or direct API writes. Apply the same restrictions there.
 

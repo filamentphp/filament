@@ -7,6 +7,13 @@ use stdClass;
 
 class FormState
 {
+    /**
+     * @internal
+     *
+     * @var array<string, bool>
+     */
+    public array $dynamicInitialPaths = [];
+
     /** @param array<array-key, mixed> $values */
     public function __construct(
         protected array $values = [],
@@ -20,6 +27,23 @@ class FormState
     public function has(string $path): bool
     {
         return Arr::has($this->values, $path);
+    }
+
+    /** @internal */
+    public function isDynamicInitialPath(string $path): bool
+    {
+        // An explicit child fill takes precedence over the row that supplied its siblings.
+        while (! isset($this->dynamicInitialPaths[$path])) {
+            $separator = strrpos($path, '.');
+
+            if ($separator === false) {
+                return false;
+            }
+
+            $path = substr($path, 0, $separator);
+        }
+
+        return $this->dynamicInitialPaths[$path];
     }
 
     public function set(string $path, mixed $value): void

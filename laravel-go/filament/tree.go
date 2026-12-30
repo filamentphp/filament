@@ -694,7 +694,7 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 			location = t.entries[parent].location + "/" + location
 		}
 
-		here := entry{component: component, keys: keys, container: statePath, location: location, parent: parent, entryScope: mode.entryScope, direct: mode.direct}
+		here := entry{component: component, keys: keys, container: statePath, location: location, parent: parent, entryScope: mode.entryScope, direct: mode.direct, fromDynamicSchema: mode.dynamic}
 		if child, ok := component.(*slot); ok && (child.name == "beforeLabel" || child.name == "afterLabel") {
 			if owner := settingsOf(t.entries[parent].component); owner != nil && owner.slotLabel != nil {
 				// Visibility reads the owner's scope. The slot schema still reads the child scope.
@@ -884,7 +884,6 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 				}
 			}
 		case Field:
-			here.fromDynamicSchema = mode.dynamic
 			itemSchema := component.ItemSchema()
 			if itemSchema != nil {
 				if !mode.live {

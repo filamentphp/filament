@@ -115,8 +115,10 @@ type defaultItems struct {
 	set   bool
 }
 
-func newDefaultItems(items any) defaultItems {
-	if using, ok := items.(func(*filament.Context) (any, error)); ok {
+func newDefaultItems(collection itemCollection, items any) defaultItems {
+	using, dynamic := items.(func(*filament.Context) (any, error))
+	fields.FixedItemDefaults(collection, !dynamic)
+	if dynamic {
 		return defaultItems{using: using, set: true}
 	}
 

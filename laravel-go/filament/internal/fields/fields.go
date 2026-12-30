@@ -41,6 +41,9 @@ var DefaultLabel func(name string) string
 // DefaultLabelFrom changes the name used for a field's generated label.
 var DefaultLabelFrom func(field any, name string)
 
+// FixedItemDefaults identifies collections whose DefaultState supplies literal rows.
+var FixedItemDefaults func(field any, fixed bool)
+
 // AttributeOptions returns the options set on attribute, a
 // *filament.Attribute: a []filament.SelectOption, a
 // func(*filament.Context) ([]filament.SelectOption, error), or a

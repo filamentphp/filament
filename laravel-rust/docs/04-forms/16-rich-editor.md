@@ -445,7 +445,7 @@ let html = content.renderer(body).to_html();
 ```
 
 > [!CAUTION]
-> Filament trusts the application HTML returned by your registered block. Treat `config` as untrusted even after saving. Check types, escape text, validate URLs and authorize any record lookups in both methods.
+> Filament trusts the application HTML returned by your registered block. Treat `config` as untrusted even after saving. Check types, escape text, validate URLs and authorize any record lookups in both methods. The example's `escape_text` only escapes text between tags, not attribute values.
 
 Use `custom_blocks([HeroBlock])` for a single block. To mix different block types, convert each to `CustomBlock`, for example `custom_blocks([CustomBlock::from(HeroBlock), QuoteBlock.into()])`.
 
@@ -455,7 +455,9 @@ On the field or renderer, `custom_blocks(Vec::<HeroBlock>::new())` disables the 
 
 If the field no longer registers a block or the user can't run its action, they can keep, move or remove existing copies. The form rejects new copies and changes to their settings. Use the `custom_block` key in [`validation_messages()`](validation#validation-messages) to change the error message.
 
-Filament treats blocks supplied by `fill_form()` as existing copies. If the browser supplies the editor content, use [`fill_form_from_argument()`](../actions/overview#filling-a-form-from-an-argument) instead.
+In an action dialog, Filament checks existing blocks and mentions against the record, the server fill or a fixed default in a fixed schema. Load authorized content in a `fill_form()` callback instead of the field's `fill_using()` callback.
+
+Filament trusts the values your `fill_form()` callback returns. Don't return browser input. Use [a state expression](../actions/overview#collecting-input-before-running-an-action) to copy a draft value or [`fill_form_from_argument()`](../actions/overview#filling-a-form-from-an-argument) for opening arguments.
 
 Form validation doesn't cover imports or direct API writes. Apply the same restrictions there.
 

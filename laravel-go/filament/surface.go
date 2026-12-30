@@ -291,6 +291,11 @@ func (m *modalSettings) mount(ctx *Context, name string, mount map[string]any) (
 	memo.panel = memoOf(ctx).panel
 	memo.owner = ctx
 	memo.surfacePath = append(slices.Clip(memoOf(ctx).surfacePath), ctx.where.surfaceOwnerKey(), name)
+	// A callback can build the whole dialog or its owner, leaving only literal defaults at validation.
+	memo.dynamicSurfaceSchema = m.schema.dynamic() || memoOf(ctx).dynamicSurfaceSchema
+	if index := ctx.where.tree.indexOf(ctx.where.key); index >= 0 && ctx.where.tree.entries[index].fromDynamicSchema {
+		memo.dynamicSurfaceSchema = true
+	}
 	local.mount = mount
 	targets := memoOf(ctx).formTargets
 	resolved, err := m.resolve(schema, &owner, resolveMode{live: true, protectsEditors: targets != nil && targets.protectsEditors, ctx: local, state: local.State})

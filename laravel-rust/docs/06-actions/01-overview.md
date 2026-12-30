@@ -399,7 +399,7 @@ Action::new("chooseVisibility")
 
 ### Filling the form on the server
 
-Pass a callback to `fill_form()` to apply the form's normal fill transformations instead of [copying browser values](modals#initializing-from-the-current-owner-draft):
+Pass a callback to `fill_form()` to supply trusted initial values. Filament applies the form's normal fill transformations:
 
 ```rust
 use filament::Context;
@@ -414,10 +414,9 @@ struct Rename {
     title: String,
 }
 
-Action::new("duplicateTitle")
-    .fill_form(|context: Context| async move {
-        let title = context.get_string("title").unwrap_or_default();
-        Ok(json!({"title": format!("Copy of {title}")}))
+Action::new("suggestTitle")
+    .fill_form(|_: Context| async move {
+        Ok(json!({"title": format!("Annual report {}", laravel::now().year())}))
     })
     .schema([TextInput::new("title")
         .required(true)])
@@ -428,6 +427,8 @@ Action::new("duplicateTitle")
 ```
 
 Keep the callback read-only since it may run again on later requests. Authorize access before loading records.
+
+Don't return opening arguments or values from the surrounding draft in this callback. Use [a state expression](#collecting-input-before-running-an-action) to copy a draft value or [`fill_form_from_argument()`](#filling-a-form-from-an-argument) for browser input.
 
 If the handler adds repeater items, check the parent's item limit **before writing to the database**. Filament checks the limit after the transaction ends, so retrying a rejected edit could repeat the write.
 
@@ -452,7 +453,7 @@ Action::new("editBanner")
     .action(Method::write(|_, data: Value| async move { Ok(data) }))
 ```
 
-Filament treats the values as edits, including nested repeater rows. Server-hidden and disabled fields keep their server values. The form validates the edits on submit. Never return untrusted arguments from a `fill_form()` callback, which supplies trusted initial values.
+Filament treats the values as edits, including nested repeater rows. Server-hidden and disabled fields keep their server values. The form validates the edits on submit.
 
 `fill_form_from_argument()` and `fill_form()` replace each other. Use `without_fill_form()` to clear the prefill.
 

@@ -505,7 +505,13 @@ abstract class Field extends Component implements RendersDisabledState
     /** @internal Whether the default is a fixed value, which no browser input can change. */
     public function hasConstantDefault(): bool
     {
-        return $this->fillUsing === null && ! $this->default instanceof Closure && ! $this->default instanceof Expression;
+        return ! $this->hasFillCallback() && ! $this->default instanceof Closure && ! $this->default instanceof Expression;
+    }
+
+    /** @internal */
+    public function hasFillCallback(): bool
+    {
+        return $this->fillUsing !== null;
     }
 
     /** Whether adding, cloning or removing a sibling item requires rendering this field again. */

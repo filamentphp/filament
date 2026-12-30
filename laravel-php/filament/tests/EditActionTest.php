@@ -10,6 +10,8 @@ use Filament\Context;
 use Filament\Expression;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\Repeater;
+use Filament\Forms\Components\RichEditor;
+use Filament\Forms\Components\RichEditor\RichContentRenderer;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\FormState;
@@ -385,6 +387,34 @@ it('overrides the mapped fill from the opening form and keeps the edit baseline'
         ->assertJsonPath('result.schema.0.props.state.owner', 'South')
         ->assertJsonPath($callback ? 'result.schema.0.props.state.name' : 'result.fill.form.name.state', $callback ? 'Suggestion' : 'details.title');
 })->with([true, false]);
+
+it('checks unavailable blocks against the record even when the edit dialog copies a draft', function (): void {
+    $block = '<div data-type="customBlock" data-id="archived" data-config="{}"></div>';
+    $edit = $this->projects->getAction('edit')->subject($this->project)
+        ->schema([
+            Section::make('Details')->schema(static fn (Get $get): array => filled($get('name')) ? [RichEditor::make('notes')] : []),
+            TextInput::make('name'),
+        ])
+        ->fillForm(['notes' => Expression::state('draft')]);
+    Panel::make('studio')->resources([$this->projects])->pages([
+        Page::make('projects')->content([Form::make('settings')->schema([TextInput::make('draft'), $edit])]),
+    ])->register();
+
+    $target = ['component' => 'settings.edit', 'state' => ['draft' => $block]];
+    $baseline = $this->postJson('/studio/projects', [...openProject(), ...$target])->assertOk()
+        ->assertJsonPath('result.fill.form.notes.state', 'draft')->json('result.schema.0.props.editBaseline');
+    $value = ['document' => json_encode(RichContentRenderer::make($block)->toArray())];
+    $this->postJson('/studio/projects', [...saveProject($baseline, 'Revised', ['notes' => $value]), ...$target])
+        ->assertOk()->assertJsonStructure(['result' => ['errors' => ['notes']]]);
+    expect($this->project->refresh()->notes)->toBe('Private');
+
+    $this->project->notes = $block;
+    $this->project->save();
+    $baseline = $this->postJson('/studio/projects', [...openProject(), ...$target])->assertOk()->json('result.schema.0.props.editBaseline');
+    $this->postJson('/studio/projects', [...saveProject($baseline, 'Revised', ['notes' => $value]), ...$target])
+        ->assertOk()->assertJsonPath('result.completion.close', true);
+    expect($this->project->refresh()->notes)->toBe($block)->and($this->project->name)->toBe('Revised');
+});
 
 it('merges disjoint changes and withholds unreadable attributes on fill and save', function (): void {
     $this->projects->attributes([Attribute::make('name'), Attribute::make('owner'), Attribute::make('notes')->readable(false)])

@@ -267,9 +267,11 @@ func (f *formSettings) fillMissing(ctx context.Context, key string, values *Form
 
 				continue
 			}
+			inherited := fromItems
 			if convert && f.saveAction != nil && f.saveAction.create != nil {
 				if fixed, exists := f.saveAction.fill[entry.path]; exists {
 					value, fromItems = fixed, true
+					inherited = false
 				}
 			}
 
@@ -303,6 +305,19 @@ func (f *formSettings) fillMissing(ctx context.Context, key string, values *Form
 						return nil, err
 					}
 					fromItems = ok
+				}
+			}
+			// A row inherits its source until a field supplies its own value. Even
+			// a server fill can be replaced by a transform reading mount arguments.
+			if values.dynamicInitialPaths != nil {
+				field := entry.field
+				switch {
+				case field.fillUsing != nil:
+					values.dynamicInitialPaths[entry.path] = true
+				case !ok:
+					values.dynamicInitialPaths[entry.path] = !entry.hasFixedDefault(ctx)
+				case !inherited:
+					values.dynamicInitialPaths[entry.path] = false
 				}
 			}
 			item := missing{index: index, value: value, ok: ok, fill: convert || fromItems, edits: edits}
@@ -458,6 +473,9 @@ func (f *formSettings) fillMissing(ctx context.Context, key string, values *Form
 			}
 			for path, value := range derived {
 				if !reflect.DeepEqual(values.Get(path), value) {
+					if values.dynamicInitialPaths != nil {
+						values.dynamicInitialPaths[path] = true
+					}
 					values.Set(path, value)
 					stateChanged = true
 				}
@@ -673,13 +691,18 @@ func (f *formSettings) initialState(ctx context.Context, key string) (*FormState
 
 	values := NewFormState(nil)
 	// An editor starts with browser values, but still fills missing defaults.
-	resolved, err := f.fillMissing(ctx, key, values, f.schema == nil || !f.schema.editsDraft, nil, source, nil)
+	convert := f.schema == nil || !f.schema.editsDraft
+	if memo := memoOf(ctx); convert && memo != nil && len(memo.surfacePath) > 0 {
+		values.dynamicInitialPaths = map[string]bool{}
+	}
+	resolved, err := f.fillMissing(ctx, key, values, convert, nil, source, nil)
 	if err != nil {
 		return nil, err
 	}
 
 	filled := collect(resolved, values, "")
 	filled.loaded = loaded
+	filled.dynamicInitialPaths = values.dynamicInitialPaths
 
 	return filled, nil
 }
@@ -1184,6 +1207,13 @@ type initialValues struct {
 	restoreMissing bool
 }
 
+// A schema callback can select even a literal default from the browser's draft.
+func (e *entry) hasFixedDefault(ctx context.Context) bool {
+	memo := memoOf(ctx)
+	return (memo == nil || !memo.dynamicSurfaceSchema) && !e.fromDynamicSchema && e.field.fillUsing == nil &&
+		(e.field.hasFixedItemDefaults || e.field.hasDefault && !e.field.fieldDefault.dynamic())
+}
+
 // initialValue follows record selectors through item ancestors, so protected
 // values belong to the selected record even when browser item keys change.
 func (f *formSettings) initialValue(ctx context.Context, key string, resolved *tree, initial *initialValues, state *FormState, path string) (any, bool, error) {
@@ -1193,6 +1223,9 @@ func (f *formSettings) initialValue(ctx context.Context, key string, resolved *t
 			return nil, false, err
 		}
 		initial.state = copyState(filled)
+		if !initial.restoreMissing {
+			initial.state.dynamicInitialPaths = filled.dynamicInitialPaths
+		}
 		if f.persistence != nil {
 			original, err := f.tree(ctx, key, initial.state)
 			if err != nil {
@@ -1272,7 +1305,12 @@ func (f *formSettings) initialValue(ctx context.Context, key string, resolved *t
 
 	// The next fill pass resolves any newly revealed attribute under its
 	// current owner, with browser item keys rather than the initial order.
-	value, ok := getPath(initial.state, strings.Join(loaded, "."))
+	loadedPath := strings.Join(loaded, ".")
+	value, ok := getPath(initial.state, loadedPath)
+	// A genuinely new row can still use its own fixed field default.
+	if ok && initial.state.isDynamicInitialPath(loadedPath) {
+		return nil, true, nil
+	}
 
 	return value, ok, nil
 }

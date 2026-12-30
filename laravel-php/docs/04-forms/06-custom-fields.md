@@ -116,7 +116,7 @@ To also validate submitted server-protected values, such as a file reference, re
 
 In `getSubmissionRules()`, use `$context->getInitialValue()` to compare the submitted value with the field's server fill or default. If `$context->canResolveInitialValue()` is `false` in a Builder dialog that edits a draft, defer the comparison until the parent form validates the field.
 
-For a new repeater item, only a fixed default in a fixed schema counts as an initial value. A dynamic schema can choose a default based on the user's input.
+In new repeater items and action dialogs, a default counts only if both the value and the schema are fixed. In a dialog, load authorized values with `fillForm()`. Filament ignores field transformations for this comparison because they can read the user's opening arguments.
 
 To let a field receive files, pass an [upload policy](upload-policies) to `upload()`. Your renderer uses the absolute component key, not a separate upload URL.
 

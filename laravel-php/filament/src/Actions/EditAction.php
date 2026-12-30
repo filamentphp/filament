@@ -5,7 +5,6 @@ namespace Filament\Actions;
 use Closure;
 use Filament\Actions\Concerns\SavesRecords;
 use Filament\Context;
-use Filament\Expression\Operand;
 use Filament\Forms\Components\Form;
 use Filament\Heroicon;
 use Filament\Inspection;
@@ -87,13 +86,12 @@ class EditAction extends ResourceAction
 
         if ($this->fillForm !== null || $this->mutateRecordDataUsing !== null) {
             $mapping->mutateDataBeforeFillUsing(function (Context $context, array $data): array {
-                // The opening form supplies the draft, while the locked record supplies the subject.
-                if ($this->fillForm !== null) {
-                    $context = $context->withSurfaceOwnerState();
+                if (is_array($this->fillForm)) {
+                    return $this->splitFormFill($this->fillForm)[0];
                 }
 
-                if (is_array($this->fillForm)) {
-                    return array_map(static fn (mixed $value): mixed => $value instanceof Operand ? $value->evaluate($context) : $value, $this->fillForm);
+                if ($this->fillForm !== null) {
+                    $context = $context->withSurfaceOwnerState();
                 }
 
                 return $this->formData($this->evaluate($this->fillForm ?? $this->mutateRecordDataUsing, $context, [
@@ -143,7 +141,7 @@ class EditAction extends ResourceAction
         $form = $this->makeForm('form')->submitAction(false);
         $modal = $this->configuredModal()->withDefaultHeading(fn (Context $context): string => Localization::get('filament-actions::edit.single.modal.heading', ['label' => $this->getRecordTitle($context)]));
 
-        $bindings = is_array($this->fillForm) ? array_filter($this->fillForm, static fn (mixed $value): bool => $value instanceof Operand) : null;
+        $bindings = is_array($this->fillForm) ? $this->splitFormFill($this->fillForm)[1] : null;
 
         return [...$this->surfaces, 'modal' => $modal->lazy()->withSubmitForm($form, null, Localization::get('filament-actions::edit.single.modal.actions.save.label'), $bindings)];
     }

@@ -8,7 +8,7 @@ use super::Form;
 use crate::Context;
 use crate::forms::state::StateWrite;
 use crate::forms::{Field, FormState, get_path, item_keys, set_path, skeleton, valid_item_key};
-use crate::tree::Tree;
+use crate::tree::{CachedFill, Tree};
 
 #[derive(Clone, Copy)]
 pub(super) enum Input<'a> {
@@ -254,8 +254,9 @@ impl Form {
         shape: Option<&FormState>,
         mut source: impl FnMut(&Tree, usize, &dyn Field, &str) -> laravel::Result<Option<Value>> + Send,
         protected: Option<&BTreeMap<String, Value>>,
-    ) -> laravel::Result<Arc<Tree>> {
+    ) -> laravel::Result<(Arc<Tree>, BTreeMap<String, bool>)> {
         let form_max = self.max_items_for_processing.resolve(context).await?;
+        let mut dynamic_paths = BTreeMap::new();
         let mut helpers = HashSet::new();
         let mut filled = Map::new();
         let mut filled_items = Vec::<String>::new();
@@ -522,6 +523,9 @@ impl Form {
                     let mut changed = false;
                     for (path, value) in derived_values(&tree, context, &state).await? {
                         if get_path(values, &path) != Some(&value) {
+                            if context.is_mounted() {
+                                dynamic_paths.insert(path.clone(), true);
+                            }
                             set_path(values, &path, value);
                             changed = true;
                         }
@@ -530,7 +534,7 @@ impl Form {
                         continue;
                     }
                 }
-                return Ok(tree);
+                return Ok((tree, dynamic_paths));
             }
 
             let placed = FormState::new(values.clone());
@@ -538,6 +542,28 @@ impl Form {
             for (index, field, path, filling, value, supplied, max) in missing {
                 reserved -= supplied;
                 let here = tree.at(context, index);
+                // Opening arguments can choose a default, transform a supplied value or
+                // supply an entire row. Keep the result for display and restoration only.
+                if convert && context.is_mounted() {
+                    if field.base().fill_using.is_some() {
+                        dynamic_paths.insert(path.to_owned(), true);
+                    } else if value.is_none() {
+                        let fixed = match &field.base().default {
+                            Some(default) => default.value().is_some(),
+                            None => {
+                                field.has_fixed_default()
+                                    || field
+                                        .default_item_count()
+                                        .is_some_and(|count| count.value().is_some())
+                            }
+                        };
+                        dynamic_paths.insert(path.to_owned(), here.from_dynamic_schema || !fixed);
+                    } else if self.persistence.is_some()
+                        && loaded.is_some_and(|values| values.contains_key(path))
+                    {
+                        dynamic_paths.insert(path.to_owned(), false);
+                    }
+                }
                 // Custom defaults already use their browser representation unless a fill
                 // callback transforms them, so preserve their existing conversion contract.
                 let normalize = filling && (value.is_some() || field.base().fill_using.is_some());
@@ -649,7 +675,7 @@ impl Form {
                 set_path(&mut values, path, draft.get(path));
             }
         }
-        let tree = self
+        let (tree, dynamic_paths) = self
             .fill_missing(
                 context,
                 key,
@@ -667,7 +693,10 @@ impl Form {
                 None,
             )
             .await?;
-        Ok((FormState::new(collect(&tree, &values)), tree))
+        Ok((
+            FormState::from_fill(collect(&tree, &values), dynamic_paths),
+            tree,
+        ))
     }
 
     /// The form's initial values, as [`Form::initial_state`] returns them, which a request loads
@@ -677,14 +706,20 @@ impl Form {
         context: &Context,
         key: &str,
     ) -> laravel::Result<Arc<Map<String, Value>>> {
+        Ok(self.cached_fill(context, key).await?.values)
+    }
+
+    pub(super) async fn cached_fill(
+        &self,
+        context: &Context,
+        key: &str,
+    ) -> laravel::Result<CachedFill> {
         if let Some(values) = context.memo().fill(key) {
             return Ok(values);
         }
 
-        let values = self.initial_state(context, key).await?.snapshot();
-        context.memo().keep_fill(key, Arc::clone(&values));
-
-        Ok(values)
+        let state = self.initial_state(context, key).await?;
+        Ok(context.memo().keep_fill(key, &state))
     }
 
     /// The form's initial values: each field's default, replaced by any filled value. A
@@ -725,7 +760,7 @@ impl Form {
         filled: Map<String, Value>,
     ) -> laravel::Result<FormState> {
         let mut values = Map::new();
-        let tree = self
+        let (tree, dynamic_paths) = self
             .fill_missing(
                 context,
                 key,
@@ -739,7 +774,7 @@ impl Form {
             )
             .await?;
 
-        Ok(FormState::new(collect(&tree, &values)))
+        Ok(FormState::from_fill(collect(&tree, &values), dynamic_paths))
     }
 
     /// The values that validation and callbacks see for a request: each field's value in
@@ -780,7 +815,7 @@ impl Form {
             // A repeater's item keys become the items its fields' values nest under. A locked
             // field takes its initial value, so a locked repeater's items come from the server,
             // and the fields inside them only exist in an item it has.
-            let tree = self
+            let (tree, _) = self
                 .fill_missing(
                     context,
                     key,
@@ -1543,13 +1578,22 @@ fn items_of(items: Map<String, Value>) -> Value {
     Value::Object(keyed)
 }
 
-/// Follows record selectors so protected values stay with their record when browser keys change.
-pub(super) fn initial_value<'a>(
+fn initial_value<'a>(
     tree: &Tree,
     initial: &'a Map<String, Value>,
     state: &Map<String, Value>,
     path: &str,
 ) -> laravel::Result<Option<&'a Value>> {
+    Ok(initial_path(tree, initial, state, path)?.and_then(|path| get_path(initial, &path)))
+}
+
+/// Follows record selectors so protected values stay with their record when browser keys change.
+pub(super) fn initial_path(
+    tree: &Tree,
+    initial: &Map<String, Value>,
+    state: &Map<String, Value>,
+    path: &str,
+) -> laravel::Result<Option<String>> {
     let parts: Vec<_> = path.split('.').collect();
     let mut loaded = Vec::with_capacity(parts.len());
     let mut index = 0;
@@ -1612,7 +1656,7 @@ pub(super) fn initial_value<'a>(
         }
         index += 1;
     }
-    Ok(get_path(initial, &loaded.join(".")))
+    Ok(Some(loaded.join(".")))
 }
 
 /// The values in `from` of the fields of `tree`, without those of fields no longer there.

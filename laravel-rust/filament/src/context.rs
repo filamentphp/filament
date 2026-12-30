@@ -261,6 +261,7 @@ pub struct Context {
     submit_result: Option<Arc<Value>>,
     pub(crate) surface_owner_key: Option<Arc<str>>,
     pub(crate) surface_path: Arc<[(String, String)]>,
+    pub(crate) from_dynamic_schema: bool,
     mount_owner: Option<Arc<Context>>,
     pub(crate) parent_data: Option<Arc<Value>>,
     pub(crate) saved: Arc<OnceLock<SavedForm>>,
@@ -399,6 +400,7 @@ impl Context {
             submit_result: None,
             surface_owner_key: None,
             surface_path: Arc::default(),
+            from_dynamic_schema: false,
             mount_owner: None,
             parent_data: None,
             saved: Arc::default(),
@@ -583,6 +585,7 @@ impl Context {
         Self {
             arguments: Arc::clone(&self.arguments),
             surface_path: path.into(),
+            from_dynamic_schema: self.from_dynamic_schema,
             mount_owner: Some(Arc::new(self.clone())),
             saved: Arc::clone(&self.saved),
             terminal_action: Arc::clone(&self.terminal_action),

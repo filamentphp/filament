@@ -948,10 +948,8 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 		if err != nil || found {
 			return cloneValue(value), err
 		}
-		// A dynamic schema can choose even a literal default from the browser's draft.
-		field := entry.field
-		if _, fixed := field.fieldDefault.Value(); fixed && field.hasDefault && field.fillUsing == nil && !entry.fromDynamicSchema {
-			return field.defaultValue(here, state)
+		if entry.field.hasDefault && entry.hasFixedDefault(ctx) {
+			return entry.field.defaultValue(here, state)
 		}
 
 		return nil, nil

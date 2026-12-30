@@ -10,6 +10,7 @@ use Filament\Actions\ActionResult;
 use Filament\Actions\SaveRecord;
 use Filament\Context;
 use Filament\Expression;
+use Filament\Expression\Operand;
 use Filament\Forms\Components\Form;
 use Filament\Forms\FormState;
 use Filament\Localization;
@@ -265,6 +266,32 @@ trait SavesRecords
         }
 
         return $record;
+    }
+
+    /**
+     * @param  array<string, mixed>  $fill
+     * @return array{array<string, mixed>, array<string, Operand>}
+     */
+    private function splitFormFill(array $fill): array
+    {
+        $values = $bindings = [];
+
+        foreach ($fill as $path => $value) {
+            if ($value instanceof Operand) {
+                $expression = $value->toArray();
+
+                // The browser applies owner bindings. They never replace the server's initial values.
+                if (! array_key_exists('value', $expression)) {
+                    $bindings[$path] = $value;
+
+                    continue;
+                }
+                $value = $expression['value'];
+            }
+            $values[$path] = $value;
+        }
+
+        return [$values, $bindings];
     }
 
     /** @return array<string, mixed> */

@@ -424,18 +424,19 @@ actions.NewAction("chooseVisibility").
 
 ### Filling the form on the server
 
-Pass a callback to `FillForm()` to apply the form's normal fill transformations instead of [copying browser values](modals#initializing-from-the-current-owner-draft):
+Pass a callback to `FillForm()` to supply trusted initial values. Filament applies the form's normal fill transformations:
 
 ```go
 import (
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/actions"
 	"github.com/filamentphp/filament-laravel-go/forms"
+	"go.laravel.com/date"
 )
 
-actions.NewAction("copyTitle").
+actions.NewAction("suggestTitle").
 	FillForm(func(ctx *filament.Context) (any, error) {
-		return map[string]any{"title": "Copy of " + ctx.String("title")}, nil
+		return map[string]any{"title": "Annual report " + date.Now(ctx).Format("2006")}, nil
 	}).
 	Schema([]filament.Component{
 		forms.NewTextInput("title").
@@ -449,6 +450,8 @@ actions.NewAction("copyTitle").
 ```
 
 Keep the callback read-only since it may run again on later requests. Authorize access before loading records.
+
+Don't return opening arguments or values from the surrounding draft in this callback. Use [a state expression](#collecting-input-before-running-an-action) to copy a draft value or [`FillFormFromArgument()`](#filling-a-form-from-an-argument) for browser input.
 
 If the handler adds repeater items, check the parent's item limit **before writing to the database**. Filament checks the limit after the transaction ends, so retrying a rejected edit could repeat the write.
 
@@ -478,7 +481,7 @@ actions.NewAction("editBanner").
 	}))
 ```
 
-Filament treats the values as edits, including nested repeater rows. Server-hidden and disabled fields keep their server values. The form validates the edits on submit. Never return untrusted arguments from a `FillForm()` callback, which supplies trusted initial values.
+Filament treats the values as edits, including nested repeater rows. Server-hidden and disabled fields keep their server values. The form validates the edits on submit.
 
 `FillFormFromArgument()` and `FillForm()` replace each other. Use `WithoutFillForm()` to clear the prefill.
 

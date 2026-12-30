@@ -14,6 +14,7 @@ import (
 	"github.com/filamentphp/filament-laravel-go/schemas"
 	"go.laravel.com/auth"
 	"go.laravel.com/lang"
+	"go.laravel.com/model"
 	"go.laravel.com/webtest"
 )
 
@@ -270,6 +271,185 @@ func TestRichEditorTrustsServerActionFillsButNotOpeningArguments(t *testing.T) {
 	}
 	client.PostJSON(methodsURL, call("edit", "applySurface", arguments, nil)).AssertOK().AssertJSONPath("result.errors.body", "You can't add or change this block.")
 	client.PostJSON(methodsURL, call("server", "applySurface", arguments, nil)).AssertOK().AssertJSONPath("result.result", true)
+}
+
+func TestRichEditorDoesNotCountActionDefaultsSelectedByOpeningArgumentsAsExistingContent(t *testing.T) {
+	const stored = `<div data-type="customBlock" data-id="archived" data-config="{}"></div>`
+	const mention = `<p><span data-type="mention" data-id="42" data-char="@"></span></p>`
+	selected := func(ctx *filament.Context) (string, error) {
+		if ctx.MountArguments()["mode"] == "legacy" {
+			return stored, nil
+		}
+
+		return "", nil
+	}
+	schema := func(value string) []filament.Component {
+		return []filament.Component{
+			forms.NewRichEditor("body").Default(value),
+			forms.NewRepeater("items").DefaultItems(0).Schema([]filament.Component{forms.NewRichEditor("body").Default(value)}),
+		}
+	}
+	dynamic := func(ctx *filament.Context) ([]filament.Component, error) {
+		value, err := selected(ctx)
+
+		return schema(value), err
+	}
+	save := filament.NewWriteMethod(func(_ *filament.Context, data map[string]any) (map[string]any, error) { return data, nil })
+	client := newPage(t,
+		actions.NewAction("fixed").Schema(schema(stored)).Action(save),
+		actions.NewAction("dynamic").Schema(dynamic).Action(save),
+		actions.NewAction("empty").Schema([]filament.Component{
+			forms.NewRepeater("items").Default(func(*filament.Context) (any, error) { return []any{}, nil }).
+				Schema([]filament.Component{forms.NewRichEditor("body").Default(stored)}),
+		}).Action(save),
+		actions.NewAction("filled").Schema(dynamic).FillForm(func(*filament.Context) (map[string]any, error) {
+			return map[string]any{"body": stored}, nil
+		}).Action(save),
+		actions.NewAction("transformed").Schema([]filament.Component{
+			forms.NewRichEditor("body").FillUsing(func(ctx *filament.Context, _ any) (string, error) { return selected(ctx) }),
+		}).FillForm(func(*filament.Context) (map[string]any, error) {
+			return map[string]any{"body": nil}, nil
+		}).Action(save),
+		actions.NewAction("nested").Schema([]filament.Component{
+			forms.NewRepeater("items").Default(func(*filament.Context) (any, error) {
+				return []map[string]any{{}}, nil
+			}).Schema([]filament.Component{forms.NewRichEditor("body")}),
+		}).FillForm(func(*filament.Context) (map[string]any, error) {
+			return map[string]any{"items": []map[string]any{{"body": stored}}}, nil
+		}).Action(save),
+		actions.NewAction("callbacks").Schema([]filament.Component{
+			forms.NewRichEditor("body").Default(selected),
+			forms.NewRichEditor("author").Default(filament.When(filament.State("body").IsNot(nil), mention, "")),
+			forms.NewRepeater("items").Default(func(ctx *filament.Context) (any, error) {
+				value, err := selected(ctx)
+
+				return []map[string]any{{"body": value}}, err
+			}).Schema([]filament.Component{forms.NewRichEditor("body")}),
+			forms.NewRepeater("saved").Default([]map[string]any{{"body": stored}}).Schema([]filament.Component{forms.NewRichEditor("body")}),
+		}).Action(save),
+	)
+	value := richEditorState(t, stored)
+	arguments := map[string]any{"surface": "modal", "key": "modal", "mount": map[string]any{"mode": "legacy"}}
+	client.PostJSON(methodsURL, call("dynamic", "prepareSurface", arguments, nil)).AssertOK().AssertJSONPath("result.schema.0.props.state.body", value)
+	apply := func(action, key string) *webtest.Response {
+		arguments["request"] = call("form", "submit", map[string]any{}, map[string]any{
+			"body": value, "items": []string{key}, "items." + key + ".body": value,
+			"author": richEditorState(t, mention), "saved": []string{"0"}, "saved.0.body": value,
+		})
+
+		return client.PostJSON(methodsURL, call(action, "applySurface", arguments, nil)).AssertOK()
+	}
+	const unavailable = "You can't add or change this block."
+	apply("fixed", "new").AssertJSONPath("result.result.body", stored).AssertJSONPath("result.result.items.0.body", stored)
+	apply("dynamic", "new").AssertJSONPath("result.errors", map[string]string{"body": unavailable, "items.new.body": unavailable})
+	apply("empty", "new").AssertJSONPath("result.result.items.0.body", stored)
+	apply("filled", "new").AssertJSONPath("result.errors", map[string]string{"items.new.body": unavailable})
+	apply("transformed", "new").AssertJSONPath("result.errors.body", unavailable)
+	apply("nested", "0").AssertJSONPath("result.result.items.0.body", stored)
+	apply("callbacks", "0").AssertJSONPath("result.errors", map[string]string{"body": unavailable, "author": "You can't add this mention.", "items.0.body": unavailable})
+}
+
+func TestRichEditorDoesNotInheritAnOpeningArgumentWhenADialogRevealsANestedEditor(t *testing.T) {
+	const block = `<div data-type="customBlock" data-id="archived"></div>`
+	client := newPage(t, actions.NewAction("edit").Schema([]filament.Component{
+		forms.NewTextInput("mode"),
+		schemas.NewSection("Content").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
+			if ctx.String("mode") == "edit" {
+				return []filament.Component{schemas.NewSection("Details").StatePath("meta").Schema([]filament.Component{forms.NewRichEditor("body")})}, nil
+			}
+
+			return []filament.Component{forms.NewHidden("meta").Default(func(ctx *filament.Context) (any, error) {
+				return map[string]any{"body": ctx.MountArguments()["body"]}, nil
+			})}, nil
+		}),
+	}).Action(filament.NewWriteMethod(func(*filament.Context, map[string]any) (bool, error) { return true, nil })))
+	arguments := map[string]any{
+		"surface": "modal", "key": "modal", "mount": map[string]any{"body": block},
+		"request": call("form", "submit", map[string]any{}, map[string]any{"mode": "edit", "meta.body": richEditorState(t, block)}),
+	}
+	client.PostJSON(methodsURL, call("edit", "applySurface", arguments, nil)).AssertOK().AssertJSONPath("result.errors", map[string]string{"meta.body": "You can't add or change this block."})
+}
+
+func TestRichEditorChecksDefaultsFromDynamicDialogFormsAndTheirNestedActions(t *testing.T) {
+	const block = `<div data-type="customBlock" data-id="archived"></div>`
+	form := func(ctx *filament.Context) ([]filament.Component, error) {
+		value, _ := ctx.MountArguments()["body"].(string)
+		editor := forms.NewForm("editor").Schema([]filament.Component{
+			forms.NewRichEditor("body").Default(value),
+			actions.NewAction("inner").Schema([]filament.Component{forms.NewRichEditor("body").Default(value)}).
+				Action(filament.NewWriteMethod(func(*filament.Context, map[string]any) (bool, error) { return true, nil })),
+		})
+
+		return []filament.Component{editor}, nil
+	}
+	client := newPage(t, actions.NewAction("open").Modal(schemas.NewModal().Schema([]filament.Component{schemas.NewSection("Details").Schema(form)})))
+	state := map[string]any{"body": richEditorState(t, block)}
+	arguments := map[string]any{
+		"surface": "modal", "key": "modal", "mount": map[string]any{"body": block},
+		"request": call("editor", "submit", map[string]any{}, state),
+	}
+	client.PostJSON(methodsURL, call("open", "surface", arguments, nil)).AssertOK().AssertJSONPath("result.errors.body", "You can't add or change this block.")
+	arguments["request"] = call("editor.inner", "applySurface", map[string]any{
+		"surface": "modal", "key": "modal", "request": call("form", "submit", map[string]any{}, state),
+	}, state)
+	client.PostJSON(methodsURL, call("open", "surface", arguments, nil)).AssertOK().AssertJSONPath("result.result.errors.body", "You can't add or change this block.")
+}
+
+func TestRichEditorUsesADottedCreateActionFillInsteadOfTheDynamicRowDefault(t *testing.T) {
+	const stored = `<div data-type="customBlock" data-id="archived"></div>`
+	items := forms.NewRepeater("items").Default(func(*filament.Context) (any, error) {
+		return []map[string]any{{"body": stored}, {"body": stored}}, nil
+	}).Schema([]filament.Component{forms.NewRichEditor("body")})
+	create := actions.NewCreateAction().FillForm(map[string]any{"items.0.body": stored})
+	projects := filament.NewResource[project]().Actions(create).Form(filament.NewSchema(items))
+	button, err := actions.Lookup(projects, "create")
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := newPage(t, button).ActingAs(&projectUser{ID: 7})
+	value := richEditorState(t, stored)
+	arguments := map[string]any{
+		"surface": "modal", "key": "modal", "request": call("form", "submit", map[string]any{}, map[string]any{
+			"items": []string{"0", "1"}, "items.0.body": value, "items.1.body": value,
+		}),
+	}
+	client.PostJSON(methodsURL, call("create", "applySurface", arguments, nil)).AssertOK().AssertJSONPath("result.errors", map[string]string{"items.1.body": "You can't add or change this block."})
+}
+
+func TestRichEditorEditActionChecksStoredContentInsteadOfTheOwnerBinding(t *testing.T) {
+	const stored = `<div data-type="customBlock" data-id="archived" data-config="{}"></div>`
+	const draft = `<div data-type="customBlock" data-id="other"></div>`
+	edit := actions.NewEditAction().FillForm(map[string]any{"name": filament.State("draft")})
+	projects := filament.NewResource[project]().Actions(edit).Form(filament.NewSchema(
+		schemas.NewSection("Details").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
+			if ctx.String("status") == "" {
+				return nil, nil
+			}
+
+			return []filament.Component{forms.NewRichEditor("name")}, nil
+		}),
+		forms.NewTextInput("status"),
+	))
+	button, err := actions.Lookup(projects, "edit")
+	if err != nil {
+		t.Fatal(err)
+	}
+	button.Subject(filament.NewSubject[project]().ResolveUsing(func(*filament.Context) (*project, error) { return &project{ID: 1}, nil }))
+	client := newPage(t, forms.NewForm("owner").Schema([]filament.Component{forms.NewTextInput("draft"), button})).ActingAs(&projectUser{ID: 7})
+	if err := model.Create(client.Context(), &project{ID: 1, Name: stored, Status: "draft"}); err != nil {
+		t.Fatal(err)
+	}
+	state := map[string]any{"draft": draft}
+	open := call("owner.edit", "prepareSurface", map[string]any{"surface": "modal"}, state)
+	baseline := editActionBaseline(t, client.PostJSON(methodsURL, open).AssertOK().AssertJSONPath("result.fill.form.name.state", "draft"))
+	apply := func(value string) *webtest.Response {
+		request := saveEditAction("owner.edit", baseline, map[string]any{"name": richEditorState(t, value), "status": "published"})
+		request["state"] = state
+
+		return client.PostJSON(methodsURL, request).AssertOK()
+	}
+	apply(draft).AssertJSONPath("result.errors.name", "You can't add or change this block.")
+	apply(stored).AssertJSONPath("result.completion.close", true)
 }
 
 func TestRichEditorDefersBuilderDraftBlockChecksUntilTheParentSubmits(t *testing.T) {

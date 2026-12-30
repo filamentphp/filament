@@ -12,9 +12,10 @@ use filament::actions::Action;
 use filament::expression::{state, when};
 use filament::forms::builder::Block;
 use filament::forms::{
-    Builder, CustomBlock, Field, Form, MentionProvider, MergeTagValue, Repeater, RichContent,
-    RichContentCustomBlock, RichContentPlugin, RichContentRenderer, RichEditor, RichEditorTool,
-    TextColor, TextInput, Textarea, TipTapExtension, ToolbarButton, ToolbarButtonGroup,
+    Builder, CustomBlock, Field, Form, Hidden, MentionProvider, MergeTagValue, Repeater,
+    RichContent, RichContentCustomBlock, RichContentPlugin, RichContentRenderer, RichEditor,
+    RichEditorTool, TextColor, TextInput, Textarea, TipTapExtension, ToolbarButton,
+    ToolbarButtonGroup,
 };
 use filament::infolists::TextEntry;
 use filament::schemas::{Component, Method, Modal, Section, Text};
@@ -1346,6 +1347,7 @@ async fn action_forms_trust_server_fills_and_defaults_but_not_mount_arguments() 
                 .fill_form(move |_: Context| async move { Ok(json!({"body":html})) }),
             action("defaults", RichEditor::new("body").default(html)),
             action("browser", RichEditor::new("body")).fill_form_from_argument("config"),
+            action("binding", RichEditor::new("body")).fill_form([("body", html)]),
         )),
     );
     let apply = |component, mount: Value| {
@@ -1368,6 +1370,176 @@ async fn action_forms_trust_server_fills_and_defaults_but_not_mount_arguments() 
         .await
         .assert_ok()
         .assert_json_path("result.errors.body", "You can't add or change this block.");
+    app.post(METHODS)
+        .json(apply("settings.binding", json!({})))
+        .await
+        .assert_ok()
+        .assert_json_path("result.errors.body", "You can't add or change this block.");
+}
+
+#[laravel::test]
+async fn opening_arguments_cannot_select_existing_blocks_or_mentions_in_an_action_form() {
+    for html in [
+        r#"<div data-type="customBlock" data-id="archived"></div>"#,
+        r#"<span data-type="mention" data-id="archived" data-char="@"></span>"#,
+    ] {
+        let selected = move |context: &Context| {
+            if context.arguments().get("mode") == Some(&json!("legacy")) {
+                json!(html)
+            } else {
+                Value::Null
+            }
+        };
+        let fields = |default: Value| {
+            (
+                RichEditor::new("body").default(default.clone()),
+                Repeater::new("items")
+                    .default(|_: Context| async { Ok(json!([])) })
+                    .schema([RichEditor::new("body").default(default)]),
+            )
+        };
+        let schema = move |context: Context| async move { Ok(fields(selected(&context))) };
+        let save = Method::write(|_, data: Value| async move { Ok(data) });
+        let app = common::form_app(
+            Form::new("settings").schema((
+                TextInput::new("template"),
+                Section::new("Templates").key("templates").schema({
+                    let save = save.clone();
+                    move |context: Context| {
+                        let save = save.clone();
+                        async move {
+                            let default = if context.get("template") == "legacy" {
+                                json!(html)
+                            } else {
+                                Value::Null
+                            };
+                            Ok([Action::new("nested").schema(fields(default)).action(save)])
+                        }
+                    }
+                }),
+                Action::new("dynamic").schema(schema).action(save.clone()),
+                Action::new("fixed")
+                    .schema(fields(json!(html)))
+                    .action(save.clone()),
+                Action::new("filled")
+                    .schema(schema)
+                    .fill_form(move |_: Context| async move { Ok(json!({"body":html})) })
+                    .action(save.clone()),
+                Action::new("transformed")
+                    .schema([RichEditor::new("body")
+                        .fill_using(move |context, _| async move { Ok(selected(&context)) })])
+                    .fill_form(|_: Context| async { Ok(json!({"body":null})) })
+                    .action(save.clone()),
+                Action::new("callbacks")
+                    .schema((
+                        TextInput::new("mode").disabled(true).default(
+                            |context: Context| async move {
+                                Ok(context.arguments()["mode"].as_str().unwrap().to_owned())
+                            },
+                        ),
+                        RichEditor::new("body")
+                            .default(move |context: Context| async move { Ok(selected(&context)) }),
+                        RichEditor::new("expression").default(when(
+                            state("mode").is("legacy"),
+                            html,
+                            "",
+                        )),
+                        Repeater::new("items")
+                            .default(move |context: Context| async move {
+                                Ok(json!([{"body":selected(&context)}]))
+                            })
+                            .schema([RichEditor::new("body")]),
+                    ))
+                    .action(save),
+            )),
+        );
+        let value = raw(html);
+        let opening = app
+            .post(METHODS)
+            .json(common::call(
+                "settings.callbacks",
+                "prepareSurface",
+                json!({"surface":"modal", "mount":{"mode":"legacy"}}),
+                json!({}),
+            ))
+            .await;
+        let state = &opening.assert_ok().json()["result"]["schema"][0]["props"]["state"];
+        assert_eq!(state["mode"], "legacy");
+        for path in ["body", "expression", "items.0.body"] {
+            assert_eq!(state[path]["document"], value["document"], "{path}");
+        }
+        let submit = |component, key: &str| {
+            app.post(METHODS).json(common::call(
+                component,
+                "applySurface",
+                json!({
+                    "surface":"modal", "key":"modal", "mount":{"mode":"legacy"},
+                    "request":common::call("form", "submit", json!({}), json!({
+                        "body":value, "expression":value, "items":[key], (format!("items.{key}.body")):value
+                    }))
+                }),
+                json!({"template":"legacy"}),
+            ))
+        };
+        let fixed = submit("settings.fixed", "new").await;
+        let result = &fixed.assert_ok().json()["result"]["result"];
+        assert!(result["body"].is_string());
+        assert!(result["items"][0]["body"].is_string());
+        for component in ["settings.dynamic", "settings.templates.nested"] {
+            let dynamic = submit(component, "new").await;
+            let errors = &dynamic.assert_ok().json()["result"]["errors"];
+            assert!(errors["body"].is_string(), "{component}: {errors}");
+            assert!(
+                errors["items.new.body"].is_string(),
+                "{component}: {errors}"
+            );
+        }
+        let filled = submit("settings.filled", "new").await;
+        let errors = &filled.assert_ok().json()["result"]["errors"];
+        assert!(errors.get("body").is_none());
+        assert!(errors["items.new.body"].is_string());
+        let transformed = submit("settings.transformed", "new").await;
+        assert!(transformed.assert_ok().json()["result"]["errors"]["body"].is_string());
+        let callbacks = submit("settings.callbacks", "0").await;
+        let errors = &callbacks.assert_ok().json()["result"]["errors"];
+        for path in ["body", "expression", "items.0.body"] {
+            assert!(errors[path].is_string(), "{path}: {errors}");
+        }
+    }
+}
+
+#[laravel::test]
+async fn revealing_an_editor_in_a_dialog_does_not_trust_a_dynamic_parent_default() {
+    let html = r#"<div data-type="customBlock" data-id="archived"></div>"#;
+    let form = Form::new("form").schema((
+        TextInput::new("mode"),
+        Section::new("Content").schema(|context: Context| async move {
+            let field: Component = if context.get("mode") == "edit" {
+                RichEditor::new("meta.body").into()
+            } else {
+                Hidden::new("meta")
+                    .default(|context: Context| async move {
+                        Ok(json!({"body":context.arguments()["body"]}))
+                    })
+                    .into()
+            };
+            Ok([field])
+        }),
+    ));
+    let modal = Modal::new()
+        .schema([form])
+        .apply_using("form", |_, data: Value| async move { Ok(data) });
+    let app = common::form_app(Form::new("settings").surface("edit", modal));
+    let response = app.post(METHODS).json(common::call(
+        "settings", "applySurface", json!({
+            "surface":"edit", "key":"edit", "mount":{"body":html},
+            "request": common::call("form", "submit", json!({}), json!({"mode":"edit", "meta.body":raw(html)}))
+        }), json!({}),
+    )).await;
+    assert_eq!(
+        response.assert_ok().json()["result"]["errors"]["meta.body"],
+        "You can't add or change this block."
+    );
 }
 
 #[laravel::test]

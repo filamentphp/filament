@@ -186,12 +186,12 @@ impl Surfaces {
             function: Arc::new(move |context, mut arguments| {
                 let surfaces = surfaces.clone();
                 Box::pin(async move {
-                    let surfaces = surfaces.resolved(&context).await?;
+                    let resolved = surfaces.resolved(&context).await?;
                     let name = arguments
                         .remove("surface")
                         .ok_or_else(|| laravel::abort(404))?;
                     let name = name.as_str().ok_or_else(|| laravel::abort(404))?;
-                    let modal = surfaces.get(name).ok_or_else(|| laravel::abort(404))?;
+                    let modal = resolved.get(name).ok_or_else(|| laravel::abort(404))?;
                     let surface = &modal.surface;
                     let key = arguments.remove("key");
                     if !prepare
@@ -242,6 +242,9 @@ impl Surfaces {
                     let mut request = MethodRequest::from(request);
                     request.require()?;
                     let mut mounted = owner.mounted(name);
+                    // Resolving an action schema turns argument-dependent defaults into literals.
+                    mounted.from_dynamic_schema |=
+                        !surfaces.contains(name) || surface.schema.value().is_none();
                     mounted.record_action = request.take_record_action()?;
                     let (tree, _) = surface
                         .resolve(&owner, &mut mounted, modal.footer_schema())

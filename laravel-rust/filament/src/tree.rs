@@ -623,6 +623,7 @@ impl Tree {
     pub(crate) fn at(&self, context: &Context, index: usize) -> Context {
         let entry = &self.entries[index];
         let mut context = self.root(&entry.context(context));
+        context.from_dynamic_schema |= entry.from_dynamic_schema;
         context.component_key = match entry.component.as_ref().map(|component| &*component.0) {
             Some(Inner::Node(node)) if node.kind == "table" => {
                 // Preferences belong to the definition, but a cursor belongs to one item.
@@ -3853,6 +3854,39 @@ type Remembered = (Arc<Map<String, Value>>, Arc<dyn Any + Send + Sync>);
 /// The address of the field that remembers a value, and what it loaded the value for.
 pub(crate) type RememberKey = (usize, String);
 
+#[derive(Clone)]
+pub(crate) struct CachedFill {
+    pub(crate) values: Arc<Map<String, Value>>,
+    dynamic_paths: Option<Arc<BTreeMap<String, bool>>>,
+}
+
+impl CachedFill {
+    pub(crate) fn is_dynamic(&self, mut path: &str) -> bool {
+        let Some(paths) = &self.dynamic_paths else {
+            return false;
+        };
+        // A separate child fill takes precedence over the row that supplied its siblings.
+        loop {
+            if let Some(dynamic) = paths.get(path) {
+                return *dynamic;
+            }
+            let Some((parent, _)) = path.rsplit_once('.') else {
+                return false;
+            };
+            path = parent;
+        }
+    }
+}
+
+impl From<&FormState> for CachedFill {
+    fn from(state: &FormState) -> Self {
+        Self {
+            values: state.snapshot(),
+            dynamic_paths: state.dynamic_paths(),
+        }
+    }
+}
+
 /// What one request worked out about its forms, which it reuses rather than run their
 /// callbacks again, as they may query the database: each form's filled values, and its
 /// components resolved for the values it last needed them for, which the next step of a request
@@ -3864,7 +3898,7 @@ pub(crate) struct Memo {
     #[cfg(feature = "database")]
     pub(crate) selections: Mutex<HashMap<SelectionKey, Arc<Value>>>,
     forms: OnceLock<HashMap<String, bool>>,
-    fills: Mutex<HashMap<String, Arc<Map<String, Value>>>>,
+    fills: Mutex<HashMap<String, CachedFill>>,
     trees: Mutex<HashMap<String, Arc<Tree>>>,
     remembered: Mutex<HashMap<RememberKey, Remembered>>,
     /// The fields with items of each form, by state path, which convert what callbacks read.
@@ -3873,12 +3907,14 @@ pub(crate) struct Memo {
 
 impl Memo {
     /// The filled values of the form whose absolute key is `form`, once loaded.
-    pub(crate) fn fill(&self, form: &str) -> Option<Arc<Map<String, Value>>> {
+    pub(crate) fn fill(&self, form: &str) -> Option<CachedFill> {
         lock(&self.fills).get(form).cloned()
     }
 
-    pub(crate) fn keep_fill(&self, form: &str, values: Arc<Map<String, Value>>) {
-        lock(&self.fills).insert(form.to_owned(), values);
+    pub(crate) fn keep_fill(&self, form: &str, state: &FormState) -> CachedFill {
+        let fill = CachedFill::from(state);
+        lock(&self.fills).insert(form.to_owned(), fill.clone());
+        fill
     }
 
     /// The components of the form whose absolute key is `form`, when they were last resolved

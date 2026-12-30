@@ -88,7 +88,7 @@ func (k *KeyValue) buildRows() *KeyValue {
 // Default sets the values the field starts with when the form has none: a
 // map, a list of rows, or a func(ctx *filament.Context) (any, error).
 func (k *KeyValue) Default[V map[string]any | map[string]string | []any | []map[string]any | func(ctx *filament.Context) (any, error)](values V) *KeyValue {
-	k.defaults = newDefaultItems(values)
+	k.defaults = newDefaultItems(k, values)
 
 	return k
 }

@@ -142,21 +142,7 @@ class CreateAction extends ResourceAction
             return $this->fillForm;
         }
 
-        $values = $bindings = [];
-
-        foreach ($this->fillForm as $path => $value) {
-            if ($value instanceof Operand) {
-                $expression = $value->toArray();
-
-                if (! array_key_exists('value', $expression)) {
-                    $bindings[$path] = $value;
-
-                    continue;
-                }
-                $value = $expression['value'];
-            }
-            $values[$path] = $value;
-        }
+        [$values, $bindings] = $this->splitFormFill($this->fillForm);
         $form->fillUsing(static fn (): array => $values);
 
         return $bindings;

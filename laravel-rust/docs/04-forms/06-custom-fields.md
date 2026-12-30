@@ -164,7 +164,7 @@ Custom fields inherit [`strip_characters()` and `trim()`](text-input#stripping-c
 
 In `validate_state()`, `field.initial_value()` returns a future you can await to read the server fill or default, not opening arguments or previous browser edits. It returns `None` in a Builder dialog that edits a draft, so defer that comparison until the parent form validates the field.
 
-For a new repeater item, only a fixed default in a fixed schema counts as an initial value. A dynamic schema can choose a default based on the user's input.
+In new repeater items and action dialogs, a default counts only if both the value and the schema are fixed. In a dialog, load authorized values with `fill_form()`. Filament ignores field transformations for this comparison because they can read the user's opening arguments.
 
 Use `self.base().has_state_cleanup()` in `props()` to tell your control when to defer length checks or number conversion to the server. It returns `true` for a configured callback without running it.
 

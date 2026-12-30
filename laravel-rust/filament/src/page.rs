@@ -1209,9 +1209,9 @@ impl Page {
 
             dispatch.target((component == key && request.method == "submit").then_some(key))?;
 
-            return form
-                .call(&context.disabled_around(disabled), key, request, dispatch)
-                .await;
+            let mut context = context.disabled_around(disabled);
+            context.from_dynamic_schema |= tree.entries[index].from_dynamic_schema;
+            return form.call(&context, key, request, dispatch).await;
         }
 
         dispatch.target(None)?;

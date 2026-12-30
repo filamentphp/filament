@@ -383,6 +383,9 @@ abstract class Surface
             abort_if($isApply && ! $applying, 403, Localization::get('filament-schemas::errors.owner_write_required'));
             abort_if($applying && ! $isApply, 403, Localization::get('filament-schemas::errors.not_applying'));
 
+            $mounted->hasDynamicSurfaceSchema = $this->schema instanceof Closure || $entry->isFromDynamicSchema()
+                || $context->hasDynamicSurfaceSchema || $context->getResolvedComponent()?->isFromDynamicSchema();
+
             $response = $entry->component->call(
                 $mounted,
                 $entry->key,

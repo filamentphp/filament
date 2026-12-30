@@ -717,6 +717,9 @@ func (t *tree) dispatch(ctx context.Context, request *methodRequest, surface *su
 			if applying != surface.applying {
 				return response, true, errForbiddenSurface(ctx)
 			}
+			if entry.fromDynamicSchema {
+				memoOf(ctx).dynamicSurfaceSchema = true
+			}
 		}
 
 		return form.call(at(ctx, where{disabled: disabled, locked: disabled}, nil), entry.key, request, surface)

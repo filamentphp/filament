@@ -302,6 +302,7 @@ type fieldSettings struct {
 	validated                Prop[bool]
 	fieldDefault             Prop[any]
 	hasDefault               bool
+	hasFixedItemDefaults     bool
 	fillUsing                func(ctx *Context, value any) (any, error)
 	deriveUsing              func(ctx *Context) (any, error)
 	stripCharacters          Prop[[]string]
@@ -501,6 +502,9 @@ func init() {
 		if !settings.hasLabel {
 			settings.label = fixed(defaultLabel(name))
 		}
+	}
+	fields.FixedItemDefaults = func(field any, fixed bool) {
+		field.(Field).base().hasFixedItemDefaults = fixed
 	}
 	fields.DescribeInputUsing = func(field any, schema func(bool) map[string]any, requiresValue, fills func() bool) {
 		field.(Field).base().input = inputHooks{schema: schema, requiresValue: requiresValue, fills: fills}

@@ -47,7 +47,7 @@ use crate::schemas::{
     Surfaces,
 };
 use crate::support::boxed;
-use crate::tree::{self, Mode, Tree};
+use crate::tree::{self, CachedFill, Mode, Tree};
 use crate::upload::UploadMove;
 use crate::{Context, Schema, Subject};
 use hooks::{Changed, last_changes};
@@ -927,7 +927,7 @@ impl Form {
                 Some(Value::Array(values)) if values.is_empty() => state,
                 Some(Value::Object(values)) if values.is_empty() => state,
                 Some(Value::Object(values)) => {
-                    context.memo().keep_fill(key, state.snapshot());
+                    context.memo().keep_fill(key, &state);
                     self.submitted_state(
                         context,
                         key,
@@ -2387,7 +2387,7 @@ impl Form {
         }
         let fresh = self.initial_state(&context, key).await?;
         let current = self.tree(&context, key, &fresh).await?;
-        context.memo().keep_fill(key, fresh.snapshot());
+        context.memo().keep_fill(key, &fresh);
         let (context, draft, tree) = self.resolve_bound(context, key, &input).await?;
         let refresh = snapshot
             // tenantquery:allow refresh: Merge the saved form values into this draft.
@@ -2999,7 +2999,7 @@ impl Form {
     ) -> laravel::Result<Option<Value>> {
         let snapshot = context.edit.as_ref().expect("protected edit");
         let (fresh, current) = self.edit_state(context, key, draft, tree).await?;
-        context.memo().keep_fill(key, fresh.snapshot());
+        context.memo().keep_fill(key, &fresh);
         snapshot
             .reconcile(
                 self,
@@ -3784,7 +3784,7 @@ pub(super) struct InitialValues {
     key: String,
     tree: Arc<Tree>,
     state: Arc<Map<String, Value>>,
-    loaded: OnceLock<Arc<Map<String, Value>>>,
+    loaded: OnceLock<CachedFill>,
 }
 
 impl InitialValues {
@@ -3798,31 +3798,35 @@ impl InitialValues {
                 && self.form.persistence.is_some()
                 && self.tree.entries.iter().any(|entry| entry.dynamic)
             {
-                self.form
-                    .initial_state(&self.context, &self.key)
-                    .await?
-                    .snapshot()
+                CachedFill::from(&self.form.initial_state(&self.context, &self.key).await?)
             } else {
-                self.form.filled(&self.context, &self.key).await?
+                self.form.cached_fill(&self.context, &self.key).await?
             };
             self.loaded.get_or_init(|| loaded)
         };
-        if let Some(value) = values::initial_value(&self.tree, initial, &self.state, path)? {
-            return Ok(value.clone());
+        if let Some(loaded) = values::initial_path(&self.tree, &initial.values, &self.state, path)?
+            && let Some(value) = get_path(&initial.values, &loaded)
+        {
+            return Ok(if initial.is_dynamic(&loaded) {
+                Value::Null
+            } else {
+                value.clone()
+            });
         }
 
         // A dynamic schema can choose even a literal default from browser input.
         let entry = &self.tree.entries[index];
         let field = entry.field().expect("validated field");
         let base = field.base();
-        if !entry.from_dynamic_schema
+        if !(self.context.is_mounted() && self.context.from_dynamic_schema)
+            && !entry.from_dynamic_schema
             && base.fill_using.is_none()
             && base.default.as_deref().and_then(Prop::value).is_some()
         {
             return field
                 .default(
                     &self.tree.at(&self.context, index),
-                    &FormState::new(Arc::clone(initial)),
+                    &FormState::new(Arc::clone(&initial.values)),
                 )
                 .await;
         }

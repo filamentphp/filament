@@ -183,6 +183,9 @@ class Context
 
     protected string $surfaceOwnerContainer = '';
 
+    /** @internal Null outside a mounted form. */
+    public ?bool $hasDynamicSurfaceSchema = null;
+
     /** @var list<string> */
     protected array $surfacePath = [];
 

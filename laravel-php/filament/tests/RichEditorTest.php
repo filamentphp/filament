@@ -6,6 +6,7 @@ use Filament\Expression;
 use Filament\Forms\Components\Builder;
 use Filament\Forms\Components\Builder\Block;
 use Filament\Forms\Components\Form;
+use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\RichEditor;
 use Filament\Forms\Components\RichEditor\MentionProvider;
@@ -353,6 +354,73 @@ it('only retains unavailable blocks in a dialog when the server supplied them', 
     $this->postJson('/admin/dashboard', ['component' => 'trusted', 'method' => 'applySurface', 'arguments' => $arguments])
         ->assertOk()->assertJsonPath('result.result.body', $stored['body']);
     expect($fills)->toBe(1);
+});
+
+it('does not count action defaults selected by opening arguments as existing content', function (): void {
+    $stored = '<div data-type="customBlock" data-id="archived" data-config="{}"></div>';
+    $default = static fn (array $arguments): ?string => ($arguments['mode'] ?? null) === 'legacy' ? $stored : null;
+    $schema = static fn (array $arguments): array => [
+        RichEditor::make('body')->default($default($arguments)),
+        Repeater::make('items')->defaultItems(0)->schema([RichEditor::make('body')->default($default($arguments))]),
+    ];
+    $save = static fn (array $data): array => $data;
+    Panel::make('admin')->pages([Page::make('dashboard')->content([
+        Action::make('dynamic')->schema($schema)->action($save),
+        Action::make('fixed')->schema($schema(['mode' => 'legacy']))->action($save),
+        Action::make('filled')->schema($schema)->fillForm(static fn (): array => ['body' => $stored])->action($save),
+        Action::make('transformed')->schema([RichEditor::make('body')->fillUsing($default)])
+            ->fillForm(static fn (): array => ['body' => null])->action($save),
+        Action::make('dotted')->schema([
+            Repeater::make('items')->default(static fn (): array => [[]])->schema([RichEditor::make('body')]),
+        ])->fillForm(static fn (): array => ['items.0.body' => $stored])->action($save),
+        Action::make('newRow')->schema([
+            Repeater::make('items')->default(static fn (): array => [])->schema([RichEditor::make('body')->default($stored)]),
+        ])->action($save),
+        Action::make('callbacks')->schema([
+            RichEditor::make('body')->default($default),
+            Repeater::make('items')->default(static fn (array $arguments): array => [['body' => $default($arguments)]])
+                ->schema([RichEditor::make('body')]),
+        ])->action($save),
+    ])])->register();
+
+    $value = ['document' => json_encode(RichContentRenderer::make($stored)->toArray())];
+    $submit = fn (string $action, string $key = 'new') => $this->postJson('/admin/dashboard', [
+        'component' => $action, 'method' => 'applySurface', 'arguments' => [
+            'surface' => 'modal', 'key' => 'modal', 'mount' => ['mode' => 'legacy'],
+            'request' => ['component' => 'form', 'method' => 'submit', 'arguments' => (object) [], 'state' => [
+                'body' => $value, 'items' => [$key], "items.{$key}.body" => $value,
+            ]],
+        ],
+    ])->assertOk();
+
+    $submit('fixed')->assertJsonPath('result.result.body', $stored)->assertJsonPath('result.result.items.0.body', $stored);
+    $submit('dynamic')->assertJsonStructure(['result' => ['errors' => ['body', 'items.new.body']]]);
+    $submit('filled')->assertJsonStructure(['result' => ['errors' => ['items.new.body']]])->assertJsonMissingPath('result.errors.body');
+    $submit('transformed')->assertJsonStructure(['result' => ['errors' => ['body']]]);
+    $submit('callbacks', '0')->assertJsonStructure(['result' => ['errors' => ['body', 'items.0.body']]]);
+    $submit('dotted', '0')->assertJsonPath('result.result.items.0.body', $stored);
+    $submit('newRow')->assertJsonPath('result.result.items.0.body', $stored);
+});
+
+it('does not inherit an opening argument when a dynamic dialog reveals a nested editor', function (): void {
+    $block = '<div data-type="customBlock" data-id="archived" data-config="{}"></div>';
+    Panel::make('admin')->pages([Page::make('dashboard')->content([
+        Action::make('edit')->schema([
+            TextInput::make('mode'),
+            Section::make('Content')->schema(static fn (Get $get): array => $get('mode') === 'edit'
+                ? [Section::make('Details')->statePath('meta')->schema([RichEditor::make('body')])]
+                : [Hidden::make('meta')->default(static fn (array $arguments): array => ['body' => $arguments['body'] ?? null])]),
+        ])->action(static fn (array $data): array => $data),
+    ])])->register();
+
+    $this->postJson('/admin/dashboard', [
+        'component' => 'edit', 'method' => 'applySurface', 'arguments' => [
+            'surface' => 'modal', 'key' => 'modal', 'mount' => ['body' => $block],
+            'request' => ['component' => 'form', 'method' => 'submit', 'arguments' => (object) [], 'state' => [
+                'mode' => 'edit', 'meta.body' => ['document' => json_encode(RichContentRenderer::make($block)->toArray())],
+            ]],
+        ],
+    ])->assertOk()->assertJsonStructure(['result' => ['errors' => ['meta.body']]]);
 });
 
 it('checks unavailable blocks in a `Builder` preview against the saved item when the parent submits', function (): void {

@@ -904,6 +904,10 @@ class Form extends Component
 
                     foreach ($this->derivedValues($tree, $context, $state) as $path => $value) {
                         if ($state->get((string) $path) !== $value) {
+                            if ($context->hasDynamicSurfaceSchema !== null) {
+                                $state->dynamicInitialPaths[$path] = true;
+                            }
+
                             $state->set((string) $path, $value);
                             $changed = true;
                         }
@@ -936,6 +940,17 @@ class Form extends Component
                 $field = $entry->component;
                 $here = $entry->context($context, $state);
                 $cachedDefault = ! $has && array_key_exists($entry->path, $defaults);
+
+                // Opening arguments can influence a field or the entire row it was filled from.
+                if ($convert && $context->hasDynamicSurfaceSchema !== null) {
+                    if (! $has) {
+                        $state->dynamicInitialPaths[$entry->path] = $context->hasDynamicSurfaceSchema || $entry->isFromDynamicSchema() || ! $field->hasConstantDefault();
+                    } elseif ($field->hasFillCallback()) {
+                        $state->dynamicInitialPaths[$entry->path] = true;
+                    } elseif (is_array($source) && array_key_exists($entry->path, $source)) {
+                        $state->dynamicInitialPaths[$entry->path] = false;
+                    }
+                }
 
                 if (! $has) {
                     if ($entry->isCollectionField() && ! $cachedDefault) {
@@ -1374,7 +1389,7 @@ class Form extends Component
     }
 
     /** @return array{bool, mixed} */
-    protected function initialValue(FormState $initial, FormState $state, ResolvedComponent $entry): array
+    protected function initialValue(FormState $initial, FormState $state, ResolvedComponent $entry, bool $forValidation = false): array
     {
         $loaded = explode('.', $entry->path);
 
@@ -1425,7 +1440,15 @@ class Form extends Component
         }
         $loadedPath = implode('.', $loaded);
 
-        return [$initial->has($loadedPath), $initial->get($loadedPath)];
+        if (! $initial->has($loadedPath)) {
+            return [false, null];
+        }
+
+        if ($forValidation && $initial->isDynamicInitialPath($loadedPath)) {
+            return [true, null];
+        }
+
+        return [true, $initial->get($loadedPath)];
     }
 
     /**
@@ -2557,10 +2580,10 @@ class Form extends Component
         // A Builder dialog only updates the draft. The parent form checks against its own server fill.
         $resolveInitialValue = $this->getSchema()->editsDraft ? null : function (ResolvedComponent $entry) use ($context, $key, $state, &$initial): mixed {
             $initial ??= $this->initialState($context, $key);
-            [$exists, $value] = $this->initialValue($initial, $state, $entry);
+            [$exists, $value] = $this->initialValue($initial, $state, $entry, forValidation: true);
             $field = $entry->component;
 
-            return ! $exists && $field instanceof Field && $field->hasConstantDefault() && ! $entry->isFromDynamicSchema()
+            return ! $exists && ! $context->hasDynamicSurfaceSchema && $field instanceof Field && $field->hasConstantDefault() && ! $entry->isFromDynamicSchema()
                 ? $field->getDefault($entry->context($context, $state))
                 : $value;
         };
