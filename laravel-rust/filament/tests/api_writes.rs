@@ -375,7 +375,8 @@ async fn the_edit_actions_own_authorization_restricts_updates() {
                 id: 1, organization_id: 7, active: true, name: "Oak", status: "open", budget: 60,
             })
             .await?;
-        let document = json!({"data":{"type":"projects","id":"1","attributes":{"status":"closed"}}});
+        let document =
+            json!({"data":{"type":"projects","id":"1","attributes":{"status":"closed"}}});
         app.patch(format!("{URL}/1"))
             .acting_as(&editor())
             .header("Content-Type", MEDIA_TYPE)

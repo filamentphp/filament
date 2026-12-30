@@ -520,11 +520,15 @@ test('saving an edit refreshes the heading without replacing the saved form', as
     await page.getByRole('button', { name: 'Save changes' }).click()
     await expect(page.getByRole('heading')).toHaveText('Ada 2')
     await expect(input).toHaveValue('Ada Lovelace')
-    await expect(page.getByRole('listitem', { name: 'Profile saved' })).toHaveCount(1)
+    await expect(
+        page.getByRole('listitem', { name: 'Profile saved' }),
+    ).toHaveCount(1)
 
     const save = page.getByRole('button', { name: 'Save changes' })
     const slow = Promise.withResolvers()
-    await page.route('**/edit?id=1', (route) => slow.resolve(route), { times: 1 })
+    await page.route('**/edit?id=1', (route) => slow.resolve(route), {
+        times: 1,
+    })
     await save.click()
     const earlier = await slow.promise
     const response = await earlier.fetch()
