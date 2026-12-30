@@ -56,7 +56,7 @@ Set colors in your [theme](themes) using the plot's color classes. For example:
 
 Use `.fi-wi-chart-bg-color`, `.fi-wi-chart-border-color` and `.fi-wi-chart-grid-color` for the fill, stroke and grid. `.fi-wi-chart-text-color` styles the legend and axes. Use `.fi-wi-chart-tooltip-text-color` and `.fi-wi-chart-tooltip-border-color` for the tooltip's text and outline.
 
-You can also set `--chart-border-width`, `--chart-point-style`, `--chart-bar-border-radius`, `--chart-legend-border-radius`, `--chart-tooltip-corner-radius` and `--chart-tooltip-border-width`. Use numbers without units for sizes. Explicit Chart.js options take precedence.
+You can also set `--chart-border-width`, `--chart-fill`, `--chart-point-style`, `--chart-bar-border-radius`, `--chart-legend-border-radius`, `--chart-tooltip-corner-radius` and `--chart-tooltip-border-width`. Use numbers without units for sizes. Explicit Chart.js options take precedence.
 
 ## Drawing a chart in a custom component
 
@@ -75,3 +75,17 @@ export function Sales({ plot }: { plot: ChartPlotProps }) {
 ```
 
 To draw a plot without a frame, use `ChartCanvas`. Give it a `label` and provide an equivalent summary beside it, or omit the label for a decorative plot that repeats nearby information.
+
+## Showing a stat in a custom component
+
+Use `Stat` to render a stat in your own component. Pass it the props your backend sends for a `stat` component:
+
+```tsx
+import { Stat, type StatProps } from '@filament-hq/ui/react'
+
+export function Revenue({ stat }: { stat: StatProps }) {
+    return <Stat {...stat} />
+}
+```
+
+Set `--stat-chart-border-width`, `--stat-chart-line-tension` and `--stat-chart-fill` on `.fi-wi-stats-overview-stat` in your [theme](themes) to change how its trend draws.

@@ -92,6 +92,7 @@ import { componentProps, fieldNames, renderKeys } from './schema-values'
 import { Section } from './section'
 import { convertSelectValue, SelectField } from './select'
 import { SimpleHeader } from './simple-header'
+import { Stat } from './stat'
 import { MethodTransportContext, RefreshScopeContext } from './surface-context'
 import { Table, TextColumn } from './table'
 import { tableControls } from './table-layout'
@@ -221,6 +222,7 @@ export const builtInRenderers: {
         { layoutOnly: true },
     ),
     'chart-plot': (props) => <ChartPlot {...props} />,
+    stat: (props: SchemaComponentProps['stat']) => <Stat {...props} />,
     text: (props: SchemaComponentProps['text']) => <Text {...props} />,
     'multi-factor-authentication': (props, { key }) => (
         <MultiFactorAuthentication {...props} component={key} />

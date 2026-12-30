@@ -1,8 +1,10 @@
 use filament::expression::{state, when};
 use filament::forms::{Form, Select};
-use filament::schemas::{Section, Text};
-use filament::{Color, FontWeight, Page, TextSize};
+use filament::schemas::{Breakpoint, Section, Stat, Text};
+use filament::{Color, Context, FontWeight, Heroicon, IconPosition, Page, TextSize};
 use serde_json::{Value, json};
+
+use crate::models::{Project, Task};
 
 pub fn page() -> Page {
     Page::new("dashboard").title("Dashboard").content([
@@ -11,6 +13,32 @@ pub fn page() -> Page {
             .schema([Text::new(
                 "Choose a page from the navigation to get started.",
             )]),
+        Section::new("This month")
+            .description("Stats load their values on each request.")
+            .contained(false)
+            .columns([(Breakpoint::Md, 2), (Breakpoint::Xl, 4)])
+            .schema([
+                Stat::new("Projects", |context: Context| async move {
+                    Ok(context.new_query::<Project>()?.count().await?)
+                })
+                .icon(Heroicon::OutlinedFolder)
+                .numeric(),
+                Stat::new("Tasks", |context: Context| async move {
+                    Ok(context.new_query::<Task>()?.count().await?)
+                })
+                .numeric()
+                .suffix(" total")
+                .chart([4, 6, 5, 9, 8, 12])
+                .color(Color::Success),
+                Stat::new("Refunds", 0)
+                    .money("usd")
+                    .description("3% fewer than last month")
+                    .description_icon(Heroicon::ArrowTrendingDown)
+                    .description_icon_position(IconPosition::Before)
+                    .chart([9, 7, 8, 4, 3, 2])
+                    .color(Color::Success),
+                Stat::new("Satisfaction", ()).suffix("%"),
+            ]),
         Section::new("Publication status")
             .description("Text styling follows form values without a server request.")
             .schema([Form::new("publication")

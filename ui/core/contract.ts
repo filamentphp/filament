@@ -481,6 +481,7 @@ export interface SchemaComponentProps {
     section: SectionProps
     chart: ChartProps
     'chart-plot': ChartPlotProps
+    stat: StatProps
     wizard: WizardProps
     'wizard-step': WizardStepProps
     inbox: InboxProps
@@ -1030,6 +1031,36 @@ export interface ChartDataProps {
 }
 
 export type ChartPlotProps = ChartDataProps | { emptyStateHeading: string }
+
+/** A labelled value with an optional description and trend. */
+export interface StatProps {
+    extraAttributes?: ExtraAttributes
+    label: TextContent
+    /** Null when the value is blank, so the placeholder shows instead. Zero is a value. */
+    value: TextContent | null
+    /** Localize already rounded, ungrouped decimal `value` text in the browser. */
+    numberLocale?: string
+    /** ISO 4217 code for a localized monetary amount. */
+    currency?: string
+    /** Shown before the value, and only with a value. */
+    prefix: string | null
+    /** Shown after the value, and only with a value. */
+    suffix: string | null
+    placeholder: TextContent
+    icon?: string | null
+    /** The developer's description, or a translated summary of the trend. */
+    description: TextContent | null
+    descriptionIcon: string | null
+    descriptionIconPosition: 'before' | 'after'
+    /** The developer's description color, or else the stat's color. */
+    descriptionColor: Color | null
+    /** The trend's points in order, with labels when the developer keyed them. */
+    chart: { values: (number | null)[]; labels: string[] | null } | null
+    /** The developer's chart color, or else the stat's color. */
+    chartColor: Color | null
+    url: string | null
+    openUrlInNewTab: boolean
+}
 
 /** An `empty-state` can put actions and other components in its `footer` slot. */
 export interface EmptyStateProps {

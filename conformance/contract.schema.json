@@ -1590,6 +1590,85 @@
                     "properties": {
                         "type": {
                             "type": "string",
+                            "const": "stat"
+                        },
+                        "key": {
+                            "type": "string",
+                            "description": "The absolute key that addresses the component's methods and partial renders: the keys of the keyed components around it and its own, such as `settings.billing.city`. A field's own key is its name unless it sets one."
+                        },
+                        "hidden": {
+                            "type": "boolean",
+                            "const": false
+                        },
+                        "realtime": {
+                            "$ref": "#/definitions/RealtimeSubscription"
+                        },
+                        "pollingInterval": {
+                            "$ref": "#/definitions/PollingInterval"
+                        },
+                        "lazyLoaded": {
+                            "$ref": "#/definitions/LazyLoading"
+                        },
+                        "hiddenWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
+                        },
+                        "itemsFrom": {
+                            "type": "string",
+                            "description": "In an item template only, the absolute path of the collection being previewed."
+                        },
+                        "props": {
+                            "$ref": "#/definitions/StatProps"
+                        },
+                        "expressions": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/Expression"
+                            },
+                            "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
+                        },
+                        "schema": {},
+                        "surfaces": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/ModalSurfaceDefinition"
+                            }
+                        },
+                        "schemaLayout": {
+                            "$ref": "#/definitions/SchemaLayout"
+                        },
+                        "gridContainer": {
+                            "type": "boolean"
+                        },
+                        "columnSpan": {
+                            "$ref": "#/definitions/GridSetting%3C(ColumnCount%7C%22full%22)%3E"
+                        },
+                        "columnStart": {
+                            "$ref": "#/definitions/GridSetting%3CColumnCount%3E"
+                        },
+                        "columnOrder": {
+                            "$ref": "#/definitions/GridSetting%3CColumnOrder%3E"
+                        },
+                        "grow": {
+                            "type": "boolean",
+                            "description": "Whether this child grows in a flex layout. Defaults to true."
+                        },
+                        "growWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "A boolean expression controlling growth in the surrounding flex layout."
+                        }
+                    },
+                    "required": [
+                        "type",
+                        "props"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "type": {
+                            "type": "string",
                             "const": "wizard"
                         },
                         "key": {
@@ -8168,6 +8247,171 @@
                 "chartAssistiveContent"
             ],
             "additionalProperties": false
+        },
+        "StatProps": {
+            "type": "object",
+            "properties": {
+                "extraAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes"
+                },
+                "label": {
+                    "$ref": "#/definitions/TextContent"
+                },
+                "value": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/TextContent"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "description": "Null when the value is blank, so the placeholder shows instead. Zero is a value."
+                },
+                "numberLocale": {
+                    "type": "string",
+                    "description": "Localize already rounded, ungrouped decimal `value` text in the browser."
+                },
+                "currency": {
+                    "type": "string",
+                    "description": "ISO 4217 code for a localized monetary amount."
+                },
+                "prefix": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "Shown before the value, and only with a value."
+                },
+                "suffix": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "Shown after the value, and only with a value."
+                },
+                "placeholder": {
+                    "$ref": "#/definitions/TextContent"
+                },
+                "icon": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "description": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/TextContent"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "description": "The developer's description, or a translated summary of the trend."
+                },
+                "descriptionIcon": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "descriptionIconPosition": {
+                    "type": "string",
+                    "enum": [
+                        "before",
+                        "after"
+                    ]
+                },
+                "descriptionColor": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/Color"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "description": "The developer's description color, or else the stat's color."
+                },
+                "chart": {
+                    "anyOf": [
+                        {
+                            "type": "object",
+                            "properties": {
+                                "values": {
+                                    "type": "array",
+                                    "items": {
+                                        "type": [
+                                            "number",
+                                            "null"
+                                        ]
+                                    }
+                                },
+                                "labels": {
+                                    "anyOf": [
+                                        {
+                                            "type": "array",
+                                            "items": {
+                                                "type": "string"
+                                            }
+                                        },
+                                        {
+                                            "type": "null"
+                                        }
+                                    ]
+                                }
+                            },
+                            "required": [
+                                "values",
+                                "labels"
+                            ],
+                            "additionalProperties": false
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "description": "The trend's points in order, with labels when the developer keyed them."
+                },
+                "chartColor": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/Color"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "description": "The developer's chart color, or else the stat's color."
+                },
+                "url": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "openUrlInNewTab": {
+                    "type": "boolean"
+                }
+            },
+            "required": [
+                "label",
+                "value",
+                "prefix",
+                "suffix",
+                "placeholder",
+                "description",
+                "descriptionIcon",
+                "descriptionIconPosition",
+                "descriptionColor",
+                "chart",
+                "chartColor",
+                "url",
+                "openUrlInNewTab"
+            ],
+            "additionalProperties": false,
+            "description": "A labelled value with an optional description and trend."
         },
         "WizardProps": {
             "type": "object",
@@ -17331,6 +17575,7 @@
                             "section",
                             "chart",
                             "chart-plot",
+                            "stat",
                             "wizard",
                             "wizard-step",
                             "inbox",
@@ -18487,6 +18732,9 @@
                 "chart-plot": {
                     "$ref": "#/definitions/ChartPlotProps"
                 },
+                "stat": {
+                    "$ref": "#/definitions/StatProps"
+                },
                 "wizard": {
                     "$ref": "#/definitions/WizardProps"
                 },
@@ -18758,6 +19006,7 @@
                 "section",
                 "chart",
                 "chart-plot",
+                "stat",
                 "wizard",
                 "wizard-step",
                 "inbox",

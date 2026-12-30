@@ -1,0 +1,152 @@
+{
+    "description": "Stats keep zero as a formatted value with its unit, show a placeholder for no data, describe their trends and load and refresh like other read-only components.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/stats",
+                "headers": { "X-Inertia": "true" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "type": "section",
+                                    "props": {
+                                        "$etc": true,
+                                        "heading": "Analytics",
+                                        "description": "This month",
+                                        "contained": false
+                                    },
+                                    "schema": [
+                                        {
+                                            "type": "stat",
+                                            "props": {
+                                                "extraAttributes": {
+                                                    "data-stat": "revenue"
+                                                },
+                                                "label": "Revenue",
+                                                "value": "$0.00",
+                                                "prefix": null,
+                                                "suffix": null,
+                                                "placeholder": "No data",
+                                                "icon": "heroicon-o-banknotes",
+                                                "description": "32k increase",
+                                                "descriptionIcon": "heroicon-m-arrow-trending-up",
+                                                "descriptionIconPosition": "before",
+                                                "descriptionColor": "success",
+                                                "chart": {
+                                                    "values": [7, 2, 10],
+                                                    "labels": null
+                                                },
+                                                "chartColor": "success",
+                                                "url": null,
+                                                "openUrlInNewTab": false
+                                            }
+                                        },
+                                        {
+                                            "type": "stat",
+                                            "props": {
+                                                "label": "Bounce rate",
+                                                "value": "21",
+                                                "prefix": null,
+                                                "suffix": "%",
+                                                "placeholder": "No data",
+                                                "description": "Down overall",
+                                                "descriptionIcon": null,
+                                                "descriptionIconPosition": "after",
+                                                "descriptionColor": null,
+                                                "chart": {
+                                                    "values": [3, null, 1],
+                                                    "labels": ["Mon", "Tue", "Wed"]
+                                                },
+                                                "chartColor": "danger",
+                                                "url": "/admin/reports",
+                                                "openUrlInNewTab": true
+                                            }
+                                        },
+                                        {
+                                            "type": "stat",
+                                            "props": {
+                                                "label": "Visits",
+                                                "value": null,
+                                                "prefix": null,
+                                                "suffix": null,
+                                                "placeholder": "No data",
+                                                "description": null,
+                                                "descriptionIcon": null,
+                                                "descriptionIconPosition": "after",
+                                                "descriptionColor": null,
+                                                "chart": null,
+                                                "chartColor": null,
+                                                "url": null,
+                                                "openUrlInNewTab": false
+                                            }
+                                        },
+                                        {
+                                            "type": "stat",
+                                            "key": "orders::stat",
+                                            "props": {},
+                                            "lazyLoaded": { "target": "component" }
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/stats",
+                "json": { "component": "orders::stat", "method": "filament:load" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": {
+                        "$etc": true,
+                        "type": "stat",
+                        "key": "orders::stat",
+                        "props": {
+                            "$etc": true,
+                            "label": "Orders",
+                            "value": "5",
+                            "placeholder": "None"
+                        },
+                        "pollingInterval": 10000
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/stats",
+                "json": {
+                    "component": "orders::stat",
+                    "method": "filament:refresh"
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": {
+                        "$etc": true,
+                        "key": "orders::stat",
+                        "props": { "$etc": true, "value": "5" }
+                    }
+                }
+            }
+        }
+    ]
+}

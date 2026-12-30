@@ -844,6 +844,7 @@ return [
     'filament-widgets::chart.loading',
     'filament-widgets::chart.no_value',
     'filament-widgets::chart.series',
+    'filament-widgets::stats-overview.stat.trend.values',
     'filament::components/breadcrumbs.label',
     'filament::components/copyable.label',
     'filament::components/copyable.messages.copied',

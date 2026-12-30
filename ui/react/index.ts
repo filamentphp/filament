@@ -39,6 +39,7 @@ export type {
     ModalProps,
     ModalTableSelectFieldProps,
     ModalSurfaceDefinition,
+    StatProps,
     SurfaceContent,
     SurfaceResponse,
     PreparedProps,
@@ -217,6 +218,7 @@ export { Fieldset } from './fieldset'
 export { SchemaPanel } from './schema-panel'
 export { Section } from './section'
 export { Chart, ChartPlot, ChartCanvas, registerChartPlugin } from './chart'
+export { Stat } from './stat'
 export { SimpleHeader } from './simple-header'
 export { Callout } from './callout'
 export { useWizard, Wizard, WizardStep } from './wizard'

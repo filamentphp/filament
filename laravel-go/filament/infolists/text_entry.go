@@ -3,13 +3,8 @@ package infolists
 
 import (
 	"cmp"
-	"encoding/json"
 	"fmt"
-	"math/big"
-	"reflect"
-	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -20,6 +15,7 @@ import (
 	"github.com/filamentphp/filament-laravel-go/internal/dates"
 	"github.com/filamentphp/filament-laravel-go/internal/enums"
 	"github.com/filamentphp/filament-laravel-go/internal/localization"
+	"github.com/filamentphp/filament-laravel-go/internal/numbers"
 	"github.com/filamentphp/filament-laravel-go/internal/slots"
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
 )
@@ -34,10 +30,8 @@ type TextEntry struct {
 	timezone              filament.Prop[string]
 	dateFormats           dates.Formats
 	tooltipDateFormats    dates.Formats
-	numeric               numberFormat
-	moneyDivideBy         filament.Prop[int]
-	moneyLocale           filament.Prop[string]
-	moneyDecimalPlaces    *filament.Prop[int]
+	numeric               numbers.Numeric[*filament.Context]
+	money                 numbers.Money[*filament.Context]
 	characterLimit        filament.Prop[int]
 	characterLimitEnd     filament.Prop[string]
 	wordLimit             filament.Prop[int]
@@ -68,18 +62,6 @@ var _ filament.EntryStateNormalizer = (*TextEntry)(nil)
 
 // Only a formatter or the rich content renderer opts into HTML. Raw entry state is literal text.
 type formattedHTML struct{ filament.HTMLString }
-
-// numberFormat holds the settings [TextEntry.Numeric] reads. Nil leaves one unset.
-type numberFormat struct {
-	locale             filament.Prop[string]
-	decimalPlaces      *filament.Prop[int]
-	maxDecimalPlaces   *filament.Prop[int]
-	decimalSeparator   *filament.Prop[string]
-	thousandsSeparator *filament.Prop[string]
-}
-
-// numericText matches the strings PHP's `is_numeric()` accepts in decimal notation.
-var numericText = regexp.MustCompile(`^\s*[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?\s*$`)
 
 // NewTextEntry returns a text entry whose name supplies the default label and lookup path.
 func NewTextEntry(name string) *TextEntry {
@@ -227,28 +209,21 @@ func (e *TextEntry) Timezone[V string | func(ctx *filament.Context) (string, err
 // Numeric formats a number, or numeric text, in English with commas between
 // thousands and up to three decimal places. Other values stay unchanged.
 func (e *TextEntry) Numeric() *TextEntry {
-	e.formatState = func(ctx *filament.Context, state any) (any, error) {
-		value, ok := numericValue(state)
-		if !ok {
-			return state, nil
-		}
-
-		return e.numeric.number(ctx, value)
-	}
+	e.formatState = func(ctx *filament.Context, state any) (any, error) { return e.numeric.Format(ctx, state) }
 
 	return e
 }
 
 // NumericDecimalPlaces shows exactly this many decimal places in [TextEntry.Numeric].
 func (e *TextEntry) NumericDecimalPlaces[V int | func(ctx *filament.Context) (int, error)](places V) *TextEntry {
-	e.numeric.decimalPlaces = new(filament.NewProp[int](places))
+	e.numeric.DecimalPlaces = filament.NewProp[int](places)
 
 	return e
 }
 
 // NumericLocale sets the locale for [TextEntry.Numeric] unless custom separators are set.
 func (e *TextEntry) NumericLocale[V string | func(ctx *filament.Context) (string, error)](locale V) *TextEntry {
-	e.numeric.locale = filament.NewProp[string](locale)
+	e.numeric.Locale = filament.NewProp[string](locale)
 
 	return e
 }
@@ -260,14 +235,14 @@ func (e *TextEntry) WithoutNumericLocale() *TextEntry {
 
 // NumericDecimalSeparator replaces the decimal point in [TextEntry.Numeric].
 func (e *TextEntry) NumericDecimalSeparator[V string | func(ctx *filament.Context) (string, error)](separator V) *TextEntry {
-	e.numeric.decimalSeparator = new(filament.NewProp[string](separator))
+	e.numeric.DecimalSeparator = filament.NewProp[string](separator)
 
 	return e
 }
 
 // WithoutNumericDecimalSeparator clears the custom decimal separator.
 func (e *TextEntry) WithoutNumericDecimalSeparator() *TextEntry {
-	e.numeric.decimalSeparator = nil
+	e.numeric.DecimalSeparator = nil
 
 	return e
 }
@@ -275,14 +250,14 @@ func (e *TextEntry) WithoutNumericDecimalSeparator() *TextEntry {
 // NumericThousandsSeparator replaces the comma between thousands in
 // [TextEntry.Numeric]. Empty text removes it.
 func (e *TextEntry) NumericThousandsSeparator[V string | func(ctx *filament.Context) (string, error)](separator V) *TextEntry {
-	e.numeric.thousandsSeparator = new(filament.NewProp[string](separator))
+	e.numeric.ThousandsSeparator = filament.NewProp[string](separator)
 
 	return e
 }
 
 // WithoutNumericThousandsSeparator clears the custom thousands separator.
 func (e *TextEntry) WithoutNumericThousandsSeparator() *TextEntry {
-	e.numeric.thousandsSeparator = nil
+	e.numeric.ThousandsSeparator = nil
 
 	return e
 }
@@ -291,7 +266,7 @@ func (e *TextEntry) WithoutNumericThousandsSeparator() *TextEntry {
 // [TextEntry.Numeric], without trailing zeros. It takes precedence over
 // [TextEntry.NumericDecimalPlaces].
 func (e *TextEntry) NumericMaxDecimalPlaces[V int | func(ctx *filament.Context) (int, error)](places V) *TextEntry {
-	e.numeric.maxDecimalPlaces = new(filament.NewProp[int](places))
+	e.numeric.MaxDecimalPlaces = filament.NewProp[int](places)
 
 	return e
 }
@@ -300,34 +275,8 @@ func (e *TextEntry) NumericMaxDecimalPlaces[V int | func(ctx *filament.Context) 
 // empty, in English with the currency's decimal places. Other values stay
 // unchanged.
 func (e *TextEntry) Money[V string | func(ctx *filament.Context) (string, error)](currency V) *TextEntry {
-	setting := filament.NewProp[string](currency)
-	e.formatState = func(ctx *filament.Context, state any) (any, error) {
-		value, ok := numericValue(state)
-		if !ok {
-			return state, nil
-		}
-		currency, err := setting.Resolve(ctx)
-		if err != nil {
-			return nil, err
-		}
-		divideBy, err := e.moneyDivideBy.Resolve(ctx)
-		if err != nil {
-			return nil, err
-		}
-		if divideBy != 0 {
-			value.Quo(value, big.NewRat(int64(divideBy), 1))
-		}
-		decimalPlaces, err := resolveSet(ctx, e.moneyDecimalPlaces)
-		if err != nil {
-			return nil, err
-		}
-		locale, err := e.moneyLocale.Resolve(ctx)
-		if err != nil {
-			return nil, err
-		}
-
-		return formatMoney(value, strings.ToUpper(cmp.Or(currency, "usd")), decimalPlaces, locale), nil
-	}
+	e.money.Currency = filament.NewProp[string](currency)
+	e.formatState = func(ctx *filament.Context, state any) (any, error) { return e.money.Format(ctx, state) }
 
 	return e
 }
@@ -335,14 +284,14 @@ func (e *TextEntry) Money[V string | func(ctx *filament.Context) (string, error)
 // MoneyDivideBy divides an amount before [TextEntry.Money] formats it, such
 // as by 100 for cents. Zero leaves it unchanged.
 func (e *TextEntry) MoneyDivideBy[V int | func(ctx *filament.Context) (int, error)](divisor V) *TextEntry {
-	e.moneyDivideBy = filament.NewProp[int](divisor)
+	e.money.DivideBy = filament.NewProp[int](divisor)
 
 	return e
 }
 
 // MoneyLocale sets the locale for [TextEntry.Money].
 func (e *TextEntry) MoneyLocale[V string | func(ctx *filament.Context) (string, error)](locale V) *TextEntry {
-	e.moneyLocale = filament.NewProp[string](locale)
+	e.money.Locale = filament.NewProp[string](locale)
 
 	return e
 }
@@ -355,7 +304,7 @@ func (e *TextEntry) WithoutMoneyLocale() *TextEntry {
 // MoneyDecimalPlaces shows this many decimal places in [TextEntry.Money]
 // instead of the currency's.
 func (e *TextEntry) MoneyDecimalPlaces[V int | func(ctx *filament.Context) (int, error)](places V) *TextEntry {
-	e.moneyDecimalPlaces = new(filament.NewProp[int](places))
+	e.money.DecimalPlaces = filament.NewProp[int](places)
 
 	return e
 }
@@ -853,11 +802,11 @@ func (e *TextEntry) formatItem(ctx *filament.Context, value any, formatted bool,
 	if html, ok := value.(formattedHTML); ok {
 		item.Text = html.HTMLString
 	} else {
-		number, localized := value.(localizedNumber)
+		number, localized := value.(numbers.Localized)
 		if localized {
-			value = number.digits
+			value = number.Digits
 		}
-		text, err := stringify(value)
+		text, err := numbers.Text(value)
 		if err != nil {
 			return item, err
 		}
@@ -868,8 +817,8 @@ func (e *TextEntry) formatItem(ctx *filament.Context, value any, formatted bool,
 			}
 		}
 		item.Text = text
-		if localized && text == number.digits {
-			item.NumberLocale, item.Currency = number.locale, number.currency
+		if localized && text == number.Digits {
+			item.NumberLocale, item.Currency = number.Locale, number.Currency
 		}
 	}
 
@@ -938,133 +887,8 @@ func (e *TextEntry) dateTooltip(kind dates.Kind) *TextEntry {
 			return "", err
 		}
 
-		return stringify(tooltip)
+		return numbers.Text(tooltip)
 	})
-}
-
-// Keep integer and decimal digits exact, using the shortest decimal form of floats.
-func numericValue(state any) (*big.Rat, bool) {
-	number := reflect.ValueOf(state)
-	switch number.Kind() {
-	case reflect.String:
-		text := strings.TrimSpace(number.String())
-		if !numericText.MatchString(text) {
-			return nil, false
-		}
-		if _, err := strconv.ParseFloat(text, 64); err != nil {
-			return nil, false
-		}
-
-		return new(big.Rat).SetString(text)
-	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		return new(big.Rat).SetInt64(number.Int()), true
-	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
-		return new(big.Rat).SetUint64(number.Uint()), true
-	case reflect.Float32, reflect.Float64:
-		return new(big.Rat).SetString(strconv.FormatFloat(number.Float(), 'f', -1, number.Type().Bits()))
-	}
-
-	return nil, false
-}
-
-func (f numberFormat) number(ctx *filament.Context, value *big.Rat) (any, error) {
-	maxDecimalPlaces, err := resolveSet(ctx, f.maxDecimalPlaces)
-	if err != nil {
-		return "", err
-	}
-	decimalPlaces, err := resolveSet(ctx, f.decimalPlaces)
-	if err != nil {
-		return "", err
-	}
-	decimalSeparator, err := resolveSet(ctx, f.decimalSeparator)
-	if err != nil {
-		return "", err
-	}
-	thousandsSeparator, err := resolveSet(ctx, f.thousandsSeparator)
-	if err != nil {
-		return "", err
-	}
-
-	minimum, maximum := 0, 3
-	switch {
-	case maxDecimalPlaces != nil:
-		maximum = *maxDecimalPlaces
-	case decimalPlaces != nil:
-		minimum, maximum = *decimalPlaces, *decimalPlaces
-	}
-
-	if decimalSeparator == nil && thousandsSeparator == nil {
-		locale, err := f.locale.Resolve(ctx)
-		if err != nil {
-			return nil, err
-		}
-		text := formatNumber(value, minimum, maximum, locale == "")
-		if locale != "" {
-			return localizedNumber{digits: text, locale: locale}, nil
-		}
-
-		return text, nil
-	}
-	text := formatNumber(value, minimum, maximum, true)
-
-	return strings.NewReplacer(",", valueOr(thousandsSeparator, ","), ".", valueOr(decimalSeparator, ".")).Replace(text), nil
-}
-
-// resolveSet resolves a setting that may be unset, returning nil when it is.
-func resolveSet[T any](ctx *filament.Context, setting *filament.Prop[T]) (*T, error) {
-	if setting == nil {
-		return nil, nil
-	}
-	value, err := setting.Resolve(ctx)
-
-	return &value, err
-}
-
-func valueOr(value *string, fallback string) string {
-	if value == nil {
-		return fallback
-	}
-
-	return *value
-}
-
-// stringify returns the text of a value, as PHP casts it to a string.
-func stringify(value any) (string, error) {
-	switch value := value.(type) {
-	case nil:
-		return "", nil
-	case string:
-		return value, nil
-	case bool:
-		return strconv.FormatBool(value), nil
-	case time.Time:
-		return value.Format(time.DateTime), nil
-	case json.Number:
-		if !hasDecimalPart(value.String()) {
-			return value.String(), nil
-		}
-		number, err := value.Float64()
-
-		return formatFloat(number), err
-	case fmt.Stringer:
-		return value.String(), nil
-	}
-
-	scalar := reflect.ValueOf(value)
-	switch scalar.Kind() {
-	case reflect.String:
-		return scalar.String(), nil
-	case reflect.Bool:
-		return strconv.FormatBool(scalar.Bool()), nil
-	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		return strconv.FormatInt(scalar.Int(), 10), nil
-	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
-		return strconv.FormatUint(scalar.Uint(), 10), nil
-	case reflect.Float32, reflect.Float64:
-		return formatFloat(scalar.Float()), nil
-	}
-
-	return "", fmt.Errorf("filament: a formatted entry value must be text, a number, a bool, a time or nil, got %T", value)
 }
 
 func choice[T ~string](ctx *filament.Context, props map[string]any, name string, setting filament.Prop[T], fallback T, description string, allowed ...T) error {

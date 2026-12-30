@@ -20,6 +20,8 @@ mod persistence;
 mod section_slots;
 #[path = "conformance/select_defaults.rs"]
 mod select_defaults;
+#[path = "conformance/stats.rs"]
+mod stats;
 #[path = "conformance/subjects.rs"]
 mod subjects;
 #[path = "conformance/tables.rs"]
@@ -244,6 +246,7 @@ fn fixture() -> Panel {
         section_slots::labels(),
         section_slots::save(),
         charts::page(),
+        stats::page(),
         fieldsets::page(),
         tabs::page(),
         wizard::page(),

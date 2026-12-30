@@ -843,6 +843,7 @@ export const english: Record<string, string> = {
     "filament-widgets::chart.loading": "Loading chart…",
     "filament-widgets::chart.no_value": "No value",
     "filament-widgets::chart.series": "Series :number",
+    "filament-widgets::stats-overview.stat.trend.values": "Trend: :values",
     "filament::components/breadcrumbs.label": "Breadcrumb",
     "filament::components/copyable.label": "Copy :label",
     "filament::components/copyable.messages.copied": "Copied",

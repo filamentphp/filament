@@ -274,7 +274,11 @@ export function TextEntry({
     )
 }
 
-function localizeNumber(text: string, locale: string, currency?: string) {
+export function localizeNumber(
+    text: string,
+    locale: string,
+    currency?: string,
+) {
     const places = text.split('.')[1]?.length ?? 0
 
     try {

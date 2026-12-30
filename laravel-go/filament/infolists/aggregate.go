@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/internal/numbers"
 )
 
 type relationshipSource interface {
@@ -100,7 +101,7 @@ func summarize(rows reflect.Value, operation, column string) (any, error) {
 		if cell == nil {
 			continue
 		}
-		value, ok := numericValue(cell)
+		value, ok := numbers.Parse(cell)
 		if !ok {
 			return nil, fmt.Errorf("filament: relationship summary column %q must be numeric or nil", column)
 		}

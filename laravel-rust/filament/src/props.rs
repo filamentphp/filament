@@ -266,6 +266,11 @@ pub(crate) fn non_empty(text: String) -> Option<String> {
     Some(text).filter(|text| !text.is_empty())
 }
 
+/// The setting, or `None` when it's a fixed empty text, which is no setting.
+pub(crate) fn unless_empty(text: Prop<String>) -> Option<Prop<String>> {
+    (text.value().is_none_or(|text| !text.is_empty())).then_some(text)
+}
+
 /// The label of a field or entry without one: the name after its last `.`, in kebab case as
 /// `Str::kebab()` makes it, with `-` and `_` as spaces and the first letter uppercased. So
 /// `owner_id` becomes "Owner id" and `siteName` becomes "Site name".

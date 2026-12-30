@@ -93,6 +93,7 @@ use Filament\Schemas\Components\Inbox;
 use Filament\Schemas\Components\InboxItem;
 use Filament\Schemas\Components\Modal;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Stat;
 use Filament\Schemas\Components\Tabs;
 use Filament\Schemas\Components\Tabs\Tab;
 use Filament\Schemas\Components\Text;
@@ -700,6 +701,16 @@ class ConformanceFixture
                         ->data(static fn (Context $context): array => $context->getString('period') === 'year' ? ['labels' => ['Jan', 'Feb'], 'datasets' => [['data' => [3, 9]]]] : [])
                         ->chartAssistiveContent(static fn (array $data): string => 'Sales rose to ' . $data['datasets'][0]['data'][1])
                         ->emptyState(EmptyState::make('No sales')->footer([Action::make('import')->action(static fn (): string => 'Imported')])),
+                ]),
+            ]),
+            Page::make('stats')->registerNavigation(false)->content([
+                Section::make('Analytics')->description('This month')->contained(false)->columns(3)->schema([
+                    Stat::make('Revenue', 0)->money('usd')->icon('heroicon-o-banknotes')
+                        ->description('32k increase')->descriptionIcon('heroicon-m-arrow-trending-up', IconPosition::Before)
+                        ->color('success')->chart([7, 2, 10])->extraAttributes(['data-stat' => 'revenue']),
+                    Stat::make('Bounce rate', 21)->suffix('%')->chart(['Mon' => 3, 'Tue' => null, 'Wed' => 1])->chartColor('danger')->url('/admin/reports', shouldOpenInNewTab: true),
+                    Stat::make('Visits', null),
+                    Stat::make('Orders', static fn (): int => 5)->numeric()->placeholder('None')->lazyLoaded()->poll('10s'),
                 ]),
             ]),
             Page::make('section-save')->registerNavigation(false)->content([

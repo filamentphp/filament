@@ -5,6 +5,9 @@ use std::str::FromStr;
 use bigdecimal::{BigDecimal, RoundingMode};
 use serde_json::Value;
 
+use crate::Context;
+use crate::props::{Prop, non_empty};
+
 /// Currencies whose English symbol replaces the code, as ICU writes them.
 const SYMBOLS: [(&str, &str); 21] = [
     ("AUD", "A$"),
@@ -40,8 +43,180 @@ const THREE_DECIMAL_CURRENCIES: [&str; 6] = ["BHD", "JOD", "KWD", "LYD", "OMR", 
 
 const FOUR_DECIMAL_CURRENCIES: [&str; 2] = ["CLF", "UYW"];
 
+/// The settings `numeric()` reads.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct NumericSettings {
+    pub(crate) locale: Option<Prop<String>>,
+    pub(crate) decimal_places: Option<Prop<usize>>,
+    pub(crate) decimal_separator: Option<Prop<String>>,
+    pub(crate) thousands_separator: Option<Prop<String>>,
+    pub(crate) max_decimal_places: Option<Prop<usize>>,
+}
+
+impl NumericSettings {
+    /// Whether any setting is an expression, which only the browser could follow.
+    pub(crate) fn has_expression(&self) -> bool {
+        [&self.decimal_places, &self.max_decimal_places]
+            .into_iter()
+            .flatten()
+            .any(Prop::is_expression)
+            || [
+                &self.locale,
+                &self.decimal_separator,
+                &self.thousands_separator,
+            ]
+            .into_iter()
+            .flatten()
+            .any(Prop::is_expression)
+    }
+
+    /// Formats a number or numeric string in English with at most 3 decimal places by default,
+    /// rounding half to even, or returns `None` for other values.
+    pub(crate) async fn format(
+        &self,
+        value: &Value,
+        context: &Context,
+    ) -> laravel::Result<Option<FormattedNumber>> {
+        let Some(number) = decimal(value) else {
+            return Ok(None);
+        };
+        let (minimum, maximum) = match (
+            optional(self.max_decimal_places.as_ref(), context).await?,
+            optional(self.decimal_places.as_ref(), context).await?,
+        ) {
+            (Some(maximum), _) => (0, maximum),
+            (None, Some(places)) => (places, places),
+            (None, None) => (0, 3),
+        };
+        let decimal_separator = optional(self.decimal_separator.as_ref(), context).await?;
+        let thousands_separator = optional(self.thousands_separator.as_ref(), context).await?;
+        if decimal_separator.is_none() && thousands_separator.is_none() {
+            let locale = optional_text(self.locale.as_ref(), context).await?;
+            return Ok(Some(FormattedNumber {
+                text: digits(&number, minimum, maximum, locale.is_none()),
+                number_locale: locale,
+                currency: None,
+            }));
+        }
+
+        let text = digits(&number, minimum, maximum, true);
+        let mut separated = String::with_capacity(text.len());
+        for character in text.chars() {
+            match character {
+                ',' => separated.push_str(thousands_separator.as_deref().unwrap_or(",")),
+                '.' => separated.push_str(decimal_separator.as_deref().unwrap_or(".")),
+                character => separated.push(character),
+            }
+        }
+        Ok(Some(separated.into()))
+    }
+}
+
+/// The settings `money()` reads besides its currency.
+#[derive(Clone, Debug)]
+pub(crate) struct MoneySettings {
+    pub(crate) locale: Option<Prop<String>>,
+    pub(crate) divide_by: Prop<u32>,
+    pub(crate) decimal_places: Option<Prop<usize>>,
+}
+
+impl MoneySettings {
+    /// Whether any setting is an expression, which only the browser could follow.
+    pub(crate) fn has_expression(&self) -> bool {
+        self.divide_by.is_expression()
+            || self.locale.as_ref().is_some_and(Prop::is_expression)
+            || self
+                .decimal_places
+                .as_ref()
+                .is_some_and(Prop::is_expression)
+    }
+
+    /// Formats a number or numeric string as an amount of the ISO 4217 `currency` in English,
+    /// with the currency's decimal places by default, or returns `None` for other values.
+    pub(crate) async fn format(
+        &self,
+        currency: &Prop<String>,
+        value: &Value,
+        context: &Context,
+    ) -> laravel::Result<Option<FormattedNumber>> {
+        let Some(mut amount) = decimal(value) else {
+            return Ok(None);
+        };
+        let mut currency = currency.resolve(context).await?.to_uppercase();
+        if currency.is_empty() {
+            "USD".clone_into(&mut currency);
+        }
+        let divide_by = self.divide_by.resolve(context).await?;
+        if divide_by != 0 {
+            amount /= divide_by;
+        }
+        let places = optional(self.decimal_places.as_ref(), context)
+            .await?
+            .unwrap_or_else(|| currency_places(&currency));
+        let locale = optional_text(self.locale.as_ref(), context).await?;
+        let text = digits(&amount, places, places, locale.is_none());
+        if locale.is_some() {
+            return Ok(Some(FormattedNumber {
+                text,
+                number_locale: locale,
+                currency: Some(currency),
+            }));
+        }
+
+        Ok(Some(money(&text, &currency).into()))
+    }
+}
+
+impl Default for MoneySettings {
+    fn default() -> Self {
+        Self {
+            locale: None,
+            divide_by: 0.into(),
+            decimal_places: None,
+        }
+    }
+}
+
+/// A number that `numeric()` or `money()` formatted. With a locale, the browser formats the
+/// digits for it, so the text is ungrouped.
+pub(crate) struct FormattedNumber {
+    pub(crate) text: String,
+    pub(crate) number_locale: Option<String>,
+    pub(crate) currency: Option<String>,
+}
+
+impl From<String> for FormattedNumber {
+    fn from(text: String) -> Self {
+        Self {
+            text,
+            number_locale: None,
+            currency: None,
+        }
+    }
+}
+
+async fn optional<T: Clone + Send + Sync + 'static>(
+    setting: Option<&Prop<T>>,
+    context: &Context,
+) -> laravel::Result<Option<T>> {
+    match setting {
+        Some(setting) => Ok(Some(setting.resolve(context).await?)),
+        None => Ok(None),
+    }
+}
+
+async fn optional_text(
+    setting: Option<&Prop<String>>,
+    context: &Context,
+) -> laravel::Result<Option<String>> {
+    match setting {
+        Some(setting) => Ok(non_empty(setting.resolve(context).await?)),
+        None => Ok(None),
+    }
+}
+
 /// Retains the original digits of a JSON number or numeric string for arithmetic and rounding.
-pub(super) fn decimal(value: &Value) -> Option<BigDecimal> {
+pub(crate) fn decimal(value: &Value) -> Option<BigDecimal> {
     match value {
         Value::Number(number) => BigDecimal::from_str(&number.to_string()).ok(),
         Value::String(text) => {
@@ -65,7 +240,7 @@ pub(super) fn decimal(value: &Value) -> Option<BigDecimal> {
 }
 
 /// Rounds half to even, keeping at least `min` and at most `max` decimal places.
-pub(super) fn digits(decimal: &BigDecimal, min: usize, max: usize, grouped: bool) -> String {
+fn digits(decimal: &BigDecimal, min: usize, max: usize, grouped: bool) -> String {
     let max = i64::try_from(max)
         .unwrap_or(i64::MAX)
         .min(decimal.fractional_digit_count().max(0));
@@ -101,7 +276,7 @@ pub(super) fn digits(decimal: &BigDecimal, min: usize, max: usize, grouped: bool
     text
 }
 
-pub(super) fn currency_places(currency: &str) -> usize {
+fn currency_places(currency: &str) -> usize {
     if NO_DECIMAL_CURRENCIES.contains(&currency) {
         0
     } else if THREE_DECIMAL_CURRENCIES.contains(&currency) {
@@ -114,7 +289,7 @@ pub(super) fn currency_places(currency: &str) -> usize {
 }
 
 /// Writes an amount of `currency`, an uppercase ISO 4217 code, with its English symbol or code.
-pub(super) fn money(text: &str, currency: &str) -> String {
+fn money(text: &str, currency: &str) -> String {
     let (sign, digits) = match text.strip_prefix('-') {
         Some(digits) => ("-", digits),
         None => ("", text),
@@ -135,13 +310,13 @@ pub(super) fn money(text: &str, currency: &str) -> String {
 }
 
 /// Shortens text longer than `limit` characters, trimming trailing whitespace before `end`.
-pub(super) fn limit(text: &str, limit: usize, end: &str) -> Option<String> {
+pub(crate) fn limit(text: &str, limit: usize, end: &str) -> Option<String> {
     let (index, _) = text.char_indices().nth(limit)?;
     Some(format!("{}{end}", php_rtrim(&text[..index])))
 }
 
 /// Keeps the first `words` words of text with more, trimming trailing whitespace before `end`.
-pub(super) fn words(text: &str, words: usize, end: &str) -> String {
+pub(crate) fn words(text: &str, words: usize, end: &str) -> String {
     let mut rest = text.trim_start();
     let mut kept = 0;
     while kept < words && !rest.is_empty() {
@@ -156,7 +331,7 @@ pub(super) fn words(text: &str, words: usize, end: &str) -> String {
 }
 
 /// Writes a JSON scalar as PHP's string conversion does.
-pub(super) fn text(value: &Value) -> laravel::Result<String> {
+pub(crate) fn text(value: &Value) -> laravel::Result<String> {
     Ok(match value {
         Value::Null => String::new(),
         Value::Bool(value) => value.to_string(),
@@ -165,7 +340,7 @@ pub(super) fn text(value: &Value) -> laravel::Result<String> {
         Value::Number(number) => number.to_string(),
         Value::Array(_) | Value::Object(_) => {
             return Err(laravel::Error::msg(
-                "a formatted entry value must be a string, number, boolean or null",
+                "a formatted value must be a string, number, boolean or null",
             ));
         }
     })

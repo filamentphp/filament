@@ -26,6 +26,7 @@ Filament provides these components:
 - [Callouts](callouts) highlight instructions or feedback.
 - [Empty states](empty-states) explain why there's no content and what to do next.
 - [Charts](charts) show values and trends across one or more datasets.
+- [Stats](stats) show labelled values with descriptions and small trend charts.
 - [Inbox](inbox) shows outstanding work by person or group.
 - The [collaboration center](collaboration-center) brings page and record discussions together.
 - [Actions](../actions/overview) navigate, run server methods or open modal editors.
