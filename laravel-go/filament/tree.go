@@ -884,9 +884,9 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 				}
 			}
 		case Field:
+			here.fromDynamicSchema = mode.dynamic
 			itemSchema := component.ItemSchema()
 			if itemSchema != nil {
-				here.fromDynamicSchema = mode.dynamic
 				if !mode.live {
 					if err := validateFixedItemSchema(component, itemSchema); err != nil {
 						return err

@@ -22,13 +22,25 @@ pub struct FormState(Arc<Shared>);
 
 impl FormState {
     pub(crate) fn new(values: impl Into<Arc<Map<String, Value>>>) -> Self {
+        Self::with_provisional_arrays(values, false)
+    }
+
+    pub(crate) fn with_provisional_arrays(
+        values: impl Into<Arc<Map<String, Value>>>,
+        provisional_arrays: bool,
+    ) -> Self {
         Self(Arc::new(Shared {
             values: Mutex::new(Values {
                 map: values.into(),
                 writes: None,
             }),
+            provisional_arrays,
             changes: AtomicU64::new(0),
         }))
+    }
+
+    pub(crate) fn has_provisional_array(&self, path: &str) -> bool {
+        self.0.provisional_arrays && get_path(&self.values().map, path).is_some_and(Value::is_array)
     }
 
     fn values(&self) -> MutexGuard<'_, Values> {
@@ -142,6 +154,7 @@ impl FormState {
 #[derive(Debug, Default)]
 struct Shared {
     values: Mutex<Values>,
+    provisional_arrays: bool,
     changes: AtomicU64,
 }
 

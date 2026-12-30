@@ -856,21 +856,36 @@ impl Tree {
     /// Place each path once, before its children. Prefer the mapped collection
     /// and its attributes over a helper's rows and defaults.
     pub(crate) fn state_fields(&self) -> impl Iterator<Item = (usize, &dyn Field, &str)> {
-        self.fields().filter_map(|(index, field, path)| {
+        self.fields_for_fill(false)
+    }
+
+    pub(crate) fn fields_for_fill(
+        &self,
+        prefer_collections: bool,
+    ) -> impl Iterator<Item = (usize, &dyn Field, &str)> {
+        self.fields().filter_map(move |(index, field, path)| {
             let indexes = &self.by_path[path];
             if indexes[0] != index {
                 return None;
             }
-            if indexes.len() > 1
-                && let Some((index, field)) = self.fields_at(path).find(|(_, field)| {
+            if indexes.len() == 1 {
+                return Some((index, field, path));
+            }
+            // A helper may share the browser's item keys. Only a collection can fill their children.
+            let collection = prefer_collections && self.items.contains_key(path);
+            let mut candidates = self
+                .fields_at(path)
+                .filter(|(_, field)| !collection || field.item_schema().is_some())
+                .peekable();
+            let first = candidates.peek().copied()?;
+            let (index, field) = candidates
+                .find(|(_, field)| {
                     field.base().has_relationship()
                         || (self.persistent
                             && field.item_schema().is_none()
                             && field.base().has_attribute())
                 })
-            {
-                return Some((index, field, path));
-            }
+                .unwrap_or(first);
             Some((index, field, path))
         })
     }
@@ -904,7 +919,7 @@ impl Tree {
 
     pub(crate) fn should_defer_dynamic_items(&self) -> bool {
         self.items.len() > 1
-            && self.state_fields().any(|(index, field, path)| {
+            && self.fields_for_fill(true).any(|(index, field, path)| {
                 (!self.entries[index].from_dynamic_schema || field.item_schema().is_none())
                     && get_path(&self.values, path).is_none()
             })
@@ -3019,6 +3034,12 @@ async fn settle(
 /// The item keys of the repeater at `path` in `values`. Items a callback set as a list or an
 /// object of their values get keys first, so their fields find their values.
 fn live_items(field: &dyn Field, values: &FormState, path: &str) -> laravel::Result<Vec<String>> {
+    // A scalar array isn't a set of row keys. `fill_missing()` checks both budgets
+    // and restores selectors before the next walk sees the keyed items.
+    if values.has_provisional_array(path) {
+        return Ok(Vec::new());
+    }
+
     if let Some(items) = written_items(field, values.get(path))? {
         values.set(path, items);
     }

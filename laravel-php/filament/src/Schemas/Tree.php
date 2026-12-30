@@ -111,6 +111,8 @@ class Tree
     /**
      * @param  list<Component | string | Htmlable> | Schema  $components
      * @param  array<string, bool> | null  $templateFields  Scalar paths a preview may reference, including fields omitted from the example.
+     * @param  array<string, bool> | null  $filledCollections  Whether each value came from a collection, or `null` outside a fill.
+     * @param  array<string, int>  $fixedItemCounts
      */
     public function __construct(
         array | Schema $components,
@@ -127,8 +129,11 @@ class Tree
         protected bool $requiresReadOnly = false,
         protected bool $direct = false,
         ?ResolvedComponent $parent = null,
-        private bool $isFilling = false,
+        private ?array $filledCollections = null,
+        private array $fixedItemCounts = [],
     ) {
+        // A dynamic select may become a repeater before we reach the fixed rows that determined its type.
+        $this->itemCount = array_sum($fixedItemCounts);
         $schema = Schema::from($components);
 
         if ($schema->hasLazyLoadingConfiguration()) {
@@ -345,10 +350,11 @@ class Tree
             }
 
             if ($component instanceof Field && $component->getItemSchema() !== null) {
-                $items = Items::normalize($state, $path, $component);
+                // A multiple select's values aren't row keys. The form must first re-read the original input.
+                $items = ($this->filledCollections[$path] ?? true) ? Items::normalize($state, $path, $component) : [];
 
                 if (! isset($this->maxItemsForProcessingByPath[$path])) {
-                    $this->itemCount += count($items);
+                    $this->itemCount += count($items) - ($this->fixedItemCounts[$path] ?? 0);
                 }
 
                 $limit = $component->getMaxItemsForProcessing($entry->context($context, $state));
@@ -357,7 +363,7 @@ class Tree
                 try {
                     $this->checkItemCount($path, count($items), $this->itemCount - count($items));
                 } catch (LogicException | ValidationException $exception) {
-                    if (! $this->isFilling || ! $entry->isFromDynamicSchema()) {
+                    if ($this->filledCollections === null || ! $entry->isFromDynamicSchema()) {
                         throw $exception;
                     }
 
@@ -512,9 +518,14 @@ class Tree
     }
 
     /** @return iterable<ResolvedComponent> */
-    public function fieldsForFill(): iterable
+    public function fieldsForFill(bool $preferCollections = false): iterable
     {
-        foreach ($this->byPath as $entries) {
+        foreach ($this->byPath as $path => $entries) {
+            // A helper can share the browser's item keys, but only the collection can fill their children.
+            if ($preferCollections && count($entries) > 1 && isset($this->maxItemsForProcessingByPath[$path])) {
+                $entries = array_values(array_filter($entries, static fn (ResolvedComponent $entry): bool => $entry->isCollectionField()));
+            }
+
             if ($this->persistenceOwner === null || count($entries) === 1) {
                 yield $entries[0];
 

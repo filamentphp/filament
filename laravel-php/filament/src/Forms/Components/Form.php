@@ -476,10 +476,15 @@ class Form extends Component
         return $schema->components([...$schema->getComponents(), $slot]);
     }
 
-    /** @internal */
-    public function tree(Context $context, FormState $state, string $key, bool $isDisabled = false, bool $isBrowserInput = false, bool $isFilling = false): Tree
+    /**
+     * @internal
+     *
+     * @param  array<string, bool> | null  $filledCollections
+     * @param  array<string, int>  $fixedItemCounts
+     */
+    public function tree(Context $context, FormState $state, string $key, bool $isDisabled = false, bool $isBrowserInput = false, ?array $filledCollections = null, array $fixedItemCounts = []): Tree
     {
-        return new Tree($this->getSchemaWithActions(), $context, $state, $key, $isDisabled, $this->getMaxItemsForProcessing($context), $isBrowserInput, $this->persistence === null ? null : $context->getSubjectScope(), direct: $this->shouldSubmitDirectly(), isFilling: $isFilling);
+        return new Tree($this->getSchemaWithActions(), $context, $state, $key, $isDisabled, $this->getMaxItemsForProcessing($context), $isBrowserInput, $this->persistence === null ? null : $context->getSubjectScope(), direct: $this->shouldSubmitDirectly(), filledCollections: $filledCollections, fixedItemCounts: $fixedItemCounts);
     }
 
     /** @internal */
@@ -700,12 +705,13 @@ class Form extends Component
         $argumentFields = [];
         $attributeCollections = [];
         $defaultCollections = [];
+        $fixedItemCounts = [];
         $itemSources = new FormState;
         $display = $convert ? $context->getSubjectScope()?->display : null;
         $editsDraft = $convert && $this->getSchema()->editsDraft;
 
         for ($pass = 0; $pass < 32; $pass++) {
-            $tree = $this->tree($context, $state, $key, isBrowserInput: $isBrowserInput, isFilling: true);
+            $tree = $this->tree($context, $state, $key, isBrowserInput: $isBrowserInput, filledCollections: $convert ? [] : $filled, fixedItemCounts: $fixedItemCounts);
             $itemCount = $tree->getItemCount();
             $missing = [];
             $relationships = [];
@@ -715,22 +721,26 @@ class Form extends Component
             $pendingFixedRows = false;
 
             // A field inside a fixed row can replace a provisional repeater with a select.
-            if (! $convert && count($tree->getCollectionPaths()) > 1) {
-                foreach ($tree->fieldsForFill() as $entry) {
-                    if ($state->has($entry->path) || $entry->isFromDynamicSchema()) {
+            $fixedItemCounts = [];
+
+            if (! $convert && $tree->getCollectionPaths() !== []) {
+                foreach ($tree->fields() as $entry) {
+                    if ($entry->isFromDynamicSchema()) {
                         continue;
                     }
 
-                    if ($entry->isCollectionField() || array_any($entry->ancestors, static fn (ResolvedComponent $ancestor): bool => $ancestor->component instanceof Item)) {
-                        $pendingFixedRows = true;
+                    if ($entry->isCollectionField()) {
+                        $fixedItemCounts[$entry->path] = 0;
+                    }
 
-                        break;
+                    if (! $state->has($entry->path) && ($entry->isCollectionField() || array_any($entry->ancestors, static fn (ResolvedComponent $ancestor): bool => $ancestor->component instanceof Item))) {
+                        $pendingFixedRows = true;
                     }
                 }
             }
 
-            foreach ($tree->fieldsForFill() as $entry) {
-                if ($pendingFixedRows && $entry->isCollectionField() && $entry->isFromDynamicSchema() && ! $state->has($entry->path)) {
+            foreach ($tree->fieldsForFill(preferCollections: ! $convert) as $entry) {
+                if ($pendingFixedRows && $entry->isCollectionField() && ! isset($fixedItemCounts[$entry->path]) && ! $state->has($entry->path)) {
                     continue;
                 }
 
@@ -764,10 +774,12 @@ class Form extends Component
 
                     continue;
                 } elseif ($argument === null && ($filling ? isset($filled[$entry->path]) : $state->has($entry->path))) {
-                    // A list first read as repeater keys may be the selected values of a newly revealed select.
-                    if (! ($filled[$entry->path] ?? false) || $entry->isCollectionField()) {
+                    if ($filling || ! isset($filled[$entry->path]) || $filled[$entry->path] === $entry->isCollectionField()) {
                         continue;
                     }
+
+                    // Re-read a list as row keys or selected values, using the new field's own default if absent.
+                    unset($defaults[$entry->path], $defaultCollections[$entry->path], $filledItems[$entry->path], $attributeCollections[$entry->path]);
                 }
 
                 // Place source values first, so defaults can read later filled fields.
@@ -831,7 +843,7 @@ class Form extends Component
                     $value = array_map(strval(...), array_keys($rows));
                 }
 
-                if ($entry->isCollectionField() && is_array($previous = $state->get($entry->path))) {
+                if ($entry->isCollectionField() && ($filled[$entry->path] ?? true) && is_array($previous = $state->get($entry->path))) {
                     $itemCount -= count($previous);
                 }
 
@@ -954,7 +966,7 @@ class Form extends Component
                     }
                 }
 
-                $filled[$entry->path] = $has && ! $filling && $entry->isCollectionField();
+                $filled[$entry->path] = $entry->isCollectionField();
 
                 if ($this->persistence !== null && $entry->isAttributeCollection()) {
                     $attributeCollections[$entry->path] = true;
@@ -986,6 +998,10 @@ class Form extends Component
                     $itemCount += count($value) - ($reserved[$entry->path] ?? 0);
                 }
                 $state->set($entry->path, $value);
+            }
+
+            foreach ($fixedItemCounts as $path => $_) {
+                $fixedItemCounts[$path] = count((array) $state->get((string) $path));
             }
         }
 

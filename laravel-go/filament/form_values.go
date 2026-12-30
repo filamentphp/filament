@@ -113,18 +113,17 @@ func (f *formSettings) fillMissing(ctx context.Context, key string, values *Form
 		// repeater with a select. Give its rows the shared budget first,
 		// including when replaying the draft for a post-hook render.
 		fixedRowsPending := false
-		if !convert && f.persistence == nil {
+		if !convert {
 			for _, index := range resolved.fields() {
 				entry := &resolved.entries[index]
-				if entry.itemSchema() == nil {
-					continue
+				// A provisional select can become a repeater as well as the reverse.
+				if draftEdits == nil && entry.fromDynamicSchema && entry.field.relationship == nil {
+					draftEdits = map[string]draftEdit{}
 				}
-				if entry.fromDynamicSchema {
-					if draftEdits == nil {
-						draftEdits = map[string]draftEdit{}
+				if !entry.fromDynamicSchema && entry.itemSchema() != nil {
+					if _, present := getPath(values, entry.path); !present {
+						fixedRowsPending = true
 					}
-				} else if _, present := getPath(values, entry.path); !present {
-					fixedRowsPending = true
 				}
 			}
 		}
@@ -180,7 +179,17 @@ func (f *formSettings) fillMissing(ctx context.Context, key string, values *Form
 		for _, index := range resolved.fields() {
 			index = resolved.collectionSource(index)
 			entry := &resolved.entries[index]
-			if fixedRowsPending && entry.fromDynamicSchema && entry.itemSchema() != nil {
+			// Only a collection can fill the children of browser keys shared with a helper.
+			if !convert && entry.itemSchema() == nil && len(resolved.fieldsAt(entry.path)) > 1 {
+				for _, other := range resolved.fieldsAt(entry.path) {
+					if resolved.entries[other].itemSchema() != nil {
+						index = resolved.collectionSource(other)
+						entry = &resolved.entries[index]
+						break
+					}
+				}
+			}
+			if fixedRowsPending && entry.fromDynamicSchema && entry.itemSchema() != nil && entry.field.relationship == nil {
 				if _, present := getPath(values, entry.path); !present {
 					continue
 				}
@@ -297,7 +306,11 @@ func (f *formSettings) fillMissing(ctx context.Context, key string, values *Form
 				}
 			}
 			item := missing{index: index, value: value, ok: ok, fill: convert || fromItems, edits: edits}
-			if draftEdits != nil && ok && !item.fill {
+			// An omitted scalar's default can look like row keys. A repeater
+			// replacing it must start from its own default instead.
+			dynamicScalar := entry.fromDynamicSchema && entry.itemSchema() == nil
+			// Mapped collections must keep their authorized records and selectors.
+			if draftEdits != nil && (ok || dynamicScalar) && !item.fill && entry.field.relationship == nil {
 				argument, _ := value.(*argumentValue)
 				draftEdits[entry.path] = draftEdit{field: entry.field, argument: argument}
 				if argument != nil {

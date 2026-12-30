@@ -268,7 +268,7 @@ impl Form {
                 Some(Input::Argument(state)) => Some(FormState::new(state.snapshot())),
                 _ => None,
             };
-            let state = FormState::new(values.clone());
+            let state = FormState::with_provisional_arrays(values.clone(), input.is_some());
             let tree = self.tree(context, key, &state).await?;
             // Resolve a live schema against the draft's controls, matching rows by
             // selector. The actual comparison values always come from the fill below.
@@ -308,7 +308,7 @@ impl Form {
             let mut reserved = 0_usize;
             let defer_dynamic_items = input.is_some() && tree.should_defer_dynamic_items();
 
-            for (index, field, path) in tree.state_fields() {
+            for (index, field, path) in tree.fields_for_fill(input.is_some()) {
                 // A fixed row's child can reveal the field that decides whether this is
                 // a collection. Don't spend its budget until those fields settle.
                 if defer_dynamic_items
@@ -330,8 +330,7 @@ impl Form {
                 // A collection always has a keyed skeleton after conversion. A list left
                 // by a multiple select still needs the collection's budget and conversion.
                 if field.item_schema().is_some()
-                    && (argument_fields.remove(path)
-                        || (input.is_some() && get_path(values, path).is_some_and(Value::is_array)))
+                    && (argument_fields.remove(path) || state.has_provisional_array(path))
                 {
                     replaced.insert(path.to_owned());
                 }
