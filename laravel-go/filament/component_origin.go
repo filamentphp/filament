@@ -67,7 +67,7 @@ func originError(err error) error {
 }
 
 // bindPage rebuilds a fresh visit to the page and record for the current viewer.
-func bindPage(ctx context.Context, panel *Panel, routeName, record, rawQuery string) (context.Context, *Page, error) {
+func bindPage(ctx context.Context, panel *Panel, routeName, record, rawQuery string, redirect bool) (context.Context, *Page, error) {
 	index := slices.IndexFunc(panel.pages, func(page *Page) bool { return panel.pageRouteName(page) == routeName })
 	if index < 0 {
 		return nil, nil, nil
@@ -89,6 +89,19 @@ func bindPage(ctx context.Context, panel *Panel, routeName, record, rawQuery str
 	if err != nil {
 		return nil, nil, err
 	}
+	if redirect || page.editRecord {
+		request.Header = current.Header.Clone()
+		for name := range request.Header {
+			key := strings.ToLower(name)
+			if strings.HasPrefix(key, "content-") || strings.HasPrefix(key, "x-inertia") || strings.HasPrefix(key, "x-filament-") {
+				delete(request.Header, name)
+			}
+			switch key {
+			case "accept", "connection", "expect", "host", "transfer-encoding", "x-csrf-token", "x-forwarded-proto", "x-http-method-override", "x-requested-with", "x-xsrf-token":
+				delete(request.Header, name)
+			}
+		}
+	}
 	request.URL.RawQuery = rawQuery
 	request.Host, request.RequestURI = current.Host, request.URL.RequestURI()
 	request.TLS = current.TLS
@@ -104,12 +117,17 @@ func bindPage(ctx context.Context, panel *Panel, routeName, record, rawQuery str
 		pattern = panel.tenantPrefix(pattern) + "{tenant}"
 	}
 	origin.SetRoute(web.Route{Name: routeName, URI: pageURL(pattern, page), Domain: current.Route().Domain, Fields: current.Route().Fields, Methods: []string{http.MethodGet, http.MethodHead}})
-	ctx = panel.withMemo(origin, page)
-	if allowed, err := resourceAllowed(page.authorize(ctx)); err != nil || !allowed {
+	origin, err = panel.authorizePage(origin, page)
+	if allowed, err := resourceAllowed(err); err != nil || !allowed {
 		return nil, nil, err
 	}
 
-	return ctx, page, nil
+	// The viewer's gateway grants are only for the page access check.
+	if page.editRecord && !redirect {
+		origin.Header = http.Header{}
+	}
+
+	return panel.withMemo(origin, page), page, nil
 }
 
 func (o ComponentOrigin) bind(ctx context.Context, panel *Panel) (*boundComponentOrigin, error) {
@@ -118,7 +136,7 @@ func (o ComponentOrigin) bind(ctx context.Context, panel *Panel) (*boundComponen
 }
 
 func (o ComponentOrigin) bindWithQuery(ctx context.Context, panel *Panel, rawQuery string) (*boundComponentOrigin, error) {
-	ctx, page, err := bindPage(ctx, panel, o.Page, o.Record, rawQuery)
+	ctx, page, err := bindPage(ctx, panel, o.Page, o.Record, rawQuery, false)
 	if err != nil || page == nil {
 		return nil, err
 	}

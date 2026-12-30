@@ -80,13 +80,18 @@ trait RunsActions
     /** Evaluates `authorize()` alone, without the checks an action type adds. */
     protected function allowsAuthorization(Context $context): bool
     {
+        return $this->getActionAuthorizationResponse($context)->allowed();
+    }
+
+    protected function getActionAuthorizationResponse(Context $context): Response
+    {
         if (is_string($this->authorization)) {
-            return Gate::forUser(Context::currentUser())->allows($this->authorization, $context->getSubject() ?? $context->getSubjectType() ?? []);
+            return Gate::forUser(Context::currentUser())->inspect($this->authorization, $context->getSubject() ?? $context->getSubjectType() ?? []);
         }
 
         $response = $this->evaluate($this->authorization, $context);
 
-        return $response instanceof Response ? $response->allowed() : $response === true;
+        return $response instanceof Response ? $response : ($response === true ? Response::allow() : Response::deny());
     }
 
     public function isHidden(Context $context): bool

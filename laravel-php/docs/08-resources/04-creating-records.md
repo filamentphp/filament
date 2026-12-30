@@ -42,7 +42,7 @@ Create pages don't support actions that require [approval](../actions/approvals)
 
 ## Redirecting after creation
 
-By default, **Create** and **Cancel** return to the list page if one is registered. Use `successRedirectUrl()` on the registered action to open the new project in your application instead:
+By default, **Create** opens the new record's [edit page](editing-records) if it's registered as `edit` and the user can access it. Otherwise, **Create** returns to the list, as does **Cancel**, if the user can access it. Use `successRedirectUrl()` on the registered action to choose another destination:
 
 ```php
 use App\Models\Project;

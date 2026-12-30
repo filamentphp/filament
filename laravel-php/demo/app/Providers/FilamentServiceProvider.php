@@ -37,6 +37,7 @@ use App\Models\ProjectTemplate;
 use App\Models\User;
 use Filament\Actions\Action;
 use Filament\Actions\CreateAction;
+use Filament\Actions\EditAction;
 use Filament\Auth\MultiFactor\App\AppAuthentication;
 use Filament\Facades\FilamentHistory;
 use Filament\Facades\FilamentRealtime;
@@ -51,6 +52,7 @@ use Filament\Resources\Attribute;
 use Filament\Resources\DataSource;
 use Filament\Resources\Filters\SelectFilter;
 use Filament\Resources\Pages\CreateRecord;
+use Filament\Resources\Pages\EditRecord;
 use Filament\Resources\Pages\ListRecords;
 use Filament\Resources\Pages\ListTab;
 use Filament\Resources\Record;
@@ -163,6 +165,7 @@ class FilamentServiceProvider extends ServiceProvider
 
         $projects = Resource::make(Project::class)
             ->authorizeCreateUsing(static fn (User $user): bool => $user->is_admin)
+            ->authorizeEditUsing(static fn (User $user): bool => $user->is_admin)
             ->attributes(ProjectAttribute::class)
             ->recordTitleAttribute('name')
             ->relationships(['brief'])
@@ -179,8 +182,8 @@ class FilamentServiceProvider extends ServiceProvider
             ->actions([
                 CreateAction::make()
                     ->mutateDataUsing(static fn (array $data, User $user): array => [...$data, 'owner' => (string) $user->id])
-                    ->successRedirectUrl(static fn (Project $record, #[RouteParameter] Organization $tenant): string => route('filament.workspace.pages.projects', ['tenant' => $tenant->slug, 'project' => $record->getKey()]))
                     ->preserveFormDataWhenCreatingAnother(['brief.summary']),
+                EditAction::make(),
             ]);
 
         $workspace->brandName('Workspace')
@@ -199,7 +202,8 @@ class FilamentServiceProvider extends ServiceProvider
             ])
             ->resources([
                 $projects
-                    ->table(Table::make()->columns([TextColumn::make('name')->sortable()])->emptyStateHeading('No projects'))
+                    ->table(Table::make()->columns([TextColumn::make('name')->sortable()])->emptyStateHeading('No projects')
+                        ->recordUrl(static fn (Record $record, #[CurrentUser] User $user): ?string => $user->is_admin ? $projects->getUrl('edit', ['record' => $record]) : null))
                     ->pages([
                         'index' => ListRecords::route('/list')
                             ->title('Project list')
@@ -216,6 +220,9 @@ class FilamentServiceProvider extends ServiceProvider
                                     ->url(static fn (#[RouteParameter] Organization $tenant): string => route('filament.workspace.pages.projects', ['tenant' => $tenant->slug])),
                             ]),
                         'create' => CreateRecord::route('/create'),
+                        'edit' => EditRecord::route('/{record}/edit')->headerActions([
+                            Action::make('refresh')->label('Refresh')->color('gray')->refreshForm('edit'),
+                        ]),
                     ]),
                 $templates,
             ])

@@ -976,17 +976,11 @@ impl<M: Model, A> Resource<M, A> {
         Ok(columns)
     }
 
-    pub(crate) async fn edit_heading(&self, access: &A, model: &M) -> laravel::Result<String>
+    pub(crate) async fn get_record_title(&self, access: &A, model: &M) -> laravel::Result<String>
     where
         M: Serialize,
         A: 'static,
     {
-        let heading = |label| {
-            crate::localization::replace(
-                "filament-actions::edit.single.modal.heading",
-                &[("label", label)],
-            )
-        };
         if let Some(title) = self.record_title_attribute {
             let column = SelectedField::<M>::new(title)?.column;
             if self
@@ -995,13 +989,13 @@ impl<M: Model, A> Resource<M, A> {
                 .contains(column.name)
             {
                 match attribute_value((column.value)(model))? {
-                    Value::String(title) if !title.trim().is_empty() => return Ok(heading(title)),
-                    Value::Number(title) => return Ok(heading(title.to_string())),
+                    Value::String(title) if !title.trim().is_empty() => return Ok(title),
+                    Value::Number(title) => return Ok(title.to_string()),
                     _ => (),
                 }
             }
         }
-        Ok(heading(self.title_case_label()))
+        Ok(self.title_case_label())
     }
 
     pub(crate) async fn review_values(

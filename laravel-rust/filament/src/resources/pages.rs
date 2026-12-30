@@ -6,8 +6,11 @@ use std::any::Any;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, Weak};
 
+use laravel::OrAbort;
 use laravel::auth::{Access, Authenticatable};
+use laravel::db::{self, IntoExpr};
 use laravel::model::Model;
+use laravel::routing::RouteModel;
 use laravel::str::Str;
 use laravel::url::RouteParam;
 use serde::Serialize;
@@ -19,8 +22,8 @@ pub use crate::Page;
 use crate::agents::{Agent, Registration, ResolveSource};
 use crate::forms::Form;
 use crate::page::{AuthorizePage, PageTitle, ResourcePage};
-use crate::panel::Settings;
 use crate::panel::tenancy::{Verified, segment};
+use crate::panel::{Settings, origin};
 use crate::props::Prop;
 use crate::tables::{ResolveAccess, Table};
 use crate::{Context, Schema};
@@ -30,6 +33,7 @@ pub use list_tab::ListTab;
 pub(crate) enum Kind {
     List(ListTabs),
     Create,
+    Edit,
     Custom,
 }
 
@@ -72,6 +76,39 @@ impl CreateRecord {
         let mut page = Page::new(path);
         page.route_kind = Some(Kind::Create);
         page
+    }
+}
+
+/// A resource page displaying the registered edit action's form.
+#[derive(Debug)]
+pub struct EditRecord;
+
+impl EditRecord {
+    /// Sets the path relative to the resource slug, including a `{record}` segment.
+    #[must_use]
+    pub fn route(path: impl Into<String>) -> Page {
+        let mut page = Page::new(path);
+        page.route_kind = Some(Kind::Edit);
+        page
+    }
+}
+
+#[derive(Clone, Debug)]
+pub(crate) enum EditDestination {
+    Stay,
+    Redirect(String),
+    Unavailable,
+}
+
+impl Context {
+    pub(crate) fn page_record_key<M: Model>(&self) -> laravel::Result<M::Key> {
+        match &self.page_record {
+            Some(record) => Ok(M::META
+                .key
+                .get(record.downcast_ref::<M>().or_abort(404)?)
+                .clone()),
+            None => self.request().route_as("record"),
+        }
     }
 }
 
@@ -187,6 +224,7 @@ impl Page {
 pub(crate) type Panels = Arc<Mutex<BTreeMap<String, (Weak<Settings>, String)>>>;
 type ListTable<M, A> = fn(&Resource<M, A>, &Page) -> Schema;
 type CreateForm<M, A> = fn(&Resource<M, A>) -> Schema;
+type EditPage<M, A> = fn(&Resource<M, A>, Page) -> (Page, PageTitle);
 
 pub(super) struct Pages<M: Model, A> {
     pub(super) panels: Panels,
@@ -196,6 +234,7 @@ pub(super) struct Pages<M: Model, A> {
     agent_source: Option<ResolveSource>,
     table: Option<ListTable<M, A>>,
     create_form: Option<CreateForm<M, A>>,
+    edit_page: Option<EditPage<M, A>>,
     label: String,
     plural: Option<String>,
     title_case: bool,
@@ -213,6 +252,7 @@ impl<M: Model, A> Pages<M, A> {
             agent_source: None,
             table: None,
             create_form: None,
+            edit_page: None,
             label: M::META.name.kebab().replace('-', " "),
             plural: None,
             title_case: true,
@@ -230,12 +270,13 @@ impl<M: Model, A: 'static> Resource<M, A> {
     #[must_use]
     pub fn pages(mut self, pages: impl IntoIterator<Item = (impl Into<String>, Page)>) -> Self
     where
-        M: Serialize,
+        M: Serialize + RouteModel<Key: IntoExpr> + RouteParam,
         A: Authenticatable,
     {
         self.table_access = Some(request_user_access::<A>);
         self.pages.create_form =
-            Some(|resource| Schema::new([resource.get_form_content_component()]));
+            Some(|resource| Schema::new([resource.get_create_form_content_component()]));
+        self.pages.edit_page = Some(Self::edit_page);
         self.with_pages(
             pages,
             #[cfg(feature = "agents")]
@@ -261,20 +302,246 @@ impl<M: Model, A: 'static> Resource<M, A> {
     /// # Panics
     /// Panics if the resource has no registered create action.
     #[must_use]
-    pub fn get_form_content_component(&self) -> Form
+    pub fn get_create_form_content_component(&self) -> Form
     where
-        M: Serialize,
+        M: Serialize + RouteModel<Key: IntoExpr> + RouteParam,
         A: Authenticatable,
     {
+        let identity = Arc::clone(&self.identity);
+        let redirect = Prop::from(move |context: Context| {
+            let resource = context.resource_by_identity::<M, A>(&identity);
+            async move {
+                let resource = resource?;
+                if let Some(record) = resource.accessible_edit_record(&context, "edit").await? {
+                    return resource
+                        .url()
+                        .context(&context)
+                        .page("edit")
+                        .record(record.as_ref())
+                        .build();
+                }
+                resource.accessible_index_url(&context).await
+            }
+        });
         self.action("create")
             .expect("register CreateAction::new() on the resource to use a create page")
-            .into_create_page_form::<M, A>(self.page_url("index", true))
+            .into_create_page_form::<M, A>(self.cancel_url(), redirect)
+    }
+
+    /// Builds the registered edit form for a custom edit page layout.
+    ///
+    /// # Panics
+    /// Panics if the resource has no registered edit action.
+    #[must_use]
+    pub fn get_edit_form_content_component(&self) -> Form
+    where
+        M: Serialize + RouteModel<Key: IntoExpr> + RouteParam,
+        A: Authenticatable,
+    {
+        let identity = Arc::clone(&self.identity);
+        let redirect = Prop::from(move |context: Context| {
+            let resource = context.resource_by_identity::<M, A>(&identity);
+            async move {
+                let resource = resource?;
+                let page = context.resource_page_name().or_abort(404)?;
+                if let Some(record) = resource.accessible_edit_record(&context, page).await? {
+                    if context.request().route("record") != Some(&record.to_route_param()) {
+                        let url = resource
+                            .url()
+                            .context(&context)
+                            .page(page)
+                            .record(record.as_ref())
+                            .build()?;
+                        return Ok(EditDestination::Redirect(url));
+                    }
+                    let writing = context.writing();
+                    writing.replace_subject((*record).clone())?;
+                    let _ = writing.publish_subject();
+                    return Ok(EditDestination::Stay);
+                }
+                let index = resource.accessible_index_url(&context).await?;
+                Ok(if index.is_empty() {
+                    EditDestination::Unavailable
+                } else {
+                    EditDestination::Redirect(index)
+                })
+            }
+        });
+        self.action("edit")
+            .expect("register EditAction::new() on the resource to use an edit page")
+            .into_edit_page_form(self.cancel_url(), redirect)
+    }
+
+    fn cancel_url(&self) -> Prop<String>
+    where
+        A: Authenticatable,
+    {
+        let identity = Arc::clone(&self.identity);
+        Prop::from(move |context: Context| {
+            let resource = context.resource_by_identity::<M, A>(&identity);
+            async move { resource?.accessible_index_url(&context).await }
+        })
+    }
+
+    async fn accessible_index_url(&self, context: &Context) -> laravel::Result<String> {
+        if let Some(page) = context.panel.resource_page(&self.slug, "index")
+            && let Some(destination) = origin::destination(context, page, None, None).await?
+            && page.can_access(&destination).await?
+        {
+            return self.url().context(context).build();
+        }
+        Ok(String::new())
+    }
+
+    async fn accessible_edit_record(
+        &self,
+        context: &Context,
+        name: &str,
+    ) -> laravel::Result<Option<Arc<M>>>
+    where
+        M: RouteModel<Key: IntoExpr> + RouteParam,
+        A: Authenticatable,
+    {
+        let Some(page) = context
+            .panel
+            .resource_page(&self.slug, name)
+            .filter(|page| matches!(page.route_kind, Some(Kind::Edit)))
+        else {
+            return Ok(None);
+        };
+        let Some(record) = context.subject::<M>()? else {
+            return Ok(None);
+        };
+        let key = M::META.key.get(&record);
+        let route_key = if M::META.route_key == M::META.key.name() {
+            record.to_route_param()
+        } else {
+            // An after hook may have changed the route key through a separate instance.
+            let user = context.request().user::<A>().await?.or_abort(401)?;
+            let Some(fresh) = self
+                .scoped(&user, Some(key))?
+                .use_write_connection()
+                .find(key.clone())
+                .await?
+            else {
+                return Ok(None);
+            };
+            fresh.to_route_param()
+        };
+        // Only the current record keeps the verified query restored by `continuation()`.
+        let source = context.request();
+        let query = if source
+            .extension::<origin::Origin>()
+            .is_some_and(|origin| origin.slug == page.slug())
+            && source.route("record") == Some(&route_key)
+        {
+            source.uri().query()
+        } else {
+            None
+        };
+        let Some(destination) = origin::destination(context, page, Some(&route_key), query).await?
+        else {
+            return Ok(None);
+        };
+        if !page.can_access(&destination).await? {
+            return Ok(None);
+        }
+        let (bound, access) = self.bind_edit_record(&destination, true).await?;
+        if access.allowed()
+            && let Some(fresh) = bound.subject::<M>()?
+            && fresh.__connection().name() == record.__connection().name()
+            && M::META.key.get(&fresh) == key
+        {
+            return Ok(Some(fresh));
+        }
+        Ok(None)
+    }
+
+    fn edit_page(&self, mut page: Page) -> (Page, PageTitle)
+    where
+        M: Serialize + RouteModel<Key: IntoExpr> + RouteParam,
+        A: Authenticatable,
+    {
+        assert!(
+            self.actions
+                .definition("edit")
+                .is_some_and(|action| action.is_edit()),
+            "register EditAction::new() on the resource to use an edit page"
+        );
+        if !page.has_content {
+            page = page.content([self.get_edit_form_content_component()]);
+        }
+        page.bind_record = Some(|context| {
+            Box::pin(async move {
+                let resource = context.resource::<M, A>(context.resource_slug().or_abort(404)?)?;
+                resource.bind_edit_record(&context, false).await
+            })
+        });
+        let title = Prop::from(|context: Context| async move {
+            let resource = context.resource::<M, A>(context.resource_slug().or_abort(404)?)?;
+            let user = context.request().user::<A>().await?.or_abort(401)?;
+            let record = context.subject::<M>()?.or_abort(404)?;
+            Ok(crate::localization::replace(
+                "filament-panels::resources/pages/edit-record.title",
+                &[("label", resource.get_record_title(&user, &record).await?)],
+            ))
+        });
+        (
+            page,
+            PageTitle::Edit {
+                fallback: self.title_case_label(),
+                title,
+            },
+        )
+    }
+
+    async fn bind_edit_record(
+        &self,
+        context: &Context,
+        use_write_connection: bool,
+    ) -> laravel::Result<(Context, Access)>
+    where
+        M: RouteModel<Key: IntoExpr>,
+        A: Authenticatable,
+    {
+        let Ok(key) = context
+            .request()
+            .route_as::<<M as RouteModel>::Key>("record")
+        else {
+            return Ok((context.clone(), Access::deny_as_not_found()));
+        };
+        let user = context.request().user::<A>().await?.or_abort(401)?;
+        let column = db::col(format!("{}.{}", M::META.table, M::META.route_key));
+        let mut query = self.scoped(&user, None)?.filter(column.eq(key));
+        if use_write_connection {
+            query = query.use_write_connection();
+        }
+        let Some(record) = query.first().await? else {
+            return Ok((context.clone(), Access::deny_as_not_found()));
+        };
+        if !self.can_view(&user, &record).await? {
+            return Ok((context.clone(), Access::deny_as_not_found()));
+        }
+        let access = self.edit_authorization_response(&user, &record).await?;
+        let mut bound = context.for_record(Some(record));
+        bound.page_record = bound.subject_instance();
+        if access.allowed()
+            && !self
+                .actions
+                .definition("edit")
+                .expect("registered edit action")
+                .is_authorized(&bound)
+                .await?
+        {
+            return Ok((bound, Access::deny_with_status(403)));
+        }
+        Ok((bound, access))
     }
 
     /// Like [`pages()`](Self::pages), using verified access added by middleware.
     ///
     /// # Panics
-    /// Panics for blank or duplicate names, invalid paths or create pages.
+    /// Panics for blank or duplicate names, invalid paths, create pages or edit pages.
     #[must_use]
     pub fn pages_from_extension(
         mut self,
@@ -286,6 +553,7 @@ impl<M: Model, A: 'static> Resource<M, A> {
     {
         self.table_access = Some(request_extension_access::<A>);
         self.pages.create_form = None;
+        self.pages.edit_page = None;
         self.with_pages(
             pages,
             #[cfg(feature = "agents")]
@@ -361,6 +629,16 @@ impl<M: Model, A: 'static> Resource<M, A> {
                 !matches!(page.route_kind, Some(Kind::Create)) || self.pages.create_form.is_some(),
                 "register create pages with pages() and an authenticated user"
             );
+            if matches!(page.route_kind, Some(Kind::Edit)) {
+                assert!(
+                    self.pages.edit_page.is_some(),
+                    "register edit pages with pages() and an authenticated user"
+                );
+                assert!(
+                    page.slug().contains("{record}"),
+                    "an edit page path must include {{record}}"
+                );
+            }
             assert!(
                 valid_segment(&name) && !self.has_page(&name),
                 "invalid or duplicate resource page name [{name}]"
@@ -617,6 +895,11 @@ impl<M: Model, A: 'static> Resource<M, A> {
                             vec![("label", self.title_case_label())],
                         )
                     }
+                    Kind::Edit => {
+                        let (editor, title) = self.pages.edit_page.expect("edit page")(self, page);
+                        page = editor;
+                        title
+                    }
                     Kind::Custom => PageTitle::Fixed(name.headline()),
                 };
                 let resource = ResourcePage {
@@ -736,20 +1019,12 @@ impl<'a> ResourceUrl<'a> {
                 .and_then(|(panel, origin)| Some((panel.upgrade()?, origin.clone())))
                 .ok_or_else(|| laravel::Error::msg("specify a registered panel for the resource"))?
         };
-        let page = panel
-            .pages
-            .iter()
-            .find(|page| {
-                page.resource.as_ref().is_some_and(|resource| {
-                    resource.slug == self.slug && resource.name == self.page
-                })
-            })
-            .ok_or_else(|| {
-                laravel::Error::msg(format!(
-                    "resource [{}] has no page [{}]",
-                    self.slug, self.page
-                ))
-            })?;
+        let page = panel.resource_page(self.slug, self.page).ok_or_else(|| {
+            laravel::Error::msg(format!(
+                "resource [{}] has no page [{}]",
+                self.slug, self.page
+            ))
+        })?;
         let mut slug = page.slug().to_owned();
         if slug.contains("{record}") {
             let key = self

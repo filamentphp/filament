@@ -173,6 +173,6 @@ EditAction::make()
 
 ## Displaying the form on a page
 
-To display the form directly on a record page, add `$projects->getAction('edit')->getForm()` to the page's content.
+Register an [edit page](../resources/editing-records) to use the same action on a dedicated page. To display just the form on a custom record page, add `$projects->getAction('edit')->getForm()` to the page's content.
 
 To edit a record without a page, call `$projects->getAction('edit')->run($id, ['name' => 'Atlas'])`. To reject a stale read, configure [`readIdentifierUsing()`](../resources/api#rejecting-stale-records) on the resource and pass `readIdentifier: $identifier` to `run()`.

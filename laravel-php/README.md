@@ -36,7 +36,7 @@ Follow the [installation guide](docs/01-introduction/02-installation.md) to add 
 - [Bulk actions](docs/06-actions/01-overview.md#running-an-action-on-selected-records) for selected resource records with a separate transaction and result for each key
 - [Exports](docs/06-actions/12-export.md) of filtered or selected records to private CSV and XLSX files
 - [Approvals](docs/06-actions/09-approvals.md) that bind a reviewer's decision to one execution of a shared action, including bulk actions, actions without a record, changes the reviewer edits and applies, and standalone decisions
-- [Resources](docs/08-resources/01-overview.md) with [list pages](docs/08-resources/03-listing-records.md), [create pages](docs/08-resources/04-creating-records.md), scoped lookups, readable attributes, named lists, search, filters, sorting and pagination
+- [Resources](docs/08-resources/01-overview.md) with [list pages](docs/08-resources/03-listing-records.md), [create pages](docs/08-resources/04-creating-records.md), [edit pages](docs/08-resources/05-editing-records.md), scoped lookups, readable attributes, named lists, search, filters, sorting and pagination
 - An opt-in [resource API](docs/08-resources/02-api.md) for declared record attributes, searchable lists and shared record actions, with an optional OpenAPI 3.1 document
 - [Panel inspection](docs/02-panels/08-inspection.md) of which interfaces expose each read and action, and the restrictions each applies
 - [Localization](docs/02-panels/09-localization.md) with English and Arabic translations and right-to-left layouts
@@ -48,7 +48,7 @@ Follow the [installation guide](docs/01-introduction/02-installation.md) to add 
 
 See [notifications](docs/10-notifications/01-overview.md) for popup messages and action feedback.
 
-Standard view and edit pages, widgets, and belongs-to and many-to-many persistence aren't available yet.
+Standard view pages, widgets, and belongs-to and many-to-many persistence aren't available yet.
 
 ## Contributing
 

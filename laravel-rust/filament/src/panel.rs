@@ -661,6 +661,17 @@ impl Settings {
             })
     }
 
+    pub(crate) fn resource_page(&self, slug: &str, name: &str) -> Option<&Page> {
+        self.pages
+            .iter()
+            .find(|page| {
+                page.resource
+                    .as_ref()
+                    .is_some_and(|resource| resource.slug == slug && resource.name == name)
+            })
+            .map(AsRef::as_ref)
+    }
+
     #[cfg_attr(
         not(feature = "database"),
         expect(
@@ -1203,23 +1214,27 @@ impl Context {
         page: &Page,
     ) -> laravel::Result<Self> {
         let context = Self::page_context(request, panel, page);
-        page.access_authorization_response(&context)
-            .await?
-            .authorize()?;
+        let (context, access) = page.bind(context).await?;
+        access.authorize()?;
         Ok(context)
     }
 
     fn page_context(mut request: Request, panel: Arc<Settings>, page: &Page) -> Self {
         #[cfg(feature = "database")]
-        if (request.extension::<Participant>().is_some()
-            || panel
-                .resources
-                .iter()
-                .any(|resource| resource.global_search.is_some()))
-            && panel
-                .pages
-                .iter()
-                .any(|registered| std::ptr::eq(registered.as_ref(), page))
+        if page.bind_record.is_some()
+            || page
+                .resource
+                .as_ref()
+                .is_some_and(|resource| resource.creating)
+            || ((request.extension::<Participant>().is_some()
+                || panel
+                    .resources
+                    .iter()
+                    .any(|resource| resource.global_search.is_some()))
+                && panel
+                    .pages
+                    .iter()
+                    .any(|registered| std::ptr::eq(registered.as_ref(), page)))
         {
             origin::remember(&mut request, page);
         }

@@ -62,6 +62,13 @@ impl<M: Model + Serialize> EditAction<M> {
 
     save_action_methods!(EditData);
 
+    /// Restricts this action and its edit page in addition to the resource policies.
+    #[must_use]
+    pub fn authorize(mut self, authorized: impl Into<Prop<bool>>) -> Self {
+        self.action = Arc::new((*self.action).clone().authorize(authorized));
+        self
+    }
+
     /// Transforms mapped values before filling the form and comparing a later draft.
     #[must_use]
     pub fn mutate_record_data_using<F, Fut>(mut self, mutate: F) -> Self
@@ -217,11 +224,13 @@ impl<M: Model + Serialize> EditAction<M> {
             }
         });
         let source = resolve.clone();
+        let definition = Arc::clone(&self.action);
         let mut mapping = self
             .mapping
             .clone()
             .authorize_using(move |context, operation| {
                 let owner = source(&context);
+                let definition = Arc::clone(&definition);
                 async move {
                     let owner = owner?;
                     let user = context.request().user::<A>().await?.or_abort(404)?;
@@ -230,6 +239,7 @@ impl<M: Model + Serialize> EditAction<M> {
                         || !owner.can_view_any(&user).await?
                         || !owner.can_view(&user, &record).await?
                         || !owner.can_edit(&user, &record).await?
+                        || !definition.is_authorized(&context).await?
                     {
                         return Err(laravel::abort(404));
                     }
@@ -283,7 +293,10 @@ impl<M: Model + Serialize> EditAction<M> {
             async move {
                 let user = context.request().user::<A>().await?.or_abort(404)?;
                 let record = context.subject::<M>()?.or_abort(404)?;
-                owner?.edit_heading(&user, &record).await
+                Ok(crate::localization::replace(
+                    "filament-actions::edit.single.modal.heading",
+                    &[("label", owner?.get_record_title(&user, &record).await?)],
+                ))
             }
         }));
         action.prebuilt = Some(Box::new(defaults));

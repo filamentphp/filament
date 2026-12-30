@@ -5,6 +5,7 @@ namespace Filament\Panel\Concerns;
 use Closure;
 use Filament\Context;
 use Filament\Page;
+use Filament\Resources\Pages\EditRecord;
 use Filament\Resources\Pages\Page as ResourcePage;
 use Filament\Resources\Resource;
 use Filament\Schemas\ComponentOrigin;
@@ -96,8 +97,17 @@ trait HasGlobalSearch
             'page' => $page->getSlug(),
             'record' => $key,
             'query' => $parameters,
-        ], static fn (): bool => ! $record || ! $page instanceof ResourcePage || ($page->getResource()->canView($record)
-            && ($page->getName() !== 'edit' || $page->getResource()->canEdit($record)))) === true;
+        ], static function (Context $context, Page $page) use ($record): bool {
+            if (! $record || ! $page instanceof ResourcePage) {
+                return true;
+            }
+
+            if ($page instanceof EditRecord) {
+                return $record->is($page->getRecord());
+            }
+
+            return $page->getResource()->canView($record) && ($page->getName() !== 'edit' || $page->getResource()->canEdit($record));
+        }) === true;
     }
 
     /** @internal */

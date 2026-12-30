@@ -339,6 +339,8 @@ An action with `refreshForm` or a form with `realtime` uses the same queue as th
 
 `filament:refreshForm` sends the draft, pending paths and `editBaseline` without running pending update hooks. A successful refresh returns `state`, `schema` and a new `editBaseline`.
 
+On a resource edit page, `FormProps.refreshPage` tells Filament to refresh the heading and page actions after a refresh, a section save or a full save without a redirect. The form stays mounted so newer edits remain in the draft.
+
 ### Saving part of a form
 
 Set `action.savesFormComponent` to `true` on a writing action that saves part of a form so it waits for pending uploads. Return `validatedPaths` with the field paths whose previous errors should be replaced, even when validation succeeds.

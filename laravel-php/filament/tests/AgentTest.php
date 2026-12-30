@@ -3,6 +3,7 @@
 namespace Filament\Tests\Agents;
 
 use Filament\Actions\Action;
+use Filament\Actions\EditAction;
 use Filament\Agents\Agent;
 use Filament\Agents\AgentContext;
 use Filament\Agents\ReadContext;
@@ -17,8 +18,10 @@ use Filament\Panel;
 use Filament\Resources\Attribute;
 use Filament\Resources\Filters\Filter;
 use Filament\Resources\Filters\TextFilter;
+use Filament\Resources\Pages\EditRecord;
 use Filament\Resources\Pages\Page as ResourcePage;
 use Filament\Resources\Resource;
+use Filament\Schema;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Timeline;
 use Filament\Tables\Columns\TextColumn;
@@ -64,6 +67,16 @@ class Member extends User implements HasTenants
 class Organization extends Model {}
 
 class Project extends Model {}
+
+class NamedProject extends Project
+{
+    protected $table = 'projects';
+
+    public function getRouteKeyName(): string
+    {
+        return 'name';
+    }
+}
 
 #[MaxSteps(7)]
 class ProjectAssistant implements Conversational, HasTools, LaravelAgent
@@ -480,6 +493,32 @@ it('rechecks resource access before running a selected tool', function (): void 
     expect(ProjectSummary::$reads)->toBeEmpty();
 });
 
+it('reads the edited project when its route key matches another project’s primary key', function (): void {
+    DB::table('projects')->where('id', 1)->update(['name' => '2']);
+    $this->withHeader('X-Workspace', 'studio');
+    Panel::make('work')->canAccessPanel(true)->pages([Page::make('home')])->resources([
+        Resource::make(NamedProject::class)->slug('projects')
+            ->attributes([Attribute::make('name')])
+            ->form(Schema::make()->components([TextInput::make('name')]))
+            ->actions([EditAction::make()->authorize(static fn (): bool => request()->header('X-Workspace') === 'studio')])
+            ->agent(Agent::make(ProjectAssistant::class))
+            ->pages(['edit' => EditRecord::route('/{record}/edit')->agentContext(AgentContext::make()->defaultRecord(['name']))]),
+    ])->register();
+    $item = '1:original:record:name';
+    ProjectAssistant::fake([new ToolCall('read', 'readContext', ['item' => $item]), '2'])->preventStrayPrompts();
+    $page = $this->get('/work/projects/2/edit', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.props.state.name', '2')->json('props.panel.agent');
+    $id = $this->postJson('/work/projects/2/edit', ['component' => 'filament:agent', 'method' => 'send', 'arguments' => [
+        'scope' => $page['scope'], 'source' => $page['source']['key'], 'question' => 'What is the project called?',
+        'choices' => [$page['source']['choices'][0]['key']],
+    ]])->assertOk()->json('result.id');
+    expect($this->reads)->toBe([$item => '2']);
+
+    $open = ['component' => 'filament:agent', 'method' => 'open', 'arguments' => ['scope' => $page['scope'], 'id' => $id]];
+    $this->postJson('/work/home', $open)->assertOk();
+    $this->withHeader('X-Workspace', 'other')->postJson('/work/home', $open)->assertNotFound();
+});
+
 it('fetches current record data at tool invocation and refuses revoked access', function (): void {
     $item = '1:original:record:name';
     ProjectAssistant::fake([
@@ -704,7 +743,7 @@ it('keeps verified answers available without retrying an incomplete turn', funct
 
 it('separates private history from shared answers and rechecks the fixed audience before publication and on open', function (): void {
     $this->projects->agent(Agent::make(ProjectAssistant::class)
-        ->authorizeUsing(static fn (Member $participant): bool => $participant->name !== 'Revoked')
+        ->authorizeUsing(static fn (Member $participant): bool => $participant->name !== 'Revoked' || request()->header('X-Workspace') === 'studio')
         ->audienceUsing(static fn () => Member::all()));
     ProjectAssistant::fake(['Private answer', 'Shared answer', static function (): string {
         Member::where('name', 'Bob')->update(['name' => 'Revoked']);
@@ -732,6 +771,7 @@ it('separates private history from shared answers and rechecks the fixed audienc
     ($this->ask)('home', 'send', $scope + ['id' => $id, 'revision' => 1, 'question' => 'Continue'])->assertNotFound();
     $this->actingAs($alice);
     ($this->ask)('projects/1', 'send', $shared)->assertNotFound()->assertDontSee('Withheld answer');
+    $this->withHeader('X-Workspace', 'studio');
     ($this->ask)('home', 'open', ['scope' => $page['scope'], 'id' => $id])->assertNotFound();
     ($this->ask)('home', 'open', ['scope' => $page['scope'], 'id' => $private])->assertOk();
 });

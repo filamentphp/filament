@@ -192,7 +192,7 @@ func (c *agentConversations) owns(id, owner string) bool {
 }
 
 func (c *agentConversations) resolve(location *agentLocation) (*agentSource, error) {
-	ctx, page, err := bindPage(c.ctx, c.panel, location.Page, location.Record, location.Query)
+	ctx, page, err := bindPage(c.ctx, c.panel, location.Page, location.Record, location.Query, false)
 	if err != nil || page == nil {
 		return nil, err
 	}
@@ -614,7 +614,7 @@ func cmpError(err, fallback error) error {
 // prompt runs one turn as the author on a fresh visit to the original page.
 func (c *agentConversations) prompt(thread *agentThread, input agentInput, access []agentAccess) (*ai.Response[string], *agentChanges, error) {
 	origin := thread.location(thread.Origin)
-	ctx, page, err := bindPage(c.ctx, c.panel, origin.Page, origin.Record, origin.Query)
+	ctx, page, err := bindPage(c.ctx, c.panel, origin.Page, origin.Record, origin.Query, false)
 	if err != nil || page == nil {
 		return nil, nil, err
 	}

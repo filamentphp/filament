@@ -27,6 +27,7 @@ import (
 	"go.laravel.com/webtest"
 
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
 	"github.com/filamentphp/filament-laravel-go/agents"
 	"github.com/filamentphp/filament-laravel-go/collaboration"
 	"github.com/filamentphp/filament-laravel-go/filters"
@@ -1375,6 +1376,54 @@ func TestAgentKeepsVerifiedAnswersWithoutPublishingAnIncompleteTurn(t *testing.T
 	home.ask("send", turn).AssertStatus(409)
 	turn["revision"] = 0
 	home.ask("send", turn).AssertStatus(422)
+}
+
+func TestAgentUsesTheBoundEditRecordWhenItsRouteKeyIsAnotherProjectsID(t *testing.T) {
+	assistant := agents.NewAgent(projectAssistant).AuthorizeUsing(func(ctx *filament.Context, participant *panelUser) error {
+		return auth.Allow(ctx.Request().Header.Get("X-Home") == "")
+	})
+	update := actions.NewEditAction().AuthorizeUsing(func(ctx *filament.Context) error {
+		request := ctx.Request()
+
+		return auth.Allow(request.Header.Get("X-Gateway") == "verified" && request.URL.Query().Get("mode") == "manage")
+	})
+	projects := filament.NewResource[namedProject]().Slug("projects").Agent(assistant).
+		Attributes([]filament.ResourceAttribute{filament.NewAttribute("status")}).
+		Form(filament.NewSchema(forms.NewTextInput("status"))).Actions(update).
+		Pages(map[string]*filament.Page{
+			"edit": filament.NewEditRecord("/{record}/edit").AgentContext(agents.NewAgentContext().DefaultRecord([]string{"status"})),
+		})
+	client := newAgentClient(t, filament.NewPanel("admin").CanAccessPanel[panelUser](true).Pages(filament.NewPage("home")).Resources(projects))
+	for _, record := range []namedProject{{ID: 1, Name: "2", Status: "Original"}, {ID: 2, Name: "other", Status: "Different"}} {
+		if err := model.Create(client.Context(), &record); err != nil {
+			t.Fatal(err)
+		}
+	}
+	app := &agentApp{t: t, client: client, fake: aitest.New(client).PreventStrayPrompts()}
+	const item = "1:original:record:status"
+	app.fake.For("project-assistant", readItem(item), aitest.Text("Original"), readItem(item), aitest.Text("Still original"))
+	alice := app.as(1).WithHeader("X-Gateway", "verified")
+	const path = "projects/2/edit?mode=manage"
+	edit := app.visit(alice, path)
+	thread := result(edit.ask("send", map[string]any{
+		"source": edit.agent.Source.Key, "question": "Which status?", "choices": edit.agent.Source.Defaults,
+	}))
+	app.assertReads("Which status?", []string{item}, map[string]any{item: "Original"})
+	home := app.visit(alice.WithHeader("X-Home", "yes"), "home?mode=other")
+	result(home.ask("open", map[string]any{"id": thread.Result.ID}))
+	result(home.ask("send", map[string]any{
+		"id": thread.Result.ID, "revision": 1, "question": "And now?", "choices": edit.agent.Source.Defaults,
+	}))
+	app.assertReads("And now?", []string{item}, map[string]any{item: "Original"})
+	app.visit(app.as(1), "home").ask("open", map[string]any{"id": thread.Result.ID}).AssertNotFound()
+
+	// Reassigning the same URL must not transfer the first project's conversation.
+	for id, name := range map[int]string{1: "renamed", 2: "2"} {
+		if _, err := db.Table("projects").WhereEq("id", id).Update(client.Context(), db.Values{"name": name}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	app.visit(alice, path).ask("open", map[string]any{"id": thread.Result.ID}).AssertNotFound()
 }
 
 func TestAgentBindsSourcesAndDraftsToThePageQueryAndFormSubject(t *testing.T) {

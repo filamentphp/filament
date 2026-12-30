@@ -34,6 +34,7 @@ use Filament\Panel\Concerns\HasTenancy;
 use Filament\Panel\Concerns\HasTenantMenu;
 use Filament\Panel\Concerns\HasTopNavigation;
 use Filament\Resources\Pages\CreateRecord;
+use Filament\Resources\Pages\EditRecord;
 use Filament\Resources\Pages\Page as ResourcePage;
 use Filament\Resources\Resource;
 use Illuminate\Auth\Access\Response as AccessResponse;
@@ -656,17 +657,24 @@ class Panel
         return $this->hasTenancy() && $tenant instanceof Model ? $this->tenantPath($tenant) : $this->path;
     }
 
+    /** @internal */
+    final public function getRegisteredPage(string $slug): Page
+    {
+        return array_find($this->pages, static fn (Page $page): bool => $page->getSlug() === $slug) ?? abort(404);
+    }
+
     public function getPage(string $slug): Page
     {
-        foreach ($this->pages as $page) {
-            if ($page->getSlug() === $slug) {
-                $this->getPageAuthorizationResponse($page)->authorize();
+        $page = $this->getRegisteredPage($slug);
+        $this->getPageAuthorizationResponse($page)->authorize();
 
-                return $page;
-            }
+        if ($page instanceof EditRecord) {
+            $key = request()->route('record');
+            $page = $page->forRecord(is_string($key) ? $key : abort(404));
+            $page->getRecordAuthorizationResponse()->authorize();
         }
 
-        abort(404);
+        return $page;
     }
 
     /** @internal */
@@ -680,11 +688,11 @@ class Panel
             }
         }
 
-        if ($page instanceof CreateRecord) {
-            if (Context::currentUser() === null) {
-                return AccessResponse::denyWithStatus(401);
-            }
+        if (($page instanceof CreateRecord || $page instanceof EditRecord) && Context::currentUser() === null) {
+            return AccessResponse::denyWithStatus(401);
+        }
 
+        if ($page instanceof CreateRecord) {
             $access = $page->getResource()->getCreateAuthorizationResponse();
 
             if ($access->denied()) {

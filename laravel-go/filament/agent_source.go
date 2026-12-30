@@ -230,7 +230,7 @@ func resolveAgentRegistration(ctx context.Context, panel *Panel, page *Page) (*r
 	var record *agentRecord
 	if resource != nil && strings.Contains(page.slug, "{record}") {
 		var err error
-		record, err = resource.agentRecord(here, request.PathValue("record"))
+		record, err = resource.agentRecord(here, page)
 		if err != nil || record == nil {
 			return nil, err
 		}

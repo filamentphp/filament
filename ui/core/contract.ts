@@ -1689,6 +1689,8 @@ export interface FormProps {
     baselineState?: Record<string, FormValue>
     /** The form owns its subscription so a refresh cannot replace the editor. */
     realtime?: RealtimeSubscription
+    /** Refresh the surrounding page after saving or refreshing this record. */
+    refreshPage?: true
     submitActionLabel: string | null
     /** The popup after a successful submission, with the success status unless it sets one. Absent means none. */
     successNotification?: Notification

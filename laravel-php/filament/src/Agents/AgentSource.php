@@ -11,6 +11,7 @@ use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Page;
 use Filament\Panel;
+use Filament\Resources\Pages\EditRecord;
 use Filament\Resources\Pages\Page as ResourcePage;
 use Filament\Schemas\ComponentOrigin;
 use Filament\Schemas\Tree;
@@ -69,10 +70,12 @@ class AgentSource
             $this->add('page', $field, $value, default: array_key_exists($field, $defaultPage));
         }
 
-        if ($record && $page instanceof ResourcePage && $this->location['record'] !== null) {
+        $key = $record?->getKey();
+
+        if ($page instanceof ResourcePage && (is_string($key) || is_int($key))) {
             $defaultRecord = $settings->getDefaultRecord($context);
             $attributes = array_values(array_unique([...$defaultRecord, ...$settings->getRecord($context)]));
-            $read = $attributes ? $page->getResource()->find($this->location['record'], $attributes) : null;
+            $read = $attributes ? $page->getResource()->find($key, $attributes) : null;
 
             foreach ($read->attributes ?? [] as $field => $value) {
                 $this->add('record', $field, $value, default: in_array($field, $defaultRecord, true));
@@ -258,7 +261,9 @@ class AgentSource
 
         if ($page instanceof ResourcePage && str_contains($page->getSlug(), '{record}')) {
             $resource = $page->getResource();
-            $record = $resource->resolveActionRecord($context->request->route()?->originalParameter('record') ?? abort(404));
+            $record = $page instanceof EditRecord
+                ? $page->getRecord()
+                : $resource->resolveActionRecord($context->request->route()?->originalParameter('record') ?? abort(404));
             $resource->authorizeView($record);
             $context = $context->withSubjectScope(new SubjectScope($record::class, $record));
         }

@@ -181,15 +181,19 @@ class ModelPersistence
         return $mapping;
     }
 
-    /** @internal */
-    public function forResourceEdit(Resource $resource): static
+    /**
+     * @internal
+     *
+     * @param  (Closure(Context): Response) | null  $authorizeAction
+     */
+    public function forResourceEdit(Resource $resource, ?Closure $authorizeAction = null): static
     {
         $this->editResource = $resource;
 
-        return $this->authorizeUsing(static function (Model $subject) use ($resource): Response {
+        return $this->authorizeUsing(static function (Model $subject, Context $context, Operation $operation) use ($resource, $authorizeAction): Response {
             abort_unless($resource->canViewAny() && $resource->canView($subject) && $resource->canEdit($subject), 404);
 
-            return Response::allow();
+            return $authorizeAction !== null && $operation === Operation::Update ? $authorizeAction($context) : Response::allow();
         });
     }
 

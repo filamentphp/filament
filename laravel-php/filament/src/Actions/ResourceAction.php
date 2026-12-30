@@ -121,12 +121,9 @@ abstract class ResourceAction extends Action
 
     protected function getRecordTitle(Context $context): string
     {
-        $resource = $this->resource();
         $record = $context->getSubject();
-        $attribute = $resource->getRecordTitleAttribute();
-        $title = $record instanceof Model && $attribute !== null && $resource->canReadFormAttribute($record, $attribute) ? $record->getAttribute($attribute) : null;
 
-        return is_scalar($title) && filled($title) ? (string) $title : $resource->getTitleCaseModelLabel();
+        return $record instanceof Model ? $this->resource()->getRecordTitle($record) : $this->resource()->getTitleCaseModelLabel();
     }
 
     public function isAuthorized(Context $context): bool

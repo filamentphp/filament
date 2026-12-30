@@ -3,7 +3,6 @@ package workspace
 
 import (
 	"context"
-	"net/url"
 
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/actions"
@@ -25,29 +24,19 @@ func Panel() *filament.Panel {
 		AuthorizeCreateUsing(func(ctx context.Context) error {
 			return auth.Allow(models.CurrentUser(ctx).IsAdmin)
 		}).
+		AuthorizeEditUsing(func(ctx context.Context, _ *models.Project) error {
+			return auth.Allow(models.CurrentUser(ctx).IsAdmin)
+		}).
 		Form(projectFields()).
-		Actions(actions.NewCreateAction().
-			MutateDataUsing(func(ctx *filament.Context, data map[string]any) (map[string]any, error) {
-				data["owner"] = auth.ID(ctx)
-				return data, nil
-			}).
-			SuccessRedirectURL(func(ctx *filament.Context) (string, error) {
-				project, err := ctx.Subject[models.Project]()
-				if err != nil {
-					return "", err
-				}
-				link, err := urls.Route(ctx, "filament.workspace.pages.projects", "tenant", filament.Tenant[models.Organization](ctx), "project", project.ID)
-				if err != nil {
-					return "", err
-				}
-				editor, err := url.Parse(link)
-				if err != nil {
-					return "", err
-				}
-
-				return editor.RequestURI(), nil
-			}).
-			PreserveFormDataWhenCreatingAnother([]string{"brief.summary"})).
+		Actions(
+			actions.NewCreateAction().
+				MutateDataUsing(func(ctx *filament.Context, data map[string]any) (map[string]any, error) {
+					data["owner"] = auth.ID(ctx)
+					return data, nil
+				}).
+				PreserveFormDataWhenCreatingAnother([]string{"brief.summary"}),
+			actions.NewEditAction(),
+		).
 		Attributes(ProjectAttributes).
 		RecordTitleAttribute("name").
 		Relationships(filament.NewRelationship[models.ProjectBrief]("brief")).
@@ -60,10 +49,17 @@ func Panel() *filament.Panel {
 			return source.
 				Lists("briefed").
 				Only("name", "created_at", "brief.summary")
-		}).
-		Table(tables.NewTable().
-			Columns(tables.NewTextColumn("name").Sortable(true)).
-			EmptyStateHeading("No projects"))
+		})
+	projectList.Table(tables.NewTable().
+		Columns(tables.NewTextColumn("name").Sortable(true)).
+		EmptyStateHeading("No projects").
+		RecordURL(func(ctx *filament.Context, record filament.Record) (string, error) {
+			if !models.CurrentUser(ctx).IsAdmin {
+				return "", nil
+			}
+
+			return projectList.URL().Page("edit").Record(record).Build(ctx)
+		}))
 	create, err := actions.Lookup(projectList, "create")
 	if err != nil {
 		panic(err)
@@ -84,6 +80,9 @@ func Panel() *filament.Panel {
 					return urls.Route(ctx, "filament.workspace.pages.projects", "tenant", filament.Tenant[models.Organization](ctx))
 				})),
 		"create": filament.NewCreateRecord("/create"),
+		"edit": filament.NewEditRecord("/{record}/edit").HeaderActions(
+			actions.NewAction("refresh").Label("Refresh").Color(filament.ColorGray).RefreshForm("edit"),
+		),
 	})
 
 	return filament.NewPanel("workspace").

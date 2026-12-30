@@ -39,6 +39,8 @@ use crate::persistence::edit::{EditSnapshot, StructureConflict, conflict};
 use crate::persistence::{EditConflict, PersistentForm};
 use crate::props::{Prop, attributes, non_empty};
 use crate::realtime::{Realtime, Subscription};
+#[cfg(feature = "database")]
+use crate::resources::pages::EditDestination;
 use crate::schemas::{
     Component, CustomComponent, DefaultAction, Dispatch, FooterAction, GridPlacement, GridSetting,
     Inner, Layout, Method, MethodMode, MethodResponse, Modal, Node, ResultSerializationError,
@@ -105,6 +107,8 @@ pub struct Form {
     submit_action: DefaultAction,
     success_notification: Feedback,
     failure_notification: Feedback,
+    #[cfg(feature = "database")]
+    pub(crate) edit_page_redirect: Option<Prop<EditDestination>>,
     pub(crate) submits_directly: bool,
     pub(crate) throttles_submission: bool,
     pub(crate) max_items_for_processing: Limit,
@@ -150,6 +154,8 @@ impl Form {
             submit_action: DefaultAction::Default,
             success_notification: Feedback::Default,
             failure_notification: Feedback::Default,
+            #[cfg(feature = "database")]
+            edit_page_redirect: None,
             submits_directly: false,
             throttles_submission: false,
             max_items_for_processing: Limit::from(DEFAULT_FORM_MAX_ITEMS_FOR_PROCESSING),
@@ -948,6 +954,10 @@ impl Form {
         #[cfg(feature = "database")]
         if self.requires_request_id() {
             props.insert("requiresRequestId".to_owned(), Value::Bool(true));
+        }
+        #[cfg(feature = "database")]
+        if self.edit_page_redirect.is_some() {
+            props.insert("refreshPage".to_owned(), Value::Bool(true));
         }
         for (name, notification, default) in [
             (
@@ -2153,8 +2163,16 @@ impl Form {
             return Ok(Some(response));
         }
         #[cfg(feature = "database")]
-        if !saved.is_empty() && bound.form_columns.is_some() {
-            boxed(|| self.resolve_action_columns(&mut bound)).await?;
+        if !saved.is_empty() {
+            // Redirecting after a section save would discard the rest of the draft.
+            if let Some(redirect) = &self.edit_page_redirect
+                && !matches!(redirect.resolve(&bound).await?, EditDestination::Stay)
+            {
+                return Ok(Some(json!({"result":null, "savedWithoutReload":true})));
+            }
+            if bound.form_columns.is_some() {
+                boxed(|| self.resolve_action_columns(&mut bound)).await?;
+            }
         }
         let context = &bound;
         let after = boxed(|| {
@@ -3169,9 +3187,27 @@ impl Form {
         if let Some(close) = close {
             response["completion"] = json!({"close":close});
         }
-        // A committed edit may revoke access. A closing modal needs no new draft.
+        // A committed edit may revoke access. Never refill a draft the user is leaving.
         #[cfg(feature = "database")]
-        if close == Some(true) && self.action.is_some() && self.protects_against_conflicts {
+        if let Some(redirect) = &self.edit_page_redirect
+            && response["actionSuccess"]["redirectUrl"].is_null()
+        {
+            match redirect.resolve(context).await? {
+                EditDestination::Stay => {}
+                EditDestination::Redirect(url) => {
+                    response["actionSuccess"]["redirectUrl"] = url.into();
+                }
+                EditDestination::Unavailable => {
+                    *response = json!({"result":null, "savedWithoutReload":true});
+                    return Ok(());
+                }
+            }
+        }
+        #[cfg(feature = "database")]
+        if (close == Some(true) && self.action.is_some() && self.protects_against_conflicts)
+            || (self.edit_page_redirect.is_some()
+                && response["actionSuccess"]["redirectUrl"].is_string())
+        {
             response["submitted"] = json!({"state":{}, "schema":[]});
             if !self.schema.layout.is_local_with_overrides(&self.layout) {
                 response["schemaLayout"] = Value::Null;

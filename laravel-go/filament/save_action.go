@@ -168,6 +168,10 @@ func (r *Resource[T]) bindSave(template *Action) registeredAction {
 			if (operation == PersistenceOperationCreate) != (template.create != nil) {
 				return auth.Allow(false)
 			}
+			if operation == PersistenceOperationUpdate {
+				// The locked record can differ from the one that opened the form.
+				return form.saveAction.authorizer()(ctx)
+			}
 
 			return action.authorize(ctx)
 		})

@@ -389,7 +389,7 @@ class Conversations
 
             $agent->withTools(array_values($tools));
 
-            return self::prompt($agent, $prompt, static function (Tool $tool) use ($tools, $read, $suggest, $edit, $context, $thread, $origin): void {
+            return self::prompt($agent, $prompt, function (Tool $tool) use ($tools, $read, $suggest, $edit, $thread, $origin): void {
                 $key = array_search($tool, $tools, true);
                 abort_if($key === false, 409);
 
@@ -398,7 +398,7 @@ class Conversations
                 }
 
                 $location = $thread['locations'][$origin];
-                $current = ComponentOrigin::resolvePage($context, $location, AgentSource::resolve(...));
+                $current = ComponentOrigin::resolvePage($this->context, $location, AgentSource::resolve(...));
                 abort_unless($current?->key === $origin && ! array_diff($location['used'], array_keys($current->choices)) && isset($current->tools[$key]) && $tool::class === $current->tools[$key]::class, 404);
             });
         }) ?? abort(404);

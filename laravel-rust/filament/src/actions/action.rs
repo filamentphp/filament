@@ -47,6 +47,8 @@ use crate::forms::Form;
 use crate::forms::{CallbackFuture, InputDescription, describe_input};
 use crate::notifications::Notification;
 use crate::props::{Prop, Props, attributes, default_label, non_empty};
+#[cfg(feature = "database")]
+use crate::resources::pages::EditDestination;
 use crate::schemas::{
     Component, ComponentSchema, CustomComponent, Method, MethodMode, ModalConfiguration, NodeProps,
     RefreshForm, ResultSerializationError, Schema, Triggers, Wizard, WizardSteps,
@@ -1152,7 +1154,7 @@ impl Action {
     }
 
     #[cfg(feature = "database")]
-    pub(super) fn is_edit(&self) -> bool {
+    pub(crate) fn is_edit(&self) -> bool {
         matches!(
             self.handler_kind,
             Some(
@@ -1243,6 +1245,7 @@ impl Action {
     pub(crate) fn into_create_page_form<M: Model + Serialize, A: Authenticatable>(
         mut self,
         index: Prop<String>,
+        redirect: Prop<String>,
     ) -> Form {
         assert!(
             matches!(
@@ -1259,8 +1262,37 @@ impl Action {
             .take()
             .expect("register CreateAction::new() on the resource to use a create page");
         self.fill_action_form(&mut form);
+        self.settings.success_redirect_url.get_or_insert(redirect);
         self.apply_save_settings(&mut form);
-        ActionForm::on_page::<M, A>(form.key(self.name()), another, index)
+        ActionForm::on_create_page::<M, A>(form.key(self.name()), another, index)
+    }
+
+    #[cfg(feature = "database")]
+    pub(crate) fn into_edit_page_form(
+        mut self,
+        index: Prop<String>,
+        redirect: Prop<EditDestination>,
+    ) -> Form {
+        assert!(
+            self.is_edit(),
+            "register EditAction::new() on the resource to use an edit page"
+        );
+        let (mut form, _) = *self
+            .submit_form
+            .take()
+            .expect("register EditAction::new() on the resource to use an edit page");
+        self.fill_action_form(&mut form);
+        self.apply_save_settings(&mut form);
+        form.edit_page_redirect = Some(redirect);
+        form.key(self.name())
+            .submit_action_label(Prop::translated(
+                "filament-panels::resources/pages/edit-record.form.actions.save.label",
+            ))
+            .submit_action(|action: Self| action.key_bindings(["mod+s"]))
+            .footer(Schema::start([ActionForm::cancel(
+                index,
+                "filament-panels::resources/pages/edit-record.form.actions.cancel.label",
+            )]))
     }
 
     #[cfg(feature = "database")]

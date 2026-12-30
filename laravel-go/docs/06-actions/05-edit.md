@@ -209,6 +209,6 @@ actions.NewEditAction().
 
 ## Displaying the form on a page
 
-To display the form directly on a record page, add `button.GetForm()` to the page's content after looking up the action.
+Register an [edit page](../resources/editing-records) to use the same action on a dedicated page. To display just the form on a custom record page, add `button.GetForm()` to the page's content after looking up the action.
 
 To edit a record without a page, call `button.RunEdit(ctx, projects, id, map[string]any{"name": "Atlas"})`. To reject a stale read, configure [`ReadIdentifierUsing()`](../resources/api#rejecting-stale-records) on the resource and call `button.RunEditWithReadIdentifier(ctx, projects, id, data, identifier)`.

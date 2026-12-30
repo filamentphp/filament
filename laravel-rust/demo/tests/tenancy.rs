@@ -277,15 +277,20 @@ async fn the_project_list_creates_a_private_project_and_its_brief() -> laravel::
         let response = app.post(url).acting_as(&user).json(request).await;
         response.assert_ok().assert_json_path("notifications.0.title", "Created");
         let project = Project::query().first_or_fail().await?;
-        let redirect = format!("/workspace/north/projects?project={}", project.id);
+        let redirect = format!("{}/{}/edit", link.strip_suffix("/create").unwrap(), project.id);
         response.assert_json_path("actionSuccess.redirectUrl", &redirect);
         assert_eq!(project.owner, user.id.to_string());
         let brief = ProjectBrief::query().first_or_fail().await?;
         assert_eq!(brief.project_id, project.id);
         assert_eq!(brief.summary, "Build a pier");
-        app.get(redirect).acting_as(&user).await.assert_ok().assert_inertia()
-            .equals("page.schema.0.schema.0.props.state.name", "Harbour");
-        app.get(path).acting_as(&user).await.assert_ok().assert_see("Harbour");
+        app.get(&redirect).acting_as(&user).await.assert_ok().assert_inertia()
+            .equals("page.title", "Edit Harbour")
+            .equals("page.headerActions.0.props.label", "Refresh")
+            .equals("page.schema.0.props.state", json!({"name":"Harbour", "brief.summary":"Build a pier"}));
+        let list = app.get(path).acting_as(&user).await.assert_ok().assert_inertia();
+        app.post(list.prop("page.methodsUrl").unwrap().as_str().unwrap()).acting_as(&user)
+            .json(json!({"component":list.prop("page.schema.0.key").unwrap(), "method":"openRecord", "arguments":{"key":project.id.to_string()}}))
+            .await.assert_ok().assert_json_path("result", &redirect);
         app.get("/workspace/south/projects/list").acting_as(&user).await.assert_ok().assert_dont_see("Harbour");
         Ok(())
     })

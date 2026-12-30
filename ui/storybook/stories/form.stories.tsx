@@ -102,6 +102,44 @@ export const WithoutNotifications: Story = {
     args: { successNotification: undefined, failureNotification: undefined },
 }
 
+const editFields = [textInput('name', 'Project name', { required: true })]
+
+/** Save a project and continue editing the saved value. */
+export const EditRecord: Story = {
+    parameters: {
+        server: ((request) => {
+            if (request.method !== 'submit' || !request.state.name)
+                return server(request)
+
+            return {
+                result: null,
+                notifications: [{ title: 'Saved', status: 'success' }],
+                submitted: {
+                    state: request.state,
+                    schema: editFields,
+                    editBaseline: 'updated',
+                },
+            }
+        }) satisfies Server,
+    },
+    render: () => (
+        <SchemaStory
+            schema={[
+                component(
+                    'form',
+                    {
+                        state: { name: 'Atlas' },
+                        editBaseline: 'original',
+                        refreshPage: true,
+                        submitActionLabel: 'Save changes',
+                    },
+                    { key: 'edit', schema: editFields },
+                ),
+            ]}
+        />
+    ),
+}
+
 const orderFields = [
     section(
         { heading: 'Delivery' },

@@ -2,6 +2,7 @@
 
 namespace Filament\Resources\Concerns;
 
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Str;
 
 trait HasLabels
@@ -24,6 +25,14 @@ trait HasLabels
     public function getBreadcrumb(): string
     {
         return $this->breadcrumb ?? $this->getTitleCasePluralModelLabel();
+    }
+
+    public function getRecordTitle(Model $record): string
+    {
+        $attribute = $this->getRecordTitleAttribute();
+        $title = $attribute !== null && $this->canReadFormAttribute($record, $attribute) ? $record->getAttribute($attribute) : null;
+
+        return is_scalar($title) && filled($title) ? (string) $title : $this->getTitleCaseModelLabel();
     }
 
     public function modelLabel(?string $label): static

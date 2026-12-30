@@ -456,7 +456,7 @@ func (p *Panel) globalSearchPage(ctx context.Context, destination string) (*Page
 }
 
 func (r *Resource[T]) canOpenGlobalSearchPage(ctx context.Context, panel *Panel, model *T, routeName, key, rawQuery string) (bool, error) {
-	ctx, page, err := bindPage(ctx, panel, routeName, key, rawQuery)
+	ctx, page, err := bindPage(ctx, panel, routeName, key, rawQuery, false)
 	if errors.Is(err, auth.ErrUnauthenticated) {
 		return false, nil
 	}
@@ -464,6 +464,11 @@ func (r *Resource[T]) canOpenGlobalSearchPage(ctx context.Context, panel *Panel,
 		return false, err
 	}
 	if page.resource == r && key != "" {
+		if page.editRecord {
+			bound, err := page.recordContext(ctx).Subject[T]()
+
+			return err == nil && bound != nil && persistenceKey(bound) == persistenceKey(model), err
+		}
 		if allowed, err := r.CanView(ctx, model); err != nil || !allowed {
 			return false, err
 		}

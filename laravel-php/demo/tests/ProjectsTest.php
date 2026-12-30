@@ -128,7 +128,11 @@ it('keeps the brief open in each organization while sharing the template catalog
         ])->assertOk()->assertJsonPath('notifications.0.title', 'Created');
 
         $created = Project::whereRelation('organization', 'slug', $slug)->where('name', 'New project')->sole();
-        $response->assertJsonPath('actionSuccess.redirectUrl', url("/workspace/{$slug}/projects?project={$created->id}"));
+        $edit = url("/workspace/{$slug}/projects/{$created->id}/edit");
+        $response->assertJsonPath('actionSuccess.redirectUrl', $edit);
+        $editor = $this->get($edit)->assertOk()->viewData('page')['props']['page'];
+        expect($editor['title'])->toBe('Edit New project')
+            ->and($editor['schema'][0]['props']['state']->{'brief.summary'})->toBe($name);
         expect($created->owner)->toBe((string) User::where('email', 'admin@example.com')->sole()->id)
             ->and($created->brief->summary)->toBe($name);
     }

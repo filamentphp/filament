@@ -1,0 +1,16 @@
+{
+    "list": "/app/north/projects",
+    "edit": "/app/north/projects/11/edit",
+    "missing": [
+        "/app/south/projects/11/edit",
+        "/app/north/projects/13/edit",
+        "/app/north/projects/99/edit"
+    ],
+    "denied": 403,
+    "original": "Atlas",
+    "title": "Edit Atlas",
+    "draft": "Beacon",
+    "concurrent": "Compass",
+    "updatedTitle": "Edit Beacon",
+    "notification": "Saved Beacon"
+}

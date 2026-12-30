@@ -28,6 +28,8 @@ type Page struct {
 	name                 string
 	listRecords          bool
 	createRecord         bool
+	editRecord           bool
+	recordTitle          func(*Context) (string, error)
 	breadcrumb           string
 	breadcrumbs          *Prop[[]Breadcrumb]
 	header               *Schema
@@ -397,11 +399,35 @@ func (p *Page) pageSchema() *Schema {
 	return schema
 }
 
+func (p *Page) recordContext(ctx context.Context) *Context {
+	here := newContext(ctx, nil)
+	here.subject, _ = ctx.Value(editRecordKey{p}).(*subjectScope)
+
+	return here
+}
+
 func (p *Page) tree(ctx context.Context, state *FormState) (*tree, error) {
+	if p.editRecord {
+		ctx = p.recordContext(ctx)
+	}
+
 	return resolveTree(p.pageSchema(), nil, resolveMode{live: true, page: true, protectsEditors: p.protectsEditors, ctx: ctx, state: state})
 }
 
 func (p *Page) props(ctx context.Context, url string) (pageProps, error) {
+	title := p.localizedTitle(ctx)
+	if p.editRecord {
+		here := p.recordContext(ctx)
+		ctx = here
+		if p.title == "" {
+			label, err := p.recordTitle(here)
+			if err != nil {
+				return pageProps{}, err
+			}
+			title = localization.Get(ctx, p.titleKey, "label", label)
+		}
+	}
+
 	state := NewFormState(nil)
 	resolved, err := p.tree(ctx, state)
 	if err != nil {
@@ -415,7 +441,6 @@ func (p *Page) props(ctx context.Context, url string) (pageProps, error) {
 	if err != nil {
 		return pageProps{}, err
 	}
-	title := p.localizedTitle(ctx)
 	count := len(p.content.children())
 
 	props := pageProps{

@@ -74,6 +74,7 @@ type formSettings struct {
 	successNotification     formNotification
 	failureNotification     formNotification
 	submitDirectly          bool
+	refreshPage             func(*Context, *methodResponse) error
 	throttlesSubmission     bool
 	fillUsing               func(ctx *Context) (any, error)
 	submitUsing             func(ctx *Context) (any, error)
@@ -613,6 +614,7 @@ type formProps struct {
 	SuccessNotification *popup                `json:"successNotification,omitempty"`
 	FailureNotification *popup                `json:"failureNotification,omitempty"`
 	SubmitDirectly      bool                  `json:"submitDirectly,omitzero"`
+	RefreshPage         bool                  `json:"refreshPage,omitzero"`
 	RequiresRequestID   bool                  `json:"requiresRequestId,omitzero"`
 	LocalItems          *localItems           `json:"localItems,omitempty"`
 }
@@ -802,6 +804,7 @@ func (f *formSettings) render(ctx context.Context, key string, fill map[string]a
 		Props: formProps{
 			ExtraAttributes: attributes, State: held, EditBaseline: baseline, BaselineState: baselineState, Realtime: updates,
 			SubmitActionLabel: wire.TextOrNull(submitActionLabel), SubmitDirectly: f.submitDirectly,
+			RefreshPage:         f.refreshPage != nil,
 			RequiresRequestID:   f.saveAction != nil && f.saveAction.retryable,
 			SuccessNotification: successNotification, FailureNotification: failureNotification,
 			LocalItems: f.localItems(ctx, resolved, children),
@@ -1729,6 +1732,11 @@ func (f *formSettings) call(ctx context.Context, key string, request *methodRequ
 		response.ValidatedPaths = write.scope.validatedPaths
 		if request.saved && len(write.scope.savedPaths) > 0 {
 			response.SavedPaths = write.scope.savedPaths
+			if f.refreshPage != nil {
+				if err := f.refreshPage(bound, &response); err != nil || response.SavedWithoutReload {
+					return response, true, err
+				}
+			}
 			if f.persistence != nil || f.fillUsing != nil {
 				if err := f.reloadComponent(bound, key, applied.state, original, &response); err != nil {
 					return response, true, err
@@ -2625,12 +2633,24 @@ func (f *formSettings) reloadComponent(ctx *Context, key string, draft *FormStat
 }
 
 func (f *formSettings) reload(ctx *Context, key string, reloaded *FormState, original *editProof, surface *surfaceCall, response *methodResponse) (*submittedForm, error) {
+	var closing bool
 	if surface != nil {
 		response.Completion = &completion{Close: !surface.modal.keepOpen && (surface.modal.applyForm == "" || surface.applying)}
-		// The edit can itself remove access. A closing editor needs no new draft.
-		if response.Completion.Close && f.saveAction != nil && f.saveAction.create == nil {
-			return &submittedForm{State: map[string]any{}, Schema: []wireNode{}}, nil
+		closing = response.Completion.Close && f.saveAction != nil && f.saveAction.create == nil
+	} else if f.refreshPage != nil && response.ActionSuccess != nil {
+		if response.ActionSuccess.RedirectURL == "" {
+			if err := f.refreshPage(ctx, response); err != nil || response.SavedWithoutReload {
+				return nil, err
+			}
 		}
+		closing = response.ActionSuccess.RedirectURL != ""
+		if closing {
+			response.State = nil
+		}
+	}
+	// The edit can itself remove access. A closing editor needs no new draft.
+	if closing {
+		return &submittedForm{State: map[string]any{}, Schema: []wireNode{}}, nil
 	}
 	// An editor kept open also needs a fresh baseline for its next save.
 	if surface == nil || f.persistence != nil || f.protectAgainstConflicts {

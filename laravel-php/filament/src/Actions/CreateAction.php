@@ -13,7 +13,9 @@ use Filament\Forms\FormState;
 use Filament\Heroicon;
 use Filament\Inspection;
 use Filament\Localization;
+use Filament\Panel;
 use Filament\Resources\Pages\CreateRecord;
+use Filament\Resources\Pages\EditRecord;
 use Filament\Resources\Resource;
 use Filament\Schema;
 use Filament\Schemas\Tree;
@@ -205,12 +207,26 @@ class CreateAction extends ResourceAction
         $action = clone $this;
         $action->isRetryable = true;
         $action->authorizeResultUsing ??= $resource->getCreateAuthorizationResponse(...);
+        $action->redirect ??= static function (Context $context, Model $record) use ($resource): ?string {
+            $panel = Panel::fromRequest(request());
+
+            if ($resource->hasPage('edit')) {
+                $page = $panel->getResourcePage($resource, 'edit');
+
+                if ($page instanceof EditRecord && ($fresh = $page->resolveAccessibleRecord($context, $record)) !== null) {
+                    return $resource->getUrl('edit', ['record' => $fresh]);
+                }
+            }
+
+            return $resource->getAccessibleIndexUrl($context);
+        };
         $cancel = null;
 
         if ($resource->hasPage('index')) {
             $index = static fn (): string => $resource->getUrl();
-            $action->redirect ??= $index;
-            $cancel = Action::make('cancel')->label(static fn (): string => Localization::get('filament-panels::resources/pages/create-record.form.actions.cancel.label'))->color('gray')->url($index);
+            $cancel = Action::make('cancel')->label(static fn (): string => Localization::get('filament-panels::resources/pages/create-record.form.actions.cancel.label'))->color('gray')
+                ->visible(static fn (Context $context): bool => $resource->getAccessibleIndexUrl($context) !== null)
+                ->url($index);
         }
 
         return $action->inlineForm('filament-panels::resources/pages/create-record.form.actions.create.label', $cancel)->claimSubmissionUsing(static function (array $input, array $arguments) use ($action): ?ActionReceipt {

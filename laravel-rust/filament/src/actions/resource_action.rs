@@ -262,5 +262,5 @@ pub(super) fn page_key<M: Model, A>(
     if context.resource_slug()? != resource.slug {
         return None;
     }
-    context.request().route_as("record").ok()
+    context.page_record_key::<M>().ok()
 }

@@ -110,7 +110,7 @@ impl ActionForm {
         }
     }
 
-    pub(super) fn on_page<M: Model + Serialize, A: Authenticatable>(
+    pub(super) fn on_create_page<M: Model + Serialize, A: Authenticatable>(
         mut form: Form,
         another: Option<Action>,
         index: Prop<String>,
@@ -120,21 +120,25 @@ impl ActionForm {
             // tenantquery:allow create: Claim the scoped action receipt before saving the form.
             Box::pin(Attempt::<A, M>::create(context, id, data))
         });
-        action.redirect.get_or_insert_with(|| index.clone());
-        let cancel = Action::new("cancel")
-            .label(Prop::translated(
-                "filament-panels::resources/pages/create-record.form.actions.cancel.label",
-            ))
+        let cancel = Self::cancel(
+            index,
+            "filament-panels::resources/pages/create-record.form.actions.cancel.label",
+        );
+        let form = form.submit_action_label(Prop::translated(
+            "filament-panels::resources/pages/create-record.form.actions.create.label",
+        ));
+        Self::inline(form, another, Some(cancel))
+    }
+
+    pub(super) fn cancel(index: Prop<String>, label: &'static str) -> Action {
+        Action::new("cancel")
+            .label(Prop::translated(label))
             .color(Color::Gray)
             .url(index.clone())
             .visible(move |context: Context| {
                 let index = index.clone();
                 async move { Ok(!index.resolve(&context).await?.is_empty()) }
-            });
-        let form = form.submit_action_label(Prop::translated(
-            "filament-panels::resources/pages/create-record.form.actions.create.label",
-        ));
-        Self::inline(form, another, Some(cancel))
+            })
     }
 
     pub(super) fn inline(mut form: Form, another: Option<Action>, cancel: Option<Action>) -> Form {

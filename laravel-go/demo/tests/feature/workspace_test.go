@@ -109,13 +109,15 @@ func TestWorkspaceSharesTemplatesButKeepsProjectsAndBriefsPrivate(t *testing.T) 
 		client.AssertDatabaseHas("project_briefs", db.Values{"project_id": project.ID, "summary": test.summary})
 		client.Get("/workspace/"+slug+"/projects").AssertOK().AssertProp("page.schema.0.schema.0.props.state.name", project.Name)
 		path := "/workspace/" + slug + "/projects/list"
-		link := client.Get(path).AssertOK().
+		list := client.Get(path).AssertOK().
 			AssertProp("page.schema.0.props.total", test.total).
 			AssertProp("page.schema.0.props.records.0.cells.0.props.state", project.Name).
 			AssertProp("page.headerActions.0.key", "headerActions.create").
-			AssertProp("page.headerActions.1.key", "headerActions.openEditor").
-			Prop[string]("page.headerActions.0.props.url")
-		page := client.Get(link).AssertOK()
+			AssertProp("page.headerActions.1.key", "headerActions.openEditor")
+		client.PostJSON(list.Prop[string]("page.methodsUrl"), map[string]any{
+			"component": "projects", "method": "openRecord", "arguments": map[string]any{"key": list.Prop[string]("page.schema.0.props.records.0.key")},
+		}).AssertOK().AssertJSONPath("result", fmt.Sprintf("%s/workspace/%s/projects/%d/edit", list.Request.Root(), slug, project.ID))
+		page := client.Get(list.Prop[string]("page.headerActions.0.props.url")).AssertOK()
 		response := client.PostJSON(page.Prop[string]("page.methodsUrl"), map[string]any{
 			"component": "create", "method": "submit", "arguments": map[string]any{"requestId": "new-project"},
 			"state": map[string]any{"name": "New " + slug, "brief.summary": "New brief", "owner": "forged", "organization_id": 99},
@@ -124,9 +126,11 @@ func TestWorkspaceSharesTemplatesButKeepsProjectsAndBriefsPrivate(t *testing.T) 
 		if err != nil || created.Owner != project.Owner {
 			t.Fatalf("got %+v, %v, want a new project owned by %s", created, err, project.Owner)
 		}
-		editor := fmt.Sprintf("/workspace/%s/projects?project=%d", slug, created.ID)
+		editor := fmt.Sprintf("%s/workspace/%s/projects/%d/edit", page.Request.Root(), slug, created.ID)
 		response.AssertJSONPath("actionSuccess.redirectUrl", editor)
-		client.Get(editor).AssertOK().AssertProp("page.schema.0.schema.0.props.state.name", created.Name)
+		client.Get(editor).AssertOK().AssertProp("page.title", "Edit "+created.Name).
+			AssertProp("page.headerActions.0.props.label", "Refresh").
+			AssertProp("page.schema.0.props.state", map[string]any{"name": created.Name, "brief.summary": "New brief"})
 		client.AssertDatabaseHas("project_briefs", db.Values{"project_id": created.ID, "summary": "New brief"})
 	}
 	other := client.Create(factories.Organization)

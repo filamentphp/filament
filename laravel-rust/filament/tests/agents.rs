@@ -9,10 +9,12 @@ use std::future::ready;
 use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
 use std::sync::{Arc, Mutex};
 
+use filament::actions::EditAction;
 use filament::agents::{Agent, AgentContext};
 use filament::collaboration::Discussion;
 use filament::forms::{Form, Hidden, Select, SelectOptions, TextInput, Textarea};
 use filament::resources::filters::{Filter, TextFilter};
+use filament::resources::pages::EditRecord;
 use filament::resources::{Attribute, Resource};
 use filament::schemas::{Component, Timeline};
 use filament::tables::{Table, TextColumn};
@@ -21,7 +23,7 @@ use laravel::ai::{self, Agent as LaravelAgent, Reply, Tool, ToolOutput, Tools};
 use laravel::auth::Access;
 use laravel::config::ai::Ai;
 use laravel::db::{self, col, values};
-use laravel::model::{BelongsTo, create, model};
+use laravel::model::{BelongsTo, Model, create, model};
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 use serde_json::Value;
@@ -45,6 +47,15 @@ struct Project {
     organization_id: Option<u64>,
     #[column("sponsor_id")]
     budget: Option<u64>,
+    name: String,
+    #[belongs_to]
+    organization: BelongsTo<Option<Organization>>,
+}
+
+#[model(table = "projects", route_key = "name")]
+struct NamedProject {
+    id: u64,
+    organization_id: Option<u64>,
     name: String,
     #[belongs_to]
     organization: BelongsTo<Option<Organization>>,
@@ -214,7 +225,9 @@ fn projects(
         .agent(
             Agent::new(advisor)
                 .authorize_using(move |context, participant: User| {
-                    let allowed = participant.name != "Bob" || !access.load(Ordering::SeqCst);
+                    let allowed = participant.name != "Bob"
+                        || !access.load(Ordering::SeqCst)
+                        || context.request().header("x-workspace") == Some("studio");
                     async move {
                         if context.request().route("record").is_some() {
                             assert!(context.subject::<Project>()?.is_some());
@@ -285,8 +298,8 @@ async fn setup() -> laravel::Result<Fixture> {
     setup_with(|projects| projects).await
 }
 
-async fn setup_with<A: 'static>(
-    configure: impl FnOnce(Resource<Project, User>) -> Resource<Project, A>,
+async fn setup_with<M: Model, A: 'static>(
+    configure: impl FnOnce(Resource<Project, User>) -> Resource<M, A>,
 ) -> laravel::Result<Fixture> {
     let revoked = Arc::new(AtomicBool::new(false));
     let name_hidden = Arc::new(AtomicBool::new(false));
@@ -1112,34 +1125,52 @@ async fn reads_recheck_the_additional_record_and_return_its_current_value() -> l
 async fn reads_and_history_distinguish_denied_pages_from_policy_failures() -> laravel::Result<()> {
     let advisor = Advisor::default();
     let access = Arc::new(AtomicU16::new(200));
-    let fixture = setup_with(|projects| {
-        let policy = Arc::clone(&access);
-        let changed = Arc::clone(&access);
-        let status = Tool::dynamic(
-            "status",
-            "Read project status.",
-            json!({"type":"object"}),
-            move |_, _| {
-                changed.store(422, Ordering::SeqCst);
-                ready(Ok(ToolOutput::text("Active")))
-            },
-        );
-        projects
-            .agent(Agent::new(advisor.clone()).tools([status]))
-            .pages([(
-                "view",
-                Page::route("/{record}")
-                    .authorize_access(move |_: Context| {
-                        ready(match policy.load(Ordering::SeqCst) {
-                            451 => Ok(Access::deny_with_status(451)),
-                            422 => Err(laravel::abort(422)),
-                            _ => Ok(Access::allow()),
+    let require_workspace = Arc::new(AtomicBool::new(false));
+    let fixture =
+        setup_with(|_| {
+            let policy = Arc::clone(&access);
+            let restricted = Arc::clone(&require_workspace);
+            let changed = Arc::clone(&access);
+            let status = Tool::dynamic(
+                "status",
+                "Read project status.",
+                json!({"type":"object"}),
+                move |_, _| {
+                    changed.store(422, Ordering::SeqCst);
+                    ready(Ok(ToolOutput::text("Active")))
+                },
+            );
+            Resource::<_, User>::new(NamedProject::query)
+                .slug("projects")
+                .attributes([Attribute::new(NamedProject::name)])
+                .form([TextInput::new(NamedProject::name)])
+                .actions([&EditAction::new().authorize(move |context: Context| {
+                    ready(Ok(!restricted.load(Ordering::SeqCst)
+                        || context.request().header("x-workspace") == Some("yes")))
+                })])
+                .agent(Agent::new(advisor.clone()).tools([status]).authorize_using(
+                    |context, _: User| async move {
+                        Ok(context.request().header("x-workspace").is_none())
+                    },
+                ))
+                .pages([(
+                    "edit",
+                    EditRecord::route("/{record}/edit")
+                        .authorize_access(move |_: Context| {
+                            ready(match policy.load(Ordering::SeqCst) {
+                                451 => Ok(Access::deny_with_status(451)),
+                                422 => Err(laravel::abort(422)),
+                                _ => Ok(Access::allow()),
+                            })
                         })
-                    })
-                    .agent_context(AgentContext::new().record([Project::name])),
-            )])
-    })
-    .await?;
+                        .agent_context(
+                            AgentContext::new()
+                                .record([NamedProject::name])
+                                .draft("edit", ["name"]),
+                        ),
+                )])
+        })
+        .await?;
     let fake = fixture
         .app
         .scope(async || {
@@ -1153,10 +1184,20 @@ async fn reads_and_history_distinguish_denied_pages_from_policy_failures() -> la
                 ])
         })
         .await;
-    let page = fixture.visit(&fixture.alice, "north/projects/11").await;
+    let page = fixture
+        .visit(&fixture.alice, "north/projects/Atlas/edit")
+        .await;
     let response = page.start(json!({"question":"Hello"})).await;
     let id = &response.assert_ok().json()["result"]["id"];
     let home = fixture.visit(&fixture.alice, "north/home").await;
+    require_workspace.store(true, Ordering::SeqCst);
+    home.call("open", json!({"id":id})).await.assert_not_found();
+    fixture.app.post(&home.url)
+        .acting_as(&fixture.alice)
+        .header("x-workspace", "yes")
+        .json(json!({"component":"filament:agent", "method":"open", "arguments":{"scope":home.agent["scope"], "id":id}}))
+        .await.assert_ok();
+    require_workspace.store(false, Ordering::SeqCst);
     access.store(451, Ordering::SeqCst);
     home.call("list", json!({}))
         .await
@@ -1171,6 +1212,17 @@ async fn reads_and_history_distinguish_denied_pages_from_policy_failures() -> la
     assert_eq!(advisor.step("Check access").number, 1);
     home.call("list", json!({})).await.assert_status(422);
     home.call("open", json!({"id":id})).await.assert_status(422);
+    access.store(200, Ordering::SeqCst);
+    fixture
+        .app
+        .scope(async || {
+            let mut original = Project::find_or_fail(11).await?;
+            let mut other = Project::find_or_fail(13).await?;
+            original.update().name("Renamed").await?;
+            other.update().name("Atlas").await
+        })
+        .await?;
+    home.call("open", json!({"id":id})).await.assert_not_found();
     fake.assert_prompted_times::<Advisor>(2);
     Ok(())
 }
@@ -2433,7 +2485,12 @@ async fn shared_answers_have_separate_history_and_recheck_every_participant_befo
             .text()
             .contains("Withheld answer")
     );
-    page.call("open", json!({"id":id})).await.assert_not_found();
+    let home = fixture.visit(&fixture.alice, "north/home").await;
+    fixture.app.post(&home.url)
+        .acting_as(&fixture.alice)
+        .header("x-workspace", "studio")
+        .json(json!({"component":"filament:agent", "method":"open", "arguments":{"scope":home.agent["scope"], "id":id}}))
+        .await.assert_not_found();
     page.call("open", json!({"id":private})).await.assert_ok();
     fake.assert_prompted_times::<Advisor>(3);
     fake.assert_prompted::<Advisor>(|prompt| {

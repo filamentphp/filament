@@ -191,6 +191,6 @@ EditAction::<Project>::new()
 
 ## Displaying the form on a page
 
-To display the form directly on a record page, add `edit.get_form(&projects)?` to the page's content.
+Register an [edit page](../resources/editing-records) to use the same action on a dedicated page. To display just the form on a custom record page, add `edit.get_form(&projects)?` to the page's content.
 
 You may also use `edit.run(&projects, &context, project.id, data).await?` to validate a `serde_json::Map` and update the record without rendering a form. To reject stale direct updates, configure [`read_identifier_using()`](../resources/api#rejecting-stale-records) on the resource and call `edit.run_with_read_identifier(&projects, &context, project.id, data, &identifier).await?`.

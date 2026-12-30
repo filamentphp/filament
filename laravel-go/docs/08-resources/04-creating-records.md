@@ -54,7 +54,7 @@ Create pages don't support actions that require [approval](../actions/approvals)
 
 ## Redirecting after creation
 
-By default, **Create** and **Cancel** return to the list page if one is registered. Use `SuccessRedirectURL()` on the registered action to open the new project in your application instead:
+By default, **Create** opens the new record's [edit page](editing-records) if it's registered as `edit` and the user can access it. Otherwise, **Create** returns to the list, as does **Cancel**, if the user can access the list page. Use `SuccessRedirectURL()` on the registered action to choose another destination:
 
 ```go
 import (
@@ -94,7 +94,7 @@ You may also [customize or disable the button](../actions/create#creating-anothe
 
 ## Customizing the page content
 
-Use `GetFormContentComponent()` to place the create form alongside other components in `Content()`. The form requires a request ID, so it doesn't support `SubmitDirectly()`:
+Use `GetCreateFormContentComponent()` to place the create form alongside other components in `Content()`. The form requires a request ID, so it doesn't support `SubmitDirectly()`:
 
 ```go
 import (
@@ -104,7 +104,7 @@ import (
 )
 
 func CreateProject(projects *filament.Resource[models.Project]) (*filament.Page, error) {
-	form, err := projects.GetFormContentComponent()
+	form, err := projects.GetCreateFormContentComponent()
 	if err != nil {
 		return nil, err
 	}

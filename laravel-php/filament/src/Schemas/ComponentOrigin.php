@@ -8,6 +8,7 @@ use Filament\Forms\Components\Form;
 use Filament\Http\PageContinuation;
 use Filament\Page;
 use Filament\Panel;
+use Filament\Resources\Pages\EditRecord;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Section;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -77,7 +78,7 @@ class ComponentOrigin
      * @param  Closure(Context, Page): T  $resolve
      * @return T|null
      */
-    public static function resolvePage(Context $current, array $data, Closure $resolve, bool $write = false): mixed
+    public static function resolvePage(Context $current, array $data, Closure $resolve, bool $write = false, bool $destination = false): mixed
     {
         $request = $current->request;
         $panel = Panel::fromRequest($request);
@@ -149,8 +150,31 @@ class ComponentOrigin
                 $origin->attributes->set('filament.pageUrl', PageContinuation::url($origin, $tenant));
             }
 
+            // Check the viewer's access without passing gateway grants on to other participants.
+            if ($destination || $panel->getRegisteredPage($data['page']) instanceof EditRecord) {
+                $visit = clone $origin;
+
+                foreach ($request->headers->all() as $name => $values) {
+                    if (Str::startsWith($name, ['content-', 'x-inertia', 'x-filament-']) || in_array($name, [
+                        'accept', 'connection', 'expect', 'host', 'transfer-encoding', 'x-csrf-token', 'x-forwarded-proto', 'x-http-method-override', 'x-requested-with', 'x-xsrf-token',
+                    ], true)) {
+                        continue;
+                    }
+
+                    $visit->headers->set($name, array_filter($values, is_string(...)));
+                }
+
+                app()->instance('request', $visit);
+                $visit->setUserResolver($request->getUserResolver());
+            }
+
             // Only a native denial makes a page inaccessible. Policy failures must propagate.
             $page = $panel->getPage($data['page']);
+
+            if (isset($visit)) {
+                app()->instance('request', $origin);
+                $origin->setUserResolver($request->getUserResolver());
+            }
 
             try {
                 $context = app(Context::class, ['request' => $origin]);

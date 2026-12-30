@@ -85,6 +85,14 @@ func NewCreateRecord(path string) *Page {
 	return page
 }
 
+// NewEditRecord starts a resource page with the registered edit action's form.
+func NewEditRecord(path string) *Page {
+	page := NewResourcePage(path)
+	page.editRecord = true
+
+	return page
+}
+
 // ResourcePage returns the resource and registered page name, or nil and "" outside a resource page.
 func (c *Context) ResourcePage() (ResourceReader, string) {
 	memo := memoOf(c)
@@ -216,11 +224,10 @@ func (p *Page) authorizeResource(ctx context.Context) error {
 	if err := p.resource.AuthorizeViewAny(ctx); err != nil {
 		return err
 	}
+	if (p.createRecord || p.editRecord) && auth.ID(ctx) == "" {
+		return auth.ErrUnauthenticated
+	}
 	if p.createRecord {
-		if auth.ID(ctx) == "" {
-			return auth.ErrUnauthenticated
-		}
-
 		return p.resource.AuthorizeCreate(ctx)
 	}
 
@@ -280,6 +287,9 @@ func (r *Resource[T]) resourcePages() ([]*Page, error) {
 		}
 		page.slug = strings.TrimRight(r.slug+"/"+strings.TrimLeft(page.slug, "/"), "/")
 		records := strings.Count(page.slug, "{record}")
+		if page.editRecord && records == 0 {
+			return nil, fmt.Errorf("filament: edit page path %q must include {record}", page.slug)
+		}
 		if !resourcePagePath.MatchString(page.slug) || records > 1 || name == "index" && records != 0 {
 			return nil, fmt.Errorf("filament: invalid resource page path %q", page.slug)
 		}
@@ -299,11 +309,24 @@ func (r *Resource[T]) resourcePages() ([]*Page, error) {
 			page.titleKey = "filament-panels::resources/pages/create-record.title"
 			page.titleReplacements = []any{"label", r.titleCaseSingularLabel()}
 			if page.content == nil {
-				form, err := r.GetFormContentComponent()
+				form, err := r.GetCreateFormContentComponent()
 				if err != nil {
 					return nil, err
 				}
 				page.content = NewSchema(form)
+			}
+		case page.editRecord:
+			page.titleKey = "filament-panels::resources/pages/edit-record.title"
+			page.titleReplacements = []any{"label", r.titleCaseSingularLabel()}
+			page.recordTitle = r.recordTitle
+			if page.content == nil {
+				form, err := r.GetEditFormContentComponent()
+				if err != nil {
+					return nil, err
+				}
+				page.content = NewSchema(form)
+			} else if _, err := r.editPageAction(); err != nil {
+				return nil, err
 			}
 		default:
 			page.title = cmp.Or(page.title, str.Headline(name))

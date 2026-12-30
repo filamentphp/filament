@@ -9,7 +9,7 @@ use super::{Discuss, Member, RegisteredAgent, Registration, SendPrompt};
 use crate::collaboration::audience::Participant;
 use crate::forms::{BoxFuture, Form};
 use crate::panel::auth::digest;
-use crate::panel::origin::PageLocation;
+use crate::panel::origin::{EditViewer, PageLocation};
 use crate::schemas::Inner;
 use crate::{Context, Page};
 
@@ -197,7 +197,11 @@ impl Source {
         if let Some(resource) = &page.resource {
             (resource.agent_source.populate)(&context, page, &mut source).await?;
         }
-        source.components(&context, page).await?;
+        let viewer = context
+            .request()
+            .extension::<EditViewer>()
+            .map_or(&context, |viewer| viewer.0.as_ref());
+        source.components(viewer, page).await?;
         Ok(Some(source))
     }
 

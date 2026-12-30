@@ -22,6 +22,8 @@ use crate::panel::Settings;
 use crate::panel::tenancy::Verified;
 use crate::persistence::edit::EditSnapshot;
 use crate::schemas::Trigger;
+#[cfg(feature = "database")]
+use crate::subject::Instance;
 use crate::subject::{Replacement, Scope};
 use crate::tables::{LayoutRow, RecordActionRequest, RowLoop, TableRequest};
 use crate::tree::{Inherited, Memo, lock};
@@ -231,6 +233,9 @@ pub struct Context {
     /// The form's filled values, which uploads trust as existing files.
     pub(crate) filled: Option<FilledState>,
     pub(crate) subject: Option<Arc<Scope>>,
+    /// Forms start a new subject scope but must still address the record bound by the page.
+    #[cfg(feature = "database")]
+    pub(crate) page_record: Option<Instance>,
     pub(crate) persistence: PersistenceMode,
     #[cfg(feature = "database")]
     pub(crate) form_columns: Option<Arc<BTreeSet<&'static str>>>,
@@ -370,6 +375,8 @@ impl Context {
             form_uploads: None,
             filled: None,
             subject: None,
+            #[cfg(feature = "database")]
+            page_record: None,
             persistence: PersistenceMode::None,
             #[cfg(feature = "database")]
             form_columns: None,

@@ -78,6 +78,9 @@ class Form extends Component
 
     protected bool $shouldSubmitDirectly = false;
 
+    /** @var (Closure(Context): (string | false | null)) | null */
+    protected ?Closure $refreshPageUsing = null;
+
     /** @var string | Expression<string> | Closure(mixed ...): string | null */
     protected string | Expression | Closure | null $submitActionLabel;
 
@@ -337,6 +340,18 @@ class Form extends Component
         return $this;
     }
 
+    /**
+     * @internal
+     *
+     * @param  Closure(Context): (string | false | null)  $callback  Return a redirect URL, `false` if access was lost, or `null` to refill.
+     */
+    public function refreshPageUsing(Closure $callback): static
+    {
+        $this->refreshPageUsing = $callback;
+
+        return $this;
+    }
+
     /** @internal */
     public function claimSubmissionUsing(Closure $callback): static
     {
@@ -495,6 +510,10 @@ class Form extends Component
         $surfaces = $this->renderOwnSurfaces($context, $state, $tree);
         $visible = $tree->flat($context, $state);
         $props = ['state' => (object) $visible, 'submitActionLabel' => $label];
+
+        if ($this->refreshPageUsing !== null) {
+            $props['refreshPage'] = true;
+        }
 
         if ($this->claimSubmissionUsing !== null) {
             $props['requiresRequestId'] = true;
@@ -1576,6 +1595,11 @@ class Form extends Component
         }
 
         if (isset($componentSave['savedPaths']) && $context->request->attributes->get('filament.savedForm') === $key) {
+            if ($this->refreshPageUsing !== null && ($this->refreshPageUsing)($context) !== null) {
+                // Navigating after a section save would discard the rest of the draft.
+                return ['result' => null, 'savedWithoutReload' => true];
+            }
+
             $actionResponse += $componentSave;
             $savedPaths = $componentSave['savedPaths'];
 
@@ -1698,6 +1722,20 @@ class Form extends Component
             if ($errors === []) {
                 if ($isMounted || $this->submitActionUsing !== null) {
                     $response = [...$response, ...ActionResult::response($result)];
+                }
+
+                if ($this->refreshPageUsing !== null && ! isset($response['replacement'])) {
+                    $success = $result instanceof ActionResult ? $result->success : [];
+                    $redirect = $success['redirectUrl'] ?? ($this->refreshPageUsing)($context);
+
+                    if ($redirect === false) {
+                        return ['result' => null, 'savedWithoutReload' => true];
+                    }
+
+                    if ($redirect !== null) {
+                        $response['actionSuccess'] = [...$success, 'redirectUrl' => $redirect];
+                        $closeAfterSubmit = true;
+                    }
                 }
 
                 // A successful edit can itself remove access. A closing editor needs no new draft.

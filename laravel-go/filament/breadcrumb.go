@@ -74,6 +74,8 @@ func (p *Page) resolveBreadcrumbs(ctx context.Context, title string) ([]Breadcru
 			label = localization.Get(ctx, "filament-panels::resources/pages/list-records.breadcrumb")
 		case p.createRecord:
 			label = localization.Get(ctx, "filament-panels::resources/pages/create-record.breadcrumb")
+		case p.editRecord:
+			label = localization.Get(ctx, "filament-panels::resources/pages/edit-record.breadcrumb")
 		default:
 			label = title
 		}

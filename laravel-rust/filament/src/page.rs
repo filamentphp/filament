@@ -13,6 +13,8 @@ use crate::agents::{Agent, AgentContext, Registration, ResolveSource};
 use crate::context::ActionStop;
 use crate::error_notifications::{ErrorNotification, ErrorNotifications};
 use crate::forms::BoxFuture;
+#[cfg(feature = "database")]
+use crate::forms::CallbackFuture;
 use crate::navigation::{Badge, BadgeSetting, setting};
 use crate::notifications::Text;
 use crate::panel::MethodRequest;
@@ -28,6 +30,8 @@ use crate::tree::{self, Mode, Tree};
 use crate::{Color, Context, HtmlString, Schema};
 
 pub(crate) type AuthorizePage = for<'a> fn(&'a Context, &'a str, bool) -> BoxFuture<'a, Access>;
+#[cfg(feature = "database")]
+type BindRecord = fn(Context) -> CallbackFuture<(Context, Access)>;
 
 #[derive(Clone, Debug)]
 pub(crate) struct ResourcePage {
@@ -46,6 +50,11 @@ pub(crate) struct ResourcePage {
 pub(crate) enum PageTitle {
     Fixed(String),
     Translated(&'static str, Vec<(&'static str, String)>),
+    #[cfg(feature = "database")]
+    Edit {
+        fallback: String,
+        title: Prop<String>,
+    },
 }
 
 /// A plain heading or a fixed schema. `Kind` is inferred.
@@ -121,6 +130,8 @@ pub struct Page {
     #[cfg(feature = "database")]
     pub(crate) route_kind: Option<Kind>,
     #[cfg(feature = "database")]
+    pub(crate) bind_record: Option<BindRecord>,
+    #[cfg(feature = "database")]
     pub(crate) has_content: bool,
     header: Option<Box<Schema>>,
     heading_schema: Option<Box<Schema>>,
@@ -162,6 +173,8 @@ impl Page {
             resource: None,
             #[cfg(feature = "database")]
             route_kind: None,
+            #[cfg(feature = "database")]
+            bind_record: None,
             #[cfg(feature = "database")]
             has_content: false,
             header: None,
@@ -245,6 +258,17 @@ impl Page {
     /// Returns a failure to evaluate the resource or page authorization.
     pub async fn can_access(&self, context: &Context) -> laravel::Result<bool> {
         Ok(self.access_authorization_response(context).await?.allowed())
+    }
+
+    pub(crate) async fn bind(&self, context: Context) -> laravel::Result<(Context, Access)> {
+        let access = self.access_authorization_response(&context).await?;
+        #[cfg(feature = "database")]
+        if access.allowed()
+            && let Some(bind) = self.bind_record
+        {
+            return bind(context).await;
+        }
+        Ok((context, access))
     }
 
     /// Overrides the resource or panel agent for this page.
@@ -624,6 +648,11 @@ impl Page {
             PageTitle::Translated(key, replacements) => {
                 crate::localization::replace(key, &replacements)
             }
+            #[cfg(feature = "database")]
+            PageTitle::Edit { fallback, .. } => crate::localization::replace(
+                "filament-panels::resources/pages/edit-record.title",
+                &[("label", fallback)],
+            ),
         }
     }
 
@@ -631,6 +660,8 @@ impl Page {
         match self.page_title() {
             PageTitle::Fixed(title) => Prop::fixed(title),
             PageTitle::Translated(key, replacements) => Prop::translated_with(key, replacements),
+            #[cfg(feature = "database")]
+            PageTitle::Edit { title, .. } => title,
         }
     }
 
@@ -681,11 +712,8 @@ impl Page {
                 .collect());
         };
         let mut parent = Breadcrumb::new(resource.breadcrumb.clone());
-        if let Some(index) = context.panel.pages.iter().find(|page| {
-            page.resource
-                .as_ref()
-                .is_some_and(|entry| entry.slug == resource.slug && entry.name == "index")
-        }) && index.can_access(context).await?
+        if let Some(index) = context.panel.resource_page(&resource.slug, "index")
+            && index.can_access(context).await?
         {
             parent = parent.url(resource.index_url.resolve(context).await?);
         }
@@ -702,6 +730,11 @@ impl Page {
                         "filament-panels::resources/pages/create-record.breadcrumb",
                     );
                 }
+                Some(Kind::Edit) => {
+                    return crate::localization::get(
+                        "filament-panels::resources/pages/edit-record.breadcrumb",
+                    );
+                }
                 _ => {}
             }
             title.to_owned()
@@ -711,7 +744,7 @@ impl Page {
 
     pub(crate) async fn props(&self, url: String, context: &Context) -> laravel::Result<PageProps> {
         let tree = self.tree(context).await?;
-        let title = self.title_text();
+        let title = self.title_prop().resolve(context).await?;
         let breadcrumbs = self.resolve_breadcrumbs(context, &title).await?;
         let mut schema = tree
             .render_all(&tree.roots, context, context.state())

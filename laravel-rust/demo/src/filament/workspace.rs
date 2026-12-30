@@ -2,11 +2,11 @@ mod follow_up_calls;
 pub mod project_views;
 mod projects;
 
-use filament::actions::{Action, CreateAction};
+use filament::actions::{Action, CreateAction, EditAction};
 use filament::auth::AppAuthentication;
 use filament::pages::tenancy::{EditTenantProfile, RegisterTenant};
-use filament::resources::pages::{CreateRecord, ListRecords, ListTab};
-use filament::resources::{Attribute, DataSource, RecordList, Resource};
+use filament::resources::pages::{CreateRecord, EditRecord, ListRecords, ListTab};
+use filament::resources::{Attribute, DataSource, Record, RecordList, Resource};
 use filament::schemas::Inbox;
 use filament::tables::TextColumn;
 use filament::{Color, Context, Heroicon, Page, Panel};
@@ -23,19 +23,12 @@ pub fn panel() -> Panel<User, Organization> {
             data.set(Project::owner, user.id.to_string())?;
             Ok(data)
         })
-        .success_redirect_url(|context: Context| async move {
-            let tenant = context.tenant::<Organization>()?;
-            let project = context.subject::<Project>()?.or_abort(404)?;
-            Ok(format!(
-                "/workspace/{}/projects?project={}",
-                tenant.slug, project.id
-            ))
-        })
         .preserve_form_data_when_creating_another(["brief.summary"]);
     let projects = Resource::<_, User>::new(Project::query)
         .authorize_create_using(|user: &User| user.is_admin)
+        .authorize_edit_using(|user: &User, _: &Project| user.is_admin)
         .form(projects::schema())
-        .actions([&create]);
+        .actions([&create, &EditAction::new()]);
     let create = projects.action("create").expect("registered create action");
     let panel = Panel::new("workspace")
         .brand_name("Workspace")
@@ -66,6 +59,24 @@ pub fn panel() -> Panel<User, Organization> {
                 table
                     .columns([TextColumn::new(Project::name).sortable(true)])
                     .empty_state_heading("No projects")
+                    .record_url(|context: Context, record: Record<String>| async move {
+                        if !context
+                            .request()
+                            .user::<User>()
+                            .await?
+                            .or_abort(401)?
+                            .is_admin
+                        {
+                            return Ok(String::new());
+                        }
+                        context
+                            .resource::<Project, User>("projects")?
+                            .url()
+                            .context(&context)
+                            .page("edit")
+                            .record(record)
+                            .build()
+                    })
             })
             .pages([
                 (
@@ -109,6 +120,13 @@ pub fn panel() -> Panel<User, Organization> {
                         ]),
                 ),
                 ("create", CreateRecord::route("/create")),
+                (
+                    "edit",
+                    EditRecord::route("/{record}/edit").header_actions([Action::new("refresh")
+                        .label("Refresh")
+                        .color(Color::Gray)
+                        .refresh_form("edit")]),
+                ),
             ])])
         .resources([Resource::<_, User>::new(ProjectTemplate::query)
             .scope_to_tenant(false)

@@ -12432,6 +12432,11 @@
                     "$ref": "#/definitions/RealtimeSubscription",
                     "description": "The form owns its subscription so a refresh cannot replace the editor."
                 },
+                "refreshPage": {
+                    "type": "boolean",
+                    "const": true,
+                    "description": "Refresh the surrounding page after saving or refreshing this record."
+                },
                 "submitActionLabel": {
                     "type": [
                         "string",

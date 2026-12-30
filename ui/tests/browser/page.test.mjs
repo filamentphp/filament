@@ -476,6 +476,122 @@ test('panel visits announce the title and focus main, including simple pages and
     await assertAccessible(page)
 })
 
+async function renderEditor(context) {
+    const schema = [
+        {
+            type: 'text-input',
+            key: 'edit.name',
+            props: { name: 'name', label: 'Name', type: 'text' },
+        },
+    ]
+    const { page } = await renderPage(context, [
+        {
+            type: 'form',
+            key: 'edit',
+            props: {
+                state: { name: 'Ada' },
+                editBaseline: 'original',
+                refreshPage: true,
+                submitActionLabel: 'Save changes',
+            },
+            schema,
+        },
+    ])
+    return { page, schema }
+}
+
+test('saving an edit refreshes the heading without replacing the saved form', async (context) => {
+    const { page, schema } = await renderEditor(context)
+    await page.route('**/methods?id=1', (route) =>
+        route.fulfill({
+            json: {
+                result: null,
+                submitted: {
+                    state: { name: 'Ada Lovelace' },
+                    editBaseline: 'saved',
+                    schema,
+                },
+                notifications: [{ title: 'Profile saved', persistent: true }],
+            },
+        }),
+    )
+    const input = page.getByLabel('Name')
+    await input.fill('ada lovelace')
+    await page.getByRole('button', { name: 'Save changes' }).click()
+    await expect(page.getByRole('heading')).toHaveText('Ada 2')
+    await expect(input).toHaveValue('Ada Lovelace')
+    await expect(page.getByRole('listitem', { name: 'Profile saved' })).toHaveCount(1)
+
+    const save = page.getByRole('button', { name: 'Save changes' })
+    const slow = Promise.withResolvers()
+    await page.route('**/edit?id=1', (route) => slow.resolve(route), { times: 1 })
+    await save.click()
+    const earlier = await slow.promise
+    const response = await earlier.fetch()
+    await save.click()
+    await expect(page.getByRole('heading')).toHaveText('Ada 4')
+    await earlier.fulfill({ response })
+    await page.waitForLoadState('networkidle')
+    await expect(page.getByRole('heading')).toHaveText('Ada 4')
+})
+
+test('typing before an edit redirect keeps the draft instead of leaving', async (context) => {
+    const { page } = await renderEditor(context)
+    const input = page.getByLabel('Name')
+    const save = page.getByRole('button', { name: 'Save changes' })
+    const pending = Promise.withResolvers()
+    await page.route('**/methods?id=1', (route) => pending.resolve(route))
+    await save.click()
+    const route = await pending.promise
+    await input.fill('Typed while saving')
+    await route.fulfill({
+        json: {
+            result: null,
+            actionSuccess: { redirectUrl: '/admin' },
+            submitted: { state: {}, schema: [] },
+        },
+    })
+    await expect(
+        page.getByRole('alert').filter({ hasText: /saved.*reload/i }),
+    ).toBeVisible()
+    await expect(input).toHaveValue('Typed while saving')
+    await expect(save).toBeDisabled()
+    await expect(page).toHaveURL(/edit\?id=1$/)
+})
+
+test('the editor stops accepting changes while a redirect loads', async (context) => {
+    const { page } = await renderEditor(context)
+    await page.clock.install()
+    await page.route('**/methods?id=1', (route) =>
+        route.fulfill({
+            json: {
+                result: null,
+                actionSuccess: { redirectUrl: '/admin' },
+                submitted: { state: {}, schema: [] },
+            },
+        }),
+    )
+    const pending = Promise.withResolvers()
+    await page.route('**/admin', (route) => pending.resolve(route))
+    const input = page.getByLabel('Name')
+    await input.fill('Updated')
+    const box = await input.boundingBox()
+    await page
+        .getByRole('button', { name: 'Save changes' })
+        .click({ noWaitAfter: true })
+    const destination = await pending.promise
+    await page.mouse.click(box.x + 10, box.y + box.height / 2)
+    await page.keyboard.type('Too late')
+    await destination.fulfill({ status: 204 })
+    await expect(input).toHaveValue('Updated')
+    await page.clock.fastForward(16000)
+    await expect(
+        page.getByRole('alert').filter({ hasText: /saved.*reload/i }),
+    ).toBeVisible()
+    await expect(input).not.toBeEditable()
+    await expect(input).toBeEnabled()
+})
+
 test('same-page and partial visits leave focus and announcements alone', async (context) => {
     const { page } = await renderPage(context)
     const input = page.getByLabel('Name')

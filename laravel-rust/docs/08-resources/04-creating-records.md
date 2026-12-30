@@ -54,7 +54,7 @@ Create pages don't support actions that require [approval](../actions/approvals)
 
 ## Redirecting after creation
 
-By default, **Create** and **Cancel** return to the list page if one is registered. Use `success_redirect_url()` on the registered action to open the new project in your application instead:
+By default, **Create** opens the new record's [edit page](editing-records) if it's registered as `edit` and the user can access it. Otherwise, **Create** returns to the list, as does **Cancel**, if the user can access the list page. Use `success_redirect_url()` on the registered action to choose another destination:
 
 ```rust
 use filament::Context;
@@ -91,7 +91,7 @@ You may also [customize or disable the button](../actions/create#creating-anothe
 
 ## Customizing the page content
 
-Use `get_form_content_component()` to place the create form alongside other components in `content()`. The form requires a request ID, so it doesn't support `submit_directly()`:
+Use `get_create_form_content_component()` to place the create form alongside other components in `content()`. The form requires a request ID, so it doesn't support `submit_directly()`:
 
 ```rust
 use filament::resources::Resource;
@@ -104,7 +104,7 @@ fn create_project(projects: &Resource<Project, User>) -> Page {
     CreateRecord::route("/create")
         .content((
             Text::new("You can invite your team after creating the project."),
-            projects.get_form_content_component(),
+            projects.get_create_form_content_component(),
         ))
 }
 ```

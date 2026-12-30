@@ -11,7 +11,9 @@ use Filament\Heroicon;
 use Filament\Inspection;
 use Filament\Localization;
 use Filament\Persistence\ModelPersistence;
+use Filament\Resources\Pages\EditRecord;
 use Filament\Resources\Resource;
+use Filament\Schema;
 use Illuminate\Auth\Access\Response;
 use Illuminate\Database\Eloquent\Model;
 use LogicException;
@@ -70,9 +72,18 @@ class EditAction extends ResourceAction
         return $resource->getEditAuthorizationResponse($record);
     }
 
+    /** @internal */
+    public function getPageAuthorizationResponse(Context $context): Response
+    {
+        $record = $context->getSubject();
+        $access = $this->resourceAuthorizationResponse($this->resource(), $record instanceof Model ? $record : null);
+
+        return $access->denied() ? $access : $this->getActionAuthorizationResponse($context);
+    }
+
     protected function makeForm(string $key): Form
     {
-        $mapping = ModelPersistence::make()->forResourceEdit($this->resource());
+        $mapping = ModelPersistence::make()->forResourceEdit($this->resource(), $this->getActionAuthorizationResponse(...));
 
         if ($this->fillForm !== null || $this->mutateRecordDataUsing !== null) {
             $mapping->mutateDataBeforeFillUsing(function (Context $context, array $data): array {
@@ -103,6 +114,28 @@ class EditAction extends ResourceAction
 
                 return $bound->getSubject();
             });
+    }
+
+    /** @internal */
+    public function getPageForm(EditRecord $page): Form
+    {
+        $resource = $this->resource();
+        $form = $this->makeForm($this->key ?? static::getDefaultName())
+            ->subject($page->getRecord(...))
+            ->submitActionLabel(static fn (): string => Localization::get('filament-panels::resources/pages/edit-record.form.actions.save.label'))
+            ->submitAction(static fn (Action $action): Action => $action->keyBindings(['mod+s']));
+
+        if ($resource->hasPage('index')) {
+            $form->footer(Schema::start([
+                Action::make('cancel')
+                    ->label(static fn (): string => Localization::get('filament-panels::resources/pages/edit-record.form.actions.cancel.label'))
+                    ->color('gray')
+                    ->visible(static fn (Context $context): bool => $resource->getAccessibleIndexUrl($context) !== null)
+                    ->url(static fn (): string => $resource->getUrl()),
+            ]));
+        }
+
+        return $form;
     }
 
     protected function resolveSurfaces(): array
