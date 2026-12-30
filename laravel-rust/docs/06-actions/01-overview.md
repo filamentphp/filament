@@ -776,7 +776,7 @@ let settle_selected = async |user: &User| {
 };
 ```
 
-Filament checks the registered action's `authorize()` permission for each record, along with record access, selection rules, freshness and any [approval](approvals#approving-an-action-on-selected-records). If one record fails a check, every key is `Rejected` and the handler doesn't run.
+For every record, Filament checks the registered action's `authorize()` permission, record access, selection rules and any configured freshness or [approval](approvals#approving-an-action-on-selected-records) requirements. If one record fails a check, every key is `Rejected` and the handler doesn't run.
 
 The handler may take shared input as a third argument. Return `Err(ActionFailed.into())` to roll back the whole selection and mark every key `Failed`. An uncertain outcome is `Unknown` for every key.
 

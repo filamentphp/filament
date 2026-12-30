@@ -747,7 +747,7 @@ func settleSelected(ctx context.Context) ([]filament.BulkActionResult, error) {
 }
 ```
 
-Filament checks the registered action's `AuthorizeUsing()` permission for every record, along with record access, selection rules, freshness and any [approval](approvals#approving-an-action-on-selected-records). If one record fails a check, every key is `rejected` and the handler doesn't run.
+For every record, Filament checks the registered action's `AuthorizeUsing()` permission, record access, selection rules and any configured freshness or [approval](approvals#approving-an-action-on-selected-records) requirements. If one record fails a check, every key is `rejected` and the handler doesn't run.
 
 Return `filament.ErrActionFailed` to roll back the whole selection and mark every key `failed`. An uncertain outcome is `unknown` for every key.
 
