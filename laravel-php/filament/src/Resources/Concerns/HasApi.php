@@ -165,7 +165,8 @@ trait HasApi
     {
         $subject = $record instanceof Record ? $record->attributes : $record;
         $model = $record instanceof Model ? $record : ($this->getSource() === null ? app($this->getModel()) : null);
-        $ownership = $resourceOwnership = null;
+        $ownership = null;
+        $resourceOwnership = null;
 
         if ($model !== null) {
             $panel = Panel::fromRequest($context->request);

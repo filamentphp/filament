@@ -168,7 +168,8 @@ abstract class Importer
     {
         $this->record = null;
         $this->originalData = $originalData ?? $data;
-        $this->mappedData = $this->data = $data;
+        $this->mappedData = $data;
+        $this->data = $data;
         $context = $context->at(new FormState($data));
         $columns = $this->resolveColumns($context, $resource);
 

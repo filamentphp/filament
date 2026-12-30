@@ -48,7 +48,9 @@ class DiscussionDirectory
             ->orderByDesc('messages.id');
 
         $offset = ($page - 1) * self::PAGE_SIZE;
-        $latest = $joined = $window = [];
+        $latest = [];
+        $joined = [];
+        $window = [];
 
         // Resolve each location once, and fetch message bodies only for the displayed page.
         /** @var object{id: int, scope: string, origin: ?string, author: string, mentions: string, seen: ?int} $message */

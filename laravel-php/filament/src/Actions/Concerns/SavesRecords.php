@@ -328,7 +328,8 @@ trait SavesRecords
      */
     private function splitFormFill(array $fill): array
     {
-        $values = $bindings = [];
+        $values = [];
+        $bindings = [];
 
         foreach ($fill as $path => $value) {
             if ($value instanceof Operand) {

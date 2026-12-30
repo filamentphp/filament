@@ -102,7 +102,8 @@ it('rejects invalid icon entry colors in inactive expression branches', function
 
 it('resolves the value and its default once and injects the result into isolated presentation callbacks', function (): void {
     $context = new Context(Request::create('/'), new FormState(['currency' => 'USD']));
-    $values = $defaults = 0;
+    $values = 0;
+    $defaults = 0;
     $entry = TextEntry::make('price')
         ->state(static function (Context $context) use (&$values): null {
             $values++;

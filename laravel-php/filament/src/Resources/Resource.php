@@ -526,7 +526,8 @@ class Resource
      */
     public function declaredAttributes(?array $only = null, array &$declared = [], bool $forRecord = false, bool $forWrite = false): array
     {
-        $attributes = $provider = [];
+        $attributes = [];
+        $provider = [];
         $allowedNames = $forWrite ? null : ($forRecord ? $this->source?->getRecordOnly() : $this->source?->getOnly());
 
         foreach ($this->source?->getAttributes() ?? [] as $attribute) {
@@ -1419,7 +1420,8 @@ class Resource
         $this->authorizeViewAny();
 
         $previous = $this->readingTable;
-        $table = $this->readingTable = $this->usesTableDefaults ? $this->getTableDefinition() : null;
+        $table = $this->usesTableDefaults ? $this->getTableDefinition() : null;
+        $this->readingTable = $table;
 
         try {
             $resolved = $this->resolveList($list);

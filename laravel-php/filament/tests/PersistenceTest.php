@@ -3797,7 +3797,8 @@ it('refuses parent removal before saving when a hidden relationship withholds de
     $hidden = $comment->replies()->create(['body' => 'Hidden']);
     // Keep the followup out of the immediate `replies()` query.
     $other = PersistedPost::create(['title' => 'Other'])->comments()->create(['body' => 'Other']);
-    $saves = $schemas = 0;
+    $saves = 0;
+    $schemas = 0;
     $mapping = postMapping()->saveUsing(static function (PersistedPost $subject) use (&$saves): PersistedPost {
         $saves++;
 

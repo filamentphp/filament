@@ -149,7 +149,10 @@ trait CanSearchRecords
     private function resolveSearch(Context $context, ListSelection $selection, array $available, array $arguments): ListSearch
     {
         $attributes = $selection->attributes;
-        $global = $individual = $split = $aggregateColumns = [];
+        $global = [];
+        $individual = [];
+        $split = [];
+        $aggregateColumns = [];
         $columnSearches = $arguments['columnSearches'] ?? [];
         $denied = $this->records === null ? [] : array_diff_key($this->getBoundAttributes(), $attributes);
         $allowed = fn (string $name): bool => $this->records !== null
