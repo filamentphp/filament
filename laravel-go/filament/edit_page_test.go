@@ -1,6 +1,7 @@
 package filament_test
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"os"
@@ -10,10 +11,12 @@ import (
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/actions"
 	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/infolists"
 	"github.com/filamentphp/filament-laravel-go/schemas"
 	"go.laravel.com/auth"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
+	"go.laravel.com/schema"
 	"go.laravel.com/web"
 	"go.laravel.com/webtest"
 )
@@ -121,6 +124,145 @@ func TestEditPageBindsTheScopedRecordAndRechecksAccessOnEveryRequest(t *testing.
 	}
 	member.PostJSON(methods, header).AssertNotFound()
 	member.PostJSON(methods, save).AssertNotFound()
+}
+
+func TestRecordPagesScopeTheRecordAndASecondEditPageSavesOnlyItsOwnFields(t *testing.T) {
+	data, err := os.ReadFile("../../conformance/record-pages.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	type projectValues struct{ Name, Owner string }
+	var example struct {
+		List, Statement, Contact, Details, StatementTitle, StatementText, ContactTitle, DetailsTitle, Locked, LockedOwner string
+		ConcurrentName, ConcurrentOwner, Notification                                                                     string
+		Missing                                                                                                           []string
+		Original, Draft, Saved                                                                                            projectValues
+		Denied                                                                                                            int
+	}
+	if err := json.Unmarshal(data, &example); err != nil {
+		t.Fatal(err)
+	}
+	type contactProject struct {
+		ID             int64
+		OrganizationID int64
+		Name, Owner    string
+		Organization   *organization `model:"belongs_to"`
+	}
+	name := func(ctx *filament.Context) (string, error) {
+		record, err := ctx.Subject[contactProject]()
+		if err != nil || record == nil {
+			t.Fatalf("got subject %+v, %v, want the current project", record, err)
+		}
+
+		return record.Name, nil
+	}
+	unlocked := func(ctx *filament.Context) error {
+		record, err := name(ctx)
+
+		return cmp.Or(err, auth.Allow(record != example.Locked))
+	}
+	projects := filament.NewResource[contactProject]().Slug("projects").RecordTitleAttribute("name").
+		ModifyQueryUsing(func(_ context.Context, query *model.Builder[contactProject]) *model.Builder[contactProject] {
+			return query.Where("id", "!=", 13)
+		}).
+		Form(filament.NewSchema(forms.NewTextInput("name").Required(true), forms.NewTextInput("owner"))).
+		Actions(actions.NewEditAction()).
+		Pages(map[string]*filament.Page{
+			"index": filament.NewListRecords("/").Content([]string{"Projects"}),
+			"edit":  filament.NewEditRecord("/{record}/edit"),
+			"contact": filament.NewEditRecord("/{record}/edit/contact").
+				Form(filament.NewSchema(forms.NewTextInput("owner"))).
+				AuthorizeAccess(unlocked),
+			"details": filament.NewViewRecord("/{record}/details").AuthorizeAccess(unlocked).
+				Content(filament.NewSchema(infolists.NewTextEntry("owner"))),
+			"statement": filament.NewRecordPage("/{record}/statement").
+				AuthorizeAccess(unlocked).
+				HeaderActions(actions.NewAction("inspect").Action(filament.NewMethod(func(ctx *filament.Context, _ struct{}) (string, error) {
+					return name(ctx)
+				}))).
+				Content(filament.NewSchema(schemas.NewText(func(ctx *filament.Context) (string, error) {
+					record, err := name(ctx)
+
+					return "Statement for " + record, err
+				}))),
+		})
+	panel := filament.NewPanel("app").CanAccessPanel[tenantMember](true).Tenant[organization]().TenantSlugAttribute("slug").Resources(projects)
+	client := newClient(t, panel)
+	ctx := client.Context()
+	if err := schema.Create(ctx, "contact_projects", func(table *schema.Blueprint) {
+		table.Temporary()
+		table.ID()
+		table.Integer("organization_id")
+		table.String("name")
+		table.String("owner")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	tenants := seedTenants(t, client)
+	for _, values := range tenants.Projects {
+		if err := db.Table("contact_projects").Insert(ctx, db.Values{"id": values["id"], "organization_id": values["organization_id"], "name": "", "owner": ""}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	update := func(values db.Values) {
+		t.Helper()
+		if _, err := db.Table("contact_projects").WhereEq("id", 11).Update(ctx, values); err != nil {
+			t.Fatal(err)
+		}
+	}
+	update(db.Values{"name": example.Original.Name, "owner": example.Original.Owner})
+	member := client.ActingAs(&tenantMember{ID: 7, Memberships: []int64{1, 2}})
+
+	north := &organization{ID: 1, Slug: "north"}
+	for _, test := range []struct {
+		page, want string
+		record     any
+	}{{"statement", example.Statement, 11}, {"contact", example.Contact, &contactProject{ID: 11}}} {
+		got, err := projects.URL().Page(test.page).Record(test.record).Tenant(north).Absolute(false).Build(ctx)
+		if err != nil || got != test.want {
+			t.Fatalf("got %q, %v, want %q", got, err, test.want)
+		}
+	}
+	for _, path := range example.Missing {
+		member.GetJSON(path).AssertNotFound()
+	}
+
+	statement := member.Get(example.Statement).AssertOK().AssertProp("page.title", example.StatementTitle).
+		AssertProp("page.breadcrumbs.0.url", example.List).AssertProp("page.breadcrumbs.1.label", example.Original.Name).
+		AssertProp("page.breadcrumbs.2.label", example.StatementTitle).AssertProp("page.schema.0.props.content", example.StatementText)
+	member.Get(example.Details).AssertOK().AssertProp("page.title", example.DetailsTitle).
+		AssertPropCount("page.schema", 1).AssertProp("page.schema.0.props.state", example.Original.Owner)
+	statementMethods := statement.Prop[string]("page.methodsUrl")
+	inspect := call("headerActions.inspect", "action", nil, nil)
+	member.PostJSON(statementMethods, inspect).AssertOK().AssertJSONPath("result", example.Original.Name)
+
+	contact := member.Get(example.Contact).AssertOK().AssertProp("page.title", example.ContactTitle).
+		AssertProp("page.schema.0.props.state", map[string]any{"owner": example.Original.Owner})
+	contactMethods := contact.Prop[string]("page.methodsUrl")
+	save := call("edit", "submit", nil, map[string]any{"name": example.Draft.Name, "owner": example.Draft.Owner})
+	save["editBaseline"] = contact.Prop[string]("page.schema.0.props.editBaseline")
+
+	update(db.Values{"owner": example.ConcurrentOwner})
+	member.PostJSON(contactMethods, save).AssertOK().AssertJSONPath("conflict.fields.0.saved", example.ConcurrentOwner)
+
+	update(db.Values{"owner": example.Original.Owner})
+	save["editBaseline"] = member.Get(example.Contact).AssertOK().Prop[string]("page.schema.0.props.editBaseline")
+	update(db.Values{"name": example.ConcurrentName})
+	member.PostJSON(contactMethods, save).AssertOK().AssertJSONPath("notifications.0.title", example.Notification)
+	client.AssertDatabaseHas("contact_projects", db.Values{"id": 11, "name": example.ConcurrentName, "owner": example.Saved.Owner})
+
+	update(db.Values{"name": example.Locked})
+	member.GetJSON(example.Statement).AssertStatus(example.Denied)
+	member.PostJSON(statementMethods, inspect).AssertStatus(example.Denied)
+	member.GetJSON(example.Contact).AssertStatus(example.Denied)
+	member.GetJSON(example.Details).AssertStatus(example.Denied)
+	save["state"] = map[string]any{"name": example.Draft.Name, "owner": example.LockedOwner}
+	member.PostJSON(contactMethods, save).AssertStatus(example.Denied)
+	client.AssertDatabaseHas("contact_projects", db.Values{"id": 11, "owner": example.Saved.Owner})
+
+	update(db.Values{"organization_id": 2})
+	member.PostJSON(statementMethods, inspect).AssertNotFound()
+	member.PostJSON(contactMethods, save).AssertNotFound()
 }
 
 func TestEditPageUsesTheRegisteredFormInCustomContentWithoutExposingRestrictedTitles(t *testing.T) {

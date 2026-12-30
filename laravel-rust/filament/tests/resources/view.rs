@@ -405,7 +405,10 @@ async fn view_pages_check_the_destination_get_for_default_urls_only() -> laravel
                 && request.method() == "GET"
                 && request.uri().path() == format!("/studio/documents/{key}")
                 && request.uri().query().is_none()
-                && key != "denied",
+                // Row links pass the row's record to the page's own check.
+                && context
+                    .subject::<Document>()?
+                    .is_some_and(|document| document.id == key && document.name != "denied"),
         ))
     });
     let documents = Resource::<_, User>::new(Document::query)

@@ -86,13 +86,34 @@ func NewCreateRecord(path string) *Page {
 	return page
 }
 
-// NewEditRecord starts a resource page with the registered edit action's form.
-func NewEditRecord(path string) *Page {
+// NewRecordPage starts a resource page about the record in its path, which must include {record}.
+func NewRecordPage(path string) *Page {
 	page := NewResourcePage(path)
+	page.recordPage = true
+
+	return page
+}
+
+// NewEditRecord starts a record page with the registered edit action's form.
+func NewEditRecord(path string) *Page {
+	page := NewRecordPage(path)
 	page.editRecord = true
 
 	return page
 }
+
+// Form replaces the edit action's fields on this edit page, so saving writes only these.
+func (p *Page) Form(form *Schema) *Page {
+	if !p.editRecord {
+		panic("filament: Form requires a NewEditRecord page")
+	}
+	p.form = form
+
+	return p
+}
+
+// WithoutForm restores the edit action's form.
+func (p *Page) WithoutForm() *Page { return p.Form(nil) }
 
 // ResourcePage returns the resource and registered page name, or nil and "" outside a resource page.
 func (c *Context) ResourcePage() (ResourceReader, string) {
@@ -281,6 +302,15 @@ func (r *Resource[T]) canOpenRecordPage(ctx context.Context, panel *Panel, recor
 	return true, nil
 }
 
+// A custom record page treats a record the caller can't view as missing.
+func (r *Resource[T]) authorizeRecordPage(ctx *Context) error {
+	if allowed, err := r.CanView(ctx, ctx.subjectInstance().(*T)); err != nil || !allowed {
+		return cmp.Or(err, auth.DenyAsNotFound())
+	}
+
+	return nil
+}
+
 func (r *Resource[T]) listHeaderActions(header *Schema) *Schema {
 	if create := r.pages["create"]; create == nil || !create.createRecord || header == nil {
 		return header
@@ -334,8 +364,8 @@ func (r *Resource[T]) resourcePages() ([]*Page, error) {
 		}
 		page.slug = strings.TrimRight(r.slug+"/"+strings.TrimLeft(page.slug, "/"), "/")
 		records := strings.Count(page.slug, "{record}")
-		if page.editRecord && records == 0 {
-			return nil, fmt.Errorf("filament: edit page path %q must include {record}", page.slug)
+		if page.recordPage && records == 0 {
+			return nil, fmt.Errorf("filament: record page path %q must include {record}", page.slug)
 		}
 		if !resourcePagePath.MatchString(page.slug) || records > 1 || name == "index" && records != 0 {
 			return nil, fmt.Errorf("filament: invalid resource page path %q", page.slug)
@@ -367,21 +397,23 @@ func (r *Resource[T]) resourcePages() ([]*Page, error) {
 			page.titleReplacements = []any{"label", r.titleCaseSingularLabel()}
 			page.recordTitle = r.recordTitle
 			if page.content == nil {
-				form, err := r.GetEditFormContentComponent()
+				form, err := r.editFormContentComponent(page.form)
 				if err != nil {
 					return nil, err
 				}
 				page.content = NewSchema(form)
+			} else if page.form != nil {
+				return nil, fmt.Errorf("filament: edit page %q can't combine Content with Form", name)
 			} else if _, err := r.editPageAction(); err != nil {
 				return nil, err
 			}
 		case page.viewRecord != nil:
-			if records != 1 {
-				return nil, fmt.Errorf("filament: view page %q requires a {record} route parameter", page.slug)
-			}
 			r.configureViewPage(&page)
 		default:
 			page.title = cmp.Or(page.title, str.Headline(name))
+			if page.recordPage {
+				page.recordTitle = r.recordTitle
+			}
 		}
 
 		defaults := r.navigation

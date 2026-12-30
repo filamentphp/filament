@@ -278,7 +278,7 @@ From a custom React component, use [`openAction('footer.orders')`](../../../ui/d
 
 ## Customizing breadcrumbs
 
-Resource pages show the resource's plural label followed by **List**, **Create**, **Edit** or the custom page title. [View pages](../resources/viewing-records) show the record title, if configured, followed by **View**. Filament links the resource label to its index if the user can access it. Use `breadcrumb()` on the resource or page to change its label.
+Resource pages show the resource's plural label followed by **List**, **Create**, **Edit** or the custom page title. [View pages](../resources/viewing-records) and [custom record pages](../resources/custom-pages#using-a-resource-record) show the record title, if configured, before their own label. Filament links the resource label to its index if the user can access it. Use `breadcrumb()` on the resource or page to change its label.
 
 Standalone pages have no breadcrumbs by default. Set `breadcrumb()` for a single label or `breadcrumbs()` for a full trail. Use `url()` to link a breadcrumb:
 
@@ -296,35 +296,3 @@ Page::new("checkout")
 Use `without_breadcrumbs()` or `breadcrumbs([])` to hide the trail.
 
 <DynamicSetting language="rust" methods="breadcrumbs()" expressions="none" />
-
-For a page under a parent record, resolve the parent through the resource before showing its name. Authorize the page and its actions separately.
-
-This example uses the record's primary key in the URL and a readable `name` attribute:
-
-```rust
-use filament::resources::pages::Page;
-use filament::{Breadcrumb, Context};
-use laravel::OrAbort;
-use serde_json::Value;
-
-use crate::models::{Project, User};
-
-Page::route("/{record}/history")
-    .breadcrumbs(|context: Context| async move {
-        let user = context.request().user::<User>().await?.or_abort(401)?;
-        let record = context.request().route("record").or_abort(404)?;
-        let key = record.parse::<u64>().ok().or_abort(404)?;
-        let projects = context.resource::<Project, User>("projects")?;
-        let project = projects.find(&user, key)
-            .only([Project::name])
-            .await?
-            .or_abort(404)?;
-        let name = project.attributes.get("name").and_then(Value::as_str).or_abort(404)?;
-
-        Ok(vec![
-            Breadcrumb::new("Projects"),
-            Breadcrumb::new(name),
-            Breadcrumb::new("History"),
-        ])
-    })
-```

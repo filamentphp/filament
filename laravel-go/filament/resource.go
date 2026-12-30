@@ -64,6 +64,7 @@ type ResourceReader interface {
 	resourceModel() reflect.Type
 	resourcePages() ([]*Page, error)
 	resolvePageRecord(*Context) (any, error)
+	authorizeRecordPage(*Context) error
 	registerPanel(*Panel)
 	verifiedTenant(context.Context) (*identifiedTenant, error)
 	resourcePanels() []*Panel

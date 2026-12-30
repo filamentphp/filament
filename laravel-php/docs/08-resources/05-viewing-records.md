@@ -57,6 +57,29 @@ On a resource instance, use `infolist()` to set the schema or `infolist(null)` t
 
 Override `configureContent()` on `ViewRecord` or call `content()` on a page instance to replace the resource schema on this page only. If the schema includes form fields, even inside a dynamic layout, Filament displays it as a disabled form.
 
+## Creating another view page
+
+You may register as many view pages as you want. Give each its own name and path, and pass its entries to `content()`:
+
+```php
+use Filament\Infolists\Components\TextEntry;
+use Filament\Resources\Pages\ListRecords;
+use Filament\Resources\Pages\ViewRecord;
+
+public function getPages(): array
+{
+    return [
+        'index' => ListRecords::route('/'),
+        'view' => ViewRecord::route('/{record}'),
+        'view-billing' => ViewRecord::route('/{record}/billing')
+            ->content([
+                TextEntry::make('budget'),
+                TextEntry::make('currency'),
+            ]),
+    ];
+}
+```
+
 ## Customizing data before filling the form
 
 Extend `ViewRecord` and register `ViewProject::route('/{record}')` to change the displayed form data without saving it:

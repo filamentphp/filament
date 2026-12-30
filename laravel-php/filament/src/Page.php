@@ -14,6 +14,7 @@ use Filament\Pages\Concerns\HasErrorNotifications;
 use Filament\Pages\Concerns\HasUnsavedDataChangesAlert;
 use Filament\Resources\Concerns\EvaluatesResourceCallbacks;
 use Filament\Resources\Pages\Page as ResourcePage;
+use Filament\Resources\Pages\RecordPage;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Flex;
 use Filament\Schemas\Tree;
@@ -145,12 +146,15 @@ class Page
      */
     final public function inspectAccess(Inspection $inspection): array
     {
+        // A record page's own check receives its record, which inspection doesn't have.
+        $resolve = $this instanceof RecordPage ? null : $this->canAccess(...);
+
         if (new ReflectionMethod($this, 'getAccessAuthorizationResponse')->getDeclaringClass()->getName() !== self::class) {
-            return $inspection->dynamic('getAccessAuthorizationResponse()', $this->canAccess(...));
+            return $inspection->dynamic('getAccessAuthorizationResponse()', $resolve);
         }
 
         return match (true) {
-            $this->accessAuthorization instanceof Closure => $inspection->dynamic('authorizeAccess() callback', $this->canAccess(...)),
+            $this->accessAuthorization instanceof Closure => $inspection->dynamic('authorizeAccess() callback', $resolve),
             $this->accessAuthorization instanceof Response => Inspection::fixed($this->accessAuthorization->allowed()),
             default => Inspection::none(),
         };

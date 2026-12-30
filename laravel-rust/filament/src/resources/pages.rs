@@ -24,7 +24,7 @@ pub use crate::Page;
 #[cfg(feature = "agents")]
 use crate::agents::{Agent, Registration, ResolveSource};
 use crate::forms::Form;
-use crate::page::{AuthorizePage, PageTitle, ResourcePage};
+use crate::page::{AuthorizePage, BindRecord, PageTitle, ResourcePage};
 use crate::panel::tenancy::{Verified, segment};
 use crate::panel::{Settings, origin};
 use crate::props::Prop;
@@ -38,8 +38,10 @@ pub(crate) use view_record::{ViewFill, ViewPage, disabled_view_form, has_fields}
 pub(crate) enum Kind {
     List(ListTabs),
     Create,
-    Edit,
+    Edit(Option<Box<Schema>>),
     View(Arc<ViewPage>),
+    // The record title shown in the breadcrumbs, if the resource has one.
+    Record(Option<Prop<String>>),
     Custom,
 }
 
@@ -94,7 +96,21 @@ impl EditRecord {
     #[must_use]
     pub fn route(path: impl Into<String>) -> Page {
         let mut page = Page::new(path);
-        page.route_kind = Some(Kind::Edit);
+        page.route_kind = Some(Kind::Edit(None));
+        page
+    }
+}
+
+/// A resource page about the record in its `{record}` path segment.
+#[derive(Debug)]
+pub struct RecordPage;
+
+impl RecordPage {
+    /// Sets the path relative to the resource slug, including a `{record}` segment.
+    #[must_use]
+    pub fn route(path: impl Into<String>) -> Page {
+        let mut page = Page::new(path);
+        page.route_kind = Some(Kind::Record(None));
         page
     }
 }
@@ -126,12 +142,40 @@ impl Context {
 }
 
 impl Page {
-    /// Creates a custom resource page, optionally with a `{record}` path segment.
+    /// Creates a custom resource page, optionally with a `{record}` path segment. Use
+    /// [`RecordPage`] to resolve the record.
     #[must_use]
     pub fn route(path: impl Into<String>) -> Self {
         let mut page = Self::new(path);
         page.route_kind = Some(Kind::Custom);
         page
+    }
+
+    /// Replaces the edit action's fields on an [`EditRecord`] page, so saving writes only these.
+    ///
+    /// # Panics
+    /// Panics on another kind of page.
+    #[must_use]
+    pub fn form(mut self, form: impl Into<Schema>) -> Self {
+        *self.edit_form() = Some(Box::new(form.into()));
+        self
+    }
+
+    /// Restores the edit action's form.
+    ///
+    /// # Panics
+    /// Panics on another kind of page.
+    #[must_use]
+    pub fn without_form(mut self) -> Self {
+        *self.edit_form() = None;
+        self
+    }
+
+    fn edit_form(&mut self) -> &mut Option<Box<Schema>> {
+        let Some(Kind::Edit(form)) = &mut self.route_kind else {
+            panic!("a page form requires an edit page");
+        };
+        form
     }
 
     /// Replaces the tabs above the resource table on a [`ListRecords`] page.
@@ -239,6 +283,7 @@ type ListTable<M, A> = fn(&Resource<M, A>, &Page) -> Schema;
 type CreateForm<M, A> = fn(&Resource<M, A>) -> Schema;
 type EditPage<M, A> = fn(&Resource<M, A>, Page) -> (Page, PageTitle);
 type ConfigureView<M, A> = fn(&Resource<M, A>, &mut Page);
+type RecordTitle<M, A> = fn(&Resource<M, A>) -> Option<Prop<String>>;
 
 pub(super) struct Pages<M: ResourceRecord, A> {
     pub(super) panels: Panels,
@@ -250,6 +295,8 @@ pub(super) struct Pages<M: ResourceRecord, A> {
     create_form: Option<CreateForm<M, A>>,
     edit_page: Option<EditPage<M, A>>,
     view_page: Option<ConfigureView<M, A>>,
+    record_title: Option<RecordTitle<M, A>>,
+    bind_record: Option<BindRecord>,
     route_key: Option<fn(&M) -> String>,
     label: String,
     plural: Option<String>,
@@ -270,6 +317,8 @@ impl<M: ResourceRecord, A> Pages<M, A> {
             create_form: None,
             edit_page: None,
             view_page: None,
+            record_title: None,
+            bind_record: None,
             route_key: None,
             label: label.kebab().replace('-', " "),
             plural: None,
@@ -423,7 +472,7 @@ impl<M: Model, A: 'static> Resource<M, A> {
         let Some(page) = context
             .panel
             .resource_page(&self.slug, name)
-            .filter(|page| matches!(page.route_kind, Some(Kind::Edit)))
+            .filter(|page| matches!(page.route_kind, Some(Kind::Edit(_))))
         else {
             return Ok(None);
         };
@@ -461,11 +510,16 @@ impl<M: Model, A: 'static> Resource<M, A> {
         else {
             return Ok(None);
         };
-        if !page.can_access(&destination).await? {
+        if !page
+            .resource_authorization_response(&destination)
+            .await?
+            .allowed()
+        {
             return Ok(None);
         }
         let (bound, access) = self.bind_edit_record(&destination, true).await?;
         if access.allowed()
+            && page.own_authorization_response(&bound).await?.allowed()
             && let Some(fresh) = bound.subject::<M>()?
             && fresh.__connection().name() == record.__connection().name()
             && M::META.key.get(&fresh) == key
@@ -486,8 +540,21 @@ impl<M: Model, A: 'static> Resource<M, A> {
                 .is_some_and(|action| action.is_edit()),
             "register EditAction::new() on the resource to use an edit page"
         );
+        let page_form = match &page.route_kind {
+            Some(Kind::Edit(Some(schema))) => Some((**schema).clone()),
+            _ => None,
+        };
+        assert!(
+            !(page.has_content && page_form.is_some()),
+            "an edit page can't combine content() with form()"
+        );
         if !page.has_content {
-            page = page.content([self.get_edit_form_content_component()]);
+            let mut form = self.get_edit_form_content_component();
+            if let Some(schema) = page_form {
+                // The page's fields replace the action's, so saving writes only those.
+                form = form.schema(schema);
+            }
+            page = page.content([form]);
         }
         page.bind_record = Some(|context| {
             Box::pin(async move {
@@ -569,6 +636,24 @@ impl<M: Model, A: 'static> Resource<M, A> {
             return Ok(None);
         };
         Ok(self.can_view(access, &record).await?.then_some(record))
+    }
+
+    // Record pages show the record title in their breadcrumbs when the resource has one.
+    fn record_title_prop(&self) -> Option<Prop<String>>
+    where
+        M: Serialize,
+        A: Send + Sync,
+    {
+        self.record_title_attribute.as_ref()?;
+        let caller = self.table_access.expect("resource page caller");
+        Some(Prop::from(move |context: Context| async move {
+            let access = caller(&context).await?;
+            let record = context.subject::<M>()?.or_abort(404)?;
+            context
+                .resource::<M, A>(context.resource_slug().or_abort(404)?)?
+                .get_record_title(&access, &record)
+                .await
+        }))
     }
 
     pub(crate) async fn authorized_record_page_key(
@@ -659,6 +744,22 @@ impl<M: Model, A: 'static> Resource<M, A> {
         A: Send + Sync,
     {
         self.pages.view_page = Some(Self::configure_view_page);
+        self.pages.record_title = Some(Self::record_title_prop);
+        self.pages.bind_record = Some(|context| {
+            Box::pin(async move {
+                let resource = context.resource::<M, A>(context.resource_slug().or_abort(404)?)?;
+                let access = resource.table_access.expect("resource page caller")(&context).await?;
+                let Some(record) = resource
+                    .resolve_page_record(&context, &access, false)
+                    .await?
+                else {
+                    return Ok((context, Access::deny_as_not_found()));
+                };
+                let mut bound = context.for_record(Some(record));
+                bound.page_record = bound.subject_instance();
+                Ok((bound, Access::allow()))
+            })
+        });
         self.pages.route_key = Some(RouteParam::to_route_param);
         self.page_routes(
             pages,
@@ -755,27 +856,29 @@ impl<M: ResourceRecord, A: 'static> Resource<M, A> {
                 "a view page requires a model-backed resource"
             );
             assert!(
+                !matches!(page.route_kind, Some(Kind::Record(_)))
+                    || self.pages.bind_record.is_some(),
+                "a record page requires a model-backed resource"
+            );
+            assert!(
                 !matches!(page.route_kind, Some(Kind::Create)) || self.pages.create_form.is_some(),
                 "register create pages with pages() and an authenticated user"
             );
-            if matches!(page.route_kind, Some(Kind::Edit)) {
-                assert!(
-                    self.pages.edit_page.is_some(),
-                    "register edit pages with pages() and an authenticated user"
-                );
-                assert!(
-                    page.slug().contains("{record}"),
-                    "an edit page path must include {{record}}"
-                );
-            }
+            assert!(
+                !matches!(page.route_kind, Some(Kind::Edit(_))) || self.pages.edit_page.is_some(),
+                "register edit pages with pages() and an authenticated user"
+            );
             assert!(
                 valid_segment(&name) && !self.has_page(&name),
                 "invalid or duplicate resource page name [{name}]"
             );
             let path = page.slug().trim_matches('/');
             assert!(
-                !matches!(page.route_kind, Some(Kind::View(_))) || path.contains("{record}"),
-                "a view page requires a {{record}} route parameter"
+                !matches!(
+                    page.route_kind,
+                    Some(Kind::Edit(_) | Kind::View(_) | Kind::Record(_))
+                ) || path.contains("{record}"),
+                "a record page path must include {{record}}"
             );
             assert!(
                 page.route_kind.is_some()
@@ -1028,7 +1131,7 @@ impl<M: ResourceRecord, A: 'static> Resource<M, A> {
                             vec![("label", self.title_case_label())],
                         )
                     }
-                    Kind::Edit => {
+                    Kind::Edit(_) => {
                         let (editor, title) = self.pages.edit_page.expect("edit page")(self, page);
                         page = editor;
                         title
@@ -1039,6 +1142,12 @@ impl<M: ResourceRecord, A: 'static> Resource<M, A> {
                             "filament-panels::resources/pages/view-record.title",
                             vec![("label", self.title_case_label())],
                         )
+                    }
+                    Kind::Record(_) => {
+                        page.bind_record = self.pages.bind_record;
+                        let title = self.pages.record_title.expect("record title");
+                        page.route_kind = Some(Kind::Record(title(self)));
+                        PageTitle::Fixed(name.headline())
                     }
                     Kind::Custom => PageTitle::Fixed(name.headline()),
                 };

@@ -83,7 +83,21 @@ func Panel() *filament.Panel {
 		"view":   filament.NewViewRecord("/{record}"),
 		"edit": filament.NewEditRecord("/{record}/edit").HeaderActions(
 			actions.NewAction("refresh").Label("Refresh").Color(filament.ColorGray).RefreshForm("edit"),
+			actions.NewAction("summary").Label("Summary").Color(filament.ColorGray).URL(projectPageURL(projectList, "summary")),
 		),
+		"brief": filament.NewEditRecord("/{record}/edit/brief").Form(filament.NewSchema(briefSection())),
+		"summary": filament.NewRecordPage("/{record}/summary").
+			HeaderActions(actions.NewAction("editBrief").Label("Edit brief").
+				Visible(func(ctx *filament.Context) (bool, error) {
+					project, err := ctx.Subject[models.Project]()
+					if err != nil {
+						return false, err
+					}
+
+					return projectList.CanEdit(ctx, project)
+				}).
+				URL(projectPageURL(projectList, "brief"))).
+			Content(filament.NewSchema(schemas.NewText(briefSummary))),
 	})
 
 	return filament.NewPanel("workspace").

@@ -135,16 +135,7 @@ impl<M: Model + Serialize + RouteModel<Key: IntoExpr> + RouteParam, A: Send + Sy
                 Ok((bound, Access::allow()))
             })
         });
-        if self.record_title_attribute.is_some() {
-            page.view_page().title = Some(Prop::from(move |context: Context| async move {
-                let access = caller(&context).await?;
-                let record = context.subject::<M>()?.or_abort(404)?;
-                context
-                    .resource::<M, A>(context.resource_slug().or_abort(404)?)?
-                    .get_record_title(&access, &record)
-                    .await
-            }));
-        }
+        page.view_page().title = self.record_title_prop();
 
         let mut schema = if page.has_content {
             page.schema.clone()

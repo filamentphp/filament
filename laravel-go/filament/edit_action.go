@@ -59,9 +59,19 @@ func (a *Action) WithoutMutateRecordDataUsing() *Action {
 
 // GetEditFormContentComponent builds the registered edit form for a custom edit page layout.
 func (r *Resource[T]) GetEditFormContentComponent() (*Form, error) {
+	return r.editFormContentComponent(nil)
+}
+
+// A page's fields replace the action's, so saving writes only those.
+func (r *Resource[T]) editFormContentComponent(fields *Schema) (*Form, error) {
 	action, err := r.editPageAction()
 	if err != nil {
 		return nil, err
+	}
+	action, _ = action.saveFill()
+	schema := action.getActionSchema()
+	if fields != nil {
+		schema = new(fixed(fields))
 	}
 	subject := NewSubject[T]().ResolveUsing(func(ctx *Context) (*T, error) {
 		page := memoOf(ctx).page
@@ -71,7 +81,7 @@ func (r *Resource[T]) GetEditFormContentComponent() (*Form, error) {
 
 		return page.recordContext(ctx).Subject[T]()
 	})
-	form := action.GetForm().Subject(subject).
+	form := action.saveForm(action.GetKey(), nil, schema).Subject(subject).
 		SubmitActionLabel(translated("filament-panels::resources/pages/edit-record.form.actions.save.label")).
 		SubmitAction(func(button *Action) *Action { return button.KeyBindings("mod+s") })
 	form.refreshPage = r.refreshEditPage

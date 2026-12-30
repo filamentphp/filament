@@ -67,6 +67,30 @@ Use `WithoutInfolist()` to remove the infolist. Without an infolist, Filament di
 
 Use `Content()` to replace the resource schema on this page only. If the schema includes form fields, even inside a dynamic layout, Filament displays it as a disabled form.
 
+## Creating another view page
+
+You may register as many view pages as you want. Give each its own name and path, and pass its entries to `Content()`:
+
+```go
+import (
+	"app/models"
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/infolists"
+)
+
+func ConfigurePages(projects *filament.Resource[models.Project]) {
+	projects.Pages(map[string]*filament.Page{
+		"index": filament.NewListRecords("/"),
+		"view":  filament.NewViewRecord("/{record}"),
+		"view-billing": filament.NewViewRecord("/{record}/billing").
+			Content(filament.NewSchema(
+				infolists.NewTextEntry("budget"),
+				infolists.NewTextEntry("currency"),
+			)),
+	})
+}
+```
+
 ## Customizing data before filling the form
 
 Use `MutateFormDataBeforeFill()` to change the displayed form data without saving it:

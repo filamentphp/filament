@@ -103,3 +103,30 @@ class EditProject extends EditRecord
     }
 }
 ```
+
+## Creating another edit page
+
+One edit page may not be enough space for many fields. You may register as many edit pages as you want. Give each its own name and path, and pass its fields to `form()`:
+
+```php
+use Filament\Forms\Components\TextInput;
+use Filament\Resources\Pages\EditRecord;
+use Filament\Resources\Pages\ListRecords;
+
+public function getPages(): array
+{
+    return [
+        'index' => ListRecords::route('/'),
+        'edit' => EditRecord::route('/{record}/edit'),
+        'edit-billing' => EditRecord::route('/{record}/edit/billing')
+            ->form([
+                TextInput::make('budget'),
+                TextInput::make('spent'),
+            ]),
+    ];
+}
+```
+
+Saving the page writes only its own fields, using the same edit action, [authorization](#authorizing-access) and conflict checks as the main edit page. In a page class, override `configureForm()` instead. Without `form()`, the page uses the edit action's form. A page with `form()` can't also set `content()`, so [override `configureContent()`](#customizing-the-page-content) to place other components beside its form.
+
+Use `authorizeAccess()` to add a check for one page, such as a separate policy for billing details. It receives the record, as on [custom record pages](custom-pages#authorizing-access).

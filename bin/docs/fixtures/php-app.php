@@ -32,6 +32,7 @@ namespace App\Models {
 
     /**
      * @property string $name
+     * @property string $status
      * @property-read Collection<int, User> $members
      */
     class Project extends Model {}

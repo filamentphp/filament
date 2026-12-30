@@ -288,7 +288,7 @@ From a custom React component, use [`openAction('footer.orders')`](../../../ui/d
 
 ## Customizing breadcrumbs
 
-Resource pages show the resource's plural label followed by **List**, **Create**, **Edit** or the custom page title. [View pages](../resources/viewing-records) show the record title, if configured, followed by **View**. Filament links the resource label to its index if the user can access it. Use `breadcrumb()` on the resource or page to change its label.
+Resource pages show the resource's plural label followed by **List**, **Create**, **Edit** or the custom page title. [View pages](../resources/viewing-records) and [custom record pages](../resources/custom-pages#using-a-resource-record) show the record title, if configured, before their own label. Filament links the resource label to its index if the user can access it. Use `breadcrumb()` on the resource or page to change its label.
 
 Standalone pages have no breadcrumbs by default. Set `breadcrumb()` for a single label, or override `getBreadcrumbs()` or use `breadcrumbs()` for a full trail. Use URLs as keys for links:
 
@@ -305,25 +305,3 @@ Page::make('checkout')
 Use `breadcrumbs([])` to hide the trail and `breadcrumbs(null)` to restore the defaults.
 
 <DynamicSetting language="php" methods="breadcrumbs()" expressions="none" />
-
-For a page under a parent record, resolve the parent through the resource before showing its name. Authorize the page and its actions separately.
-
-This example uses the record's primary key in the URL and a readable `name` attribute:
-
-```php
-use Filament\Resources\Pages\Page;
-use Illuminate\Http\Request;
-
-Page::route('/{record}/history')
-    ->breadcrumbs(static function (Page $page, Request $request): array {
-        $resource = $page->getResource();
-        $project = $resource->find($request->route('record'), only: ['name']);
-        $name = $project->attributes['name'] ?? null;
-
-        if (! is_string($name)) {
-            abort(404);
-        }
-
-        return [$resource->getBreadcrumb(), $name, $page->getTitle()];
-    });
-```

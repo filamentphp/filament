@@ -285,7 +285,7 @@ From a custom React component, use [`openAction('footer.orders')`](../../../ui/d
 
 ## Customizing breadcrumbs
 
-Resource pages show the resource's plural label followed by **List**, **Create**, **Edit**, **View** or the custom page title. [View pages](../resources/viewing-records) also show the record title before **View** if you set `RecordTitleAttribute()`.
+Resource pages show the resource's plural label followed by **List**, **Create**, **Edit**, **View** or the custom page title. [View pages](../resources/viewing-records) and [custom record pages](../resources/custom-pages#using-a-resource-record) also show the record title before their own label if you set `RecordTitleAttribute()`.
 
 Filament links the resource label to its index if the user can access it. Use `Breadcrumb()` on the resource or page to change its label.
 
@@ -304,32 +304,3 @@ filament.NewPage("checkout").
 For a formatted label, use `filament.NewBreadcrumb(filament.HTMLString("<strong>Orders</strong>"))`. Use `WithoutBreadcrumbs()` or an empty slice to hide the trail.
 
 <DynamicSetting language="go" methods="Breadcrumbs()" expressions="none" />
-
-For a page under a parent record, [resolve the parent through the resource](../resources/overview#finding-a-record) before showing its name. Authorize the page and its actions separately.
-
-This example uses the record's primary key in the URL and a readable `name` attribute:
-
-```go
-import (
-	"github.com/filamentphp/filament-laravel-go"
-	"go.laravel.com/auth"
-)
-
-filament.NewResourcePage("/{record}/history").
-	Breadcrumbs(func(ctx *filament.Context) ([]filament.Breadcrumb, error) {
-		resource, _ := ctx.ResourcePage()
-		project, err := resource.Find(ctx, ctx.Request().PathValue("record"), "name")
-		if err != nil {
-			return nil, err
-		}
-		if project == nil {
-			return nil, auth.DenyAsNotFound()
-		}
-		name, ok := project.Attributes["name"].(string)
-		if !ok {
-			return nil, auth.DenyAsNotFound()
-		}
-
-		return []filament.Breadcrumb{{Label: "Projects"}, {Label: name}, {Label: "History"}}, nil
-	})
-```

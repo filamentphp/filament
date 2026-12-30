@@ -8,7 +8,7 @@ use Filament\Forms\Components\Form;
 use Filament\Http\PageContinuation;
 use Filament\Page;
 use Filament\Panel;
-use Filament\Resources\Pages\EditRecord;
+use Filament\Resources\Pages\RecordPage;
 use Filament\Resources\Pages\ViewRecord;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Section;
@@ -154,7 +154,7 @@ class ComponentOrigin
             // Check the viewer's access without passing gateway grants on to other participants.
             $page = $panel->getRegisteredPage($data['page']);
 
-            if ($destination || $page instanceof EditRecord || $page instanceof ViewRecord) {
+            if ($destination || $page instanceof RecordPage) {
                 $visit = clone $origin;
 
                 foreach ($request->headers->all() as $name => $values) {

@@ -31,7 +31,7 @@ use crate::{Color, Context, HtmlString, Schema};
 
 pub(crate) type AuthorizePage = for<'a> fn(&'a Context, &'a str, bool) -> BoxFuture<'a, Access>;
 #[cfg(feature = "database")]
-type BindRecord = fn(Context) -> CallbackFuture<(Context, Access)>;
+pub(crate) type BindRecord = fn(Context) -> CallbackFuture<(Context, Access)>;
 
 #[derive(Clone, Debug)]
 pub(crate) struct ResourcePage {
@@ -234,7 +234,8 @@ impl Page {
         self
     }
 
-    /// Returns the full decision, including any denial message or HTTP status.
+    /// Returns the full decision, including any denial message or HTTP status. A resource record
+    /// page resolves its route record first.
     ///
     /// # Errors
     /// Returns a failure to evaluate the resource or page authorization.
@@ -242,12 +243,25 @@ impl Page {
         &self,
         context: &Context,
     ) -> laravel::Result<Access> {
-        if let Some(resource) = &self.resource {
-            let access = (resource.authorize)(context, &resource.slug, resource.creating).await?;
-            if !access.allowed() {
-                return Ok(access);
+        Ok(self.bind(context.clone()).await?.1)
+    }
+
+    pub(crate) async fn resource_authorization_response(
+        &self,
+        context: &Context,
+    ) -> laravel::Result<Access> {
+        match &self.resource {
+            Some(resource) => {
+                (resource.authorize)(context, &resource.slug, resource.creating).await
             }
+            None => Ok(Access::allow()),
         }
+    }
+
+    pub(crate) async fn own_authorization_response(
+        &self,
+        context: &Context,
+    ) -> laravel::Result<Access> {
         match &self.access_authorization {
             Some(decision) => decision.resolve(context).await,
             None => Ok(Access::allow()),
@@ -262,14 +276,28 @@ impl Page {
         Ok(self.access_authorization_response(context).await?.allowed())
     }
 
-    pub(crate) async fn bind(&self, context: Context) -> laravel::Result<(Context, Access)> {
-        let access = self.access_authorization_response(&context).await?;
+    pub(crate) const fn binds_record(&self) -> bool {
         #[cfg(feature = "database")]
-        if access.allowed()
-            && let Some(bind) = self.bind_record
-        {
-            return bind(context).await;
+        return self.bind_record.is_some();
+        #[cfg(not(feature = "database"))]
+        false
+    }
+
+    // The page's own decision receives the record, so a missing record is a 404 first.
+    pub(crate) async fn bind(&self, context: Context) -> laravel::Result<(Context, Access)> {
+        let access = self.resource_authorization_response(&context).await?;
+        if !access.allowed() {
+            return Ok((context, access));
         }
+        #[cfg(feature = "database")]
+        let context = match self.bind_record {
+            Some(bind) => match bind(context).await? {
+                (bound, access) if access.allowed() => bound,
+                denied => return Ok(denied),
+            },
+            None => context,
+        };
+        let access = self.own_authorization_response(&context).await?;
         Ok((context, access))
     }
 
@@ -767,7 +795,7 @@ impl Page {
                         "filament-panels::resources/pages/create-record.breadcrumb",
                     );
                 }
-                Some(Kind::Edit) => {
+                Some(Kind::Edit(_)) => {
                     return crate::localization::get(
                         "filament-panels::resources/pages/edit-record.breadcrumb",
                     );
@@ -790,12 +818,15 @@ impl Page {
     pub(crate) async fn props(&self, url: String, context: &Context) -> laravel::Result<PageProps> {
         let (tree, layout) = self.tree_with_layout(context).await?;
         #[cfg(feature = "database")]
-        let record_title = if let Some(Kind::View(view)) = &self.route_kind
-            && let Some(title) = &view.title
-        {
-            Some(title.resolve(context).await?)
-        } else {
-            None
+        let record_title = match &self.route_kind {
+            Some(Kind::View(view)) => view.title.as_ref(),
+            Some(Kind::Record(title)) => title.as_ref(),
+            _ => None,
+        };
+        #[cfg(feature = "database")]
+        let record_title = match record_title {
+            Some(prop) => Some(prop.resolve(context).await?),
+            None => None,
         };
         #[cfg(not(feature = "database"))]
         let record_title: Option<String> = None;
@@ -828,7 +859,7 @@ impl Page {
         let unsaved_data_changes_alert = match self.unsaved_data_changes_alert {
             Some(condition) => condition,
             #[cfg(feature = "database")]
-            None if matches!(self.route_kind, Some(Kind::Create | Kind::Edit)) => {
+            None if matches!(self.route_kind, Some(Kind::Create | Kind::Edit(_))) => {
                 context
                     .panel
                     .unsaved_changes_alerts

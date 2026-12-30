@@ -101,13 +101,17 @@ pub(super) fn schema() -> Schema {
             .label("Project name")
             .required(true)
             .max_length(100),
-        Section::new("")
-            .state_path("brief")
-            .relationship(Project::brief)
-            .contained(false)
-            .schema([TextInput::new(ProjectBrief::summary)
-                .label("Brief summary")
-                .required(true)
-                .max_length(255)]),
+        brief(),
     ))
+}
+
+pub(super) fn brief() -> Section {
+    Section::new("")
+        .state_path("brief")
+        .relationship(Project::brief)
+        .contained(false)
+        .schema([TextInput::new(ProjectBrief::summary)
+            .label("Brief summary")
+            .required(true)
+            .max_length(255)])
 }

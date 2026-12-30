@@ -114,3 +114,31 @@ fn edit_project(projects: &Resource<Project, User>) -> Page {
         ))
 }
 ```
+
+## Creating another edit page
+
+One edit page may not be enough space for many fields. You may register as many edit pages as you want. Give each its own name and path, and pass its fields to `form()`:
+
+```rust
+use filament::forms::TextInput;
+use filament::resources::Resource;
+use filament::resources::pages::{EditRecord, ListRecords};
+
+use crate::models::{Project, User};
+
+fn with_pages(projects: Resource<Project, User>) -> Resource<Project, User> {
+    projects.pages([
+        ("index", ListRecords::route("/")),
+        ("edit", EditRecord::route("/{record}/edit")),
+        ("edit-billing", EditRecord::route("/{record}/edit/billing")
+            .form([
+                TextInput::new(Project::budget),
+                TextInput::new(Project::spent),
+            ])),
+    ])
+}
+```
+
+Saving the page writes only its own fields, using the same edit action, [authorization](#authorizing-access) and conflict checks as the main edit page. Without `form()`, or after `without_form()`, the page uses the edit action's form. A page with `form()` can't also set `content()`, so to place other components beside its fields, pass them to `schema()` on [`get_edit_form_content_component()`](#customizing-the-page-content) in `content()` instead.
+
+Use `authorize_access()` to add a check for one page, such as a separate policy for billing details. It receives the record, as on [custom record pages](custom-pages#authorizing-access).

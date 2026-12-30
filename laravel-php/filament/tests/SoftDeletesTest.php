@@ -14,6 +14,7 @@ use Filament\Resources\Attribute;
 use Filament\Resources\Filters\Filter;
 use Filament\Resources\Filters\TrashedFilter;
 use Filament\Resources\Pages\Page;
+use Filament\Resources\Pages\RecordPage;
 use Filament\Resources\Pages\ViewRecord;
 use Filament\Resources\Resource;
 use Filament\Tables\Columns\TextColumn;
@@ -231,6 +232,15 @@ it('restores or permanently deletes a trashed route without widening ordinary re
     $this->project->delete();
     $run('forceDelete')->assertOk();
     expect(Project::withTrashed()->count())->toBe(0);
+});
+
+it('keeps deleted records off custom record pages', function (): void {
+    Panel::make('staff')->resources([ProjectResource::make(Project::class)->pages(['statement' => RecordPage::route('/{record}/statement')])])->register();
+    $this->get('/staff/projects/atlas/statement', ['X-Inertia' => 'true'])->assertOk();
+    $this->project->delete();
+
+    $this->get('/app/projects/atlas', ['X-Inertia' => 'true'])->assertOk();
+    $this->get('/staff/projects/atlas/statement', ['X-Inertia' => 'true'])->assertNotFound();
 });
 
 it('keeps a custom retryable action within an explicit `onlyTrashed()` resource query', function (): void {

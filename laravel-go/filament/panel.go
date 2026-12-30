@@ -554,11 +554,19 @@ func (p *Panel) authorizePage(r *web.Request, page *Page, record any) (*web.Requ
 		}
 	}
 	here.subject = &subjectScope{subjectType: page.resource.resourceModel(), instance: record, resource: page.resource}
-	if page.viewRecord != nil {
-		if err := page.viewRecord.bind(here); err != nil {
-			return nil, err
-		}
-	} else if err := page.resource.action("edit").template.authorizer()(here); err != nil {
+	var err error
+	switch {
+	case page.viewRecord != nil:
+		err = page.viewRecord.bind(here)
+	case page.editRecord:
+		err = page.resource.action("edit").template.authorizer()(here)
+	default:
+		err = page.resource.authorizeRecordPage(here)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := page.AccessAuthorization(here); err != nil {
 		return nil, err
 	}
 

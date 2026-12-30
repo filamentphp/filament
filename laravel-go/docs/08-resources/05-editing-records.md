@@ -116,3 +116,31 @@ func EditProject(projects *filament.Resource[models.Project]) (*filament.Page, e
 		)), nil
 }
 ```
+
+## Creating another edit page
+
+One edit page may not be enough space for many fields. You may register as many edit pages as you want. Give each its own name and path, and pass its fields to `Form()`:
+
+```go
+import (
+	"app/models"
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+)
+
+func ConfigurePages(projects *filament.Resource[models.Project]) {
+	projects.Pages(map[string]*filament.Page{
+		"index": filament.NewListRecords("/"),
+		"edit": filament.NewEditRecord("/{record}/edit"),
+		"edit-billing": filament.NewEditRecord("/{record}/edit/billing").
+			Form(filament.NewSchema(
+				forms.NewTextInput("budget"),
+				forms.NewTextInput("spent"),
+			)),
+	})
+}
+```
+
+Saving the page writes only its own fields, using the same edit action, [authorization](#authorizing-access) and conflict checks as the main edit page. Use `WithoutForm()` to restore the edit action's form. An edit page with `Form()` can't also set `Content()`, so to place other components beside its fields, pass them to `Schema()` on [`GetEditFormContentComponent()`](#customizing-the-page-content) in `Content()` instead.
+
+Use `AuthorizeAccess()` to add a check for one page, such as a separate policy for billing details. It receives the record, as on [custom record pages](custom-pages#authorizing-access).

@@ -12,14 +12,12 @@ use Illuminate\Auth\Access\Response;
 use Illuminate\Database\Eloquent\Model;
 use ReflectionMethod;
 
-class ViewRecord extends Page
+class ViewRecord extends RecordPage
 {
-    use Concerns\InteractsWithRecord;
-
-    /** @internal */
-    final public function getRecordAuthorizationResponse(): Response
+    protected function getRecordAccessResponse(): Response
     {
-        return $this->record && $this->getResource()->canView($this->record) ? Response::allow() : Response::denyAsNotFound();
+        // A user who may restore or delete a trashed record can still view it.
+        return $this->getResource()->canView($this->getRecord()) ? Response::allow() : Response::denyAsNotFound();
     }
 
     public function getTitle(): string
@@ -30,17 +28,6 @@ class ViewRecord extends Page
     public function getBreadcrumb(): string
     {
         return $this->breadcrumb ?? Localization::get('filament-panels::resources/pages/view-record.breadcrumb');
-    }
-
-    protected function getDefaultBreadcrumbs(): array
-    {
-        $breadcrumbs = parent::getDefaultBreadcrumbs();
-
-        if ($this->getResource()->getRecordTitleAttribute() !== null) {
-            array_splice($breadcrumbs, -1, 0, [$this->getRecordTitle()]);
-        }
-
-        return $breadcrumbs;
     }
 
     public function getHeaderActions(): array

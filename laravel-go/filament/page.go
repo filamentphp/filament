@@ -28,7 +28,9 @@ type Page struct {
 	name                    string
 	listRecords             bool
 	createRecord            bool
+	recordPage              bool
 	editRecord              bool
+	form                    *Schema
 	viewRecord              *viewRecord
 	recordTitle             func(*Context) (string, error)
 	breadcrumb              string
@@ -339,6 +341,10 @@ func (p *Page) authorize(ctx context.Context) error {
 			return err
 		}
 	}
+	if p.recordPage {
+		// The page's own check receives the record, so it runs once the record is bound.
+		return nil
+	}
 
 	return p.AccessAuthorization(ctx)
 }
@@ -422,7 +428,7 @@ func (p *Page) pageSchema() *Schema {
 	return schema
 }
 
-func (p *Page) bindsRecord() bool { return p.editRecord || p.viewRecord != nil }
+func (p *Page) bindsRecord() bool { return p.recordPage }
 
 func (p *Page) recordContext(ctx context.Context) *Context {
 	here := newContext(ctx, nil)
@@ -466,7 +472,8 @@ func (p *Page) props(ctx context.Context, url string) (pageProps, error) {
 	if p.bindsRecord() {
 		here := p.recordContext(ctx)
 		ctx = here
-		if p.title == "" || p.viewRecord != nil {
+		// View and custom record pages also show the record title in their breadcrumbs.
+		if p.recordTitle != nil && (p.title == "" || !p.editRecord) {
 			label, err := p.recordTitle(here)
 			if err != nil {
 				return pageProps{}, err

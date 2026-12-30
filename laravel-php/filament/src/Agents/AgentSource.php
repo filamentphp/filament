@@ -11,9 +11,8 @@ use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Page;
 use Filament\Panel;
-use Filament\Resources\Pages\EditRecord;
 use Filament\Resources\Pages\Page as ResourcePage;
-use Filament\Resources\Pages\ViewRecord;
+use Filament\Resources\Pages\RecordPage;
 use Filament\Schemas\ComponentOrigin;
 use Filament\Schemas\Tree;
 use Filament\Subject\SubjectScope;
@@ -266,7 +265,7 @@ class AgentSource
 
         if ($page instanceof ResourcePage && str_contains($page->getSlug(), '{record}')) {
             $resource = $page->getResource();
-            $record = $page instanceof EditRecord || $page instanceof ViewRecord
+            $record = $page instanceof RecordPage
                 ? $page->getRecord()
                 : $resource->resolveActionRecord($context->request->route()?->originalParameter('record') ?? abort(404));
             $resource->authorizeView($record);

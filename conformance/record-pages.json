@@ -1,0 +1,37 @@
+{
+    "list": "/app/north/projects",
+    "statement": "/app/north/projects/11/statement",
+    "contact": "/app/north/projects/11/edit/contact",
+    "details": "/app/north/projects/11/details",
+    "missing": [
+        "/app/south/projects/11/statement",
+        "/app/north/projects/13/statement",
+        "/app/north/projects/99/statement",
+        "/app/south/projects/11/edit/contact",
+        "/app/north/projects/13/edit/contact",
+        "/app/south/projects/11/details",
+        "/app/north/projects/13/details"
+    ],
+    "original": {
+        "name": "Atlas",
+        "owner": "Ada"
+    },
+    "statementTitle": "Statement",
+    "statementText": "Statement for Atlas",
+    "contactTitle": "Edit Atlas",
+    "detailsTitle": "View Atlas",
+    "locked": "Locked",
+    "lockedOwner": "Dee",
+    "denied": 403,
+    "draft": {
+        "name": "Hijacked",
+        "owner": "Ben"
+    },
+    "saved": {
+        "name": "Atlas",
+        "owner": "Ben"
+    },
+    "concurrentName": "Compass",
+    "concurrentOwner": "Cy",
+    "notification": "Saved"
+}

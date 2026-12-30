@@ -26,6 +26,7 @@ use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\History;
 use Filament\History\Tracking;
+use Filament\Infolists\Components\TextEntry;
 use Filament\Models\Contracts\HasDefaultTenant;
 use Filament\Models\Contracts\HasTenants;
 use Filament\Page;
@@ -45,6 +46,7 @@ use Filament\Resources\Pages\EditRecord;
 use Filament\Resources\Pages\ListRecords;
 use Filament\Resources\Pages\ListTab;
 use Filament\Resources\Pages\Page as ResourcePage;
+use Filament\Resources\Pages\RecordPage;
 use Filament\Resources\Pages\ViewRecord;
 use Filament\Resources\Record;
 use Filament\Resources\RecordList;
@@ -60,6 +62,7 @@ use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Enums\PaginationMode;
 use Filament\Tables\Table;
 use Filament\Upload;
+use Illuminate\Auth\Access\Response;
 use Illuminate\Broadcasting\Broadcasters\NullBroadcaster;
 use Illuminate\Container\Attributes\RouteParameter;
 use Illuminate\Contracts\Broadcasting\Broadcaster;
@@ -818,6 +821,78 @@ it('edits the scoped route record and rechecks access to the edit page on every 
     DB::table('projects')->where('id', 11)->update(['organization_id' => 2]);
     $this->postJson($url, $inspect)->assertNotFound();
     $this->postJson($url, $save)->assertNotFound();
+});
+
+it('scopes custom record pages and saves only a second edit page’s own fields', function (): void {
+    $case = json_decode(file_get_contents(__DIR__ . '/../../../conformance/record-pages.json'), true, flags: JSON_THROW_ON_ERROR);
+    DB::statement('create table projects (id integer primary key, organization_id integer, sponsor_id integer, name text, owner text)');
+    DB::table('projects')->insert($this->tenancy['projects']);
+    DB::table('projects')->where('id', 11)->update($case['original']);
+    $projects = Resource::make(Project::class)
+        ->modifyQueryUsing(static fn (Builder $query): Builder => $query->whereKeyNot(13))
+        ->recordTitleAttribute('name')
+        ->form(Schema::make()->components([TextInput::make('name')->required(), TextInput::make('owner')]))
+        ->actions([EditAction::make()])
+        ->pages([
+            'index' => ListRecords::route('/')->content([Text::make('Projects')]),
+            'edit' => EditRecord::route('/{record}/edit'),
+            'contact' => EditRecord::route('/{record}/edit/contact')->form([TextInput::make('owner')])
+                ->authorizeAccess(static fn (Project $record): Response => $record->name === $case['locked'] ? Response::deny() : Response::allow()),
+            'details' => ViewRecord::route('/{record}/details')->content([TextEntry::make('owner')])
+                ->authorizeAccess(static fn (Project $record): Response => $record->name === $case['locked'] ? Response::deny() : Response::allow()),
+            'statement' => RecordPage::route('/{record}/statement')
+                ->authorizeAccess(static fn (Project $record): Response => $record->name === $case['locked'] ? Response::deny() : Response::allow())
+                ->headerActions([Action::make('inspect')->action(static fn (Project $record): string => $record->name)])
+                ->content([Text::make(static fn (Project $record): string => "Statement for {$record->name}")]),
+        ]);
+    Panel::make('app')->tenant(Organization::class, 'slug')->resources([$projects])->register();
+
+    expect($projects->getUrl('statement', ['record' => 11], isAbsolute: false, tenant: Organization::findOrFail(1)))->toBe($case['statement'])
+        ->and($projects->getUrl('contact', ['record' => Project::findOrFail(11)], isAbsolute: false, tenant: Organization::findOrFail(1)))->toBe($case['contact']);
+
+    foreach ($case['missing'] as $path) {
+        $this->getJson($path)->assertNotFound();
+    }
+
+    $statement = $this->get($case['statement'], ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.title', $case['statementTitle'])
+        ->assertJsonPath('props.page.breadcrumbs.0.url', $case['list'])
+        ->assertJsonPath('props.page.breadcrumbs.1.label', $case['original']['name'])
+        ->assertJsonPath('props.page.breadcrumbs.2.label', $case['statementTitle'])
+        ->assertJsonPath('props.page.schema.0.props.content', $case['statementText'])->json('props.page');
+    $this->get($case['details'], ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.title', $case['detailsTitle'])
+        ->assertJsonCount(1, 'props.page.schema')
+        ->assertJsonPath('props.page.schema.0.props.state', $case['original']['owner']);
+    $inspect = ['component' => 'headerActions.inspect', 'method' => 'action'];
+    $this->postJson($statement['methodsUrl'], $inspect)->assertOk()->assertJsonPath('result', $case['original']['name']);
+
+    $contact = $this->get($case['contact'], ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.title', $case['contactTitle'])
+        ->assertJsonPath('props.page.schema.0.props.state', ['owner' => $case['original']['owner']])->json('props.page');
+    $save = ['component' => 'edit', 'method' => 'submit', 'state' => $case['draft'], 'editBaseline' => $contact['schema'][0]['props']['editBaseline']];
+
+    DB::table('projects')->where('id', 11)->update(['owner' => $case['concurrentOwner']]);
+    $this->postJson($contact['methodsUrl'], $save)->assertOk()->assertJsonPath('conflict.fields.0.saved', $case['concurrentOwner']);
+
+    DB::table('projects')->where('id', 11)->update(['owner' => $case['original']['owner']]);
+    $save['editBaseline'] = $this->get($case['contact'], ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0.props.editBaseline');
+    DB::table('projects')->where('id', 11)->update(['name' => $case['concurrentName']]);
+    $this->postJson($contact['methodsUrl'], $save)->assertOk()->assertJsonPath('notifications.0.title', $case['notification']);
+    expect((array) DB::table('projects')->where('id', 11)->first(['name', 'owner']))->toBe(['name' => $case['concurrentName'], 'owner' => $case['saved']['owner']]);
+
+    DB::table('projects')->where('id', 11)->update(['name' => $case['locked']]);
+    $this->getJson($case['statement'])->assertStatus($case['denied']);
+    $this->postJson($statement['methodsUrl'], $inspect)->assertStatus($case['denied']);
+    $this->getJson($case['contact'])->assertStatus($case['denied']);
+    $this->getJson($case['details'])->assertStatus($case['denied']);
+    $save['state']['owner'] = $case['lockedOwner'];
+    $this->postJson($contact['methodsUrl'], $save)->assertStatus($case['denied']);
+    expect(DB::table('projects')->where('id', 11)->value('owner'))->toBe($case['saved']['owner']);
+
+    DB::table('projects')->where('id', 11)->update(['organization_id' => 2]);
+    $this->postJson($statement['methodsUrl'], $inspect)->assertNotFound();
+    $this->postJson($contact['methodsUrl'], $save)->assertNotFound();
 });
 
 it('creates once per submission on the current tenant’s create page and rechecks access', function (): void {

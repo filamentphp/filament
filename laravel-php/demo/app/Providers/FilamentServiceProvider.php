@@ -56,6 +56,7 @@ use Filament\Resources\Pages\CreateRecord;
 use Filament\Resources\Pages\EditRecord;
 use Filament\Resources\Pages\ListRecords;
 use Filament\Resources\Pages\ListTab;
+use Filament\Resources\Pages\RecordPage;
 use Filament\Resources\Pages\ViewRecord;
 use Filament\Resources\Record;
 use Filament\Resources\RecordList;
@@ -64,6 +65,7 @@ use Filament\Schema;
 use Filament\Schemas\Components\CollaborationCenter;
 use Filament\Schemas\Components\Inbox;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Text;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Illuminate\Container\Attributes\CurrentUser;
@@ -235,8 +237,24 @@ class FilamentServiceProvider extends ServiceProvider
                         'create' => CreateRecord::route('/create'),
                         'edit' => EditRecord::route('/{record}/edit')->headerActions([
                             Action::make('refresh')->label('Refresh')->color('gray')->refreshForm('edit'),
+                            Action::make('summary')->label('Summary')->color('gray')
+                                ->url(static fn (Project $record): string => $projects->getUrl('summary', ['record' => $record])),
                         ]),
                         'view' => ViewRecord::route('/{record}'),
+                        'brief' => EditRecord::route('/{record}/edit/brief')->form([
+                            Section::make()->relationship('brief')->contained(false)->schema([
+                                TextInput::make('summary')->label('Brief summary')->required()->maxLength(255),
+                            ]),
+                        ]),
+                        'summary' => RecordPage::route('/{record}/summary')
+                            ->headerActions([
+                                Action::make('editBrief')->label('Edit brief')
+                                    ->visible(static fn (Project $record): bool => $projects->canEdit($record))
+                                    ->url(static fn (Project $record): string => $projects->getUrl('brief', ['record' => $record])),
+                            ])
+                            ->content([
+                                Text::make(static fn (Project $record): string => $record->brief?->summary ?? 'This project has no brief yet.'),
+                            ]),
                     ]),
                 $templates,
             ])

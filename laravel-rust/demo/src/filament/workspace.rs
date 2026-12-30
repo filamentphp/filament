@@ -6,15 +6,17 @@ use filament::actions::{Action, CreateAction, EditAction};
 use filament::auth::AppAuthentication;
 use filament::infolists::TextEntry;
 use filament::pages::tenancy::{EditTenantProfile, RegisterTenant};
-use filament::resources::pages::{CreateRecord, EditRecord, ListRecords, ListTab, ViewRecord};
+use filament::resources::pages::{
+    CreateRecord, EditRecord, ListRecords, ListTab, RecordPage, ViewRecord,
+};
 use filament::resources::{Attribute, DataSource, RecordList, Resource};
-use filament::schemas::{Inbox, Section};
+use filament::schemas::{Inbox, Section, Text};
 use filament::tables::TextColumn;
 use filament::{Color, Context, Heroicon, Page, Panel};
 use laravel::model::Relation;
 use laravel::{Enum, OrAbort, str};
 
-use crate::models::{Organization, Project, ProjectTemplate, User};
+use crate::models::{Organization, Project, ProjectBrief, ProjectTemplate, User};
 use project_views::ProjectAttribute;
 
 pub fn panel() -> Panel<User, Organization> {
@@ -113,10 +115,46 @@ pub fn panel() -> Panel<User, Organization> {
                 ("view", ViewRecord::route("/{record}")),
                 (
                     "edit",
-                    EditRecord::route("/{record}/edit").header_actions([Action::new("refresh")
-                        .label("Refresh")
-                        .color(Color::Gray)
-                        .refresh_form("edit")]),
+                    EditRecord::route("/{record}/edit").header_actions([
+                        Action::new("refresh")
+                            .label("Refresh")
+                            .color(Color::Gray)
+                            .refresh_form("edit"),
+                        Action::new("summary")
+                            .label("Summary")
+                            .color(Color::Gray)
+                            .url(|context: Context| record_url(context, "summary")),
+                    ]),
+                ),
+                (
+                    "brief",
+                    EditRecord::route("/{record}/edit/brief").form([projects::brief()]),
+                ),
+                (
+                    "summary",
+                    RecordPage::route("/{record}/summary")
+                        .header_actions([Action::new("editBrief")
+                            .label("Edit brief")
+                            .visible(|context: Context| async move {
+                                let user = context.request().user::<User>().await?.or_abort(401)?;
+                                let project = context.subject::<Project>()?.or_abort(404)?;
+                                context
+                                    .resource::<Project, User>("projects")?
+                                    .can_edit(&user, &project)
+                                    .await
+                            })
+                            .url(|context: Context| record_url(context, "brief"))])
+                        .content([Text::new(|context: Context| async move {
+                            let project = context.subject::<Project>()?.or_abort(404)?;
+                            let brief = ProjectBrief::query()
+                                .filter(ProjectBrief::project_id.eq(project.id))
+                                .first()
+                                .await?;
+                            Ok(brief.map_or_else(
+                                || "This project has no brief yet.".to_owned(),
+                                |brief| brief.summary,
+                            ))
+                        })]),
                 ),
             ])])
         .resources([Resource::<_, User>::new(ProjectTemplate::query)
@@ -169,4 +207,15 @@ pub fn panel() -> Panel<User, Organization> {
                     .or_abort(401)?
                     .is_admin)
             })])
+}
+
+async fn record_url(context: Context, page: &str) -> laravel::Result<String> {
+    let project = context.subject::<Project>()?.or_abort(404)?;
+    context
+        .resource::<Project, User>("projects")?
+        .url()
+        .context(&context)
+        .page(page)
+        .record(project.as_ref())
+        .build()
 }

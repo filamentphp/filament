@@ -75,6 +75,30 @@ ViewRecord::route("/{record}")
     .content([TextEntry::new(Project::name)])
 ```
 
+## Creating another view page
+
+You may register as many view pages as you want. Give each its own name and path, and pass its entries to `content()`:
+
+```rust
+use filament::infolists::TextEntry;
+use filament::resources::Resource;
+use filament::resources::pages::{ListRecords, ViewRecord};
+
+use crate::models::{Project, User};
+
+fn with_pages(projects: Resource<Project, User>) -> Resource<Project, User> {
+    projects.pages([
+        ("index", ListRecords::route("/")),
+        ("view", ViewRecord::route("/{record}")),
+        ("view-billing", ViewRecord::route("/{record}/billing")
+            .content([
+                TextEntry::new(Project::budget),
+                TextEntry::new(Project::spent),
+            ])),
+    ])
+}
+```
+
 ## Customizing data before filling the form
 
 Use `mutate_form_data_before_fill()` to change the displayed form data without saving it:

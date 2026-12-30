@@ -21,7 +21,9 @@ use filament::persistence::{ModelPersistence, Operation};
 use filament::query_builder::{Operator, TextConstraint};
 use filament::realtime;
 use filament::resources::filters::{Filter, QueryBuilder, SelectFilter};
-use filament::resources::pages::{CreateRecord, EditRecord, ListRecords, ListTab, ViewRecord};
+use filament::resources::pages::{
+    CreateRecord, EditRecord, ListRecords, ListTab, RecordPage, ViewRecord,
+};
 use filament::resources::{Attribute, Record, RecordList, Resource};
 use filament::schemas::{Component, Method, Modal, Section, Text, Timeline};
 use filament::tables::{CheckboxColumn, PaginationMode, Table, TextColumn};
@@ -71,6 +73,7 @@ struct Project {
     name: String,
     #[default]
     status: String,
+    owner: Option<String>,
     #[belongs_to]
     organization: BelongsTo<Option<Organization>>,
     #[belongs_to]
@@ -1823,6 +1826,252 @@ async fn edit_pages_protect_drafts_and_refresh_the_record_for_header_actions() -
         .equals("page.title", &case["updatedTitle"])
         .equals("page.headerActions.0.props.label", &case["draft"]);
     assert_eq!(saved_name(12).await?, "Launch");
+    Ok(())
+}
+
+#[laravel::test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "the shared case checks every record page against the same scoped records"
+)]
+async fn record_pages_bind_the_scoped_record_and_another_edit_page_saves_only_its_own_fields()
+-> laravel::Result<()> {
+    let case: Value = serde_json::from_str(include_str!("../../../conformance/record-pages.json"))?;
+    let locked = case["locked"].as_str().unwrap().to_owned();
+    let unlocked = move |context: Context| {
+        let locked = locked.clone();
+        async move {
+            let project = context.subject::<Project>()?.or_abort(404)?;
+            Ok(Access::from(project.name != locked))
+        }
+    };
+    let statement = RecordPage::route("/{record}/statement")
+        .authorize_access(unlocked.clone())
+        .header_actions([Action::new("inspect").action(Method::new(
+            |context: Context, _: Value| async move {
+                Ok(context.subject::<Project>()?.or_abort(404)?.name.clone())
+            },
+        ))])
+        .content([Text::new(|context: Context| async move {
+            let project = context.subject::<Project>()?.or_abort(404)?;
+            Ok(format!("Statement for {}", project.name))
+        })]);
+    let projects = Arc::new(
+        Resource::<_, User>::new(Project::query)
+            .modify_query_using(|_, query| query.filter(Project::id.ne(13)))
+            .record_title_attribute(Project::name)
+            .form([
+                TextInput::new(Project::name).required(true),
+                TextInput::new(Project::owner),
+            ])
+            .actions([&EditAction::new()])
+            .pages([
+                (
+                    "index",
+                    ListRecords::route("/").content([Text::new("Projects")]),
+                ),
+                ("edit", EditRecord::route("/{record}/edit")),
+                (
+                    "contact",
+                    EditRecord::route("/{record}/edit/contact")
+                        .form([TextInput::new(Project::owner)])
+                        .authorize_access(unlocked.clone()),
+                ),
+                (
+                    "details",
+                    ViewRecord::route("/{record}/details")
+                        .authorize_access(unlocked)
+                        .content([TextEntry::new(Project::owner)]),
+                ),
+                ("statement", statement),
+            ]),
+    );
+    let app = app([panel().resources([projects.clone()]).pages([])]);
+    app.scope(seed_projects).await?;
+    let update = async |name: &str, owner: &str| {
+        app.scope(async || {
+            Project::find_or_fail(11)
+                .await?
+                .update()
+                .name(name)
+                .owner(Some(owner.to_owned()))
+                .await
+        })
+        .await
+    };
+    let original = &case["original"];
+    let (name, owner) = (
+        original["name"].as_str().unwrap(),
+        original["owner"].as_str().unwrap(),
+    );
+    update(name, owner).await?;
+    app.scope(async || {
+        let north = Organization::find_or_fail(1).await?;
+        let project = Project::find_or_fail(11).await?;
+        let statement = projects.url().page("statement").tenant(&north).record(11);
+        assert_eq!(statement.absolute(false).build()?, case["statement"]);
+        let contact = projects
+            .url()
+            .page("contact")
+            .tenant(&north)
+            .record(&project);
+        assert_eq!(contact.absolute(false).build()?, case["contact"]);
+        Ok::<_, laravel::Error>(())
+    })
+    .await?;
+
+    for path in case["missing"].as_array().unwrap() {
+        app.get(path.as_str().unwrap())
+            .acting_as(&member())
+            .await
+            .assert_not_found();
+    }
+
+    let statement = app
+        .get(case["statement"].as_str().unwrap())
+        .acting_as(&member())
+        .await
+        .assert_ok()
+        .assert_inertia();
+    statement
+        .equals("page.title", &case["statementTitle"])
+        .equals("page.breadcrumbs.0.url", &case["list"])
+        .equals("page.breadcrumbs.1.label", &case["original"]["name"])
+        .equals("page.breadcrumbs.2.label", &case["statementTitle"])
+        .equals("page.schema.0.props.content", &case["statementText"]);
+    let statement_url = statement
+        .prop("page.methodsUrl")
+        .unwrap()
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let details = app
+        .get(case["details"].as_str().unwrap())
+        .acting_as(&member())
+        .await
+        .assert_ok()
+        .assert_inertia();
+    details
+        .equals("page.title", &case["detailsTitle"])
+        .equals("page.schema.0.props.state", owner);
+    assert_eq!(
+        details
+            .prop("page.schema")
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    let inspect = common::call("headerActions.inspect", "action", json!({}), json!({}));
+    app.post(&statement_url)
+        .acting_as(&member())
+        .json(inspect.clone())
+        .await
+        .assert_ok()
+        .assert_json_path("result", name);
+
+    let contact_path = case["contact"].as_str().unwrap();
+    let contact = app
+        .get(contact_path)
+        .acting_as(&member())
+        .await
+        .assert_ok()
+        .assert_inertia();
+    contact
+        .equals("page.title", &case["contactTitle"])
+        .equals("page.schema.0.props.state", json!({"owner": owner}));
+    let contact_url = contact
+        .prop("page.methodsUrl")
+        .unwrap()
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let mut save = common::submit_to("edit", case["draft"].clone());
+    save["editBaseline"] = contact
+        .prop("page.schema.0.props.editBaseline")
+        .unwrap()
+        .clone();
+
+    update(name, case["concurrentOwner"].as_str().unwrap()).await?;
+    app.post(&contact_url)
+        .acting_as(&member())
+        .json(save.clone())
+        .await
+        .assert_ok()
+        .assert_json_path("conflict.fields.0.saved", &case["concurrentOwner"]);
+
+    update(name, owner).await?;
+    save["editBaseline"] = app
+        .get(contact_path)
+        .acting_as(&member())
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .prop("page.schema.0.props.editBaseline")
+        .unwrap()
+        .clone();
+    update(case["concurrentName"].as_str().unwrap(), owner).await?;
+    app.post(&contact_url)
+        .acting_as(&member())
+        .json(save.clone())
+        .await
+        .assert_ok()
+        .assert_json_path("notifications.0.title", &case["notification"]);
+    let project = app.scope(async || Project::find_or_fail(11).await).await?;
+    assert_eq!(project.name, case["concurrentName"]);
+    assert_eq!(project.owner.as_deref(), case["saved"]["owner"].as_str());
+
+    let saved = case["saved"]["owner"].as_str().unwrap();
+    update(case["locked"].as_str().unwrap(), saved).await?;
+    let denied = u16::try_from(case["denied"].as_u64().unwrap())?;
+    app.get(case["details"].as_str().unwrap())
+        .acting_as(&member())
+        .await
+        .assert_status(denied);
+    for (path, url, request) in [
+        (
+            case["statement"].as_str().unwrap(),
+            &statement_url,
+            &inspect,
+        ),
+        (contact_path, &contact_url, &save),
+    ] {
+        app.get(path)
+            .acting_as(&member())
+            .await
+            .assert_status(denied);
+        let mut request = request.clone();
+        if request["component"] == "edit" {
+            request["state"]["owner"] = case["lockedOwner"].clone();
+        }
+        app.post(url)
+            .acting_as(&member())
+            .json(request)
+            .await
+            .assert_status(denied);
+    }
+    let project = app.scope(async || Project::find_or_fail(11).await).await?;
+    assert_eq!(project.owner.as_deref(), Some(saved));
+
+    app.scope(async || {
+        Project::find_or_fail(11)
+            .await?
+            .update()
+            .organization_id(Some(2))
+            .await
+    })
+    .await?;
+    app.post(&statement_url)
+        .acting_as(&member())
+        .json(inspect)
+        .await
+        .assert_not_found();
+    app.post(&contact_url)
+        .acting_as(&member())
+        .json(save)
+        .await
+        .assert_not_found();
     Ok(())
 }
 

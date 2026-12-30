@@ -5,29 +5,23 @@ namespace Filament\Resources\Pages;
 use Filament\Actions\EditAction;
 use Filament\Context;
 use Filament\Forms\Components\Form;
-use Filament\Http\UploadRequest;
 use Filament\Localization;
 use Filament\Page as BasePage;
 use Filament\Panel;
 use Filament\Schema;
 use Filament\Schemas\ComponentOrigin;
-use Filament\Subject\SubjectScope;
-use Filament\Upload;
+use Filament\Schemas\Components\Component;
 use Illuminate\Auth\Access\Response;
+use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Database\Eloquent\Model;
 use LogicException;
 
-class EditRecord extends Page
+class EditRecord extends RecordPage
 {
-    use Concerns\InteractsWithRecord;
+    protected ?Schema $form = null;
 
-    /** @internal */
-    final public function getRecordAuthorizationResponse(): Response
+    protected function getRecordAccessResponse(): Response
     {
-        if ($this->record === null) {
-            return Response::denyAsNotFound();
-        }
-
         return $this->getEditAction()->getPageAuthorizationResponse($this->recordContext(app(Context::class)));
     }
 
@@ -57,23 +51,6 @@ class EditRecord extends Page
         ], static fn (Context $context, BasePage $page): ?Model => $page instanceof self && $record->is($page->getRecord()) ? $page->getRecord() : null);
     }
 
-    private function recordContext(Context $context): Context
-    {
-        $resource = $this->getResource();
-
-        return $context->withSubjectScope(new SubjectScope($resource->getModel(), $this->getRecord(), resource: $resource));
-    }
-
-    public function getProps(Context $context, string $url): array
-    {
-        return parent::getProps($this->recordContext($context), $url);
-    }
-
-    public function call(Context $context, array | UploadRequest $request, bool $readOnly = false): array | Upload
-    {
-        return parent::call($this->recordContext($context), $request, $readOnly);
-    }
-
     public function hasUnsavedDataChangesAlert(): bool
     {
         return $this->hasUnsavedDataChangesAlert ?? Panel::fromRequest(request())->hasUnsavedChangesAlerts();
@@ -84,11 +61,35 @@ class EditRecord extends Page
         return $this->breadcrumb ?? Localization::get('filament-panels::resources/pages/edit-record.breadcrumb');
     }
 
+    protected function getDefaultBreadcrumbs(): array
+    {
+        // Edit pages show only the resource and **Edit**, without the record title.
+        return Page::getDefaultBreadcrumbs();
+    }
+
     public function getTitle(): string
     {
         return filled($this->title) ? $this->title : Localization::get('filament-panels::resources/pages/edit-record.title', [
             'label' => $this->getRecordTitle(),
         ]);
+    }
+
+    /** @param list<Component | string | Htmlable> | Schema | null $components */
+    public function form(array | Schema | null $components): static
+    {
+        $this->form = $components === null ? null : Schema::from($components);
+
+        return $this;
+    }
+
+    public function getForm(): Schema
+    {
+        return $this->configureForm($this->form === null ? Schema::make() : Schema::forConfiguration($this->form));
+    }
+
+    public function configureForm(Schema $schema): Schema
+    {
+        return $schema;
     }
 
     private function getEditAction(): EditAction
@@ -132,6 +133,14 @@ class EditRecord extends Page
 
     public function configureContent(Schema $schema): Schema
     {
-        return $this->content === [] ? $schema->components([$this->getFormContentComponent()]) : $schema;
+        if ($this->content === []) {
+            return $schema->components([$this->getFormContentComponent()]);
+        }
+
+        if ($this->getForm()->getComponents() !== []) {
+            throw new LogicException('An edit page can\'t combine `content()` with `form()`.');
+        }
+
+        return $schema;
     }
 }

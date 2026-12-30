@@ -36,12 +36,8 @@ class Page extends BasePage
 
         $slug = $this->getSlug();
 
-        if ($this instanceof EditRecord && ! str_contains($slug, '{record}')) {
-            throw new LogicException('An edit page path must include `{record}`.');
-        }
-
-        if ($this instanceof ViewRecord && ! str_contains($slug, '{record}')) {
-            throw new LogicException('A view page path must include `{record}`.');
+        if ($this instanceof RecordPage && ! str_contains($slug, '{record}')) {
+            throw new LogicException('A record page path must include `{record}`.');
         }
 
         if (! preg_match('~\A[\w-]+(?:/(?:[\w-]+|\{record\}))*\z~', $slug) || (substr_count($slug, '{record}') > ($name === 'index' ? 0 : 1))) {

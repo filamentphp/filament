@@ -2378,11 +2378,28 @@ impl<A> Selection<A> {
             let key = if M::META.route_key == M::META.key.name() {
                 // The list query and `Row::models` already scoped and authorized this key.
                 let key = &rows[index].key;
-                let Some(destination) = origin::destination(context, page, Some(key), None).await?
+                let Some(mut destination) =
+                    origin::destination(context, page, Some(key), None).await?
                 else {
                     continue;
                 };
-                if !page.can_access(&destination).await? {
+                if page.binds_record() {
+                    // The page's own check receives this row's record without querying it again.
+                    let subject = row.subject.context(context, "table/view").await?;
+                    let record = subject.subject::<M>()?.or_abort(404)?;
+                    destination =
+                        destination.for_instance(std::any::TypeId::of::<M>(), Some(record));
+                    destination.page_record = destination.subject_instance();
+                }
+                if !page
+                    .resource_authorization_response(&destination)
+                    .await?
+                    .allowed()
+                    || !page
+                        .own_authorization_response(&destination)
+                        .await?
+                        .allowed()
+                {
                     continue;
                 }
                 key.clone()

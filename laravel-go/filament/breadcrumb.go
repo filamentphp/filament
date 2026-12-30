@@ -94,7 +94,7 @@ func (p *Page) resolveBreadcrumbs(ctx context.Context, title, recordTitle string
 		}
 	}
 
-	if p.viewRecord != nil && p.resource.recordTitleAttribute() != "" {
+	if p.bindsRecord() && !p.editRecord && p.resource.recordTitleAttribute() != "" {
 		return []Breadcrumb{resource, {Label: recordTitle}, {Label: label}}, nil
 	}
 

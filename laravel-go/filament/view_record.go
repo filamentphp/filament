@@ -17,7 +17,7 @@ type viewRecord struct {
 
 // NewViewRecord displays the route record using the resource's infolist or disabled form.
 func NewViewRecord(path string) *Page {
-	page := NewResourcePage(path)
+	page := NewRecordPage(path)
 	page.viewRecord = &viewRecord{}
 
 	return page

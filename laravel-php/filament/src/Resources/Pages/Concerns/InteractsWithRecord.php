@@ -6,13 +6,22 @@ use Illuminate\Database\Eloquent\Model;
 
 trait InteractsWithRecord
 {
-    private ?Model $record = null;
+    protected ?Model $record = null;
 
     /** @internal */
     final public function forRecord(int | string $key): static
     {
         $page = clone $this;
         $page->record = $this->getResource()->resolveRecordRouteBinding($key);
+
+        return $page;
+    }
+
+    /** @internal */
+    final public function withRecord(Model $record): static
+    {
+        $page = clone $this;
+        $page->record = $record;
 
         return $page;
     }

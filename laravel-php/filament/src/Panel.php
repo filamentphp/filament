@@ -37,6 +37,7 @@ use Filament\Panel\Concerns\HasUnsavedChangesAlerts;
 use Filament\Resources\Pages\CreateRecord;
 use Filament\Resources\Pages\EditRecord;
 use Filament\Resources\Pages\Page as ResourcePage;
+use Filament\Resources\Pages\RecordPage;
 use Filament\Resources\Pages\ViewRecord;
 use Filament\Resources\Resource;
 use Filament\Schemas\ComponentOrigin;
@@ -565,18 +566,14 @@ class Panel
                     return false;
                 }
 
-                if ($record && $page->getResource()->canReuseRouteRecord($record, $key)) {
-                    return $page->getResource()->canView($record);
-                }
-
-                $page = $page->forRecord($key);
+                $page = $record && $page->getResource()->canReuseRouteRecord($record, $key) ? $page->withRecord($record) : $page->forRecord($key);
 
                 if ($page->getRecordAuthorizationResponse()->denied()) {
                     return false;
                 }
             }
 
-            if ($page instanceof EditRecord || $page instanceof ViewRecord) {
+            if ($page instanceof RecordPage) {
                 return ! $record || $record->is($page->getRecord());
             }
 
@@ -722,7 +719,7 @@ class Panel
         $page = $this->getRegisteredPage($slug);
         $this->getPageAuthorizationResponse($page)->authorize();
 
-        if ($page instanceof EditRecord || $page instanceof ViewRecord) {
+        if ($page instanceof RecordPage) {
             $key = request()->route('record');
             $page = $page->forRecord(is_string($key) ? $key : abort(404));
             $page->getRecordAuthorizationResponse()->authorize();
@@ -756,6 +753,11 @@ class Panel
             if ($access->denied()) {
                 return $access;
             }
+        }
+
+        if ($page instanceof RecordPage) {
+            // A record page's record and own checks need its record, so check them with `getRecordAuthorizationResponse()` once it's bound, or with `Resource::canAccessRecordPage()`.
+            return AccessResponse::allow();
         }
 
         return $page->getAccessAuthorizationResponse();

@@ -152,8 +152,12 @@ class EditAction extends ResourceAction
     /** @internal */
     public function getPageForm(EditRecord $page): Form
     {
-        $resource = $this->resource();
-        $form = $this->makeForm($this->key ?? static::getDefaultName())
+        $schema = $page->getForm();
+        // The page's fields replace the action's, so saving writes only those.
+        $action = $schema->getComponents() === [] ? $this : (clone $this)->schema($schema);
+
+        $resource = $action->resource();
+        $form = $action->makeForm($action->key ?? static::getDefaultName())
             ->subject($page->getRecord(...))
             ->submitActionLabel(static fn (): string => Localization::get('filament-panels::resources/pages/edit-record.form.actions.save.label'))
             ->submitAction(static fn (Action $action): Action => $action->keyBindings(['mod+s']));
