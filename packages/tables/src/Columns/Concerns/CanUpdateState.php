@@ -28,6 +28,10 @@ trait CanUpdateState
      */
     protected array $columnsToPartiallyRenderAfterStateUpdated = [];
 
+    protected string | false | null $cachedPivotAttributeName = null;
+
+    protected ?string $cachedPivotAccessor = null;
+
     public function updateStateUsing(?Closure $callback): static
     {
         $this->updateStateUsing = $callback;
@@ -107,6 +111,68 @@ trait CanUpdateState
         ];
     }
 
+    public function getStateFromRecord(): mixed
+    {
+        $record = $this->getRecord();
+
+        if (
+            (! ($this->updateStateUsing instanceof Closure)) &&
+            ($record instanceof Model) &&
+            filled($pivotAttributeName = $this->getPivotAttributeName($record)) &&
+            (($pivot = $record->getRelationValue($this->cachedPivotAccessor)) instanceof Model)
+        ) {
+            $pivotColumn = (string) str($pivotAttributeName)->before('.');
+            $recordAttributes = $record->getAttributes();
+            $pivotAttributes = $pivot->getAttributes();
+
+            // The values are only different when the related table has a column with the same name, which
+            // replaces the pivot column on the record. `updateState()` saves the pivot column.
+            if (
+                array_key_exists($pivotColumn, $recordAttributes) &&
+                array_key_exists($pivotColumn, $pivotAttributes) &&
+                ($recordAttributes[$pivotColumn] !== $pivotAttributes[$pivotColumn])
+            ) {
+                $this->cacheRelatedRecords([]);
+
+                return data_get($pivot, $pivotAttributeName);
+            }
+        }
+
+        return parent::getStateFromRecord();
+    }
+
+    protected function getPivotAttributeName(Model $record): ?string
+    {
+        if ($this->cachedPivotAttributeName !== null) {
+            return $this->cachedPivotAttributeName ?: null;
+        }
+
+        $this->cachedPivotAttributeName = false;
+
+        if ((! $this->hasTable()) || $this->hasRelationship($record)) {
+            return null;
+        }
+
+        $relationship = $this->getTable()->getRelationship();
+
+        if (! ($relationship instanceof BelongsToMany)) {
+            return null;
+        }
+
+        $this->cachedPivotAccessor = $relationship->getPivotAccessor();
+        $name = $this->getName();
+
+        if (! $record->hasAttribute($this->cachedPivotAccessor)) {
+            $name = (string) str($name)->chopStart("{$this->cachedPivotAccessor}.");
+        }
+
+        if (! in_array((string) str($name)->before('.'), $relationship->getPivotColumns(), true)) {
+            return null;
+        }
+
+        return $this->cachedPivotAttributeName = $name;
+    }
+
     public function updateState(mixed $state): mixed
     {
         if (blank($state)) {
@@ -170,12 +236,10 @@ trait CanUpdateState
             $relatedRecord = $recordToUpdate instanceof Model ? $recordToUpdate : null;
         }
 
-        if ((! $hasRelationship) && ($record instanceof Model) && (
-            (($tableRelationship = $this->getTable()->getRelationship()) instanceof BelongsToMany) &&
-            in_array($this->getAttributeName($record), $tableRelationship->getPivotColumns())
-        )) {
-            $recordToUpdate = $record->getRelationValue($tableRelationship->getPivotAccessor());
-            $pivotRelationship = $tableRelationship;
+        if (($record instanceof Model) && filled($pivotAttributeName = $this->getPivotAttributeName($record))) {
+            $pivotRelationship = $this->getTable()->getRelationship();
+            $recordToUpdate = $record->getRelationValue($this->cachedPivotAccessor);
+            $columnName = $pivotAttributeName;
         }
 
         if (! ($recordToUpdate instanceof Model)) {
