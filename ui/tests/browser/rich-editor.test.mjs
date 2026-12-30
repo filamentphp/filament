@@ -291,8 +291,15 @@ test('the rich editor preserves selections across link actions and submits the f
     await body.press('Enter')
     await body.pressSequentially('```js ')
     await page.keyboard.type('example()')
-    await body.press('ArrowLeft')
-    await page.waitForFunction(() => getSelection().anchorOffset === 8)
+    // A synthetic paste can run before the browser delivers the new caret to the editor.
+    await body.locator('pre code').evaluate(({ firstChild }) => {
+        return new Promise((resolve) => {
+            document.addEventListener('selectionchange', () => resolve(), {
+                once: true,
+            })
+            getSelection().collapse(firstChild, 8)
+        })
+    })
     await body.evaluate((element) => {
         const clipboardData = new DataTransfer()
         clipboardData.setData('text/plain', '\ud83d')
