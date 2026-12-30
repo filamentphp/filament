@@ -88,6 +88,43 @@ For a [tenant panel](../panels/tenancy#scoping-resource-reads), use `Panel<User,
 
 Register the same `Arc` you pass to `for_subject()` on the tenant panel. Use a separate resource instance for a panel without tenancy unless the resource uses `scope_to_tenant(false)`.
 
+## Reusing fields when creating, editing and viewing
+
+To vary the same fields between operations, return them from a function that takes the operation. Pass `"edit"` for the resource form, `"view"` for the infolist and `"create"` for the create action's schema. Here, a project's name can only be set when creating it, and viewing a project leaves out its status:
+
+```rust
+use filament::Schema;
+use filament::actions::{CreateAction, EditAction};
+use filament::forms::TextInput;
+use filament::resources::Resource;
+
+use crate::models::{Project, User};
+
+fn fields(operation: &str) -> Schema {
+    Schema::new([
+        TextInput::new(Project::name)
+            .disabled(operation != "create"),
+        TextInput::new(Project::status)
+            .hidden(operation == "view"),
+    ])
+}
+
+fn projects() -> Resource<Project, User> {
+    Resource::new(Project::query)
+        .form(fields("edit"))
+        .infolist(fields("view"))
+        .actions([
+            &CreateAction::new()
+                .schema(fields("create")),
+            &EditAction::new(),
+        ])
+}
+```
+
+The [create](creating-records), [edit](editing-records) and [view](viewing-records) pages and dialogs use these schemas, and viewing disables every field. Without an infolist, viewing uses the resource form with its `"edit"` fields.
+
+Hiding or disabling a field for an operation only changes these forms. To keep users from reading or changing an attribute, [restrict it](attributes#restricting-access-to-an-attribute).
+
 ## Configuring error notifications
 
 Use the [page error notification methods](../panels/overview#configuring-a-pages-error-notifications) on a resource to override the panel's defaults for its pages. A page may still override `error_notifications()` or the notification for an individual status code:

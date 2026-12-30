@@ -324,6 +324,8 @@ A field hidden by a fixed value or a closure submits the value the server has fo
 
 [Direct submission](../panels/pages#submitting-a-form-directly) omits controls that an expression hides. Use an ordinary form to keep the user's edits to those fields.
 
+To vary a reusable schema between creating, editing and viewing, return its fields from a function that takes the operation, as [a resource does](../resources/overview#reusing-fields-when-creating-editing-and-viewing).
+
 ## Autofocusing a field when the page loads
 
 You may focus a field when its page loads using the `autofocus()` method. Typically, you should autofocus only the first significant field on a page:

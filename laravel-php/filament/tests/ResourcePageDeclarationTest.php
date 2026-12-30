@@ -2,18 +2,45 @@
 
 namespace Filament\Tests;
 
+use Filament\Actions\CreateAction;
+use Filament\Actions\EditAction;
+use Filament\Actions\ViewAction;
+use Filament\Forms\Components\TextInput;
 use Filament\Panel;
 use Filament\Resources\Pages\CreateRecord;
+use Filament\Resources\Pages\EditRecord;
 use Filament\Resources\Pages\ListRecords;
 use Filament\Resources\Pages\Page;
+use Filament\Resources\Pages\ViewRecord;
 use Filament\Resources\Resource;
 use Filament\Schema;
 use Filament\Schemas\Components\Text;
+use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Illuminate\Auth\Access\Response;
+use Illuminate\Auth\GenericUser;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\DB;
 
 class ProjectCategory extends Model {}
+
+class SharedSchemaProject extends Model
+{
+    protected $table = 'projects';
+
+    public $timestamps = false;
+}
+
+function sharedSchemaFields(string $operation): Schema
+{
+    return Schema::make()->components([
+        TextInput::make('name'),
+        TextInput::make('budget')
+            ->disabled($operation !== 'create'),
+        TextInput::make('status')
+            ->hidden($operation === 'view'),
+    ]);
+}
 
 class ListProjectCategories extends ListRecords
 {
@@ -113,3 +140,53 @@ it('allows fluent and class-based list content to replace the default resource t
         ->and($custom->getContent()->getComponents()[0])->toBeInstanceOf(Text::class)
         ->and($custom->getContent()->getComponents()[1]->getKey())->toBe('project-categories');
 });
+
+it('varies one schema function between the create, edit and view pages and dialogs', function (bool $dialogs): void {
+    $case = json_decode(file_get_contents(__DIR__ . '/../../../conformance/shared-schema.json'), true, flags: JSON_THROW_ON_ERROR);
+    DB::statement('create table projects (id integer primary key, name text, status text, budget integer)');
+    DB::table('projects')->insert($case['project']);
+    $this->actingAs(new GenericUser(['id' => 1]));
+    $projects = Resource::make(SharedSchemaProject::class)->slug('projects')
+        ->form(sharedSchemaFields('edit'))
+        ->infolist(sharedSchemaFields('view'))
+        ->actions([CreateAction::make()->schema(sharedSchemaFields('create')), EditAction::make(), ViewAction::make()]);
+    $table = Table::make()->columns([TextColumn::make('name')]);
+    $pages = ['index' => ListRecords::route('/')];
+
+    if ($dialogs) {
+        $pages['index']->headerActions([$projects->getAction('create')]);
+        $table->recordActions([$projects->getAction('edit'), $projects->getAction('view')]);
+    } else {
+        $pages += ['create' => CreateRecord::route('/new'), 'edit' => EditRecord::route('/{record}/edit'), 'view' => ViewRecord::route('/{record}')];
+    }
+
+    Panel::make('admin')->resources([$projects->table($table)->pages($pages)])->register();
+
+    foreach ($case['operations'] as $operation) {
+        if (! $dialogs) {
+            $form = $this->get($operation['path'], ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0');
+        } elseif ($operation['operation'] === 'create') {
+            $form = $this->postJson('/admin/projects', ['component' => 'headerActions.create', 'method' => 'prepareSurface', 'arguments' => ['surface' => 'modal']])
+                ->assertOk()->json('result.schema.0');
+        } else {
+            $form = $this->postJson('/admin/projects', [
+                'component' => 'projects.recordActions-31.' . $operation['operation'], 'method' => 'prepareSurface',
+                'arguments' => ['surface' => 'modal'], 'table' => ['component' => 'projects', 'key' => '1'],
+            ])->assertOk()->json('result.schema.0');
+        }
+
+        $states = [];
+
+        foreach ($case['fields'] as $index => $name) {
+            $field = $form['schema'][$index];
+            expect($field['key'])->toEndWith('.' . $name);
+            $states[$name] = match (true) {
+                $field['hidden'] ?? false => 'hidden',
+                $field['props']['disabled'] ?? false => 'disabled',
+                default => 'editable',
+            };
+        }
+
+        expect($states)->toBe($operation['fields']);
+    }
+})->with(['pages' => false, 'dialogs' => true]);

@@ -506,3 +506,88 @@ func TestResourcePagesPreferStaticRoutesAndRejectAmbiguousRecordRoutes(t *testin
 		}
 	}
 }
+
+func TestOneSchemaFunctionVariesTheCreateEditAndViewPagesAndDialogs(t *testing.T) {
+	data, err := os.ReadFile("../../conformance/shared-schema.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var example struct {
+		Project    project
+		Fields     []string
+		Operations []struct {
+			Operation, Path string
+			Fields          map[string]string
+		}
+	}
+	if err := json.Unmarshal(data, &example); err != nil {
+		t.Fatal(err)
+	}
+	fields := func(operation string) *filament.Schema {
+		return filament.NewSchema(
+			forms.NewTextInput("name"),
+			forms.NewTextInput("budget").Disabled(operation != "create"),
+			forms.NewTextInput("status").Hidden(operation == "view"),
+		)
+	}
+	for _, dialogs := range []bool{false, true} {
+		t.Run(fmt.Sprintf("dialogs=%t", dialogs), func(t *testing.T) {
+			projects := filament.NewResource[project]().Slug("projects").
+				Form(fields("edit")).Infolist(fields("view")).
+				Actions(actions.NewCreateAction().Schema(fields("create")), actions.NewEditAction(), actions.NewViewAction())
+			table := tables.NewTable().Columns(tables.NewTextColumn("name"))
+			pages := map[string]*filament.Page{"index": filament.NewListRecords("/")}
+			if dialogs {
+				lookup := func(name string) *actions.Action {
+					action, err := actions.Lookup(projects, name)
+					if err != nil {
+						t.Fatal(err)
+					}
+
+					return action
+				}
+				pages["index"].HeaderActions(lookup("create"))
+				table.RecordActions(lookup("edit"), lookup("view"))
+			} else {
+				pages["create"] = filament.NewCreateRecord("/new")
+				pages["edit"] = filament.NewEditRecord("/{record}/edit")
+				pages["view"] = filament.NewViewRecord("/{record}")
+			}
+			client := newClient(t, filament.NewPanel("admin").Resources(projects.Table(table).Pages(pages))).ActingAs(&projectUser{ID: 7})
+			if err := model.Create(client.Context(), &example.Project); err != nil {
+				t.Fatal(err)
+			}
+			for _, operation := range example.Operations {
+				var components []any
+				switch {
+				case !dialogs:
+					components = client.Get(operation.Path).AssertOK().Prop[[]any]("page.schema.0.schema")
+				case operation.Operation == "create":
+					open := call("headerActions.create", "prepareSurface", map[string]any{"surface": "modal"}, nil)
+					components = client.PostJSON("/admin/projects", open).AssertOK().JSON[map[string]any]()["result"].(map[string]any)["schema"].([]any)[0].(map[string]any)["schema"].([]any)
+				default:
+					open := call("projects.recordActions-31."+operation.Operation, "prepareSurface", map[string]any{"surface": "modal"}, nil)
+					open["table"] = map[string]any{"component": "projects", "key": "1"}
+					components = client.PostJSON("/admin/projects", open).AssertOK().JSON[map[string]any]()["result"].(map[string]any)["schema"].([]any)[0].(map[string]any)["schema"].([]any)
+				}
+				states := map[string]string{}
+				for index, name := range example.Fields {
+					field := components[index].(map[string]any)
+					if key, _ := field["key"].(string); !strings.HasSuffix(key, "."+name) {
+						t.Fatalf("%s: got field %q at %d, want %s", operation.Operation, key, index, name)
+					}
+					props, _ := field["props"].(map[string]any)
+					switch {
+					case field["hidden"] == true:
+						states[name] = "hidden"
+					case props["disabled"] == true:
+						states[name] = "disabled"
+					default:
+						states[name] = "editable"
+					}
+				}
+				assertJSONEqual(t, states, operation.Fields)
+			}
+		})
+	}
+}
