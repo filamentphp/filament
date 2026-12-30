@@ -71,7 +71,7 @@ class ActionGroup extends ActionTrigger
 
     public function schema(array | Schema | Closure $components): static
     {
-        throw new LogicException('Set an action group\'s actions with `actions()`, not `schema()`.');
+        throw new LogicException("Set an action group's actions with `actions()`, not `schema()`.");
     }
 
     public function getType(): string

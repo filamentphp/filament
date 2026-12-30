@@ -328,7 +328,7 @@ it('rejects bare operands in typed setters while accepting comparisons and typed
     ])->assertOk()->assertJsonStructure(['errors' => ['contact']])->assertJsonMissingPath('submitted');
 });
 
-it('treats Classic\'s `step(\'any\')` as no step and rejects other text', function (): void {
+it("treats Classic's `step('any')` as no step and rejects other text", function (): void {
     $context = new Context(Request::create('/'));
 
     expect(TextInput::make('price')->numeric()->step(0.01)->step('any')->getStep($context))->toBeNull()
@@ -1629,7 +1629,7 @@ it('rejects oversized value counts before expanding per-entry validation errors'
     expect(strlen($response->getContent()))->toBeLessThan(1024);
 });
 
-it('sends field wrapper settings, adding hint actions and inheriting a schema\'s inline labels', function (): void {
+it("sends field wrapper settings, adding hint actions and inheriting a schema's inline labels", function (): void {
     Panel::make('admin')->pages([
         Page::make('dashboard')->content([
             Form::make('form')->schema(Schema::make()->inlineLabel()->components([

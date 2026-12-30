@@ -304,7 +304,7 @@ return [
             'invalid' => 'Choose a :types file up to :limit.',
             'name' => 'Choose a shorter file name without slashes or control characters.',
             'preview' => 'Preview unavailable.',
-            'rejected' => 'The server didn\'t accept this file.',
+            'rejected' => "The server didn't accept this file.",
             'retry_after' => 'Try again in :delay.',
             'too_large' => 'File exceeds :size.',
             'too_many_files' => 'Choose up to :count files.',

@@ -654,7 +654,7 @@ class Action extends ActionTrigger
 
             if ($this->requiresReadIdentifier) {
                 // Applying compares the locked record with the reviewed values instead.
-                throw new LogicException('A reviewer-applied action can\'t require a read identifier.');
+                throw new LogicException("A reviewer-applied action can't require a read identifier.");
             }
         }
 
@@ -1017,7 +1017,7 @@ class Action extends ActionTrigger
                 ...array_intersect_key($api, ['route' => true]),
                 'input' => match (true) {
                     $configuration->hasInputUsing() => Inspection::unknown('inputUsing() validates the input.'),
-                    $input === ['type' => 'object'] => Inspection::unknown('Filament can\'t describe the fields of this action\'s form.'),
+                    $input === ['type' => 'object'] => Inspection::unknown("Filament can't describe the fields of this action's form."),
                     default => Inspection::fixed($input),
                 },
                 'authorize' => Inspection::none(),
@@ -1343,7 +1343,7 @@ class Action extends ActionTrigger
 
         $accepted = null;
         $target = $record instanceof Record ? $record->key : $record?->getKey();
-        $this->acceptWork = $this->isBulk ? static fn (): never => throw new LogicException('Bulk actions can\'t accept background work.') : function () use ($receipt, $target, $record, $context, &$accepted): ActionReceipt {
+        $this->acceptWork = $this->isBulk ? static fn (): never => throw new LogicException("Bulk actions can't accept background work.") : function () use ($receipt, $target, $record, $context, &$accepted): ActionReceipt {
             $receipts = app(ActionReceipts::class);
 
             if ($receipt !== null) {

@@ -228,7 +228,7 @@ abstract class ActionTrigger extends Component implements RendersDisabledState
         }
 
         if ($this->isInMenu !== ($trigger instanceof DropdownItem)) {
-            throw new LogicException($this->isInMenu ? 'An action in a dropdown menu must use a dropdown item trigger.' : 'A dropdown item trigger must be in an action group\'s dropdown menu.');
+            throw new LogicException($this->isInMenu ? 'An action in a dropdown menu must use a dropdown item trigger.' : "A dropdown item trigger must be in an action group's dropdown menu.");
         }
 
         return $trigger;

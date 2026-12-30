@@ -1197,7 +1197,7 @@ it('rejects a browser path that would route login to a record lookup', function 
     ($order === 'browser first' ? $api : $browser)->register();
 })->with(['same', 'browser first', 'api first'])->throws(LogicException::class, 'overlaps');
 
-it('checks browser paths against the tenant segment of a tenant panel\'s API', function (string $path, bool $overlaps): void {
+it("checks browser paths against the tenant segment of a tenant panel's API", function (string $path, bool $overlaps): void {
     Panel::make('staff')->tenant(ApiProject::class)->pages([])
         ->resources([Resource::make(ApiProject::class)->slug('projects')->scopeToTenant(false)->attributes([])->api(Api::make()->defaultList(false))])
         ->register();
@@ -1211,7 +1211,7 @@ it('checks browser paths against the tenant segment of a tenant panel\'s API', f
     'under a tenant' => ['api/staff/acme/projects', true],
 ]);
 
-it('rejects a tenant panel page that would share a tenant panel\'s API route', function (): void {
+it("rejects a tenant panel page that would share a tenant panel's API route", function (): void {
     Panel::make('staff')->tenant(ApiProject::class)->pages([])
         ->resources([Resource::make(ApiProject::class)->slug('projects')->scopeToTenant(false)->attributes([])->api(Api::make())])
         ->register();

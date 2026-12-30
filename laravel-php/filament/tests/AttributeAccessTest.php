@@ -256,7 +256,7 @@ it('restricts rule choices and submissions by attribute, attached case and API s
     }
 });
 
-it('applies an attribute\'s view and update decisions to components and the resource API', function (array $caller): void {
+it("applies an attribute's view and update decisions to components and the resource API", function (array $caller): void {
     registerOrderPanel();
     test()->actingAs(new GenericUser(['id' => 1, 'role' => $caller['role']]));
     $api = ['Accept' => 'application/vnd.api+json'];

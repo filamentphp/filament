@@ -120,7 +120,7 @@ it('does not dispatch background work from a synchronous bulk record handler', f
 
     expect($results)->toBe([['key' => '42', 'status' => 'unknown']])
         ->and(Queue::size())->toBe(0);
-    Exceptions::assertReported(static fn (LogicException $exception): bool => $exception->getMessage() === 'Bulk actions can\'t accept background work.');
+    Exceptions::assertReported(static fn (LogicException $exception): bool => $exception->getMessage() === "Bulk actions can't accept background work.");
 });
 
 it('keeps the receipt ID when middleware owns the transaction', function (): void {

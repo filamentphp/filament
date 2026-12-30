@@ -166,7 +166,7 @@ it('uses the tenant from the validation context only for `scopedExists()` and `s
         ->and($errors('other@example.com'))->toBe(['unique', 'scopedExists']);
 });
 
-it('checks `distinct()` against the same field in the repeater\'s other items', function (): void {
+it("checks `distinct()` against the same field in the repeater's other items", function (): void {
     Panel::make('admin')->pages([Page::make('settings')->content([
         Form::make('team')->schema([
             TextInput::make('email')->distinct(),

@@ -52,7 +52,7 @@ return [
         ],
         'feedback' => [
             'incomplete' => ':completed of :count records completed. Review the results by record before continuing.',
-            'unknown' => 'We couldn\'t confirm the outcome for every record. Check the results before making more changes.',
+            'unknown' => "We couldn't confirm the outcome for every record. Check the results before making more changes.",
         ],
         'finished' => 'Bulk action finished: :summary.',
         'finished_and_cleared' => 'Bulk action finished: :summary. Selection cleared.',
