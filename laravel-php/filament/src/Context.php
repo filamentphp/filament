@@ -139,6 +139,13 @@ class Context
      */
     public ?Closure $resolveDistinctSibling = null;
 
+    /**
+     * @internal
+     *
+     * @var (Closure(): mixed) | null
+     */
+    public ?Closure $resolveInitialValue = null;
+
     /** @var Closure(string): Upload | null */
     protected ?Closure $resolveUpload = null;
 

@@ -660,6 +660,7 @@
     "filament-forms::validation.related_item": "يجب أن يكون العنصر المرتبط كائنًا.",
     "filament-forms::validation.relationship_list": "يجب أن تكون العلاقة قائمة.",
     "filament-forms::validation.relationship_object": "يجب أن تكون العلاقة كائنًا أو قيمة فارغة.",
+    "filament-forms::validation.rich_editor.custom_block": "لا يمكنك إضافة هذه الكتلة أو تعديلها.",
     "filament-forms::validation.rich_editor.document": "يجب أن تكون قيمة المحرر مستندًا.",
     "filament-forms::validation.rich_editor.link": "أدخل رابطًا صالحًا.",
     "filament-forms::validation.rules.size": "يجب أن يتكون حقل :attribute من :size أحرف.",

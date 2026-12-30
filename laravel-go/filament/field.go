@@ -198,6 +198,11 @@ type ResolvedField struct {
 	// viewDenied and updateDenied are whether the field's attribute refuses
 	// viewing or changing the value, which hidden and disabled include.
 	viewDenied, updateDenied bool
+
+	// ResolveInitialValue loads this field's server fill, never an opening
+	// argument. It is nil outside ValidateState and in dialogs that only
+	// edit a parent draft, where the parent validates against its own fill.
+	ResolveInitialValue func() (any, error) `json:"-"`
 }
 
 // StatePath returns the field's state path in its form, such as

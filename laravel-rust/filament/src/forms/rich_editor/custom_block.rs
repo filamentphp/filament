@@ -1,12 +1,13 @@
-use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::{self, Write as _};
 use std::sync::Arc;
 
+use bigdecimal::ToPrimitive;
 use laravel::str::Str;
 use laravel_core::html::escape;
-use serde_json::{Value, json};
+use serde_json::{Number, Value, json};
 
+use super::{ResolvedField, RichContent, renderer};
 use crate::actions::{Action, ActionFormModal};
 use crate::localization;
 use crate::props::Prop;
@@ -243,34 +244,29 @@ impl Blocks {
             .collect())
     }
 
+    fn availability(&self) -> Availability<'_> {
+        Availability(
+            self.0
+                .iter()
+                .map(|registration| (registration.block.id(), (registration, None)))
+                .collect(),
+        )
+    }
+
     async fn previews(&self, context: &Context, items: &[Value]) -> laravel::Result<Vec<Value>> {
         let mut previews = Vec::new();
-        let mut allowed = HashMap::new();
+        let mut available = self.availability();
         for item in items {
             let (Some(id), Some(key)) = (item["id"].as_str(), item["key"].as_i64()) else {
-                continue;
-            };
-            let Some(registration) = self
-                .0
-                .iter()
-                .find(|registration| registration.block.id() == id)
-            else {
                 continue;
             };
             let settings = &item["config"];
             if !settings.is_null() && !settings.is_object() && !settings.is_array() {
                 continue;
             }
-            let available = match allowed.entry(id) {
-                Entry::Occupied(entry) => *entry.get(),
-                Entry::Vacant(entry) => *entry.insert(!matches!(
-                    registration.action().action_form_modal(context).await?,
-                    ActionFormModal::Unavailable
-                )),
-            };
-            if !available {
+            let Some(registration) = available.get(context, id).await? else {
                 continue;
-            }
+            };
             let block = &registration.block;
             let config = configuration(settings);
             previews.push(json!({
@@ -300,6 +296,27 @@ impl Blocks {
             .as_ref()
             .map_or_else(|| json!({}), |data| (data.0)());
         registration.block.to_html(config, &data)
+    }
+}
+
+struct Availability<'a>(HashMap<&'a str, (&'a CustomBlock, Option<bool>)>);
+
+impl<'a> Availability<'a> {
+    async fn get(
+        &mut self,
+        context: &Context,
+        id: &str,
+    ) -> laravel::Result<Option<&'a CustomBlock>> {
+        let Some((registration, allowed)) = self.0.get_mut(id) else {
+            return Ok(None);
+        };
+        if allowed.is_none() {
+            *allowed = Some(!matches!(
+                registration.action().action_form_modal(context).await?,
+                ActionFormModal::Unavailable
+            ));
+        }
+        Ok((*allowed == Some(true)).then_some(*registration))
     }
 }
 
@@ -368,6 +385,44 @@ impl Registrations {
         Ok(blocks)
     }
 
+    pub(super) async fn allows_submission(
+        &self,
+        context: &Context,
+        field: &ResolvedField,
+        content: &RichContent,
+        document: &Value,
+    ) -> laravel::Result<bool> {
+        let mut submitted = settings(document).peekable();
+        if submitted.peek().is_none() {
+            return Ok(true);
+        }
+        let Some(initial) = field.initial_value() else {
+            return Ok(true);
+        };
+        let blocks = self.resolve(context).await?;
+        let mut available = blocks.availability();
+        // `Value` hashes and compares objects independently of key order, but preserves list order.
+        let mut unavailable = HashMap::new();
+        for (id, config) in submitted {
+            if available.get(context, id).await?.is_none() {
+                *unavailable
+                    .entry((id, comparison_value(config)))
+                    .or_insert(0_usize) += 1;
+            }
+        }
+        if unavailable.is_empty() {
+            return Ok(true);
+        }
+
+        let original = content.renderer(initial.await?).to_array();
+        for (id, config) in settings(&original) {
+            if let Some(count) = unavailable.get_mut(&(id, comparison_value(config))) {
+                *count = count.saturating_sub(1);
+            }
+        }
+        Ok(unavailable.values().all(|&count| count == 0))
+    }
+
     pub(super) fn previews(self) -> Method {
         Method::new(move |context, arguments: Value| {
             let registrations = self.clone();
@@ -383,6 +438,35 @@ impl Registrations {
                     .await
             }
         })
+    }
+}
+
+fn settings(document: &Value) -> impl Iterator<Item = (&str, &Value)> {
+    renderer::nodes(document)
+        .filter(|node| node["type"] == "customBlock")
+        .filter_map(|node| Some((node["attrs"]["id"].as_str()?, &node["attrs"]["config"])))
+}
+
+// The browser writes `2.0` as `2`. Convert whole floats, never integers to floats:
+// adjacent large integer IDs must remain distinct.
+fn comparison_value(value: &Value) -> Value {
+    match value {
+        Value::Object(fields) => Value::Object(
+            fields
+                .iter()
+                .map(|(key, value)| (key.clone(), comparison_value(value)))
+                .collect(),
+        ),
+        Value::Array(items) => Value::Array(items.iter().map(comparison_value).collect()),
+        Value::Number(number)
+            if number.is_f64()
+                && let Some(float) = number.as_f64()
+                && float.fract() == 0.0
+                && let Some(whole) = float.to_i128().and_then(Number::from_i128) =>
+        {
+            Value::Number(whole)
+        }
+        _ => value.clone(),
     }
 }
 

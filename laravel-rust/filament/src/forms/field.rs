@@ -9,6 +9,7 @@ use laravel_core::lang;
 use serde_json::{Map, Value, json};
 
 use super::file_upload::Storage;
+use super::form::InitialValues;
 use super::rule_shortcut::SiblingValues;
 use super::select::MAX_LABELS;
 use super::{
@@ -1263,6 +1264,7 @@ pub struct ResolvedField {
     pub(crate) disabled_when: Option<Value>,
     pub(crate) hidden: bool,
     pub(crate) persisted_selection: Option<Arc<Value>>,
+    pub(super) initial: Option<(Arc<InitialValues>, usize)>,
     /// The field's `validation_attribute()`, worked out only while the form validates.
     pub(crate) validation_attribute: Option<String>,
     /// The field's `validation_messages()`, worked out only while the form validates.
@@ -1281,6 +1283,15 @@ impl ResolvedField {
     #[must_use]
     pub fn state_path(&self) -> &str {
         &self.path
+    }
+
+    /// Loads this field's server fill or default, never opening arguments or earlier edits.
+    /// Available during `validate_state()` except when editing a parent form's draft.
+    /// A field without a filled value or default resolves to `null`.
+    #[must_use]
+    pub fn initial_value(&self) -> Option<BoxFuture<'_, Value>> {
+        let (initial, index) = self.initial.as_ref()?;
+        Some(Box::pin(initial.value(*index, &self.path)))
     }
 
     /// The field's label.
@@ -1431,6 +1442,7 @@ impl dyn Field {
             disabled_when: None,
             hidden: inherited.hidden || own.hidden,
             persisted_selection: own.persisted_selection.clone(),
+            initial: None,
             validation_attribute: None,
             validation_messages: BTreeMap::new(),
         })

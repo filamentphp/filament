@@ -154,7 +154,7 @@ func (r *RichEditor) SaveFileAttachments(ctx *filament.Context, value any) (any,
 			return output.String(), nil
 		}
 	case map[string]any:
-		for id, attributes := range richImages(document) {
+		for id, attributes := range richNodesByID(document, "image") {
 			if !strings.HasPrefix(id, "tmp:") {
 				continue
 			}
@@ -209,7 +209,7 @@ func (r *RichEditor) attachmentProps(ctx *filament.Context, field filament.Resol
 func (r *RichEditor) validateAttachments(ctx *filament.Context, document map[string]any, field filament.ResolvedField) (string, error) {
 	checked := map[string]bool{}
 	var upload filament.BoundUpload
-	for id := range richImages(document) {
+	for id := range richNodesByID(document, "image") {
 		if checked[id] {
 			continue
 		}

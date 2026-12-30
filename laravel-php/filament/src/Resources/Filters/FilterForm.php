@@ -46,7 +46,7 @@ class FilterForm extends Form
         }
 
         $values = new FormState;
-        $errors = $this->handleSubmit($context, $state, $key, $input, $result, null, validateOnly: $values);
+        $errors = $this->handleSubmit($context, $state, $key, $input, $result, null, $initial, validateOnly: $values);
 
         if (isset($errors['errors'])) {
             throw ValidationException::withMessages((array) $errors['errors']);

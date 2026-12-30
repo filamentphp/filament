@@ -44,6 +44,7 @@ return [
     'relationship_list' => 'The relationship must be a list.',
     'relationship_object' => 'The relationship must be an object or null.',
     'rich_editor' => [
+        'custom_block' => "You can't add or change this block.",
         'document' => 'The editor value must be a document.',
         'link' => 'Enter a valid link.',
     ],

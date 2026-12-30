@@ -10,13 +10,14 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use filament::actions::Action;
 use filament::expression::{state, when};
+use filament::forms::builder::Block;
 use filament::forms::{
-    CustomBlock, Form, RichContent, RichContentCustomBlock, RichContentPlugin, RichContentRenderer,
-    RichEditor, RichEditorTool, TextColor, TextInput, Textarea, TipTapExtension, ToolbarButton,
-    ToolbarButtonGroup,
+    Builder, CustomBlock, Form, RichContent, RichContentCustomBlock, RichContentPlugin,
+    RichContentRenderer, RichEditor, RichEditorTool, TextColor, TextInput, Textarea,
+    TipTapExtension, ToolbarButton, ToolbarButtonGroup,
 };
 use filament::infolists::TextEntry;
-use filament::schemas::{Component, Modal, Section, Text};
+use filament::schemas::{Component, Method, Modal, Section, Text};
 use filament::{Context, Page, Panel, Schema, Upload};
 use image::{DynamicImage, ImageFormat};
 use laravel::http::client::Attachment;
@@ -599,6 +600,230 @@ async fn block_availability_is_checked_on_each_preview_open_and_apply() {
     let result = &response.assert_ok().json()["result"];
     assert!(result["errors"]["heading"].is_string());
     assert!(result["result"].is_null());
+}
+
+#[laravel::test]
+async fn unavailable_blocks_can_move_or_disappear_but_not_change_or_multiply() {
+    let html = r#"<div data-type="customBlock" data-id="hero" data-config='{"options":{"colors":["red","blue"],"size":2.0}}'></div>"#;
+    let stored = format!("{html}<blockquote>{html}</blockquote>");
+    let block = json!({"type":"customBlock","attrs":{"id":"hero","config":{"options":{"size":2,"colors":["red","blue"]}}}});
+    let moved = json!({"type":"blockquote","content":[block,block]});
+    let mut changed = block.clone();
+    changed["attrs"]["config"]["options"]["colors"] = json!(["blue", "red"]);
+    let mut resized = block.clone();
+    resized["attrs"]["config"]["options"]["size"] = json!(3);
+    let mut renamed = block.clone();
+    renamed["attrs"]["id"] = json!("other");
+    for as_json in [false, true] {
+        let initial = if as_json {
+            RichContentRenderer::new(stored.clone()).to_array()
+        } else {
+            json!(stored)
+        };
+        let editor = RichEditor::new("body")
+            .json(as_json)
+            .default(initial)
+            .custom_blocks(|context: Context| async move {
+                Ok(if context.get("format") == "essay" {
+                    vec![]
+                } else {
+                    vec![HeroBlock]
+                })
+            });
+        let submitted = Submitted::default();
+        let app = common::form_app(submitted.form().schema((TextInput::new("format"), editor)));
+        let submit = |format: &str, content: Value| {
+            let document = json!({"type":"doc","content":content});
+            app.post(METHODS).json(common::submit(
+                json!({"format":format,"body":{"document":document.to_string()}}),
+            ))
+        };
+        for format in ["restricted", "disabled", "hidden", "essay"] {
+            submit(format, json!([moved, block]))
+                .await
+                .assert_errors(&["body"]);
+            submit(format, json!([changed]))
+                .await
+                .assert_errors(&["body"]);
+        }
+        submit("restricted", json!([resized]))
+            .await
+            .assert_errors(&["body"]);
+        submit("landing", json!([renamed]))
+            .await
+            .assert_errors(&["body"]);
+        assert!(submitted.get().is_none());
+        submit("restricted", json!([moved]))
+            .await
+            .assert_submitted();
+        submit("essay", json!([block])).await.assert_submitted();
+        submit("disabled", json!([])).await.assert_submitted();
+        submit("landing", json!([changed, moved]))
+            .await
+            .assert_submitted();
+    }
+}
+
+#[laravel::test]
+async fn the_server_compares_large_integer_ids_in_archived_blocks_exactly() {
+    let html = r#"<div data-type="customBlock" data-id="archived" data-config='{"items":[{"id":9007199254740993}]}'></div>"#;
+    let app = common::form_app(
+        Submitted::default()
+            .form()
+            .schema([RichEditor::new("body").default(html)]),
+    );
+    let submit = |id: u64| {
+        let document = json!({"type":"doc","content":[{"type":"customBlock","attrs":{
+            "id":"archived","config":{"items":[{"id":id}]}
+        }}]});
+        app.post(METHODS).json(common::submit(
+            json!({"body":{"document":document.to_string()}}),
+        ))
+    };
+    submit(9_007_199_254_740_992).await.assert_errors(&["body"]);
+    submit(9_007_199_254_740_993).await.assert_submitted();
+}
+
+#[laravel::test]
+async fn submitting_repeated_blocks_checks_their_action_once_per_id() {
+    struct QuoteBlock(Arc<AtomicUsize>);
+
+    impl RichContentCustomBlock for QuoteBlock {
+        fn id(&self) -> &str {
+            "quote_block"
+        }
+
+        fn configure_editor_action(&self, action: Action) -> Action {
+            let calls = self.0.clone();
+            action.authorize(move |context: Context| {
+                if context.get("format") == "article" {
+                    calls.fetch_add(1, Ordering::Relaxed);
+                }
+                async { Ok(true) }
+            })
+        }
+    }
+
+    let calls = Arc::new(AtomicUsize::new(0));
+    let app = common::form_app(Submitted::default().form().schema((
+        TextInput::new("format"),
+        RichEditor::new("body").custom_blocks([QuoteBlock(calls.clone())]),
+    )));
+    app.get(PAGE).await.assert_inertia().equals(
+        "page.schema.0.schema.1.props.customBlocks.0.blocks.0.label",
+        "Quote Block",
+    );
+    let body = raw(&r#"<div data-type="customBlock" data-id="quote_block"></div>"#.repeat(20));
+    app.post(METHODS)
+        .json(common::submit(json!({"format":"article","body":body})))
+        .await
+        .assert_submitted();
+    assert_eq!(calls.load(Ordering::Relaxed), 1);
+}
+
+#[laravel::test]
+async fn only_the_same_fields_server_fill_can_authorize_an_unregistered_block() {
+    let html = r#"<div data-type="customBlock" data-id="legacy"></div>"#;
+    let form = Submitted::default()
+        .form()
+        .fill_using(move |_| async move { Ok(json!({"body":html})) })
+        .schema([
+            RichEditor::new("body"),
+            RichEditor::new("summary").live(true),
+        ]);
+    let app = common::app([Panel::new("admin")
+        .middleware(common::request_locale)
+        .pages([Page::new("settings").content([form])])]);
+    let state = json!({"body":null,"summary":raw(html)});
+    app.post(METHODS)
+        .json(common::update("summary", &state))
+        .await
+        .assert_ok();
+    app.post(METHODS)
+        .header("X-Locale", "ar")
+        .json(common::submit(state))
+        .await
+        .assert_errors(&["summary"])
+        .assert_json_path("errors.summary", "لا يمكنك إضافة هذه الكتلة أو تعديلها.");
+    app.post(METHODS)
+        .json(common::submit(json!({"body":raw(html)})))
+        .await
+        .assert_submitted();
+}
+
+#[laravel::test]
+async fn action_forms_trust_server_fills_and_defaults_but_not_mount_arguments() {
+    let html = r#"<div data-type="customBlock" data-id="legacy"></div>"#;
+    let action = |name, editor| {
+        Action::new(name)
+            .schema([editor])
+            .action(Method::write(|_, data: Value| async move { Ok(data) }))
+    };
+    let app = common::form_app(
+        Form::new("settings").schema((
+            action("server", RichEditor::new("body"))
+                .fill_form(move |_: Context| async move { Ok(json!({"body":html})) }),
+            action("defaults", RichEditor::new("body").default(html)),
+            action("browser", RichEditor::new("body")).fill_form_from_argument("config"),
+        )),
+    );
+    let apply = |component, mount: Value| {
+        common::call(
+            component,
+            "applySurface",
+            json!({
+                "surface":"modal", "key":"modal", "mount":mount,
+                "request":{"component":"form","method":"submit","arguments":{},"state":{"body":raw(html)}}
+            }),
+            json!({}),
+        )
+    };
+    for component in ["settings.server", "settings.defaults"] {
+        let response = app.post(METHODS).json(apply(component, json!({}))).await;
+        assert!(response.assert_ok().json()["result"]["result"]["body"].is_string());
+    }
+    app.post(METHODS)
+        .json(apply("settings.browser", json!({"config":{"body":html}})))
+        .await
+        .assert_ok()
+        .assert_json_path("result.errors.body", "You can't add or change this block.");
+}
+
+#[laravel::test]
+async fn the_builder_preview_defers_the_block_check_to_the_parent_form() {
+    let html = r#"<div data-type="customBlock" data-id="legacy"></div>"#;
+    let sections = Builder::new("sections")
+        .block_previews(true)
+        .block_previews_are_interactive(true)
+        .blocks([Block::new("article")
+            .preview("article")
+            .schema((TextInput::new("title"), RichEditor::new("body")))]);
+    let app = common::form_app(
+        Submitted::default()
+            .form()
+            .fill_using(move |_| async move {
+                Ok(json!({"sections":{"a":{"type":"article","data":{"body":html}}}}))
+            })
+            .schema([sections]),
+    );
+    let state = json!({"sections":["a"],"sections.a.type":"article","sections.a.data.title":"Old","sections.a.data.body":raw(html)});
+    let edited = app.post(METHODS).json(common::call(
+        "settings.sections.a.@editButton.button", "applySurface", json!({
+            "surface":"modal", "key":"modal", "mount":{"identity":"article"},
+            "request":{"component":"form","method":"submit","arguments":{},"state":{"title":"New","body":raw(html)}}
+        }), state.clone(),
+    )).await.assert_ok().json();
+    assert_eq!(edited["state"]["sections.a.data.title"], "New", "{edited}");
+    let state = common::holding(state, edited["state"].clone());
+    app.post(METHODS)
+        .json(common::submit(state.clone()))
+        .await
+        .assert_submitted();
+    let forged = common::holding(state, json!({"sections.a.data.body":raw(&html.repeat(2))}));
+    app.post(METHODS)
+        .json(common::submit(forged))
+        .await
+        .assert_errors(&["sections.a.data.body"]);
 }
 
 #[laravel::test]

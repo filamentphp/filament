@@ -397,7 +397,7 @@ class Form extends Component
         $context = $this->bindSubjectContext($context->at(new FormState)->withSubjectScope(null), $key);
         $initial = null;
         $state = $this->browserState($context, $key, $input, $initial);
-        $errors = $this->handleSubmit($context, $state, $key, $input, $result, null);
+        $errors = $this->handleSubmit($context, $state, $key, $input, $result, null, $initial);
 
         if ($errors !== []) {
             throw ValidationException::withMessages([
@@ -1691,7 +1691,7 @@ class Form extends Component
 
             if ($validating) {
                 $parentData = new FormState;
-                $actionResponse = $this->handleSubmit($context, $state, $key, $request['state'], $result, null, $parentData);
+                $actionResponse = $this->handleSubmit($context, $state, $key, $request['state'], $result, null, $initial, $parentData);
                 $writing = $writing->withParentData($parentData->all());
             }
 
@@ -1740,14 +1740,14 @@ class Form extends Component
                         throw new ActionInterrupted('halt', true);
                     }
                 };
-                $writing->schemaValidator = function (string $scope) use ($context, $state, $key, $itemInput, $methodTree, $entry, $settleValidation, &$validatedPaths, &$scopedFailure): void {
+                $writing->schemaValidator = function (string $scope) use ($context, $state, $key, $itemInput, $methodTree, $entry, $settleValidation, &$initial, &$validatedPaths, &$scopedFailure): void {
                     if ($scope === '.' || str_starts_with($scope, './')) {
                         $scope = rtrim($entry->key . '.' . substr($scope, 2), '.');
                     }
 
                     $settleValidation($scope);
                     $ignored = null;
-                    $response = $this->handleSubmit($context, $state, $key, $itemInput, $ignored, null, new FormState, scope: $scope, methodTree: $methodTree);
+                    $response = $this->handleSubmit($context, $state, $key, $itemInput, $ignored, null, $initial, new FormState, scope: $scope, methodTree: $methodTree);
 
                     if (isset($response['conflict'])) {
                         throw new EditConflict;
@@ -1762,10 +1762,10 @@ class Form extends Component
                         throw $exception;
                     }
                 };
-                $writing = $writing->withItemStateResolver(function (string $path, bool $validate) use ($context, $state, $key, $itemInput): array {
+                $writing = $writing->withItemStateResolver(function (string $path, bool $validate) use ($context, $state, $key, $itemInput, &$initial): array {
                     $values = new FormState;
                     $ignored = null;
-                    $response = $this->handleSubmit($context, $state, $key, $itemInput, $ignored, null, $values, onlyPath: $path, validate: $validate);
+                    $response = $this->handleSubmit($context, $state, $key, $itemInput, $ignored, null, $initial, $values, onlyPath: $path, validate: $validate);
 
                     if (isset($response['errors'])) {
                         throw ValidationException::withMessages((array) $response['errors']);
@@ -2369,7 +2369,7 @@ class Form extends Component
                 }
 
                 try {
-                    return $this->handleSubmit($context, $merged, $key, $request['state'], $result, $afterSubmit, arguments: $request['arguments'], moves: $moves, handoff: $handoff, scope: $scope);
+                    return $this->handleSubmit($context, $merged, $key, $request['state'], $result, $afterSubmit, $initial, arguments: $request['arguments'], moves: $moves, handoff: $handoff, scope: $scope);
                 } catch (EditConflict $exception) {
                     if (! $protected || $this->persistence !== null) {
                         throw $exception;
@@ -2415,7 +2415,7 @@ class Form extends Component
      * @param  array<string, mixed>  $arguments
      * @return SubmissionResponse
      */
-    protected function handleSubmit(Context $context, FormState $state, string $key, array $input, mixed &$result, ?Closure $afterSubmit, ?FormState $validateOnly = null, array $arguments = [], ?string $onlyPath = null, bool $validate = true, ?PendingUploadMoves $moves = null, ?Closure &$handoff = null, ?string $scope = null, ?Tree $methodTree = null): array
+    protected function handleSubmit(Context $context, FormState $state, string $key, array $input, mixed &$result, ?Closure $afterSubmit, ?FormState &$initial, ?FormState $validateOnly = null, array $arguments = [], ?string $onlyPath = null, bool $validate = true, ?PendingUploadMoves $moves = null, ?Closure &$handoff = null, ?string $scope = null, ?Tree $methodTree = null): array
     {
         $wireState = (array) ($context->wireRequest->state ?? $input);
 
@@ -2554,11 +2554,21 @@ class Form extends Component
             return $entry?->component instanceof Field ? $entry->component->normalizeState($entry->context($context, $state), $raw) : $raw;
         };
 
+        // A Builder dialog only updates the draft. The parent form checks against its own server fill.
+        $resolveInitialValue = $this->getSchema()->editsDraft ? null : function (ResolvedComponent $entry) use ($context, $key, $state, &$initial): mixed {
+            $initial ??= $this->initialState($context, $key);
+            [$exists, $value] = $this->initialValue($initial, $state, $entry);
+            $field = $entry->component;
+
+            return ! $exists && $field instanceof Field && $field->hasConstantDefault() ? $field->getDefault($entry->context($context, $state)) : $value;
+        };
+
         foreach ($fields as [$entry, $value]) {
             /** @var Field $field */
             $field = $entry->component;
             $here = $entry->context($context, $state);
             $here->resolveDistinctSibling = $resolveDistinctSibling;
+            $here->resolveInitialValue = $resolveInitialValue === null ? null : static fn (): mixed => $resolveInitialValue($entry);
             $protected = isset($locked[$entry->path]);
             $wireValue = ! $protected && $value === ($input[$entry->path] ?? null) ? ($wireState[$entry->path] ?? null) : null;
             $submissionRules = ! $validate || isset($unvalidated[$entry->location]) || ($protected && isset($leftOut[$entry->location]))

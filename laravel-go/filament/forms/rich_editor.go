@@ -256,7 +256,7 @@ func (r *RichEditor) SubmittedState(ctx *filament.Context, value any) (any, erro
 	return parser.render(document, true), nil
 }
 
-// ValidateState checks image access and visible text, not markup or encoded entities.
+// ValidateState checks block and image access and the length of the visible text.
 func (r *RichEditor) ValidateState(ctx *filament.Context, value any, field filament.ResolvedField) (string, error) {
 	content, err := r.settings(ctx)
 	if err != nil {
@@ -268,6 +268,9 @@ func (r *RichEditor) ValidateState(ctx *filament.Context, value any, field filam
 		return field.RequiredError(nil), nil
 	}
 
+	if message, err := r.validateCustomBlocks(ctx, parser, document, field); message != "" || err != nil {
+		return message, err
+	}
 	if message, err := r.validateAttachments(ctx, document, field); message != "" || err != nil {
 		return message, err
 	}

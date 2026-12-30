@@ -394,6 +394,14 @@ class RichEditor extends Field implements HasDefaultActions
         };
     }
 
+    public function getSubmissionRules(Context $context, mixed $wireValue): array
+    {
+        return [
+            $this->getCustomBlockRule($context),
+            ...$this->getFileAttachmentRules($context),
+        ];
+    }
+
     protected function getTypeRules(Context $context): array
     {
         $rules = $this->getLengthValidationRules($context);

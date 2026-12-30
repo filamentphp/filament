@@ -5,6 +5,7 @@ namespace Filament\Forms\Components\RichEditor\Concerns;
 use BackedEnum;
 use Closure;
 use Filament\Actions\Action;
+use Filament\Actions\Concerns\EncodesActionData;
 use Filament\Context;
 use Filament\Expression;
 use Filament\Forms\Components\RichEditor\RichContent;
@@ -13,12 +14,15 @@ use Filament\Forms\Components\RichEditor\TipTapExtensions\CustomBlockExtension;
 use Filament\Localization;
 use Filament\Schemas\Components\Modal;
 use Filament\Width;
+use Generator;
 use Illuminate\Support\Collection;
 use LogicException;
 
 /** @phpstan-type Blocks array<array-key, class-string<RichContentCustomBlock> | array<mixed> | Closure> */
 trait HasCustomBlocks
 {
+    use EncodesActionData;
+
     /** @var Blocks | Closure(mixed ...): (Blocks | null) | null */
     protected array | Closure | null $customBlocks = null;
 
@@ -162,6 +166,76 @@ trait HasCustomBlocks
             'searchableCustomBlocks' => $this->hasSearchableCustomBlocks($context),
             'minimalCustomBlockControls' => $this->hasMinimalCustomBlockControls($context),
         ];
+    }
+
+    protected function getCustomBlockRule(Context $context): Closure
+    {
+        return function (string $attribute, mixed $value, Closure $fail) use ($context): void {
+            if ($context->resolveInitialValue === null || (is_string($value) && ! str_contains($value, 'data-type="customBlock"'))) {
+                return;
+            }
+
+            $document = $value;
+
+            if (! is_array($document)) {
+                $content = $this->getRichContent($context);
+                $raw = $context->getRaw($this->getName());
+                $document = $content->getRenderer(is_array($raw) || is_string($raw) ? $raw : null)->toArray();
+            }
+
+            $allowed = [];
+
+            foreach ($this->customBlockSettings($document) as $id => $config) {
+                $content ??= $this->getRichContent($context);
+                $registered ??= $content->getCustomBlocks();
+
+                if ($allowed[$id] ??= isset($registered[$id]) && $this->getCustomBlockAction($registered[$id])->getActionFormModal($context) !== false) {
+                    continue;
+                }
+
+                // Count copies, not positions, so an unavailable block can move without being duplicated.
+                if (! isset($remaining)) {
+                    $remaining = [];
+                    $initial = ($context->resolveInitialValue)();
+                    $original = $content->getRenderer(is_array($initial) || is_string($initial) ? $initial : null)->toArray();
+
+                    foreach ($this->customBlockSettings($original) as $originalId => $settings) {
+                        $remaining[$originalId][$settings] = ($remaining[$originalId][$settings] ?? 0) + 1;
+                    }
+                }
+
+                if (empty($remaining[$id][$config])) {
+                    $fail($this->getValidationMessages($context)['custom_block'] ?? Localization::get('filament-forms::validation.rich_editor.custom_block'));
+
+                    return;
+                }
+
+                $remaining[$id][$config]--;
+            }
+        };
+    }
+
+    /**
+     * @param  array<mixed>  $node
+     * @return Generator<string, string>
+     */
+    private function customBlockSettings(array $node): Generator
+    {
+        if (($node['type'] ?? null) === 'customBlock' && is_array($node['attrs'] ?? null) && is_string($node['attrs']['id'] ?? null)) {
+            // The browser serializes `2.0` as `2`. Keep integer IDs exact and preserve list order.
+            $config = CustomBlockExtension::configuration($node['attrs']['config'] ?? null);
+            yield $node['attrs']['id'] => json_encode($this->canonical($config), JSON_THROW_ON_ERROR);
+        }
+
+        if (! is_array($node['content'] ?? null)) {
+            return;
+        }
+
+        foreach ($node['content'] as $child) {
+            if (is_array($child)) {
+                yield from $this->customBlockSettings($child);
+            }
+        }
     }
 
     /**

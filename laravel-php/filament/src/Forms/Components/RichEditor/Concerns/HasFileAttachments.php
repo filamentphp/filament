@@ -121,7 +121,8 @@ trait HasFileAttachments
         ]];
     }
 
-    public function getSubmissionRules(Context $context, mixed $wireValue): array
+    /** @return list<Closure> */
+    protected function getFileAttachmentRules(Context $context): array
     {
         return [function (string $attribute, mixed $value, Closure $fail) use ($context): void {
             if (! is_array($value) && (! is_string($value) || ! str_contains($value, '<img'))) {

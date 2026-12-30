@@ -11,7 +11,7 @@ abstract class RichContentCustomBlock
 
     public static function getLabel(): string
     {
-        return (string) str(static::getId())->kebab()->replace('-', ' ')->ucwords();
+        return (string) str(static::getId())->headline();
     }
 
     public static function getIcon(): string | BackedEnum | null

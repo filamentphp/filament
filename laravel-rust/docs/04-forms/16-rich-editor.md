@@ -449,7 +449,17 @@ Use `custom_blocks([HeroBlock])` for a single block. To mix different block type
 
 Pass a JSON value or a closure to `data()` to supply additional data to `to_html()`. The editor doesn't receive this data. The closure runs when the renderer encounters the block.
 
-On the field or renderer, `custom_blocks(Vec::<HeroBlock>::new())` disables the shared blocks and `without_custom_blocks()` restores them. Unregistered blocks stay in the document and produce no HTML. Only the field accepts a callback for the list of blocks. Return a vector, or `Ok(None::<Vec<HeroBlock>>)` to inherit the shared blocks.
+On the field or renderer, `custom_blocks(Vec::<HeroBlock>::new())` disables the shared blocks and `without_custom_blocks()` restores them. Unregistered blocks produce no HTML.
+
+If the field no longer registers a block or the user can't run its action, they can keep, move or remove existing copies. The form rejects new copies and changes to their settings. Use the `custom_block` key in [`validation_messages()`](validation#validation-messages) to change the error message.
+
+Filament treats blocks supplied by `fill_form()` as existing copies. If the browser supplies the editor content, use [`fill_form_from_argument()`](../actions/overview#filling-a-form-from-an-argument) instead.
+
+Form validation doesn't cover imports or direct API writes. Apply the same restrictions there.
+
+Store large integer IDs in block settings as strings. JavaScript can round integers above `9007199254740991` when the user edits the document.
+
+Only the field accepts a callback for the list of blocks. Return a vector, or `Ok(None::<Vec<HeroBlock>>)` to inherit the shared blocks.
 
 <DynamicSetting language="rust" methods="custom_blocks()" expressions="none" />
 

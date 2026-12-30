@@ -5,6 +5,7 @@ use std::fmt::Write as _;
 use laravel_core::html::{decode, escape_into};
 use serde_json::{Value, json};
 
+use super::renderer;
 use crate::upload::SaveFile;
 use crate::{Context, Upload};
 
@@ -35,21 +36,12 @@ pub(super) fn attributes(source: &Value) -> Option<Value> {
 
 /// Visit each distinct image ID in document order, including nested blocks.
 pub(super) fn ids(document: &Value) -> Vec<&str> {
-    let mut stack = vec![document];
     let mut seen = HashSet::new();
-    let mut ids = Vec::new();
-    while let Some(node) = stack.pop() {
-        if node["type"] == "image"
-            && let Some(id) = node["attrs"]["id"].as_str()
-            && seen.insert(id)
-        {
-            ids.push(id);
-        }
-        if let Some(children) = node["content"].as_array() {
-            stack.extend(children.iter().rev());
-        }
-    }
-    ids
+    renderer::nodes(document)
+        .filter(|node| node["type"] == "image")
+        .filter_map(|node| node["attrs"]["id"].as_str())
+        .filter(|&id| seen.insert(id))
+        .collect()
 }
 
 pub(super) async fn store(

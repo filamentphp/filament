@@ -2,8 +2,11 @@ package forms
 
 import (
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"math"
+	"strconv"
+	"strings"
 
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/internal/localization"
@@ -123,6 +126,114 @@ func (b *CustomBlock) editorAction(ctx *filament.Context) (*filament.Action, *fi
 	return action, form, available, err
 }
 
+func (b customBlocks) available(ctx *filament.Context, id string, checked map[string]bool) (bool, error) {
+	if allowed, ok := checked[id]; ok {
+		return allowed, nil
+	}
+	block := b.byID[id]
+	if block == nil {
+		return false, nil
+	}
+	_, _, allowed, err := block.editorAction(ctx)
+	checked[id] = allowed
+
+	return allowed, err
+}
+
+func (r *RichEditor) validateCustomBlocks(ctx *filament.Context, parser *richParser, document map[string]any, field filament.ResolvedField) (string, error) {
+	if field.ResolveInitialValue == nil {
+		return "", nil
+	}
+
+	var registered customBlocks
+	var checked map[string]bool
+	var remaining map[string]int
+	for id, attributes := range richNodesByID(document, "customBlock") {
+		if checked == nil {
+			var err error
+			registered, err = r.resolveBlocks(ctx)
+			if err != nil {
+				return "", err
+			}
+			checked = map[string]bool{}
+		}
+		allowed, err := registered.available(ctx, id, checked)
+		if err != nil {
+			return "", err
+		}
+		if allowed {
+			continue
+		}
+
+		// Canonical attributes contain only id and config. Marshal sorts object
+		// keys recursively without changing list order or rounding JSON numbers.
+		if remaining == nil {
+			initial, err := field.ResolveInitialValue()
+			if err != nil {
+				return "", err
+			}
+			remaining = map[string]int{}
+			for _, original := range richNodesByID(parser.document(initial), "customBlock") {
+				settings, err := json.Marshal(normalizeBlockNumbers(original))
+				if err != nil {
+					return "", err
+				}
+				remaining[string(settings)]++
+			}
+		}
+		settings, err := json.Marshal(normalizeBlockNumbers(attributes))
+		if err != nil {
+			return "", err
+		}
+		if remaining[string(settings)] == 0 {
+			return field.ValidationMessage("custom_block", localization.Get(ctx, "filament-forms::validation.rich_editor.custom_block")), nil
+		}
+		remaining[string(settings)]--
+	}
+
+	return "", nil
+}
+
+// Normalize the validation copy only. Compare 2, 2.0 and 20e-1 alike without
+// converting integer IDs to floats or expanding browser-supplied exponents.
+func normalizeBlockNumbers(value any) any {
+	switch item := value.(type) {
+	case map[string]any:
+		for key, child := range item {
+			item[key] = normalizeBlockNumbers(child)
+		}
+	case []any:
+		for index, child := range item {
+			item[index] = normalizeBlockNumbers(child)
+		}
+	case json.Number:
+		text, negative := strings.CutPrefix(item.String(), "-")
+		var exponent int64
+		if index := strings.IndexAny(text, "eE"); index >= 0 {
+			// Leave room for the decimal point adjustment without overflow.
+			power, err := strconv.ParseInt(text[index+1:], 10, 32)
+			if err != nil {
+				return item
+			}
+			text, exponent = text[:index], power
+		}
+		whole, fraction, _ := strings.Cut(text, ".")
+		digits := strings.TrimLeft(whole+fraction, "0")
+		if digits == "" {
+			return json.Number("0")
+		}
+		coefficient := strings.TrimRight(digits, "0")
+		exponent += int64(len(digits) - len(coefficient) - len(fraction))
+		if negative {
+			coefficient = "-" + coefficient
+		}
+
+		return json.Number(coefficient + "e" + strconv.FormatInt(exponent, 10))
+	}
+
+	return value
+}
+
 func (r *RichEditor) addCustomBlocks(ctx *filament.Context, props map[string]any, registered customBlocks) error {
 	if len(registered.order) == 0 {
 		return nil
@@ -195,13 +306,11 @@ func (r *RichEditor) customBlockPreviews(ctx *filament.Context, arguments map[st
 		default:
 			continue
 		}
-		if _, checked := allowed[id]; !checked {
-			_, _, allowed[id], err = block.editorAction(ctx)
-			if err != nil {
-				return nil, err
-			}
+		available, err := registered.available(ctx, id, allowed)
+		if err != nil {
+			return nil, err
 		}
-		if allowed[id] {
+		if available {
 			previews = append(previews, block.preview(key, blockConfiguration(item["config"])))
 		}
 	}

@@ -466,7 +466,15 @@ func siteContent(hero forms.RichContentCustomBlock, siteName string) *forms.Rich
 }
 ```
 
-On the field or renderer, `CustomBlocks([]forms.RichContentCustomBlock{})` disables the shared blocks and `WithoutCustomBlocks()` restores them. Unregistered blocks stay in the document and produce no HTML.
+On the field or renderer, `CustomBlocks([]forms.RichContentCustomBlock{})` disables the shared blocks and `WithoutCustomBlocks()` restores them. Unregistered blocks produce no HTML.
+
+If the field no longer registers a block or the user can't run its action, they can keep, move or remove existing copies. The form rejects new copies and changes to their settings. Use the `custom_block` key in [`ValidationMessages()`](validation#validation-messages) to change the error message.
+
+Filament treats blocks supplied by `FillForm()` as existing copies. If the browser supplies the editor content, use [`FillFormFromArgument()`](../actions/overview#filling-a-form-from-an-argument) instead.
+
+Form validation doesn't cover imports or direct API writes. Apply the same restrictions there.
+
+Store large integer IDs in block settings as strings. JavaScript can round integers above `9007199254740991` when the user edits the document.
 
 Only the field accepts a callback for the list of blocks. Return `nil, nil` to inherit the shared blocks, or an empty slice to disable them:
 

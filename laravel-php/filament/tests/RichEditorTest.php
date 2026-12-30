@@ -2,7 +2,11 @@
 
 use Filament\Actions\Action;
 use Filament\Context;
+use Filament\Expression;
+use Filament\Forms\Components\Builder;
+use Filament\Forms\Components\Builder\Block;
 use Filament\Forms\Components\Form;
+use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\RichEditor;
 use Filament\Forms\Components\RichEditor\Plugins\Contracts\RichContentPlugin;
 use Filament\Forms\Components\RichEditor\RichContent;
@@ -271,6 +275,99 @@ it('rechecks a custom block action before showing, previewing and applying it', 
     $request['arguments']['request'] = ['component' => 'form', 'method' => 'submit', 'arguments' => (object) [], 'state' => ['heading' => 'New']];
     $request['state']['format'] = 'restricted';
     $this->postJson('/admin/dashboard', $request + ['method' => 'applySurface'])->assertNotFound();
+});
+
+it('allows moving and removing unavailable blocks but refuses edits and extra copies', function (bool $json): void {
+    $block = ['type' => 'customBlock', 'attrs' => ['id' => 'hero', 'config' => ['options' => ['colors' => ['red', 'blue'], 'size' => 2]]]];
+    $stored = ['type' => 'doc', 'content' => [$block]];
+    Panel::make('admin')->pages([Page::make('dashboard')->content([
+        Form::make('post')->schema([
+            TextInput::make('format'),
+            RichEditor::make('body')->json($json)->customBlocks([RichEditorHeroBlock::class])
+                ->validationMessages(['custom_block' => 'Use an available block.'])
+                ->default($json ? $stored : RichContentRenderer::make($stored)->toStorageHtml()),
+        ])->submitUsing(static fn (): null => null),
+    ])])->register();
+
+    $submit = fn (array $content, string $format = 'restricted') => $this->postJson('/admin/dashboard', [
+        'component' => 'post', 'method' => 'submit',
+        'state' => ['format' => $format, 'body' => ['document' => json_encode(['type' => 'doc', 'content' => $content], JSON_PRESERVE_ZERO_FRACTION)]],
+    ])->assertOk();
+
+    $block['attrs']['config']['options'] = ['size' => 2.0, 'colors' => ['red', 'blue']];
+    $moved = ['type' => 'blockquote', 'content' => [$block]];
+    $submit([$moved])->assertJsonStructure(['submitted']);
+    $submit([])->assertJsonStructure(['submitted']);
+    $submit([$moved, $block])->assertJsonPath('errors.body', 'Use an available block.')->assertJsonMissingPath('submitted');
+    $block['attrs']['config']['options']['colors'] = ['blue', 'red'];
+    $submit([$block])->assertJsonStructure(['errors' => ['body']]);
+    $submit([$block], 'landing')->assertJsonStructure(['submitted']);
+})->with([false, true]);
+
+it('only accepts fixed defaults for unavailable blocks in new repeater items', function (): void {
+    $stored = '<div data-type="customBlock" data-id="archived" data-config="{&quot;size&quot;:2.0}"></div>';
+    Panel::make('admin')->pages([Page::make('dashboard')->content([
+        Form::make('post')->schema([
+            Repeater::make('items')->defaultItems(0)->schema([
+                TextInput::make('mode'),
+                RichEditor::make('fixed')->default($stored),
+                RichEditor::make('dynamic')->default(Expression::when(Expression::state('mode')->is('legacy'), $stored, null)),
+            ]),
+        ])->submitUsing(static fn (): null => null),
+    ])])->register();
+
+    $value = ['document' => json_encode(RichContentRenderer::make($stored)->toArray())];
+    $this->postJson('/admin/dashboard', [
+        'component' => 'post', 'method' => 'submit',
+        'state' => ['items' => ['new'], 'items.new.mode' => 'legacy', 'items.new.fixed' => $value, 'items.new.dynamic' => $value],
+    ])->assertOk()->assertJsonPath('errors', ['items.new.dynamic' => "You can't add or change this block."]);
+});
+
+it('only retains unavailable blocks in a dialog when the server supplied them', function (): void {
+    $stored = ['body' => '<div data-type="customBlock" data-id="archived" data-config="{}"></div>'];
+    $fills = 0;
+    $edit = static fn (string $name): Action => Action::make($name)->schema([TextInput::make('title')->disabled(), RichEditor::make('body')])->action(static fn (array $data): array => $data);
+    Panel::make('admin')->pages([Page::make('dashboard')->content([
+        $edit('trusted')->fillForm(static function () use (&$fills, $stored): array {
+            $fills++;
+
+            return $stored;
+        }),
+        $edit('draft')->fillFormFromArgument('config'),
+    ])])->register();
+
+    $arguments = ['surface' => 'modal', 'key' => 'modal', 'mount' => ['config' => $stored]];
+    $state = $this->postJson('/admin/dashboard', ['component' => 'draft', 'method' => 'prepareSurface', 'arguments' => $arguments])
+        ->assertOk()->json('result.schema.0.props.state');
+    $arguments['request'] = ['component' => 'form', 'method' => 'submit', 'arguments' => (object) [], 'state' => $state];
+    $this->postJson('/admin/dashboard', ['component' => 'draft', 'method' => 'applySurface', 'arguments' => $arguments])
+        ->assertOk()->assertJsonStructure(['result' => ['errors' => ['body']]]);
+    $this->postJson('/admin/dashboard', ['component' => 'trusted', 'method' => 'applySurface', 'arguments' => $arguments])
+        ->assertOk()->assertJsonPath('result.result.body', $stored['body']);
+    expect($fills)->toBe(1);
+});
+
+it('checks unavailable blocks in a `Builder` preview against the saved item when the parent submits', function (): void {
+    Panel::make('admin')->pages([Page::make('edit')->content([
+        Form::make('form')->schema([Builder::make('body')->blockPreviews()->blocks([
+            Block::make('article')->preview('article')->schema([TextInput::make('title'), RichEditor::make('content')]),
+        ])])->fillUsing(static fn (): array => ['body' => ['first' => ['type' => 'article', 'data' => [
+            'title' => 'Before', 'content' => '<div data-type="customBlock" data-id="archived" data-config="{}"></div>',
+        ]]]])->submitUsing(static fn (): null => null),
+    ])])->register();
+
+    $state = $this->get('/admin/edit', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0.props.state');
+    $this->postJson('/admin/edit', [
+        'component' => 'form.body.first.@editButton.button', 'method' => 'applySurface', 'state' => $state,
+        'arguments' => ['surface' => 'modal', 'key' => 'modal', 'mount' => ['identity' => 'article'], 'request' => [
+            'component' => 'form', 'method' => 'submit', 'arguments' => (object) [],
+            'state' => ['title' => 'After', 'content' => $state['body.first.data.content']],
+        ]],
+    ])->assertOk()->assertJsonPath('result.result', true);
+    $state['body.first.data.title'] = 'After';
+    $this->postJson('/admin/edit', ['component' => 'form', 'method' => 'submit', 'state' => $state])->assertOk()->assertJsonStructure(['submitted']);
+    $state['body.first.data.content']['document'] = str_replace('archived', 'other', $state['body.first.data.content']['document']);
+    $this->postJson('/admin/edit', ['component' => 'form', 'method' => 'submit', 'state' => $state])->assertOk()->assertJsonStructure(['errors' => ['body.first.data.content']]);
 });
 
 it('stores only block settings and renders only registered application HTML', function (bool $withPlugin): void {

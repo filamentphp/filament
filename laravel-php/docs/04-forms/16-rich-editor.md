@@ -426,7 +426,17 @@ $html = $content->getRenderer($body)->toHtml();
 
 Use the class as an array key to pass additional data to `toHtml()`. The editor doesn't receive this data. A closure supplies it when the renderer encounters the block. If you don't need extra data, use `customBlocks([HeroBlock::class])`.
 
-On the field or renderer, `customBlocks([])` disables the shared blocks and `customBlocks(null)` restores them. Blocks without a registered class stay in the document and produce no HTML. Only the field accepts a callback for the list of blocks:
+On the field or renderer, `customBlocks([])` disables the shared blocks and `customBlocks(null)` restores them. Blocks without a registered class produce no HTML.
+
+If the field no longer registers a block or the user can't run its action, they can keep, move or remove existing copies. The form rejects new copies and changes to their settings. Use the `custom_block` key in [`validationMessages()`](validation#validation-messages) to change the error message.
+
+Filament treats blocks supplied by `fillForm()` as existing copies. If the browser supplies the editor content, use [`fillFormFromArgument()`](../actions/overview#filling-a-form-from-an-argument) instead.
+
+Form validation doesn't cover imports or direct API writes. Apply the same restrictions there.
+
+Store large integer IDs in block settings as strings. JavaScript can round integers above `9007199254740991` when the user edits the document.
+
+Only the field accepts a callback for the list of blocks:
 
 <DynamicSetting language="php" methods="customBlocks()" expressions="none" />
 

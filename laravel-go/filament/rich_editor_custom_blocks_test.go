@@ -107,6 +107,169 @@ func TestRichEditorRechecksBlockRegistrationAndActionBeforePreviewOpenAndApply(t
 	client.PostJSON(methodsURL, call("post.body", "getCustomBlockPreviewsForJs", preview, state)).AssertUnprocessable()
 }
 
+func TestRichEditorAllowsMovingAndRemovingUnavailableBlocksButRejectsChangesAndExtraCopies(t *testing.T) {
+	const stored = `<div data-type="customBlock" data-id="hero" data-config='{"options":{"colors":["red","blue"],"size":2.0}}'></div>`
+	const block = `{"type":"customBlock","attrs":{"id":"hero","config":{"options":{"size":2,"colors":["red","blue"]}}}}`
+	const moved = `{"type":"blockquote","content":[` + block + `]}`
+	changed := strings.Replace(block, `"red","blue"`, `"blue","red"`, 1)
+	for _, format := range []string{"html", "json"} {
+		t.Run(format, func(t *testing.T) {
+			editor := forms.NewRichEditor("body").CustomBlocks(func(ctx *filament.Context) ([]forms.RichContentCustomBlock, error) {
+				if ctx.String("format") == "essay" {
+					return []forms.RichContentCustomBlock{}, nil
+				}
+
+				return []forms.RichContentCustomBlock{restrictedHeroBlock{}}, nil
+			})
+			if format == "json" {
+				editor.JSON(true).Default(forms.NewRichContentRenderer(stored).ToArray())
+			} else {
+				editor.Default(stored)
+			}
+			var received map[string]any
+			client := newPage(t, recordingForm(&received).Schema(filament.NewSchema(forms.NewTextInput("format"), editor)))
+			state := func(format, nodes string) map[string]any {
+				return map[string]any{"format": format, "body": map[string]any{"document": `{"type":"doc","content":[` + nodes + `]}`}}
+			}
+			for _, mode := range []string{"restricted", "private", "locked", "essay"} {
+				assertErrors(t, submit(client, state(mode, changed)), "body")
+			}
+			assertErrors(t, submit(client, state("restricted", moved+","+block)), "body")
+			assertErrors(t, submit(client, state("restricted", strings.Replace(block, "hero", "other", 1))), "body")
+			if received != nil {
+				t.Fatal("invalid blocks reached the submit handler")
+			}
+			assertSubmitted(t, submit(client, state("restricted", moved)))
+			assertSubmitted(t, submit(client, state("essay", moved)))
+			assertSubmitted(t, submit(client, state("restricted", "")))
+			assertSubmitted(t, submit(client, state("landing", changed)))
+		})
+	}
+}
+
+func TestRichEditorComparesArchivedBlockNumbersWithoutRounding(t *testing.T) {
+	const stored = `<div data-type="customBlock" data-id="archived" data-config='{"size":2.0,"items":[{"id":9007199254740993}]}'></div>`
+	var received map[string]any
+	client := newPage(t, recordingForm(&received).Schema(filament.NewSchema(forms.NewRichEditor("body").Default(stored))))
+	for _, test := range []struct {
+		size, id string
+		valid    bool
+	}{
+		{"2", "9007199254740993", true},
+		{"20e-1", "9007199254740993.0", true},
+		{"3", "9007199254740993", false},
+		{"2.0", "9007199254740992", false},
+	} {
+		t.Run(test.size+"-"+test.id, func(t *testing.T) {
+			document := `{"type":"doc","content":[{"type":"customBlock","attrs":{"id":"archived","config":{"size":` + test.size + `,"items":[{"id":` + test.id + `}]}}}]}`
+			response := submit(client, map[string]any{"body": map[string]any{"document": document}})
+			if test.valid {
+				assertSubmitted(t, response)
+			} else {
+				assertErrors(t, response, "body")
+			}
+		})
+	}
+}
+
+type quoteBlock struct{ checks int }
+
+func (*quoteBlock) ID() string { return "quote_block" }
+
+func (b *quoteBlock) ConfigureEditorAction(action *actions.Action) *actions.Action {
+	return action.AuthorizeUsing(func(*filament.Context) error {
+		b.checks++
+
+		return nil
+	})
+}
+
+func TestRichEditorChecksBlockAccessOncePerIDDuringValidation(t *testing.T) {
+	block := &quoteBlock{}
+	checks := 0
+	client := newPage(t, forms.NewForm("form").Schema(filament.NewSchema(
+		forms.NewRichEditor("body").CustomBlocks([]forms.RichContentCustomBlock{block}),
+	)).SubmitUsing(func(*filament.Context, map[string]any) error {
+		checks = block.checks
+
+		return nil
+	}))
+	client.Get(editPage).AssertOK().AssertProp("page.schema.0.schema.0.props.customBlocks.0.blocks.0.label", "Quote Block")
+	block.checks = 0
+	state := richEditorState(t, strings.Repeat(`<div data-type="customBlock" data-id="quote_block"></div>`, 20))
+	assertSubmitted(t, submit(client, map[string]any{"body": state}))
+	if checks != 1 {
+		t.Fatalf("got %d access checks before saving, want 1", checks)
+	}
+}
+
+func TestRichEditorMatchesUnavailableBlocksToTheFilledRecordNotBrowserItemKeysOrOldValues(t *testing.T) {
+	const block = `<div data-type="customBlock" data-id="hero"></div>`
+	var received map[string]any
+	client := newPage(t, recordingForm(&received).FillUsing(func(*filament.Context) (map[string]any, error) {
+		return map[string]any{"posts": []any{
+			map[string]any{"_record": "a", "body": block},
+			map[string]any{"_record": "b", "body": nil},
+		}}, nil
+	}).Schema(filament.NewSchema(forms.NewRepeater("posts").RecordIdentity(true).Schema([]filament.Component{
+		forms.NewRichEditor("body").Default(block).Live(true),
+	}))))
+	state := map[string]any{"posts": []string{"1"}, "posts.1._record": "a", "posts.1.body": richEditorState(t, block)}
+	assertSubmitted(t, submit(client, state))
+	state["posts.1._record"] = "b"
+	request := call("form", "afterStateUpdated", nil, state)
+	request["updated"] = []string{"posts.1.body"}
+	request["old"] = map[string]any{"posts.1.body": state["posts.1.body"]}
+	client.PostJSON(methodsURL, request).AssertOK().AssertJSONMissingPath("errors")
+	request["method"] = "submit"
+	arabic := client.WithContext(func(ctx context.Context) context.Context { return lang.WithLocale(ctx, "ar") })
+	assertJSONEqual(t, assertErrors(t, arabic.PostJSON(methodsURL, request), "posts.1.body")["posts.1.body"], "لا يمكنك إضافة هذه الكتلة أو تعديلها.")
+	delete(state, "posts.1._record")
+	assertSubmitted(t, submit(client, state))
+}
+
+func TestRichEditorTrustsServerActionFillsButNotOpeningArguments(t *testing.T) {
+	const block = `<div data-type="customBlock" data-id="hero"></div>`
+	action := func(name string) *actions.Action {
+		return actions.NewAction(name).Schema([]filament.Component{forms.NewRichEditor("body")}).
+			Action(filament.NewWriteMethod(func(*filament.Context, map[string]any) (bool, error) { return true, nil }))
+	}
+	client := newPage(t, action("edit").FillFormFromArgument("config"), action("server").FillForm(func(*filament.Context) (map[string]any, error) {
+		return map[string]any{"body": block}, nil
+	}))
+	document := richEditorState(t, block)
+	arguments := map[string]any{
+		"surface": "modal", "key": "modal", "mount": map[string]any{"config": map[string]any{"body": block}},
+		"request": call("form", "submit", map[string]any{}, map[string]any{"body": document}),
+	}
+	client.PostJSON(methodsURL, call("edit", "applySurface", arguments, nil)).AssertOK().AssertJSONPath("result.errors.body", "You can't add or change this block.")
+	client.PostJSON(methodsURL, call("server", "applySurface", arguments, nil)).AssertOK().AssertJSONPath("result.result", true)
+}
+
+func TestRichEditorDefersBuilderDraftBlockChecksUntilTheParentSubmits(t *testing.T) {
+	const block = `<div data-type="customBlock" data-id="hero"></div>`
+	sections := forms.NewBuilder("sections").BlockPreviews(true).Blocks([]*forms.BuilderBlock{
+		forms.NewBuilderBlock("post").Preview("post").Schema(filament.NewSchema(forms.NewRichEditor("body"))),
+	}).Default([]map[string]any{{"type": "post", "data": map[string]any{"body": block}}})
+	var received map[string]any
+	client := newPage(t, recordingForm(&received).Schema(filament.NewSchema(sections)))
+	state := map[string]any{"sections": []string{"0"}, "sections.0.type": "post", "sections.0.data.body": richEditorState(t, block)}
+	for _, content := range []string{block, block + block} {
+		draft := map[string]any{"body": richEditorState(t, content)}
+		arguments := map[string]any{
+			"surface": "modal", "key": "modal", "mount": map[string]any{"identity": "post"},
+			"request": call("form", "submit", map[string]any{}, draft),
+		}
+		client.PostJSON(methodsURL, call("form.sections.0.@editButton.button", "applySurface", arguments, state)).AssertOK().AssertJSONPath("result.result", true)
+		state["sections.0.data.body"] = draft["body"]
+		if content == block {
+			assertSubmitted(t, submit(client, state))
+		} else {
+			assertErrors(t, submit(client, state), "sections.0.data.body")
+		}
+	}
+}
+
 type priceBlock struct{}
 
 func (priceBlock) ID() string { return "price" }

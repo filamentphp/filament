@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::fmt::{self, Write as _};
+use std::iter;
 use std::sync::Arc;
 
 use laravel_core::html::escape_into;
@@ -832,6 +833,15 @@ fn render_extension(extension: &TipTapExtension, node: &Value, content: &str) ->
 
 fn contents(node: &Value) -> &[Value] {
     node["content"].as_array().map_or(&[], Vec::as_slice)
+}
+
+pub(super) fn nodes(document: &Value) -> impl Iterator<Item = &Value> {
+    let mut stack = vec![document];
+    iter::from_fn(move || {
+        let node = stack.pop()?;
+        stack.extend(contents(node).iter().rev());
+        Some(node)
+    })
 }
 
 fn flush(paragraph: &mut Vec<Value>, nodes: &mut Vec<Value>) {

@@ -1544,7 +1544,7 @@ fn items_of(items: Map<String, Value>) -> Value {
 }
 
 /// Follows record selectors so protected values stay with their record when browser keys change.
-fn initial_value<'a>(
+pub(super) fn initial_value<'a>(
     tree: &Tree,
     initial: &'a Map<String, Value>,
     state: &Map<String, Value>,

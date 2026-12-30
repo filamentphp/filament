@@ -942,6 +942,20 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 	// the protected value of each hidden or disabled field.
 	validating := copyState(state)
 	converted := map[int]any{}
+	var initial initialValues
+	resolveInitialValue := func(here *Context, entry *entry) (any, error) {
+		value, found, err := f.initialValue(ctx, key, resolved, &initial, state, entry.path)
+		if err != nil || found {
+			return cloneValue(value), err
+		}
+		// A new item can inherit a fixed default, not one computed from the draft.
+		field := entry.field
+		if _, fixed := field.fieldDefault.Value(); fixed && field.hasDefault && field.fillUsing == nil {
+			return field.defaultValue(here, state)
+		}
+
+		return nil, nil
+	}
 
 	type ruled struct {
 		index    int
@@ -1147,6 +1161,9 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 				return nil, err
 			}
 
+			if f.schema == nil || !f.schema.editsDraft {
+				fieldResolved.ResolveInitialValue = func() (any, error) { return resolveInitialValue(here, entry) }
+			}
 			message, err := field.validate(here, value, state, fieldResolved)
 			if err != nil {
 				return nil, err

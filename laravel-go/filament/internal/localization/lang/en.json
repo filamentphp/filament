@@ -671,6 +671,7 @@
     "filament-forms::validation.related_item": "The related item must be an object.",
     "filament-forms::validation.relationship_list": "The relationship must be a list.",
     "filament-forms::validation.relationship_object": "The relationship must be an object or null.",
+    "filament-forms::validation.rich_editor.custom_block": "You can't add or change this block.",
     "filament-forms::validation.rich_editor.document": "The editor value must be a document.",
     "filament-forms::validation.rich_editor.link": "Enter a valid link.",
     "filament-forms::validation.schema_key": "The schema key must be a string of at most 1024 bytes.",

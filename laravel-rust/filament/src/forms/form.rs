@@ -8,7 +8,7 @@ use std::future::Future;
 use std::iter;
 use std::mem;
 use std::ptr;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 #[cfg(feature = "database")]
 use laravel::db::{self, TransactionObserver, TransactionOutcome};
@@ -1261,6 +1261,17 @@ impl Form {
         let mut converted = Vec::new();
         // Cache cleanup by component, not path: fields sharing a path can clean it differently.
         let mut cleaned = HashMap::new();
+        // A Builder dialog edits the owner's browser draft, not a server fill.
+        let initial = (!self.schema.edits_draft).then(|| {
+            Arc::new(InitialValues {
+                form: self.clone(),
+                context: context.clone(),
+                key: key.to_owned(),
+                tree: Arc::clone(&tree),
+                state: state.snapshot(),
+                loaded: OnceLock::new(),
+            })
+        });
         #[cfg(feature = "database")]
         let saving = context.edit.as_ref().filter(|edit| edit.locking);
 
@@ -1373,7 +1384,8 @@ impl Form {
             {
                 converted.push((index, field, path));
             } else if validated {
-                let resolved = field.for_validation(&at, state, resolved).await?;
+                let mut resolved = field.for_validation(&at, state, resolved).await?;
+                resolved.initial = initial.as_ref().map(|initial| (Arc::clone(initial), index));
 
                 if let Some(message) = field.validate_value(&at, &value, state, &resolved).await? {
                     let shows_all = &field.base().show_all_validation_messages;
@@ -3762,6 +3774,63 @@ impl fmt::Debug for WritingForm {
         formatter
             .debug_struct("WritingForm")
             .field("key", &self.key)
+            .finish_non_exhaustive()
+    }
+}
+
+pub(super) struct InitialValues {
+    form: Form,
+    context: Context,
+    key: String,
+    tree: Arc<Tree>,
+    state: Arc<Map<String, Value>>,
+    loaded: OnceLock<Arc<Map<String, Value>>>,
+}
+
+impl InitialValues {
+    pub(super) async fn value(&self, index: usize, path: &str) -> laravel::Result<Value> {
+        let initial = if let Some(loaded) = self.loaded.get() {
+            loaded
+        } else {
+            // A conflict comparison can cache a dynamic schema's draft controls beside
+            // the stored attributes. Only a fresh server fill can establish their origin.
+            let loaded = if self.context.edit.is_some()
+                && self.form.persistence.is_some()
+                && self.tree.entries.iter().any(|entry| entry.dynamic)
+            {
+                self.form
+                    .initial_state(&self.context, &self.key)
+                    .await?
+                    .snapshot()
+            } else {
+                self.form.filled(&self.context, &self.key).await?
+            };
+            self.loaded.get_or_init(|| loaded)
+        };
+        if let Some(value) = values::initial_value(&self.tree, initial, &self.state, path)? {
+            return Ok(value.clone());
+        }
+
+        // A newly introduced field has no original row. Never resolve a dynamic default
+        // against browser input to establish what was there before the edit.
+        let field = self.tree.entries[index].field().expect("validated field");
+        let base = field.base();
+        if base.fill_using.is_none() && base.default.as_deref().and_then(Prop::value).is_some() {
+            return field
+                .default(
+                    &self.tree.at(&self.context, index),
+                    &FormState::new(Arc::clone(initial)),
+                )
+                .await;
+        }
+        Ok(Value::Null)
+    }
+}
+
+impl fmt::Debug for InitialValues {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("InitialValues")
             .finish_non_exhaustive()
     }
 }

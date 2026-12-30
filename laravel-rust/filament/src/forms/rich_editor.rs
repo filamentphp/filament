@@ -792,14 +792,20 @@ impl Field for RichEditor {
         field: &'a ResolvedField,
     ) -> BoxFuture<'a, Option<String>> {
         Box::pin(async move {
-            let Some((text, document)) = self
-                .configuration(context)
-                .await?
-                .renderer(value.clone())
-                .validation()
-            else {
+            let settings = self.configuration(context).await?;
+            let Some((text, document)) = settings.renderer(value.clone()).validation() else {
                 return Ok(field.required_error(&Value::Null));
             };
+            if !self
+                .registrations()
+                .allows_submission(context, field, &settings, &document)
+                .await?
+            {
+                return Ok(Some(field.validation_message(
+                    "custom_block",
+                    "filament-forms::validation.rich_editor.custom_block",
+                )));
+            }
             let tampered = || {
                 Ok(Some(field.validation_message(
                     "tampered",

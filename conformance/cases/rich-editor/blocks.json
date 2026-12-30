@@ -235,6 +235,28 @@
                     "method": "submit",
                     "state": {
                         "body": {
+                            "document": "{\"type\":\"doc\",\"content\":[{\"type\":\"blockquote\",\"content\":[{\"type\":\"customBlock\",\"attrs\":{\"id\":\"unregistered\",\"config\":{}}}]}]}"
+                        }
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "errors": { "body": "You can't add or change this block." }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/rich-editor-blocks",
+                "json": {
+                    "component": "post",
+                    "method": "submit",
+                    "state": {
+                        "body": {
                             "document": "{\"type\":\"doc\",\"content\":[{\"type\":\"customBlock\",\"attrs\":{\"id\":\"hero\",\"config\":{\"heading\":\"Sale\"},\"preview\":\"forged\"}},{\"type\":\"renderedCustomBlock\",\"content\":[{\"type\":\"text\",\"text\":\"forged\"}]}]}"
                         }
                     }

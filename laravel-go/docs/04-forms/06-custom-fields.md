@@ -151,6 +151,8 @@ func (r *Rating) IsNumeric(*filament.Context) (bool, error) {
 
 Filament skips validation of protected server values. To validate them too, such as a [file reference](file-upload) that can expire, return `true` from `ValidatesProtectedState() bool`.
 
+In `ValidateState()`, call `field.ResolveInitialValue()` to compare the submitted value with the field's server fill or default, not opening arguments or previous browser edits. If `field.ResolveInitialValue` is `nil` in a Builder dialog that edits a draft, defer the comparison until the parent form validates the field.
+
 For a [custom file picker](upload-policies), implement `filament.UploadComponent` to declare its policy, which Filament also checks when resolving a dynamic schema.
 
 ### Saving images embedded in a field

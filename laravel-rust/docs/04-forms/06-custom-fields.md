@@ -162,6 +162,8 @@ Use `field.validation_message()` with a key named after the Laravel rule it mirr
 
 Custom fields inherit [`strip_characters()` and `trim()`](text-input#stripping-characters). They apply to strings before `validate_state()`, including defaults and values set in code. The form runs the field's `rules()` after `validate_state()` passes.
 
+In `validate_state()`, `field.initial_value()` returns a future you can await to read the server fill or default, not opening arguments or previous browser edits. It returns `None` in a Builder dialog that edits a draft, so defer that comparison until the parent form validates the field.
+
 Use `self.base().has_state_cleanup()` in `props()` to tell your control when to defer length checks or number conversion to the server. It returns `true` for a configured callback without running it.
 
 A hidden or disabled field that opts into submission skips validation of its protected server value. To validate it too, such as for [file uploads](file-upload) whose authorization can change, return `true` from `validates_protected_state()`.

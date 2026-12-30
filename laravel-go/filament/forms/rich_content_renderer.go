@@ -594,6 +594,27 @@ func (p *richParser) children(parent string, content any, depth int) []any {
 	return nodes
 }
 
+// Visit only canonical image or block nodes, never IDs embedded in unrelated attributes.
+func richNodesByID(document map[string]any, kind string) iter.Seq2[string, map[string]any] {
+	return func(yield func(string, map[string]any) bool) {
+		var visit func(map[string]any) bool
+		visit = func(node map[string]any) bool {
+			if node["type"] == kind {
+				attributes := node["attrs"].(map[string]any)
+				return yield(attributes["id"].(string), attributes)
+			}
+			for child := range richObjects(node["content"]) {
+				if !visit(child) {
+					return false
+				}
+			}
+
+			return true
+		}
+		visit(document)
+	}
+}
+
 func richObjects(value any) iter.Seq[map[string]any] {
 	return func(yield func(map[string]any) bool) {
 		switch items := value.(type) {

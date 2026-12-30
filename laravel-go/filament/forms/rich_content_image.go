@@ -1,7 +1,6 @@
 package forms
 
 import (
-	"iter"
 	"maps"
 	"net/http"
 	"regexp"
@@ -40,27 +39,6 @@ func imageAttributes(id string, attributes map[string]any) map[string]any {
 	return image
 }
 
-// Visit only canonical image nodes, never IDs embedded in unrelated attributes.
-func richImages(document map[string]any) iter.Seq2[string, map[string]any] {
-	return func(yield func(string, map[string]any) bool) {
-		var visit func(map[string]any) bool
-		visit = func(node map[string]any) bool {
-			if node["type"] == "image" {
-				attributes := node["attrs"].(map[string]any)
-				return yield(attributes["id"].(string), attributes)
-			}
-			for child := range richObjects(node["content"]) {
-				if !visit(child) {
-					return false
-				}
-			}
-
-			return true
-		}
-		visit(document)
-	}
-}
-
 func attachmentDenied(err error) bool {
 	switch web.StatusOf(err) {
 	case http.StatusForbidden, http.StatusNotFound, http.StatusUnprocessableEntity:
@@ -76,7 +54,7 @@ func (c *RichContent) imagePreviews(ctx *filament.Context, document map[string]a
 	}
 	policy := c.upload.ForAttachments(func(*filament.Context) (bool, error) { return false, nil })
 	previews := map[string]string{}
-	for id := range richImages(document) {
+	for id := range richNodesByID(document, "image") {
 		if _, checked := previews[id]; checked || strings.HasPrefix(id, "tmp:") {
 			continue
 		}
