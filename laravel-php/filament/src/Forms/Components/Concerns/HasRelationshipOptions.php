@@ -567,11 +567,9 @@ trait HasRelationshipOptions
         return $this->isRelationshipMultiple($context) ? $this->getLinkedOptionKeys($context, $this->getOptionRelationship($context, $record)) : false;
     }
 
-    public function getAttributeUpdateResponse(Context $context): Response
+    public function isUpdateRestricted(Context $context): bool
     {
-        $response = parent::getAttributeUpdateResponse($context);
-
-        return $response->allowed() && $this->getPersistedSelection($context) === null ? Response::deny() : $response;
+        return parent::isUpdateRestricted($context) || $this->getPersistedSelection($context) === null;
     }
 
     public function isSubmitted(Context $context): bool

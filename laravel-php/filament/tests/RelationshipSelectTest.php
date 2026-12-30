@@ -3,6 +3,8 @@
 namespace Filament\Tests\RelationshipSelect;
 
 use Filament\Actions\Action;
+use Filament\Attribute;
+use Filament\Contracts\HasAttribute;
 use Filament\Expression;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\Repeater;
@@ -30,6 +32,16 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Testing\TestResponse;
 use LogicException;
+
+enum PostAttribute: string implements HasAttribute
+{
+    case Tags = 'tags';
+
+    public function getAttribute(): Attribute
+    {
+        return Attribute::make($this);
+    }
+}
 
 class Post extends Model
 {
@@ -527,6 +539,23 @@ it('withholds oversized selections from the browser and the saver even with `sub
         ->and($field['expressions'] ?? [])->not->toHaveKey('disabled')->not->toHaveKey('helperText');
 
     submitPost($case['forged'])->assertOk()->assertJsonPath('submitted.state.tags', $case['state']);
+    expect(Post::sole()->title)->toBe('Changed')->and(links())->toBe($original);
+});
+
+it('saves other attributes when a relationship built with `fromAttribute()` exceeds the limit after loading', function (): void {
+    DB::table('posts')->insert(['title' => 'Original']);
+    linkTags(Post::sole(), 100);
+    registerPostForm([
+        TextInput::make('title'),
+        Select::fromAttribute(PostAttribute::Tags)->multiple()->relationship(titleAttribute: 'name')->authorizeOptionUsing(static fn (): bool => true),
+    ]);
+    $draft = $this->get('/admin/post', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0.props.state');
+    expect($draft['tags'])->toHaveCount(100);
+
+    Post::sole()->tags()->attach(1, ['role' => 'reader']);
+    $original = links();
+    $draft['title'] = 'Changed';
+    submitPost($draft)->assertOk()->assertJsonStructure(['submitted']);
     expect(Post::sole()->title)->toBe('Changed')->and(links())->toBe($original);
 });
 

@@ -1062,7 +1062,7 @@ class Form extends Component
 
             $here = $entry->context($context, $state);
 
-            if (! $field->isSubmittedWhenDisabled($here) || $field->getAttributeUpdateResponse($here)->denied()) {
+            if (! $field->isSubmittedWhenDisabled($here) || $field->isUpdateRestricted($here)) {
                 continue;
             }
 

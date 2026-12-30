@@ -191,7 +191,7 @@ class ResolvedComponent
     {
         return array_any([...$this->ancestors, $this], static fn (self $entry): bool => $entry->component->getDisabledExpression() === null
             ? $entry->component->isDisabled($entry->context($context, $state))
-            : ($entry->component instanceof Field) && $entry->component->getAttributeUpdateResponse($entry->context($context, $state))->denied());
+            : ($entry->component instanceof Field) && $entry->component->isUpdateRestricted($entry->context($context, $state)));
     }
 
     public function isHidden(Context $context, FormState $state): bool

@@ -289,7 +289,13 @@ abstract class Field extends Component implements RendersDisabledState
 
     public function isDisabled(Context $context): bool
     {
-        return parent::isDisabled($context) || $this->getAttributeUpdateResponse($context)->denied();
+        return parent::isDisabled($context) || $this->isUpdateRestricted($context);
+    }
+
+    /** @internal */
+    public function isUpdateRestricted(Context $context): bool
+    {
+        return $this->getAttributeUpdateResponse($context)->denied();
     }
 
     public function statePath(?string $path): static
