@@ -123,17 +123,19 @@ trait HasActionReceipts
         if ($fresh) {
             $started = false;
             $reportedOutcome = null;
-            $run = static function (self $action) use ($key, $data, $receipt, &$started): mixed {
+            $run = static function (self $action) use ($key, $data, $receipt, &$started, &$reportedOutcome): mixed {
                 $started = true;
+                $result = $action->invokeHandler($key, $data, null, $receipt);
+                $reportedOutcome = $action->feedback?->outcome;
 
-                return $action->invokeHandler($key, $data, null, $receipt);
+                return $result;
             };
 
             try {
                 $result = match (true) {
                     $this->approval !== null => $this->runApproved($key, $data, $readIdentifier, $approval?->id, $run, reportedOutcome: $reportedOutcome),
                     $this->requiresRecordLock || $this->requiresReadIdentifier || $readIdentifier !== null => $this->withCurrentRecord($key, null, $readIdentifier, $run),
-                    default => $run($this),
+                    default => $run(clone $this),
                 };
             } catch (Throwable $exception) {
                 // Nothing ran when the approval or the record check refused the attempt.

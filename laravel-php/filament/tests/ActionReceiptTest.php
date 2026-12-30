@@ -54,6 +54,16 @@ class Refund
     }
 }
 
+class CheckOrder
+{
+    public function __invoke(Action $action, Order $record): void
+    {
+        if (config('testing.failed')) {
+            $action->failure('Not checked.');
+        }
+    }
+}
+
 beforeEach(function (): void {
     $this->case = json_decode(file_get_contents(__DIR__ . '/../../../conformance/action-receipts.json'), true, flags: JSON_THROW_ON_ERROR);
     $this->user = new GenericUser(['id' => 7, 'allowed' => true, 'approved' => true, 'finance' => true]);
@@ -313,4 +323,14 @@ it('only allows one worker to settle accepted work', function (): void {
         ->and($store->acceptedIdentity($receipt->id))->toBeNull()
         ->and($store->settle($receipt->id, 'success', accepted: true))->toBeFalse()
         ->and($store->find($identity['scope'], $receipt->id)[0]->outcome)->toBe('partialSuccess');
+});
+
+it('records the outcome a handler reports without carrying it into the next attempt', function (): void {
+    $this->orders->actions([Action::make('check')->retryable()->authorizeResultUsing(static fn (): bool => true)
+        ->action(CheckOrder::class)]);
+    $check = $this->orders->getAction('check');
+    config(['testing.failed' => true]);
+    expect($check->attempt(42, [], 'first')->outcome)->toBe('failure');
+    config(['testing.failed' => false]);
+    expect($check->attempt(42, [], 'second')->outcome)->toBe('success');
 });
