@@ -12,7 +12,7 @@ use filament::actions::{Action, ActionFailed, Approval, ApprovalContext, Approva
 use filament::forms::TextInput;
 use filament::history::Tracking;
 use filament::resources::{Attribute, Resource};
-use filament::schemas::{Section, Timeline};
+use filament::schemas::{Inbox, Section, Timeline};
 use filament::{Context, HasTenants, History, Page, Panel, Subject};
 use laravel::config::database::ConnectionConfig;
 use laravel::db::{self, Values, values};
@@ -253,10 +253,14 @@ async fn setup_panel(tenancy: bool) -> Test {
             .create();
         (app, "/tenants/north/product")
     } else {
+        let inbox = Inbox::new().sources([Approvals::inbox(&products)]);
         let panel = Panel::new("staff")
             .resources([products])
             .can_access_panel(|_: &User| true)
-            .pages([Page::new("product").content([product])]);
+            .pages([
+                Page::new("product").content([product]),
+                Page::new("inbox").content([inbox]),
+            ]);
         let app = builder
             .with_providers(move |providers| {
                 providers.add(panel);
@@ -634,6 +638,39 @@ async fn timeline_explanations_over_2000_characters_do_not_decide_or_apply_a_req
         .assert_ok();
     assert_eq!(test.entry(&test.manager).await["explanation"], explanation);
     assert_eq!(test.product().await, (79, 24));
+}
+
+#[laravel::test]
+async fn the_inbox_offers_only_rejecting_or_requesting_changes() {
+    let test = setup().await;
+    let (_, id) = test.suggest_and_open(&test.case["suggestion"]).await;
+    let page = test
+        .app
+        .get("/staff/inbox")
+        .acting_as(&test.manager)
+        .header("X-Inertia", "true")
+        .await
+        .assert_ok()
+        .json();
+    let item = &page["props"]["page"]["schema"][0]["schema"][0];
+    let approvals: Value =
+        serde_json::from_str(include_str!("../../../conformance/approval-rounds.json")).unwrap();
+    assert_eq!(
+        item["key"],
+        format!("inbox.approval-{}", id.as_str().unwrap())
+    );
+    assert_eq!(
+        json!(common::inbox_actions(item)),
+        approvals["inbox"]["appliedByReviewerActions"]
+    );
+    let approve = format!("inbox.approval-{}.approve", id.as_str().unwrap());
+    test.app
+        .post("/staff/inbox")
+        .acting_as(&test.manager)
+        .json(common::call(&approve, "action", json!({}), json!({})))
+        .await
+        .assert_status(404);
+    assert_eq!(test.product().await, (89, 24));
 }
 
 #[laravel::test]

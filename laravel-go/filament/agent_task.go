@@ -9,6 +9,7 @@ import (
 	"maps"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -21,6 +22,7 @@ import (
 	"go.laravel.com/lang"
 	"go.laravel.com/queue"
 
+	"github.com/filamentphp/filament-laravel-go/internal/inbox"
 	"github.com/filamentphp/filament-laravel-go/internal/localization"
 )
 
@@ -456,26 +458,33 @@ func (s *taskSource) confirmationInput(change *taskConfirmation) ([]map[string]s
 	return input, nil
 }
 
-// A review is outstanding for the requester only once its round has a decision or was superseded.
-func (s *taskSource) awaitingReview(task *agentTask) bool {
+// reviewDecision returns the decision on a review's round, "pending" while the requester waits for
+// it, or "" when the round can't be read or was superseded, which still lets the owner resume the task.
+// A review is outstanding for the requester only once it has a decision.
+func (s *taskSource) reviewDecision(task *agentTask) string {
 	if task.Confirmation == nil || task.Approval == "" {
-		return false
+		return ""
 	}
 	approvals := s.registeredAction(task.Confirmation.Action).approvals
 	if approvals == nil || approvals.bound == nil {
-		return false
+		return ""
 	}
 	row, err := approvals.bound.rounds.get(s.ctx, task.Approval, false)
 	if err != nil {
-		return false
+		return ""
 	}
-	owner, err := isRequester(s.ctx, row)
+	if owner, err := isRequester(s.ctx, row); err != nil || !owner || row.Origin != approvalOrigin(s.ctx) || row.SupersededAt != nil {
+		return ""
+	}
+	if row.Decision == nil {
+		return "pending"
+	}
 
-	return err == nil && owner && row.Origin == approvalOrigin(s.ctx) && row.Decision == nil && row.SupersededAt == nil
+	return *row.Decision
 }
 
 // OutstandingAgentTasks is internal to the agents inbox source.
-func (c *Context) OutstandingAgentTasks(add func(id, title, assignee, name string, mine bool)) error {
+func (c *Context) OutstandingAgentTasks(add func(inbox.Task)) error {
 	memo := memoOf(c)
 	if memo == nil || memo.panel == nil || memo.page == nil {
 		return nil
@@ -505,26 +514,72 @@ func (c *Context) OutstandingAgentTasks(add func(id, title, assignee, name strin
 			if sources == nil {
 				continue
 			}
+			tasks := sources[0].tasks
+			var decision string
+			if task.Status == "review" {
+				decision = tasks.reviewDecision(task)
+			}
 			// The reviewer sees the approval in their own inbox, so the requester only needs the item once it has a decision.
-			if task.Status == "review" && sources[0].tasks.awaitingReview(task) {
+			if decision == "pending" {
 				continue
 			}
-			assignee := sources[0].tasks.member(cmp.Or(task.Assignee, thread.Owner))
-			var title string
+			assignee := tasks.member(cmp.Or(task.Assignee, thread.Owner))
+			id, revision := thread.ID, task.Revision
+			item := inbox.Task{
+				ID: id, Revision: revision, Assignee: assignee.id, AssigneeName: assignee.name, Mine: assignee.hash == conversations.owner,
+				CanAnswer: task.Status == "waiting" && task.Assignee == conversations.owner,
+				// Respond through the assistant's own path, which rechecks the task, its revision and the user's access.
+				Respond: func(ctx context.Context, method, answer string) error {
+					arguments := map[string]any{"id": id, "revision": float64(revision)}
+					if method == "answer" {
+						arguments["answer"] = answer
+					}
+					scoped := *conversations
+					scoped.ctx = ctx
+					_, err := scoped.handle(method, arguments)
+
+					return err
+				},
+			}
 			if change := task.Confirmation; change != nil {
-				key := "filament-panels::agent.task.inbox.confirmation"
-				if task.Status == "review" {
-					key = "filament-panels::agent.task.inbox.review"
-				}
-				label, err := sources[0].tasks.label(change.Action)
+				label, err := tasks.label(change.Action)
 				if err != nil {
 					return err
 				}
-				title = localization.Get(c, key, "action", label, "target", change.Target)
+				title, heading := "filament-panels::agent.task.inbox.confirmation", "filament-panels::agent.task.confirm_action"
+				if task.Status == "review" {
+					title, heading = "filament-panels::agent.task.inbox.review", "filament-panels::agent.task.review_action"
+				}
+				item.Title = localization.Get(c, title, "action", label, "target", change.Target)
+				if !item.CanAnswer && thread.Owner == conversations.owner {
+					item.Heading = localization.Get(c, heading, "action", label, "target", change.Target)
+					_, available := tasks.actions[change.Action]
+					switch {
+					case task.Status == "review":
+						item.Methods = []string{"resume"}
+					case available:
+						item.Methods = []string{"confirm", "decline"}
+					default:
+						item.Methods = []string{"decline"}
+					}
+					switch {
+					case decision != "":
+						item.Description = localization.Get(c, "filament-actions::approval.status."+cmp.Or(map[string]string{"changesRequested": "changes_requested"}[decision], decision))
+					case !available:
+						item.Description = localization.Get(c, "filament-panels::agent.task.unavailable")
+					}
+					input, err := tasks.confirmationInput(change)
+					if err != nil {
+						return err
+					}
+					for index, field := range input {
+						item.Input = append(item.Input, inbox.Entry{Name: "input" + strconv.Itoa(index), Label: field["label"], Value: field["value"]})
+					}
+				}
 			} else {
-				title = task.Questions[len(task.Questions)-1].Question
+				item.Title = task.Questions[len(task.Questions)-1].Question
 			}
-			add(thread.ID, title, assignee.id, assignee.name, assignee.hash == conversations.owner)
+			add(item)
 		}
 	}
 

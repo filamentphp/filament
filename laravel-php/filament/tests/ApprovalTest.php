@@ -28,6 +28,7 @@ use Filament\Resources\Pages\Page as ResourcePage;
 use Filament\Resources\RecordList;
 use Filament\Resources\Resource;
 use Filament\Schema;
+use Filament\Schemas\Components\Inbox;
 use Filament\Schemas\Components\Modal;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Timeline;
@@ -1034,4 +1035,79 @@ it('hides requests for a page subject outside the resource query', function (): 
     expect($timeline()[0]['entries'])->toHaveCount(1);
     DB::table('orders')->where('id', 42)->update(['refunded' => 500]);
     expect($timeline())->toBe([]);
+});
+
+it('lists pending requests in the inbox and decides them with the same checks', function (): void {
+    $order = static fn (): Order => Order::findOrFail(request()->route('record'));
+    $review = $this->review->reviewableInputs(['amount', 'format'])
+        ->authorizeViewUsing(static fn (Member $user): bool => $user->is(Member::find(9)));
+    $orders = Resource::make(Order::class)->recordTitleAttribute('id')->actions([
+        Action::make('refund')->label('Refund')->requiresApproval($review)->schema([TextInput::make('amount')->label('Refund amount')])->action(Refund::class),
+        Action::make('export')->label('Export orders')->requiresApproval($review)->schema([TextInput::make('format')])->action(HaltExport::class),
+    ]);
+    $orders->pages(['view' => ResourcePage::route('/{record}')->headerActions([$orders->getAction('refund')->subject($order)])]);
+    Panel::make('staff')->resources([$orders])->pages([
+        Page::make('support')->content([$orders->getAction('export')]),
+        Page::make('inbox')->content([Inbox::make()->sources([Approvals::inbox($orders)])]),
+    ])->register();
+    $submit = fn (string $url, string $component, array $state) => $this->postJson($url, ['component' => $component, 'method' => 'applySurface', 'arguments' => ['surface' => 'modal', 'key' => 'modal', 'mount' => (object) [], 'request' => [
+        'component' => 'form', 'method' => 'submit', 'state' => $state, 'arguments' => (object) [],
+    ]]])->assertOk();
+    $submit('/staff/orders/42', 'headerActions.refund', ['amount' => '50']);
+    $this->travel(1)->second();
+    $submit('/staff/support', 'export', ['format' => 'csv']);
+    $refund = DB::table('filament_approval_rounds')->where('snapshot', 'like', '%"50"%')->sole()->id;
+    $items = fn (): array => $this->get('/staff/inbox', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0.schema') ?? [];
+    $decide = fn (string $item, string $decision, ?string $explanation = null) => $this->postJson('/staff/inbox', ['component' => "inbox.{$item}.{$decision}", 'method' => 'applySurface', 'arguments' => ['surface' => 'modal', 'key' => 'modal', 'mount' => (object) [], 'request' => [
+        'component' => 'form', 'method' => 'submit', 'state' => ['explanation' => $explanation], 'arguments' => (object) [],
+    ]]]);
+
+    // Requesters wait for someone else, so their own requests aren't work for them.
+    expect($items())->toBe([]);
+
+    $this->actingAs($this->reviewer);
+    $inbox = $this->case['inbox'];
+    $actions = static fn (array $item): array => array_map(static fn (string $key): string => substr($key, strlen($item['key']) + 1), array_column($item['schema'] ?? [], 'key'));
+    $listed = $items();
+    expect(array_column(array_column($listed, 'props'), 'title'))->toBe($inbox['titles'])
+        ->and($listed[1]['key'])->toBe("inbox.approval-{$refund}")
+        ->and($listed[1]['props']['assignee'])->toBe($inbox['assignee'])
+        ->and($actions($listed[1]))->toBe($inbox['reviewerActions'])
+        ->and($listed[1]['schema'][3]['props']['url'])->toBe('/staff/orders/42')
+        ->and($listed[1]['schema'][2]['props']['successRedirectUrl'])->toBe(url('/staff/inbox'))
+        ->and($actions($listed[0]))->toBe(array_values(array_diff($inbox['reviewerActions'], ['open'])));
+
+    $modal = $this->postJson('/staff/inbox', ['component' => "inbox.approval-{$refund}.approve", 'method' => 'prepareSurface', 'arguments' => ['surface' => 'modal', 'mount' => (object) []]])->assertOk()->json('result');
+    expect($listed[1]['schema'][0]['surfaces']['modal']['props']['description'])->toBe('Refund · Requested by ' . $this->case['names']['requester'])
+        ->and(array_column(array_column($modal['schema'][0]['schema'], 'props'), 'label'))->toBe(['Order', 'Refund amount', 'Explanation (optional)'])
+        ->and($modal['schema'][0]['schema'][1]['props']['state'])->toBe('50');
+
+    $this->actingAs($this->stranger);
+    $listed = $items();
+    expect($listed)->toHaveCount(2)
+        ->and($listed[1]['props']['assignee']['mine'])->toBeFalse()
+        ->and($actions($listed[1]))->toBe($inbox['viewerActions']);
+    $decide("approval-{$refund}", 'approve')->assertNotFound();
+
+    // Losing permission between loading the inbox and deciding refuses the decision.
+    $this->actingAs($this->reviewer);
+    $this->reviewer->manager = false;
+    $decide("approval-{$refund}", 'approve')->assertNotFound();
+    $this->reviewer->manager = true;
+    $decide("approval-{$refund}", 'requestChanges', str_repeat('a', 2001))->assertOk()->assertJsonStructure(['result' => ['errors' => ['explanation']]]);
+    $decide("approval-{$refund}", 'requestChanges', $inbox['explanation']['submitted'])->assertOk();
+    expect(DB::table('filament_approval_rounds')->find($refund))->toMatchObject(['decision' => 'changesRequested', 'explanation' => $inbox['explanation']['stored'], 'reviewer' => json_encode(['web', Member::class, '8'])])
+        ->and(array_column(array_column($items(), 'props'), 'title'))->toBe([$inbox['titles'][0]]);
+    $decide("approval-{$refund}", 'approve')->assertNotFound();
+
+    // A request on selected records lists them, so the reviewer knows what they're deciding.
+    $this->actingAs($this->requester);
+    $this->travel(1)->second();
+    $orders->getAction('refund')->requestApproval($orders->selectRecords([42, 43]), ['amount' => '5']);
+    $this->actingAs($this->reviewer);
+    $selection = DB::table('filament_approval_rounds')->whereNull('decision')->where('snapshot', 'like', '%"5"%')->sole()->id;
+    expect($items()[0]['props']['title'])->toBe($inbox['selection']['title']);
+    $modal = $this->postJson('/staff/inbox', ['component' => "inbox.approval-{$selection}.reject", 'method' => 'prepareSurface', 'arguments' => ['surface' => 'modal', 'mount' => (object) []]])->assertOk()->json('result');
+    expect($modal['schema'][0]['schema'][0]['props']['label'])->toBe($inbox['selection']['label'])
+        ->and(array_column($modal['schema'][0]['schema'][0]['props']['items'], 'text'))->toBe($inbox['selection']['records']);
 });

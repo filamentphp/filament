@@ -2297,6 +2297,42 @@ impl<A: Sync, M: Send + Sync> Review<'_, A, M> {
         )
     }
 
+    /// The snapshot and records a pending round targets and whether the user may decide it, or
+    /// `None` when they're the requester or may neither decide nor view it.
+    pub(super) async fn reviewable(
+        &self,
+        user: &A,
+        row: &Row,
+    ) -> laravel::Result<Option<(Snapshot, Vec<(Option<String>, Option<M>)>, bool)>> {
+        if row.requester == self.participant(user)? {
+            return Ok(None);
+        }
+        let (snapshot, records) = match self.resolve_round(user, row).await {
+            Ok(round) => round,
+            Err(error) if error.status().is_client_error() => return Ok(None),
+            Err(error) => return Err(error),
+        };
+        if self.can_decide(user, &snapshot, &records).await? {
+            return Ok(Some((snapshot, records, true)));
+        }
+        if self.approval.authorize_view.is_none() {
+            return Ok(None);
+        }
+        for (key, record) in &records {
+            let view = authorize(
+                self.approval.authorize_view.as_ref(),
+                user,
+                record.as_ref(),
+                key.as_deref(),
+                &snapshot.input,
+            );
+            if !allowed(view.await, &[401, 403, 404])? {
+                return Ok(None);
+            }
+        }
+        Ok(Some((snapshot, records, false)))
+    }
+
     pub(super) async fn can_request(
         &self,
         user: &A,
@@ -2459,6 +2495,11 @@ impl Snapshot {
         self.target.as_deref()
     }
 
+    /// Whether the round targets a selection of records.
+    pub(super) fn is_selection(&self) -> bool {
+        self.targets.is_some()
+    }
+
     pub(super) fn single(target: String, input: Data, read_identifier: Option<String>) -> Self {
         Self {
             target: Some(target),
@@ -2586,6 +2627,16 @@ impl Rounds {
             .order_by(col("requested_at").desc())
             .order_by(col("id").desc())
             .limit(limit)
+            .get::<Row>()
+            .await
+    }
+
+    /// Undecided rounds that no later round replaced, newest first.
+    pub(super) async fn pending(&self) -> laravel::Result<Vec<Row>> {
+        self.rounds()
+            .filter(col("decision").is_null() & col("superseded_at").is_null())
+            .order_by(col("requested_at").desc())
+            .order_by(col("id").desc())
             .get::<Row>()
             .await
     }

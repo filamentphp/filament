@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	gocmp "github.com/google/go-cmp/cmp"
 	"go.laravel.com/ai"
@@ -740,8 +742,26 @@ func TestAgentTaskMapsTheConfirmedInputAndStillRequiresApproval(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// A replaced round leaves no reviewer to decide it, so the owner can still resume the task.
+	supersede := func(at any) {
+		if _, err := db.Table("filament_approval_rounds").Update(app.client.Context(), db.Values{"superseded_at": at}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	supersede(time.Now())
+	page.client.Get("/admin/projects/1").AssertOK().AssertSee("Check review of")
+	supersede(nil)
 	app.as(2).PostJSON(page.methods, call("approve", "action", map[string]any{"id": row.ID}, nil)).AssertOK()
-	page.client.Get("/admin/projects/1").AssertOK().AssertSee("Check review of Rename on " + confirmation.Task.Confirmation.Target)
+	item := page.client.Get("/admin/projects/1").AssertOK().Prop[map[string]any]("page.schema.1.schema.0")
+	if title := item["props"].(map[string]any)["title"]; title != "Check review of Rename on "+confirmation.Task.Confirmation.Target {
+		t.Fatalf("got the title %v, want the review", title)
+	}
+	if diff := gocmp.Diff(app.cases.Task.Inbox.Review, inboxActions(item)); diff != "" {
+		t.Fatalf("review actions (-want +got):\n%s", diff)
+	}
+	if description := item["schema"].([]any)[0].(map[string]any)["surfaces"].(map[string]any)["modal"].(map[string]any)["props"].(map[string]any)["description"]; description != "Approved" {
+		t.Fatalf("got the description %v, want the decision", description)
+	}
 	completed := result(page.ask("resume", map[string]any{"id": review.ID, "revision": review.Revision})).Result
 	if completed.Task.Status != "completed" || applied != "Atlas UK" {
 		t.Fatalf("applied %q, completed: %+v", applied, completed.Task)
@@ -792,7 +812,7 @@ func TestAgentTaskStoresAConfirmedProposalOnTheRequestersBehalfForSomeoneElseToA
 		})
 		projects.Actions(rename, unrequestable).Agent(agents.NewAgent(projectAssistant).Tasks(true).TaskActions([]string{"rename", "unrequestable"})).
 			Pages(map[string]*filament.Page{"view": filament.NewResourcePage("/{record}").
-				Content(filament.NewSchema(schemas.NewTimeline().Subject(record).Sources([]filament.TimelineSource{actions.ApprovalsForRecord(projects)})))})
+				Content(filament.NewSchema(schemas.NewTimeline().Subject(record).Sources([]filament.TimelineSource{actions.ApprovalsForRecord(projects)}), schemas.NewInbox().Sources(actions.ApprovalsInbox(projects))))})
 	})
 	fixture := app.cases.Task.Proposal
 	app.fake.Respond(aitest.Call("requestAction", map[string]string{"action": fixture.Action, "input": fixture.Input}), aitest.Text("Proposed"))
@@ -835,6 +855,11 @@ func TestAgentTaskStoresAConfirmedProposalOnTheRequestersBehalfForSomeoneElseToA
 	}
 	open(page.client).AssertForbidden()
 	bob := app.as(2)
+	// The reviewer's inbox says the assistant proposed it, as the timeline does.
+	item := bob.Get("/admin/projects/1").AssertOK().Prop[map[string]any]("page.schema.1.schema.0")
+	if description := item["schema"].([]any)[0].(map[string]any)["surfaces"].(map[string]any)["modal"].(map[string]any)["props"].(map[string]any)["description"]; description != "Rename · "+fixture.RequestedBy {
+		t.Fatalf("got the description %v, want the assistant's byline", description)
+	}
 	form := open(bob).AssertOK().JSON[struct {
 		Result struct {
 			Schema []struct {
@@ -951,5 +976,102 @@ func TestAgentTaskMarksTheRequesterRunApprovalRequestsItMakes(t *testing.T) {
 	}
 	if len(marked) != 2 || marked[0] == nil || *marked[0] != projectAssistant.Name() || marked[1] != nil {
 		t.Fatalf("got agents %v, want only the task's request marked", marked)
+	}
+}
+
+// inboxSubmit submits the modal of an inbox item's action with state.
+func inboxSubmit(page agentVisit, component string, state map[string]any) *webtest.Response {
+	return page.client.PostJSON(page.methods, call(component, "applySurface", map[string]any{
+		"surface": "modal", "key": "modal", "mount": map[string]any{},
+		"request": call("form", "submit", map[string]any{}, state),
+	}, nil))
+}
+
+func TestAgentTaskAnswersAQuestionFromTheInboxAndRefusesAnItemThatChangedAfterItLoaded(t *testing.T) {
+	app := newAgentApp(t, func(projects *filament.Resource[project]) {
+		projects.Agent(agents.NewAgent(projectAssistant).Tasks(true)).
+			Pages(map[string]*filament.Page{"view": filament.NewResourcePage("/{record}").
+				Content(filament.NewSchema(schemas.NewInbox().Sources(agents.TasksInbox())))})
+	})
+	fixture := app.cases.Task
+	app.fake.Respond(aitest.Call("askUser", map[string]string{"question": fixture.Question}), aitest.Call("askUser", map[string]string{"question": "Which supplier?"}), aitest.Text(fixture.Result))
+	page := app.visit(app.as(1), "projects/1")
+	task := result(page.ask("delegate", map[string]any{"source": page.agent.Source.Key, "question": fixture.Request})).Result
+	item := func() map[string]any {
+		return page.client.Get("/admin/projects/1").AssertOK().Prop[map[string]any]("page.schema.0.schema.0")
+	}
+	first := item()
+	if want := fmt.Sprintf("inbox.agent-task-%s-%d", task.ID, task.Revision); first["key"] != want {
+		t.Fatalf("got the key %v, want %s", first["key"], want)
+	}
+	if diff := gocmp.Diff(fixture.Inbox.Question, inboxActions(first)); diff != "" {
+		t.Fatalf("question actions (-want +got):\n%s", diff)
+	}
+	if heading := first["schema"].([]any)[0].(map[string]any)["surfaces"].(map[string]any)["modal"].(map[string]any)["props"].(map[string]any)["heading"]; heading != fixture.Question {
+		t.Fatalf("got the heading %v, want the question", heading)
+	}
+	key := first["key"].(string)
+	inboxSubmit(page, key+".answer", map[string]any{"answer": " "}).AssertOK().AssertJSONPathWhere("result.errors.answer", func(message string) bool { return message != "" })
+	bob := app.visit(app.as(2), "projects/1")
+	inboxSubmit(bob, key+".answer", map[string]any{"answer": "Per item"}).AssertNotFound()
+
+	// Answering elsewhere moves the task on, so the old item no longer answers the new question.
+	if waiting := result(page.ask("answer", map[string]any{"id": task.ID, "revision": task.Revision, "answer": fixture.Answer})).Result; waiting.Task.Status != "waiting" {
+		t.Fatalf("got %+v, want the next question", waiting.Task)
+	}
+	inboxSubmit(page, key+".answer", map[string]any{"answer": "Per item"}).AssertNotFound()
+	second := item()
+	if title := second["props"].(map[string]any)["title"]; title != "Which supplier?" {
+		t.Fatalf("got the title %v, want the next question", title)
+	}
+	inboxSubmit(page, second["key"].(string)+".answer", map[string]any{"answer": "Acme"}).AssertOK().AssertJSONMissingPath("result.errors")
+	completed := result(page.ask("open", map[string]any{"id": task.ID})).Result
+	if completed.Task.Status != fixture.Completed || len(completed.Task.Questions) != 2 || completed.Task.Questions[1].AnsweredBy != "Alice" {
+		t.Fatalf("got %+v, want both answers", completed.Task)
+	}
+	page.client.Get("/admin/projects/1").AssertOK().AssertPropMissing("page.schema.0.schema.0")
+}
+
+func TestAgentTaskConfirmsOrDeclinesARequestedActionFromTheInbox(t *testing.T) {
+	for _, method := range []string{"confirm", "decline"} {
+		t.Run(method, func(t *testing.T) {
+			calls := 0
+			app := newAgentApp(t, func(projects *filament.Resource[project]) {
+				sync := actions.NewAction("sync").Retryable(true).
+					Schema([]filament.Component{forms.NewTextInput("note").Label("Note")}).
+					Handler(func(context.Context, *project, map[string]any) (bool, error) {
+						calls++
+						return true, nil
+					}).
+					AuthorizeResultUsing(func(context.Context, *project, filament.ActionRequest[map[string]any]) error { return nil })
+				projects.Actions(sync).Agent(agents.NewAgent(projectAssistant).Tasks(true).TaskActions([]string{"sync"})).
+					Pages(map[string]*filament.Page{"view": filament.NewResourcePage("/{record}").
+						Content(filament.NewSchema(schemas.NewInbox().Sources(agents.TasksInbox())))})
+			})
+			app.fake.Respond(aitest.Call("requestAction", map[string]string{"action": "sync", "input": `{"note":"Rush"}`}), aitest.Text("Done"))
+			page := app.visit(app.as(1), "projects/1")
+			pending := result(page.ask("delegate", map[string]any{"source": page.agent.Source.Key, "question": app.cases.Task.Request, "actions": []string{"sync"}})).Result
+			if pending.Task.Status != "confirming" {
+				t.Fatalf("got %+v, want a confirmation", pending.Task)
+			}
+			item := page.client.Get("/admin/projects/1").AssertOK().Prop[map[string]any]("page.schema.0.schema.0")
+			if diff := gocmp.Diff(app.cases.Task.Inbox.Confirmation, inboxActions(item)); diff != "" {
+				t.Fatalf("confirmation actions (-want +got):\n%s", diff)
+			}
+			key := item["key"].(string)
+			if heading := item["schema"].([]any)[0].(map[string]any)["surfaces"].(map[string]any)["modal"].(map[string]any)["props"].(map[string]any)["heading"]; heading != "Run Sync on "+pending.Task.Confirmation.Target+"?" {
+				t.Fatalf("got the heading %v", heading)
+			}
+			page.client.PostJSON(page.methods, call(key+".confirm", "prepareSurface", map[string]any{"surface": "modal", "mount": map[string]any{}}, nil)).AssertOK().
+				AssertJSONPath("result.schema.0.schema.0.props.label", "Note").
+				AssertJSONPath("result.schema.0.schema.0.props.state", "Rush")
+			bob := app.visit(app.as(2), "projects/1")
+			bob.client.PostJSON(bob.methods, call(key+"."+method, "action", map[string]any{}, nil)).AssertNotFound()
+			inboxSubmit(page, key+"."+method, map[string]any{}).AssertOK()
+			if want := map[string]int{"confirm": 1, "decline": 0}[method]; calls != want {
+				t.Fatalf("got %d calls, want %d", calls, want)
+			}
+			page.client.Get("/admin/projects/1").AssertOK().AssertPropMissing("page.schema.0.schema.0")
+		})
 	}
 }

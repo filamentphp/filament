@@ -53,6 +53,14 @@ return [
     ],
     'former_user' => 'a former user',
     'hidden_fields' => 'Includes :count change you can’t view.|Includes :count changes you can’t view.',
+    'inbox' => [
+        'change' => ':original → :value',
+        'open' => 'Open record',
+        'reviewers' => 'Reviewers',
+        'title' => 'Review :action on :target',
+        'title_selection' => 'Review :action on selected records',
+        'title_without_record' => 'Review :action',
+    ],
     'modal' => [
         'actions' => [
             'apply' => [

@@ -130,3 +130,26 @@ func callActions(item *schemas.InboxItem, project models.Project, projectURL, in
 ```
 
 Update the shared record once and redirect to refresh the inbox. When anyone opens the inbox again, the source omits the completed call. Reading a notification leaves the call open.
+
+## Listing review requests and agent tasks
+
+Add [`actions.ApprovalsInbox()`](../actions/approvals#deciding-requests-in-the-inbox) for each resource whose approval requests you want to list, and [`agents.TasksInbox()`](../panels/agents#adding-tasks-to-the-inbox) for delegated tasks waiting for an answer. Pass them alongside your own sources:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/agents"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+func WorkInbox[T any](orders *filament.Resource[T]) *schemas.Inbox {
+	return schemas.NewInbox().
+		Sources(
+			actions.ApprovalsInbox(orders),
+			agents.TasksInbox(),
+		)
+}
+```
+
+Users decide requests and answer tasks from the inbox with the same permission checks as in the timeline and the assistant.

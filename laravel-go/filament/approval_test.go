@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -2074,4 +2075,210 @@ func TestApprovalsRecordAcceptedBackgroundWorkAsTheOutcomeWithoutSettlingIt(t *t
 	}
 	_, err = sync.RunWithApproval(f.requester, orders, f.Target, approval)
 	assertStatus(t, err, 409)
+}
+
+type approvalInboxCase struct {
+	Titles                                                   []string
+	Assignee                                                 map[string]any
+	ReviewerActions, ViewerActions, AppliedByReviewerActions []string
+	Explanation                                              struct{ Submitted, Stored string }
+	Selection                                                struct {
+		Title, Label string
+		Records      []string
+	}
+}
+
+func approvalInboxExample(t *testing.T) approvalInboxCase {
+	t.Helper()
+	raw, err := os.ReadFile("../../conformance/approval-rounds.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return decodeApprovalJSON[struct{ Inbox approvalInboxCase }](t, string(raw)).Inbox
+}
+
+// inboxActions returns the keys of an inbox item's actions, relative to the item.
+func inboxActions(item map[string]any) []string {
+	actions := []string{}
+	children, _ := item["schema"].([]any)
+	for _, child := range children {
+		key, _ := child.(map[string]any)["key"].(string)
+		actions = append(actions, strings.TrimPrefix(key, item["key"].(string)+"."))
+	}
+
+	return actions
+}
+
+func TestApprovalsListPendingRequestsInTheInboxAndDecideThemWithTheSameChecks(t *testing.T) {
+	var f *approvalFixture
+	review := fixtureReview(func() *approvalFixture { return f }).ReviewableInputs([]string{"amount", "format"}).
+		AuthorizeViewUsing(func(ctx context.Context, _ *approvalOrder, _ filament.ApprovalTarget) error {
+			return auth.Allow(auth.User[approvalUser](ctx).ID == 9)
+		})
+	refund := actions.NewAction("refund").Label("Refund").
+		Schema([]filament.Component{forms.NewTextInput("amount").Label("Refund amount").Required(true)}).
+		RequiresApproval(review).
+		Handler(func(ctx context.Context, order *approvalOrder, input map[string]any) (*approvalOrder, error) {
+			return f.refund(ctx, order, input)
+		})
+	export := actions.NewAction("export").Label("Export orders").
+		Schema([]filament.Component{forms.NewTextInput("format")}).
+		RequiresApproval(review).
+		InputHandler(func(context.Context, map[string]any) (bool, error) { return true, nil })
+	orders := filament.NewResource[approvalOrder]().Slug("orders").ModelLabel("Order").RecordTitleAttribute("id").Actions(refund, export).
+		Pages(map[string]*filament.Page{"view": filament.NewResourcePage("/{record}")})
+	order := filament.NewSubject[approvalOrder]().ResolveUsing(func(ctx *filament.Context) (*approvalOrder, error) {
+		record, err := model.Find[approvalOrder](ctx, 42)
+		return &record, err
+	})
+	refundButton, err := actions.Lookup(orders, "refund")
+	if err != nil {
+		t.Fatal(err)
+	}
+	exportButton, err := actions.Lookup(orders, "export")
+	if err != nil {
+		t.Fatal(err)
+	}
+	refundButton.Subject(order)
+	// Requests on selected records come from a table in the panel, so request one in a panel request.
+	var requested *actions.ApprovalRequest
+	requestSelection := actions.NewAction("requestSelection").Action(filament.NewMethod(func(ctx *filament.Context, _ struct{}) (any, error) {
+		selection, err := orders.SelectRecords(ctx, []int64{42, f.OtherTarget})
+		if err != nil {
+			return nil, err
+		}
+		requested, err = refund.RequestBulkApproval(ctx, orders, selection, map[string]any{"amount": "5"})
+
+		return nil, err
+	}))
+	client := newClient(t, filament.NewPanel("staff").CanAccessPanel[approvalUser](true).Resources(orders).Pages(
+		filament.NewPage("support").Content([]filament.Component{refundButton, exportButton, requestSelection}),
+		filament.NewPage("inbox").Content([]filament.Component{schemas.NewInbox().Sources(actions.ApprovalsInbox(orders))}),
+	))
+	f = newApprovalFixture(t, client)
+	inbox := approvalInboxExample(t)
+	requester, reviewer, viewer := client.ActingAs(&approvalUser{ID: requesterID}), client.ActingAs(&approvalUser{ID: reviewerID}), client.ActingAs(&approvalUser{ID: 9})
+	for component, state := range map[string]map[string]any{"refund": {"amount": "50"}, "export": {"format": "csv"}} {
+		assertApprovalRequested(t, requester.PostJSON("/staff/support", call(component, "applySurface", map[string]any{
+			"surface": "modal", "key": "modal", "mount": map[string]any{},
+			"request": call("form", "submit", map[string]any{}, state),
+		}, nil)), "result.outcome")
+	}
+	// The refund was requested first.
+	refundID, err := db.Table("filament_approval_rounds").Where("snapshot", "like", `%"50"%`).Pluck[string](f.requester, "id")
+	if err != nil || len(refundID) != 1 {
+		t.Fatalf("got the refund rounds %v (%v), want one", refundID, err)
+	}
+	id := refundID[0]
+	if _, err := db.Table("filament_approval_rounds").WhereEq("id", id).Update(f.requester, db.Values{"requested_at": time.Now().Add(-time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	items := func(as *laraveltest.Client) []map[string]any {
+		return as.Get("/staff/inbox").AssertOK().Prop[[]map[string]any]("page.schema.0.schema")
+	}
+	decide := func(as *laraveltest.Client, decision string, explanation any) *webtest.Response {
+		return as.PostJSON("/staff/inbox", call("inbox.approval-"+id+"."+decision, "applySurface", map[string]any{
+			"surface": "modal", "key": "modal", "mount": map[string]any{},
+			"request": call("form", "submit", map[string]any{}, map[string]any{"explanation": explanation}),
+		}, nil))
+	}
+
+	// Requesters wait for someone else, so their own requests aren't work for them.
+	requester.Get("/staff/inbox").AssertOK().AssertPropMissing("page.schema.0.schema")
+
+	listed := items(reviewer)
+	var titles []string
+	for _, item := range listed {
+		titles = append(titles, item["props"].(map[string]any)["title"].(string))
+	}
+	if diff := gocmp.Diff(inbox.Titles, titles); diff != "" {
+		t.Fatalf("titles (-want +got):\n%s", diff)
+	}
+	refundItem := listed[1]
+	if refundItem["key"] != "inbox.approval-"+id {
+		t.Fatalf("got the key %v, want the refund's round", refundItem["key"])
+	}
+	if diff := gocmp.Diff(inbox.Assignee, refundItem["props"].(map[string]any)["assignee"]); diff != "" {
+		t.Fatalf("assignee (-want +got):\n%s", diff)
+	}
+	if diff := gocmp.Diff(inbox.ReviewerActions, inboxActions(refundItem)); diff != "" {
+		t.Fatalf("reviewer actions (-want +got):\n%s", diff)
+	}
+	if diff := gocmp.Diff(inbox.ReviewerActions[:3], inboxActions(listed[0])); diff != "" {
+		t.Fatalf("actions without a record (-want +got):\n%s", diff)
+	}
+	buttons := refundItem["schema"].([]any)
+	if url := buttons[3].(map[string]any)["props"].(map[string]any)["url"]; url != "/staff/orders/42" {
+		t.Fatalf("got the URL %v, want the order's view page", url)
+	}
+	if redirect := buttons[2].(map[string]any)["props"].(map[string]any)["successRedirectUrl"]; !strings.HasSuffix(fmt.Sprint(redirect), "/staff/inbox") {
+		t.Fatalf("got the redirect %v, want the inbox", redirect)
+	}
+	if description := buttons[0].(map[string]any)["surfaces"].(map[string]any)["modal"].(map[string]any)["props"].(map[string]any)["description"]; description != "Refund · Requested by "+f.Names.Requester {
+		t.Fatalf("got the description %v, want the requester", description)
+	}
+	reviewer.PostJSON("/staff/inbox", call("inbox.approval-"+id+".approve", "prepareSurface", map[string]any{"surface": "modal", "mount": map[string]any{}}, nil)).AssertOK().
+		AssertJSONPath("result.schema.0.schema.0.props.label", "Order").
+		AssertJSONPath("result.schema.0.schema.1.props.label", "Refund amount").
+		AssertJSONPath("result.schema.0.schema.1.props.state", "50").
+		AssertJSONPath("result.schema.0.schema.2.props.label", "Explanation (optional)")
+
+	listed = items(viewer)
+	if len(listed) != 2 || listed[1]["props"].(map[string]any)["assignee"].(map[string]any)["mine"] != false {
+		t.Fatalf("got %v, want both requests outside Mine", listed)
+	}
+	if diff := gocmp.Diff(inbox.ViewerActions, inboxActions(listed[1])); diff != "" {
+		t.Fatalf("viewer actions (-want +got):\n%s", diff)
+	}
+	decide(viewer, "approve", nil).AssertNotFound()
+
+	// Losing permission between loading the inbox and deciding refuses the decision.
+	f.manager[reviewerID] = false
+	decide(reviewer, "approve", nil).AssertNotFound()
+	f.manager[reviewerID] = true
+	decide(reviewer, "requestChanges", strings.Repeat("a", 2001)).AssertOK().AssertJSONPathWhere("result.errors.explanation", func(message string) bool { return message != "" })
+	decide(reviewer, "requestChanges", inbox.Explanation.Submitted).AssertOK()
+	round := f.round(t, id)
+	if round.Decision == nil || *round.Decision != "changesRequested" || round.Explanation == nil || *round.Explanation != inbox.Explanation.Stored {
+		t.Fatalf("got %+v, want the requested changes with the trimmed explanation", round)
+	}
+	if listed := items(reviewer); len(listed) != 1 || listed[0]["props"].(map[string]any)["title"] != inbox.Titles[0] {
+		t.Fatalf("got %v, want only the export left", listed)
+	}
+	decide(reviewer, "approve", nil).AssertNotFound()
+
+	// A request on selected records lists them, so the reviewer knows what they're deciding.
+	requester.PostJSON("/staff/support", call("requestSelection", "action", map[string]any{}, nil)).AssertOK()
+	var selected map[string]any
+	for _, item := range items(reviewer) {
+		if item["key"] == "inbox.approval-"+requested.ID {
+			selected = item
+		}
+	}
+	if selected == nil || selected["props"].(map[string]any)["title"] != inbox.Selection.Title {
+		t.Fatalf("got %v, want the selection's item", selected)
+	}
+	modal := reviewer.PostJSON("/staff/inbox", call("inbox.approval-"+requested.ID+".reject", "prepareSurface", map[string]any{"surface": "modal", "mount": map[string]any{}}, nil)).AssertOK().
+		AssertJSONPath("result.schema.0.schema.0.props.label", inbox.Selection.Label).
+		JSON[struct {
+		Result struct {
+			Schema []struct {
+				Schema []struct {
+					Props struct {
+						Items []struct {
+							Text string `json:"text"`
+						} `json:"items"`
+					} `json:"props"`
+				} `json:"schema"`
+			} `json:"schema"`
+		} `json:"result"`
+	}]()
+	var texts []string
+	for _, entry := range modal.Result.Schema[0].Schema[0].Props.Items {
+		texts = append(texts, entry.Text)
+	}
+	if diff := gocmp.Diff(inbox.Selection.Records, texts); diff != "" {
+		t.Fatalf("selected records (-want +got):\n%s", diff)
+	}
 }

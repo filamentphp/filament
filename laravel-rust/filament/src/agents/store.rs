@@ -65,6 +65,7 @@ impl Row {
     }
 }
 
+#[derive(Clone)]
 pub(super) struct Store {
     pub directory: String,
     pub viewer: String,

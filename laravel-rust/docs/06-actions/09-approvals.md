@@ -220,7 +220,62 @@ Reviewers approve, reject or request changes in the timeline, with an optional e
 
 The timeline calls a custom action's handler without the original page's `before()` and `after()` hooks. Put checks that must run every time in the handler. Built-in actions such as `DeleteAction` still run their own hooks.
 
-Nobody can decide their own request. A request from a [delegated task](../panels/agents#proposing-changes-for-review) shows that the assistant made it on the requester's behalf. Requests on selected records, requests for actions without a record and standalone requests don't appear in a record's timeline, so [record their decisions](#recording-a-decision) in your own code. Inputs use the labels from the action's form.
+Nobody can decide their own request. A request from a [delegated task](../panels/agents#proposing-changes-for-review) shows that the assistant made it on the requester's behalf. Requests on selected records and requests for actions without a record don't appear in a record's timeline, so decide them in the [inbox](#deciding-requests-in-the-inbox). Standalone requests appear in neither, so [record their decisions](#recording-a-decision) in your own code. Inputs use the labels from the action's form.
+
+## Deciding requests in the inbox
+
+Add `Approvals::inbox()` to an [inbox](../schemas/inbox) to list the pending requests for the resource's actions:
+
+```rust
+use std::sync::Arc;
+
+use filament::actions::Approvals;
+use filament::resources::Resource;
+use filament::schemas::Inbox;
+
+use crate::models::{Order, User};
+
+fn order_requests(orders: &Arc<Resource<Order, User>>) -> Inbox {
+    Inbox::new()
+        .sources([Approvals::inbox(orders)])
+}
+```
+
+Each request is assigned to the **Reviewers** group and appears in **Mine** for users who may decide it. They can approve, reject or request changes with an optional explanation, and **Open record** links to the record's view or edit page. Users who may only [view the request](#letting-others-view-requests) see it without decision buttons, and requesters don't see their own requests.
+
+Approve and apply [reviewer-applied changes](#letting-the-reviewer-apply-changes) in the record's timeline. The inbox only offers to reject them or request changes, and **Open record** appears only when the resource has a view or edit page, so give reviewers a way to reach the timeline. Requests for a resource nested under a parent resource aren't listed.
+
+To route requests to your own group, reassign the items the source returns. Set `mine` only for users who may decide the requests, or they'll see items in **Mine** that they can't act on:
+
+```rust
+use std::sync::Arc;
+
+use filament::actions::Approvals;
+use filament::props::Prop;
+use filament::resources::Resource;
+use filament::schemas::InboxItem;
+use filament::Context;
+use laravel::OrAbort;
+
+use crate::models::{Order, User};
+
+fn refunds(orders: &Arc<Resource<Order, User>>) -> Prop<Vec<InboxItem>> {
+    let approvals = Approvals::inbox(orders);
+
+    Prop::from(move |context: Context| {
+        let approvals = approvals.clone();
+
+        async move {
+            let user = context.request().user::<User>().await?.or_abort(401)?;
+            let items = approvals.resolve(&context).await?;
+
+            Ok(items.into_iter()
+                .map(|item| item.assigned_to_group("finance", "Finance", user.can_change_totals))
+                .collect::<Vec<_>>())
+        }
+    })
+}
+```
 
 ## Letting others view requests
 

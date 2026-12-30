@@ -36,6 +36,7 @@ use App\Models\Project;
 use App\Models\ProjectTemplate;
 use App\Models\User;
 use Filament\Actions\Action;
+use Filament\Actions\Approvals;
 use Filament\Actions\CreateAction;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
@@ -132,6 +133,7 @@ class FilamentServiceProvider extends ServiceProvider
                 Discussions::make()->navigationIcon(Heroicon::OutlinedChatBubbleLeftRight),
                 Page::make('collaboration-center')->title('Collaboration center')->navigationIcon(Heroicon::OutlinedInbox)->content([CollaborationCenter::make()]),
                 app(Products::class, ['products' => $products])->navigationIcon(Heroicon::OutlinedShoppingBag),
+                Page::make('inbox')->navigationIcon(Heroicon::OutlinedInboxStack)->content([Inbox::make()->sources([Approvals::inbox($products)])]),
                 Sections::make()->navigationGroup('Components'),
                 Callouts::make()->navigationGroup('Components'),
                 EmptyStates::make()->navigationGroup('Components'),

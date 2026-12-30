@@ -480,3 +480,33 @@ func (r *Resource[T]) listPageTable(settings listTabs) (*Table, error) {
 func resourceRouteName(panel, slug, name string) string {
 	return "filament." + panel + ".resources." + slug + "." + name
 }
+
+// recordPageURL links to the record's view page, or else its edit page, when the current user may open it.
+func (r *Resource[T]) recordPageURL(ctx context.Context, record *T) (string, error) {
+	panel, err := r.URL().targetPanel(ctx)
+	if err != nil {
+		return "", err
+	}
+	routeKey, err := resourceRouteKey(record, "")
+	if errors.Is(err, errInvalidResourceRouteKey) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	for _, name := range []string{"view", "edit"} {
+		page := r.pages[name]
+		if page == nil || !strings.Contains(page.slug, "{record}") {
+			continue
+		}
+		allowed, err := r.canOpenRecordPage(ctx, panel, record, resourceRouteName(panel.id, r.slug, name), routeKey, "")
+		if err != nil {
+			return "", err
+		}
+		if allowed {
+			return r.URL().Page(name).Record(record).Absolute(false).Build(ctx)
+		}
+	}
+
+	return "", nil
+}

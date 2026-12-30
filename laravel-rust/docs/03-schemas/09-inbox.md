@@ -110,3 +110,28 @@ fn with_actions(item: InboxItem, project: &Project, user: &User, tenant: &Organi
 ```
 
 Update the shared record once and redirect to refresh the inbox. When anyone opens the inbox again, the source omits the completed call. Reading a notification leaves the call open.
+
+## Listing review requests and agent tasks
+
+Add [`Approvals::inbox()`](../actions/approvals#deciding-requests-in-the-inbox) for each resource whose approval requests you want to list, and [`Tasks::inbox()`](../panels/agents#adding-tasks-to-the-inbox) for delegated tasks waiting for an answer. Pass them alongside your own sources:
+
+```rust
+use std::sync::Arc;
+
+use filament::actions::Approvals;
+use filament::agents::Tasks;
+use filament::resources::Resource;
+use filament::schemas::Inbox;
+
+use crate::models::{Order, User};
+
+fn work(orders: &Arc<Resource<Order, User>>) -> Inbox {
+    Inbox::new()
+        .sources([
+            Approvals::inbox(orders),
+            Tasks::inbox(),
+        ])
+}
+```
+
+Users decide requests and answer tasks from the inbox with the same permission checks as in the timeline and the assistant.

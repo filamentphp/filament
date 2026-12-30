@@ -14,6 +14,11 @@
             "name": "Atlas UK",
             "requestedBy": "Proposed by the assistant on behalf of Alice",
             "outcome": "success"
+        },
+        "inbox": {
+            "question": ["answer", "open"],
+            "confirmation": ["confirm", "decline", "open"],
+            "review": ["resume", "open"]
         }
     },
     "first": {

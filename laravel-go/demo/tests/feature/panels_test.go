@@ -23,6 +23,7 @@ func TestTheAdminPanelListsItsPages(t *testing.T) {
 				{"label": "Discussions", "url": "/admin/discussions", "icon": "heroicon-o-chat-bubble-left-right", "active": false},
 				{"label": "Collaboration center", "url": "/admin/collaboration-center", "icon": "heroicon-o-inbox", "active": false},
 				{"label": "Products", "url": "/admin/products", "icon": "heroicon-o-shopping-bag", "active": false},
+				{"label": "Inbox", "url": "/admin/inbox", "icon": "heroicon-o-inbox-stack", "active": false},
 				{"label": "Invoices", "url": "/admin/invoices", "active": false},
 			}},
 			{"label": "Components", "icon": "heroicon-o-rectangle-stack", "collapsed": true, "items": []map[string]any{

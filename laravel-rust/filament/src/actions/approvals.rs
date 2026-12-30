@@ -17,22 +17,39 @@ use super::approval::{Required, Review, Row, Snapshot, allowed};
 use super::receipts::digest;
 use super::reviewer::Edit;
 use super::{Action, ActionFailed};
-use crate::Context;
 use crate::collaboration::audience::display_name;
-use crate::forms::BoxFuture;
-use crate::models;
+use crate::forms::{BoxFuture, Textarea};
+use crate::infolists::TextEntry;
 use crate::notifications::Notification;
 use crate::panel::tenancy::Verified;
 use crate::props::Prop;
 use crate::resources::Resource;
-use crate::schemas::{Method, Modal, Schema, TimelineEntry, TimelinePage, TimelineSource};
+use crate::schemas::{
+    Component, InboxItem, Method, Modal, Schema, TimelineEntry, TimelinePage, TimelineSource,
+};
+use crate::{Color, Context, localization, models};
 pub(crate) use recovery::{RecoveryApprovals, RecoveryFields, RecoveryRound};
 
 const PAGE_SIZE: usize = 20;
 
+// Each inbox decision's action name, translation key, stored decision and color.
+const DECISIONS: [(&str, &str, &str, Color); 3] = [
+    ("approve", "approve", "approved", Color::Success),
+    (
+        "requestChanges",
+        "request_changes",
+        "changesRequested",
+        Color::Gray,
+    ),
+    ("reject", "reject", "rejected", Color::Danger),
+];
+
 type Arguments = Map<String, Value>;
 type Found<A, M> = (Arc<Action>, Arc<Required<A, M>>, Row);
 type Subject<A, M> = (A, Arc<M>, String, String);
+// Builds the review that decides a round of a record or a recordless action on the resource.
+type ReviewFor<M, A, R> = for<'r> fn(&Required<A, R>, &'r Resource<M, A>) -> Review<'r, A, R>;
+type Listed = (jiff::Timestamp, String, InboxItem);
 pub(super) type ParticipantName =
     for<'a> fn(&'a Context, &'a str) -> Pin<Box<dyn Future<Output = Option<String>> + Send + 'a>>;
 
@@ -49,6 +66,21 @@ impl<M: Model, A> Approvals<M, A> {
         Self {
             resource: Arc::clone(resource),
         }
+    }
+
+    /// Lists the pending requests for this resource's actions that the current user may
+    /// decide or view.
+    #[must_use]
+    pub fn inbox(resource: &Arc<Resource<M, A>>) -> Prop<Vec<InboxItem>>
+    where
+        M: Serialize,
+        A: Authenticatable + Model,
+    {
+        let source = Self::for_record(resource);
+        Prop::from(move |context: Context| {
+            let source = source.clone();
+            async move { source.inbox_items(&context).await }
+        })
     }
 }
 
@@ -408,6 +440,306 @@ impl<M: Model + Serialize, A: Authenticatable + Model> Approvals<M, A> {
             }
         }
         Err(laravel::abort(404))
+    }
+
+    async fn inbox_items(&self, context: &Context) -> laravel::Result<Vec<InboxItem>> {
+        let Some(user) = context.request().user::<A>().await? else {
+            return Ok(Vec::new());
+        };
+        if !self.resource.can_view_any(&user).await? {
+            return Ok(Vec::new());
+        }
+        let mut listed = Vec::new();
+        for (_, action) in self.resource.actions.iter() {
+            // A child resource's requests belong to a parent record, which only its own pages identify.
+            if !matches!(action.parent(&self.resource, context, None), Ok(None)) {
+                continue;
+            }
+            if let Some(required) = action.approval::<A, M>().ok().flatten() {
+                let review: ReviewFor<M, A, M> = |required, resource| required.review(resource);
+                let rounds = self.pending(context, &user, action, &required, review, |record| {
+                    Some(record)
+                });
+                listed.extend(rounds.await?);
+            } else if let Some(required) = action.approval::<A, ()>().ok().flatten() {
+                let review: ReviewFor<M, A, ()> =
+                    |required, resource| required.recordless(Some(resource));
+                let rounds = self.pending(context, &user, action, &required, review, |()| None);
+                listed.extend(rounds.await?);
+            }
+        }
+        listed.sort_by(|left, right| (right.0, &right.1).cmp(&(left.0, &left.1)));
+        Ok(listed.into_iter().map(|(_, _, item)| item).collect())
+    }
+
+    // The action's pending rounds the user may decide or view, as inbox items.
+    async fn pending<R: Send + Sync + 'static>(
+        &self,
+        context: &Context,
+        user: &A,
+        action: &Arc<Action>,
+        required: &Arc<Required<A, R>>,
+        review_for: ReviewFor<M, A, R>,
+        record_of: for<'a> fn(&'a R) -> Option<&'a M>,
+    ) -> laravel::Result<Vec<Listed>> {
+        let review = review_for(required, &self.resource);
+        let rows = review.rounds()?.pending().await?;
+        if rows.is_empty() {
+            return Ok(Vec::new());
+        }
+        let action_label = action.resolve_label(context).await?;
+        let labels = action.input_labels(context).await?;
+        let mut listed = Vec::new();
+        for row in rows {
+            let Some((snapshot, records, can_decide)) = review.reviewable(user, &row).await? else {
+                continue;
+            };
+            let record = records
+                .first()
+                .filter(|_| !snapshot.is_selection())
+                .and_then(|(_, record)| record.as_ref())
+                .and_then(record_of);
+            let title = if snapshot.is_selection() {
+                localization::replace(
+                    "filament-actions::approval.inbox.title_selection",
+                    &[("action", action_label.clone())],
+                )
+            } else if let Some(record) = record {
+                localization::replace(
+                    "filament-actions::approval.inbox.title",
+                    &[
+                        ("action", action_label.clone()),
+                        (
+                            "target",
+                            self.resource.get_record_title(user, record).await?,
+                        ),
+                    ],
+                )
+            } else {
+                localization::replace(
+                    "filament-actions::approval.inbox.title_without_record",
+                    &[("action", action_label.clone())],
+                )
+            };
+            let targets: Vec<&M> = if snapshot.is_selection() {
+                records
+                    .iter()
+                    .filter_map(|(_, record)| record.as_ref().and_then(record_of))
+                    .collect()
+            } else {
+                record.into_iter().collect()
+            };
+            let mut entries: Vec<Component> = self
+                .records_entry(user, &targets, snapshot.is_selection())
+                .await?
+                .into_iter()
+                .collect();
+            let original = snapshot.original.clone().unwrap_or_default();
+            entries.extend(review
+                .visible_input(user, snapshot, &records)
+                .await?
+                .into_iter()
+                .map(|(name, value)| {
+                    let (label, before) = (labels.get(&name).cloned(), original.get(&name));
+                    input_entry(name, label, before, &value)
+                }));
+
+            let mut actions = if can_decide {
+                let requester = (required.participant_name)(context, &row.requester)
+                    .await
+                    .unwrap_or_else(|| localization::get("filament-actions::approval.former_user"));
+                // Name what's being decided, as the record's timeline does.
+                let requester = localization::replace(
+                    if row.is_agent_request() {
+                        "filament-actions::approval.decision_description_agent"
+                    } else {
+                        "filament-actions::approval.decision_description"
+                    },
+                    &[("action", action_label.clone()), ("requester", requester)],
+                );
+                self.decisions(context, required, review_for, &row.id, &requester, &entries)
+            } else {
+                Vec::new()
+            };
+            if let Some(record) = record
+                && let Some(url) = self.record_url(context, user, record).await?
+            {
+                actions.push(
+                    Action::new("open")
+                        .label(localization::get("filament-actions::approval.inbox.open"))
+                        .color(Color::Gray)
+                        .url(url),
+                );
+            }
+
+            let item = InboxItem::new(format!("approval-{}", row.id))
+                .title(title)
+                .assigned_to_group(
+                    "reviewers",
+                    localization::get("filament-actions::approval.inbox.reviewers"),
+                    can_decide,
+                )
+                .actions(actions);
+            listed.push((row.requested_at, row.id, item));
+        }
+        Ok(listed)
+    }
+
+    // Each decision a reviewer can make in the inbox, through the same checks as the timeline.
+    fn decisions<R: Send + Sync + 'static>(
+        &self,
+        context: &Context,
+        required: &Arc<Required<A, R>>,
+        review_for: ReviewFor<M, A, R>,
+        id: &str,
+        requester: &str,
+        entries: &[Component],
+    ) -> Vec<Action> {
+        let mut actions = Vec::new();
+        for (name, key, decision, color) in DECISIONS {
+            // A reviewer-applied edit needs the comparison form in the record's timeline to approve it.
+            if decision == "approved" && required.reviewer_applies() {
+                continue;
+            }
+            let label =
+                localization::get(&format!("filament-actions::approval.actions.{key}.label"));
+            let mut schema = entries.to_vec();
+            schema.push(
+                Textarea::new("explanation")
+                    .label(localization::get(
+                        "filament-actions::approval.explanation.label",
+                    ))
+                    .max_length(2000)
+                    .into(),
+            );
+            let (resource, required, id) = (
+                Arc::clone(&self.resource),
+                Arc::clone(required),
+                id.to_owned(),
+            );
+            actions.push(
+                Action::new(name)
+                    .label(label.clone())
+                    .color(color)
+                    .modal(
+                        Modal::new()
+                            .heading(localization::get(&format!(
+                                "filament-actions::approval.actions.{key}.modal.heading"
+                            )))
+                            .description(requester.to_owned())
+                            .submit_action_label(label),
+                    )
+                    .schema(schema)
+                    .action(Method::write(move |context: Context, data: Arguments| {
+                        let (resource, required, id) =
+                            (Arc::clone(&resource), Arc::clone(&required), id.clone());
+                        async move {
+                            let user = context.request().user::<A>().await?.or_abort(401)?;
+                            let explanation = explanation(data.get("explanation"))?;
+                            review_for(&required, &resource)
+                                .decide(&user, &id, decision, explanation.as_deref(), None)
+                                .await
+                        }
+                    }))
+                    .success_redirect_url(context.request().url()),
+            );
+        }
+        actions
+    }
+
+    // The records a request covers, so the reviewer knows what they're deciding.
+    async fn records_entry(
+        &self,
+        user: &A,
+        records: &[&M],
+        selection: bool,
+    ) -> laravel::Result<Option<Component>> {
+        if selection {
+            let mut titles = Vec::new();
+            for record in records {
+                titles.push(self.resource.get_record_title(user, record).await?);
+            }
+            return Ok(Some(
+                TextEntry::new("requestRecords")
+                    .label(self.resource.title_case_plural_label())
+                    .state(json!(titles))
+                    .bulleted(true)
+                    .into(),
+            ));
+        }
+        let Some(record) = records.first() else {
+            return Ok(None);
+        };
+        Ok(Some(
+            TextEntry::new("requestRecords")
+                .label(self.resource.title_case_label())
+                .state(self.resource.get_record_title(user, record).await?)
+                .into(),
+        ))
+    }
+
+    // The record's `view` page, else its `edit` page, while the user may open it.
+    async fn record_url(
+        &self,
+        context: &Context,
+        user: &A,
+        record: &M,
+    ) -> laravel::Result<Option<String>> {
+        for name in ["view", "edit"] {
+            if let Some(page) = context.panel.resource_page(&self.resource.slug, name)
+                && page.slug().contains("{record}")
+                && let Some(key) = self
+                    .resource
+                    .authorized_record_page_key(context, page, user, record)
+                    .await?
+            {
+                return self
+                    .resource
+                    .url()
+                    .context(context)
+                    .page(name)
+                    .record(key)
+                    .absolute(false)
+                    .build()
+                    .map(Some);
+            }
+        }
+        Ok(None)
+    }
+}
+
+// An input the request would run with, showing a reviewer-applied change as before → after.
+fn input_entry(name: String, label: Option<String>, original: Option<&Value>, value: &Value) -> Component {
+    let state = match original {
+        // Isolate each value so the arrow follows the page's direction, as the timeline's
+        // `<bdi>` does.
+        Some(original) => localization::replace(
+            "filament-actions::approval.inbox.change",
+            &[
+                ("original", format!("\u{2068}{}\u{2069}", display(original))),
+                ("value", format!("\u{2068}{}\u{2069}", display(value))),
+            ],
+        ),
+        None => display(value),
+    };
+    let label = label.unwrap_or_else(|| name.headline());
+    TextEntry::new(name).label(label).state(state).into()
+}
+
+// A value as text, as the record's timeline shows it. Numbers and structures keep their exact
+// JSON so the browser doesn't round large integers.
+fn display(value: &Value) -> String {
+    match value {
+        Value::Null => localization::get("filament-schemas::components.timeline.values.not_set"),
+        Value::String(text) if text.is_empty() => {
+            localization::get("filament-schemas::components.timeline.values.blank")
+        }
+        Value::String(text) => text.clone(),
+        Value::Bool(true) => localization::get("filament-infolists::components.entries.icon.true"),
+        Value::Bool(false) => {
+            localization::get("filament-infolists::components.entries.icon.false")
+        }
+        _ => value.to_string(),
     }
 }
 

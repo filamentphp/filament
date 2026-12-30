@@ -491,7 +491,7 @@ Shared tasks exclude page data, application tools and actions. Use `WithoutTaskA
 
 ## Adding tasks to the inbox
 
-Add `agents.TasksInbox()` to your [inbox](../03-schemas/09-inbox.md) sources to link to outstanding questions, confirmations and reviews:
+Add `agents.TasksInbox()` to your [inbox](../03-schemas/09-inbox.md) sources to list outstanding questions, confirmations and reviews:
 
 ```go
 import (
@@ -502,3 +502,5 @@ import (
 var _ = schemas.NewInbox().
 	Sources(agents.TasksInbox())
 ```
+
+The assignee can answer a question from the inbox, and the requester can confirm or decline a requested action, or resume once its review has a decision. **Open task** opens the task in the assistant. Filament refuses a response to a task that moved on after the inbox loaded.

@@ -16,11 +16,12 @@ use super::{Conversations, Member, Source};
 use crate::actions::{Action, Actions, Confirmation};
 use crate::collaboration::audience::{PageSlug, Participant};
 use crate::collaboration::directory::directory;
-use crate::forms::BoxFuture;
+use crate::forms::{BoxFuture, Textarea};
+use crate::infolists::TextEntry;
 use crate::panel::auth::digest;
 use crate::props::Prop;
-use crate::schemas::InboxItem;
-use crate::{Context, localization};
+use crate::schemas::{InboxItem, Method, Modal};
+use crate::{Color, Context, localization};
 
 pub(crate) struct Options {
     pub context: Context,
@@ -549,63 +550,222 @@ impl Tasks {
                     let Some(source) = task.source(&context).await? else {
                         continue;
                     };
-                    let options = source.tasks.as_ref().or_abort(404)?;
-                    // The reviewer sees the approval in their own inbox, so the requester
-                    // only needs the item once the round has a decision.
-                    if task.status == Status::Review
-                        && let Some((change, id)) =
-                            task.confirmation.as_ref().zip(task.approval.as_ref())
-                        && let Some(handler) = options
-                            .record
-                            .as_ref()
-                            .and_then(|(_, actions)| actions.definition(&change.action))
-                            .and_then(|action| action.task_handler().ok())
-                        && matches!(handler.review(&options.context, id).await, Ok(None))
-                    {
-                        continue;
+                    if let Some(item) = inbox_item(&context, &store, &task, &source).await? {
+                        items.push(item);
                     }
-                    let assignee = task.assignee.as_ref().unwrap_or(&task.owner);
-                    let shared = !task.readers.is_empty();
-                    let id = if shared {
-                        options.participants.get(assignee).or_abort(404)?.id.clone()
-                    } else {
-                        let value: Value = serde_json::from_str(&task.requester_id)?;
-                        value.as_str().unwrap_or(&task.requester_id).to_owned()
-                    };
-                    let title = if let Some(change) = &task.confirmation {
-                        localization::replace(
-                            if task.status == Status::Review {
-                                "filament-panels::agent.task.inbox.review"
-                            } else {
-                                "filament-panels::agent.task.inbox.confirmation"
-                            },
-                            &[
-                                ("action", options.label(&change.action).await?),
-                                ("target", change.target.clone()),
-                            ],
-                        )
-                    } else {
-                        task.questions
-                            .last()
-                            .and_then(|question| question["question"].as_str())
-                            .or_abort(409)?
-                            .to_owned()
-                    };
-                    items.push(
-                        InboxItem::new(format!("agent-task-{}", task.id))
-                            .title(title)
-                            .assigned_to(
-                                id,
-                                options.name(assignee, shared),
-                                assignee == &store.viewer,
-                            )
-                            .actions([Action::new("open")
-                                .label(localization::get("filament-panels::agent.task.inbox.open"))
-                                .url(format!("#filament-agent-task={}", task.id))]),
-                    );
                 }
             }
             Ok(items)
         })
     }
+}
+
+// The task's inbox item for the viewer, with the responses they may give from it.
+async fn inbox_item(
+    context: &Context,
+    store: &Store,
+    task: &Task,
+    source: &Source,
+) -> laravel::Result<Option<InboxItem>> {
+    let options = source.tasks.as_ref().or_abort(404)?;
+    let registered = task.confirmation.as_ref().and_then(|change| {
+        options
+            .record
+            .as_ref()
+            .and_then(|(_, actions)| actions.definition(&change.action))
+    });
+    // The reviewer sees the approval in their own inbox, so the requester
+    // only needs the item once the round has a decision.
+    let decision = if task.status == Status::Review
+        && task.confirmation.is_some()
+        && let Some(id) = &task.approval
+    {
+        match registered.and_then(|action| action.task_handler().ok()) {
+            Some(handler) => match handler.review(&options.context, id).await {
+                Ok(None) => return Ok(None),
+                Ok(decision) => decision,
+                // A round the requester can no longer read still lets them resume the task.
+                Err(_) => None,
+            },
+            None => None,
+        }
+    } else {
+        None
+    };
+    let assignee = task.assignee.as_ref().unwrap_or(&task.owner);
+    let shared = !task.readers.is_empty();
+    let id = if shared {
+        options.participants.get(assignee).or_abort(404)?.id.clone()
+    } else {
+        let value: Value = serde_json::from_str(&task.requester_id)?;
+        value.as_str().unwrap_or(&task.requester_id).to_owned()
+    };
+    let title = if let Some(change) = &task.confirmation {
+        localization::replace(
+            if task.status == Status::Review {
+                "filament-panels::agent.task.inbox.review"
+            } else {
+                "filament-panels::agent.task.inbox.confirmation"
+            },
+            &[
+                ("action", options.label(&change.action).await?),
+                ("target", change.target.clone()),
+            ],
+        )
+    } else {
+        task.questions
+            .last()
+            .and_then(|question| question["question"].as_str())
+            .or_abort(409)?
+            .to_owned()
+    };
+    let mut actions = if task.status == Status::Waiting && *assignee == store.viewer {
+        vec![answer_action(context, store, task, &title)]
+    } else if let Some(change) = &task.confirmation
+        && task.owner == store.viewer
+    {
+        let input = change
+            .display_input(&options.context, registered.map(AsRef::as_ref))
+            .await?;
+        let heading = localization::replace(
+            if task.status == Status::Review {
+                "filament-panels::agent.task.review_action"
+            } else {
+                "filament-panels::agent.task.confirm_action"
+            },
+            &[
+                ("action", options.label(&change.action).await?),
+                ("target", change.target.clone()),
+            ],
+        );
+        let available = options.offers(&change.action);
+        confirmation_actions(
+            context,
+            store,
+            task,
+            &heading,
+            &input,
+            available,
+            decision.as_deref(),
+        )
+    } else {
+        Vec::new()
+    };
+    actions.push(
+        Action::new("open")
+            .label(localization::get("filament-panels::agent.task.inbox.open"))
+            .color(Color::Gray)
+            .url(format!("#filament-agent-task={}", task.id)),
+    );
+    // The revision identifies the question or confirmation the user saw, so an
+    // item that changed since is refused.
+    Ok(Some(
+        InboxItem::new(format!("agent-task-{}-{}", task.id, task.revision))
+            .title(title)
+            .assigned_to(
+                id,
+                options.name(assignee, shared),
+                *assignee == store.viewer,
+            )
+            .actions(actions),
+    ))
+}
+
+// Answers the task's current question from the inbox.
+fn answer_action(context: &Context, store: &Store, task: &Task, question: &str) -> Action {
+    Action::new("answer")
+        .label(localization::get(
+            "filament-panels::agent.task.inbox.answer",
+        ))
+        .modal(
+            Modal::new()
+                .heading(question.to_owned())
+                .submit_action_label(localization::get("filament-panels::agent.task.send_answer")),
+        )
+        .schema([Textarea::new("answer")
+            .label(localization::get("filament-panels::agent.task.answer"))
+            .required(true)
+            .max_length(8000)])
+        .action(respond(store, task, "answer"))
+        .success_redirect_url(context.request().url())
+}
+
+// Confirms, declines or resumes the task's requested action from the inbox.
+fn confirmation_actions(
+    context: &Context,
+    store: &Store,
+    task: &Task,
+    heading: &str,
+    input: &[Value],
+    available: bool,
+    decision: Option<&str>,
+) -> Vec<Action> {
+    let entries: Vec<TextEntry> = input
+        .iter()
+        .enumerate()
+        .map(|(index, field)| {
+            TextEntry::new(format!("input{index}"))
+                .label(field["label"].as_str().unwrap_or_default().to_owned())
+                .state(field["value"].clone())
+        })
+        .collect();
+    let description = match decision {
+        Some(decision) => Some(localization::get(&format!(
+            "filament-actions::approval.status.{}",
+            if decision == "changesRequested" {
+                "changes_requested"
+            } else {
+                decision
+            }
+        ))),
+        None if available => None,
+        None => Some(localization::get("filament-panels::agent.task.unavailable")),
+    };
+    let methods: &[(&'static str, Color)] = if task.status == Status::Review {
+        &[("resume", Color::Primary)]
+    } else if available {
+        &[("confirm", Color::Primary), ("decline", Color::Gray)]
+    } else {
+        &[("decline", Color::Gray)]
+    };
+    methods
+        .iter()
+        .map(|(method, color)| {
+            let label = localization::get(&format!("filament-panels::agent.task.{method}"));
+            let mut modal = Modal::new()
+                .heading(heading.to_owned())
+                .submit_action_label(label.clone());
+            if let Some(description) = &description {
+                modal = modal.description(description.clone());
+            }
+            let mut action = Action::new(*method)
+                .label(label)
+                .color(color.clone())
+                .modal(modal);
+            if !entries.is_empty() {
+                action = action.schema(entries.clone());
+            }
+            action
+                .requires_confirmation(true)
+                .action(respond(store, task, method))
+                .success_redirect_url(context.request().url())
+        })
+        .collect()
+}
+
+// Responds to the task at the revision the inbox showed, through the assistant's own checks.
+fn respond(store: &Store, task: &Task, method: &'static str) -> Method {
+    let (store, id, revision) = (store.clone(), task.id, task.revision);
+    Method::write(move |context: Context, data: Map<String, Value>| {
+        let store = store.clone();
+        async move {
+            let mut arguments = Map::from_iter([("revision".to_owned(), json!(revision))]);
+            if let Some(answer) = data.get("answer") {
+                arguments.insert("answer".to_owned(), answer.clone());
+            }
+            let mut task = store.find(id, true).await?.task()?;
+            Box::pin(task.respond(&context, &store, method, &arguments)).await?;
+            Ok(())
+        }
+    })
 }

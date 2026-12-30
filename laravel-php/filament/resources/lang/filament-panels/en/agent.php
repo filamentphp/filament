@@ -148,6 +148,7 @@ return [
         ],
         'error' => 'Couldn’t verify the task update. Check the task before trying again.',
         'inbox' => [
+            'answer' => 'Answer',
             'open' => 'Open task',
             'confirmation' => 'Confirm :action on :target',
             'review' => 'Check review of :action on :target',

@@ -22,7 +22,7 @@ Follow the [installation guide](docs/01-introduction/02-installation.md) to add 
 - [Subjects](docs/04-forms/07-subjects.md) and [Eloquent persistence](docs/04-forms/08-persistence.md) for records, owned relationships and linked records
 - [Real-time updates](docs/03-schemas/07-realtime.md) for read-only components and protected edit forms bound to models or explicitly keyed subjects
 - [Polling](docs/03-schemas/08-polling.md) for timed read-only component refreshes
-- [Inbox](docs/03-schemas/09-inbox.md) for outstanding work by person or group
+- [Inbox](docs/03-schemas/09-inbox.md) for outstanding work by person or group, including review requests and delegated tasks waiting for an answer
 - [Lazy loading](docs/03-schemas/01-overview.md#lazy-loading-a-child-schema) for child schemas, read-only components and [entry values](docs/05-infolists/01-overview.md#loading-entry-state-lazily), individually or in groups
 - [Timelines](docs/03-schemas/09-timeline.md) for activity from independently authorized sources
 - [Presence](docs/03-schemas/09-presence.md) for participants on a page or record and the fields they have in focus

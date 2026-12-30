@@ -204,6 +204,16 @@ func (r approvalRounds) forTarget(ctx context.Context, target string, limit int,
 	return query.Get[approvalRound](db.Writer(ctx))
 }
 
+// pending returns the undecided rounds that no later round replaced, newest first.
+func (r approvalRounds) pending(ctx context.Context) ([]approvalRound, error) {
+	query, err := r.query(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	return query.WhereNull("decision").WhereNull("superseded_at").OrderByDesc("requested_at").OrderByDesc("id").Get[approvalRound](db.Writer(ctx))
+}
+
 // isRequester reports whether the current user requested the round.
 func isRequester(ctx context.Context, row approvalRound) (bool, error) {
 	if auth.ID(ctx) == "" {

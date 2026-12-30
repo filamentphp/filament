@@ -148,6 +148,7 @@ return [
         ],
         'error' => 'تعذّر التحقق من تحديث المهمة. راجع المهمة قبل إعادة المحاولة.',
         'inbox' => [
+            'answer' => 'إجابة',
             'open' => 'فتح المهمة',
             'confirmation' => 'تأكيد :action على :target',
             'review' => 'تحقّق من مراجعة :action على :target',

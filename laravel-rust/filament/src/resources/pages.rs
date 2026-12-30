@@ -1247,7 +1247,7 @@ impl<M: ResourceRecord, A: 'static> Resource<M, A> {
             .unwrap_or_else(|| self.pages.label.plural())
     }
 
-    pub(super) fn title_case_plural_label(&self) -> String {
+    pub(crate) fn title_case_plural_label(&self) -> String {
         let mut label = self.plural_label();
         if self.pages.title_case {
             label = label

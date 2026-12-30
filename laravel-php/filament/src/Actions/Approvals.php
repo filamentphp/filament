@@ -2,12 +2,16 @@
 
 namespace Filament\Actions;
 
+use Closure;
 use Filament\Context;
 use Filament\Forms\Components\Form;
+use Filament\Forms\Components\Textarea;
+use Filament\Infolists\Components\TextEntry;
 use Filament\Localization;
 use Filament\Notifications\Notification;
 use Filament\Panel;
 use Filament\Resources\Resource;
+use Filament\Schemas\Components\InboxItem;
 use Filament\Schemas\Components\Modal;
 use Filament\Schemas\Contracts\ProvidesSurfaces;
 use Filament\Schemas\Contracts\TimelineSource;
@@ -36,6 +40,145 @@ class Approvals implements ProvidesSurfaces, TimelineSource
     public static function forRecord(Resource | string $resource): static
     {
         return app(static::class, ['resource' => $resource]);
+    }
+
+    /**
+     * Lists the pending requests for the resource's actions that the current user may decide or view.
+     *
+     * @param  resource | class-string<resource> | string  $resource
+     * @return Closure(Context): iterable<InboxItem>
+     */
+    public static function inbox(Resource | string $resource): Closure
+    {
+        return static fn (Context $context): iterable => app(static::class, ['resource' => $resource])->inboxItems($context);
+    }
+
+    /** @return list<InboxItem> */
+    protected function inboxItems(Context $context): array
+    {
+        $resource = $this->resource instanceof Resource ? $this->resource : Panel::fromRequest($context->request)->getResource($this->resource);
+
+        if (! Context::currentUser() || ! $resource->canViewAny()) {
+            return [];
+        }
+
+        $rows = [];
+
+        foreach ($this->actions($resource) as $action) {
+            $approval = $action->getApproval();
+
+            // A child resource's requests belong to a parent record, which only its own pages identify.
+            if ($approval === null || $action->getParentRelationship() !== null) {
+                continue;
+            }
+
+            foreach ($approval->rounds()->pending() as $row) {
+                $review = $approval->review($row);
+
+                if ($review !== null) {
+                    $rows[] = [$action, $approval, $row, ...$review];
+                }
+            }
+        }
+
+        usort($rows, static fn (array $left, array $right): int => [$right[2]->requested_at, $right[2]->id] <=> [$left[2]->requested_at, $left[2]->id]);
+
+        return array_map(fn (array $row): InboxItem => $this->inboxItem($context, $resource, ...$row), $rows);
+    }
+
+    /**
+     * @param  Round&stdClass  $row
+     * @param  list<array{?string, ?Model}>  $records
+     */
+    protected function inboxItem(Context $context, Resource $resource, Action $action, Approval $approval, stdClass $row, array $records, bool $canDecide): InboxItem
+    {
+        $rounds = $approval->rounds();
+        $snapshot = $rounds->snapshot($row);
+        $label = $action->getApprovalLabel($context);
+        $record = $snapshot['targets'] === null ? $records[0][1] : null;
+        $title = match (true) {
+            $snapshot['targets'] !== null => Localization::get('filament-actions::approval.inbox.title_selection', ['action' => $label]),
+            $record !== null => Localization::get('filament-actions::approval.inbox.title', ['action' => $label, 'target' => $resource->getRecordTitle($record)]),
+            default => Localization::get('filament-actions::approval.inbox.title_without_record', ['action' => $label]),
+        };
+        // Name what's being decided, as the record's timeline does.
+        $description = Localization::get(ApprovalRounds::isAgentRequest($row) ? 'filament-actions::approval.decision_description_agent' : 'filament-actions::approval.decision_description', [
+            'action' => $label,
+            'requester' => $rounds->participantName($row->requester) ?? Localization::get('filament-actions::approval.former_user'),
+        ]);
+        $entries = match (true) {
+            $snapshot['targets'] !== null => [TextEntry::make('requestRecords')
+                ->label($resource->getTitleCasePluralModelLabel())
+                ->state(array_map(static fn (Model $selected): string => $resource->getRecordTitle($selected), array_filter(array_column($records, 1))))
+                ->bulleted()],
+            $record !== null => [TextEntry::make('requestRecords')->label($resource->getTitleCaseModelLabel())->state($resource->getRecordTitle($record))],
+            default => [],
+        };
+
+        // Show values as the record's timeline does. Keep the exact JSON for numbers and structures so large integers aren't rounded in the browser.
+        $format = static fn (mixed $value): string => match (true) {
+            $value === null => Localization::get('filament-schemas::components.timeline.values.not_set'),
+            $value === '' => Localization::get('filament-schemas::components.timeline.values.blank'),
+            is_bool($value) => Localization::get('filament-infolists::components.entries.icon.' . ($value ? 'true' : 'false')),
+            is_string($value) => $value,
+            default => json_encode($value, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRESERVE_ZERO_FRACTION),
+        };
+
+        foreach ($approval->visibleInput($snapshot, $records) as $name => $value) {
+            $entries[] = TextEntry::make((string) $name)
+                ->label($action->getApprovalInputLabel($context, (string) $name) ?? Str::headline((string) $name))
+                ->state(array_key_exists($name, $snapshot['original'] ?? [])
+                    // Isolate each value so the arrow follows the page's direction, as the timeline's `<bdi>` does.
+                    ? Localization::get('filament-actions::approval.inbox.change', ['original' => "\u{2068}{$format($snapshot['original'][$name])}\u{2069}", 'value' => "\u{2068}{$format($value)}\u{2069}"])
+                    : $format($value));
+        }
+
+        $actions = [];
+
+        if ($canDecide) {
+            $decisions = ['approve' => ['approve', 'success'], 'requestChanges' => ['request_changes', 'gray'], 'reject' => ['reject', 'danger']];
+
+            // A reviewer-applied edit needs the comparison form in the record's timeline to approve it.
+            if ($approval->isAppliedByReviewer()) {
+                unset($decisions['approve']);
+            }
+
+            foreach ($decisions as $decision => [$key, $color]) {
+                $actions[] = Action::make($decision)
+                    ->label(Localization::get("filament-actions::approval.actions.{$key}.label"))
+                    ->color($color)
+                    ->modal(Modal::make()
+                        ->heading(Localization::get("filament-actions::approval.actions.{$key}.modal.heading"))
+                        ->description($description)
+                        ->submitActionLabel(Localization::get("filament-actions::approval.actions.{$key}.label")))
+                    ->schema([
+                        ...$entries,
+                        Textarea::make('explanation')
+                            ->label(Localization::get('filament-actions::approval.explanation.label'))
+                            ->maxLength(2000),
+                    ])
+                    ->action(static function (array $data) use ($approval, $row, $decision): void {
+                        $approval->find($row->id)->{$decision}(self::explanation($data));
+                    })
+                    ->successRedirectUrl(url()->current());
+            }
+        }
+
+        foreach (['view', 'edit'] as $page) {
+            if ($record !== null && $resource->hasPage($page) && $resource->canAccessRecordPage($page, $record)) {
+                $actions[] = Action::make('open')
+                    ->label(Localization::get('filament-actions::approval.inbox.open'))
+                    ->color('gray')
+                    ->url($resource->getUrl($page, ['record' => $record], isAbsolute: false));
+
+                break;
+            }
+        }
+
+        return InboxItem::make('approval-' . $row->id)
+            ->title($title)
+            ->assignedToGroup('reviewers', Localization::get('filament-actions::approval.inbox.reviewers'), mine: $canDecide)
+            ->actions($actions);
     }
 
     public function getKey(): string

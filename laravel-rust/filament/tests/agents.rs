@@ -677,6 +677,109 @@ async fn a_shared_task_resumes_only_for_the_assignee_without_granting_private_co
     Ok(())
 }
 
+// The first item in the tenant's inbox.
+async fn inbox_item(fixture: &Fixture, user: &User) -> Value {
+    let page = fixture
+        .app
+        .get("/admin/north/tasks")
+        .acting_as(user)
+        .header("X-Inertia", "true")
+        .await
+        .assert_ok()
+        .json();
+    page["props"]["page"]["schema"][0]["schema"][0].clone()
+}
+
+// Calls an inbox item's action as `user` with the given request body.
+async fn inbox_call(fixture: &Fixture, user: &User, body: Value) -> TestResponse {
+    let url = fixture.visit(user, "north/tasks").await.url;
+    fixture.app.post(url).acting_as(user).json(body).await
+}
+
+#[laravel::test]
+async fn a_question_is_answered_from_the_inbox_and_an_item_that_changed_after_loading_is_refused()
+-> laravel::Result<()> {
+    let advisor = Advisor::default();
+    let fixture =
+        setup_with(|projects| projects.agent(Agent::new(advisor.clone()).tasks(true))).await?;
+    let case = &fixture.cases["task"];
+    let _fake = fixture
+        .app
+        .scope(async || {
+            ai::fake()
+                .prevent_stray_prompts()
+                .script::<Advisor>([Reply::call("askUser", json!({"question":case["question"]}))])
+                .script::<Advisor>([Reply::call(
+                    "askUser",
+                    json!({"question":"Which supplier?"}),
+                )])
+                .reply::<Advisor>(case["result"].as_str().unwrap())
+        })
+        .await;
+    let page = fixture.visit(&fixture.alice, "north/projects/11").await;
+    let response = page.delegate(json!({"question":case["request"]})).await;
+    let task = &response.assert_ok().json()["result"];
+    assert_eq!(task["task"]["status"], case["waiting"], "{task}");
+    let answer = async |user: &User, item: &Value, answer: &str| {
+        let component = format!("{}.answer", item["key"].as_str().unwrap());
+        let body = common::submit_modal(&component, json!({"answer":answer}));
+        inbox_call(&fixture, user, body).await
+    };
+    let first = inbox_item(&fixture, &fixture.alice).await;
+    assert_eq!(
+        first["key"],
+        format!(
+            "inbox.agent-task-{}-{}",
+            task["id"].as_str().unwrap(),
+            task["revision"]
+        )
+    );
+    assert_eq!(
+        json!(common::inbox_actions(&first)),
+        case["inbox"]["question"]
+    );
+    assert_eq!(
+        first["schema"][0]["surfaces"]["modal"]["props"]["heading"],
+        case["question"]
+    );
+    let blank = answer(&fixture.alice, &first, " ").await;
+    assert!(
+        blank.assert_ok().json()["result"]["errors"]
+            .get("answer")
+            .is_some()
+    );
+    answer(&fixture.bob, &first, "Per item")
+        .await
+        .assert_not_found();
+
+    // Answering elsewhere moves the task on, so the old item no longer answers the new question.
+    page.call(
+        "answer",
+        json!({"id":task["id"], "revision":task["revision"], "answer":case["answer"]}),
+    )
+    .await
+    .assert_ok()
+    .assert_json_path("result.task.status", "waiting");
+    answer(&fixture.alice, &first, "Per item")
+        .await
+        .assert_not_found();
+    let second = inbox_item(&fixture, &fixture.alice).await;
+    assert_eq!(second["props"]["title"], "Which supplier?");
+    answer(&fixture.alice, &second, "Acme").await.assert_ok();
+    let opened = page.call("open", json!({"id":task["id"]})).await;
+    let completed = &opened.assert_ok().json()["result"]["task"];
+    assert_eq!(completed["status"], case["completed"], "{completed}");
+    assert_eq!(
+        completed["questions"],
+        json!([
+            {"question":case["question"], "answer":case["answer"], "answeredBy":"Alice"},
+            {"question":"Which supplier?", "answer":"Acme", "answeredBy":"Alice"},
+        ])
+    );
+    assert_eq!(inbox_item(&fixture, &fixture.alice).await, Value::Null);
+    Ok(())
+}
+
 fn answer_output(advisor: &Advisor) -> Value {
     let steps = advisor.steps.lock().unwrap();
     let reply = steps
@@ -1158,6 +1261,92 @@ async fn a_confirmation_stays_visible_and_stoppable_after_a_record_change_hides_
 }
 
 #[laravel::test]
+async fn a_requested_action_is_confirmed_or_declined_from_the_inbox() -> laravel::Result<()> {
+    for (method, runs) in [("confirm", 1), ("decline", 0)] {
+        let calls = Arc::new(AtomicU16::new(0));
+        let counter = Arc::clone(&calls);
+        let sync = Action::new("sync")
+            .label("Sync")
+            .retryable(true)
+            .schema([TextInput::new("note").label("Note")])
+            .handler(move |user: &User, project: Project, _: Value| {
+                assert_eq!((project.id, user.name.as_str()), (11, "Alice"));
+                counter.fetch_add(1, Ordering::SeqCst);
+                ready(Ok::<_, laravel::Error>(()))
+            })
+            .authorize_result_using(|_: &User, _: ResultContext<'_, Project>| true)
+            .agent_tasks(true);
+        let fixture = setup_with(|projects| {
+            projects
+                .actions([&sync])
+                .agent(Agent::new(General).tasks(true).task_actions(["sync"]))
+        })
+        .await?;
+        let _fake = fixture
+            .app
+            .scope(async || {
+                db::default_connection()?
+                    .transaction(ActionReceipts::migrate)
+                    .await?;
+                Ok::<_, laravel::Error>(
+                    ai::fake()
+                        .prevent_stray_prompts()
+                        .script::<General>([Reply::call(
+                            "requestAction",
+                            json!({"action":"sync", "input":r#"{"note":"Rush"}"#}),
+                        )])
+                        .reply::<General>("Done"),
+                )
+            })
+            .await?;
+        let page = fixture.visit(&fixture.alice, "north/projects/11").await;
+        let response = page
+            .delegate(json!({"question":"Sync", "actions":["sync"]}))
+            .await;
+        let task = &response.assert_ok().json()["result"];
+        assert_eq!(task["task"]["status"], "confirming", "{task}");
+        let target = task["task"]["confirmation"]["target"].as_str().unwrap();
+        let item = inbox_item(&fixture, &fixture.alice).await;
+        let key = item["key"].as_str().unwrap();
+        assert_eq!(
+            json!(common::inbox_actions(&item)),
+            fixture.cases["task"]["inbox"]["confirmation"]
+        );
+        assert_eq!(
+            item["schema"][0]["surfaces"]["modal"]["props"]["heading"],
+            format!("Run Sync on {target}?")
+        );
+        let surface = json!({"surface":"modal", "mount":{}});
+        let prepare = common::call(
+            &format!("{key}.confirm"),
+            "prepareSurface",
+            surface,
+            json!({}),
+        );
+        let prepared = inbox_call(&fixture, &fixture.alice, prepare).await;
+        let entry = &prepared.assert_ok().json()["result"]["schema"][0]["schema"][0]["props"];
+        assert_eq!(entry["label"], "Note");
+        assert_eq!(entry["state"], "Rush");
+
+        let component = format!("{key}.{method}");
+        let action = common::call(&component, "action", json!({}), json!({}));
+        inbox_call(&fixture, &fixture.bob, action)
+            .await
+            .assert_not_found();
+        inbox_call(
+            &fixture,
+            &fixture.alice,
+            common::submit_modal(&component, json!({})),
+        )
+        .await
+        .assert_ok();
+        assert_eq!(calls.load(Ordering::SeqCst), runs);
+        assert_eq!(inbox_item(&fixture, &fixture.alice).await, Value::Null);
+    }
+    Ok(())
+}
+
+#[laravel::test]
 async fn an_action_disabled_while_claiming_its_receipt_is_recorded_as_a_failure()
 -> laravel::Result<()> {
     static DISABLED: AtomicBool = AtomicBool::new(false);
@@ -1273,6 +1462,21 @@ async fn a_task_awaiting_review_reaches_the_inbox_only_once_the_round_is_decided
         response.assert_ok().text()
     };
     assert!(!inbox().await.contains("#filament-agent-task="));
+    // A replaced round leaves no reviewer to decide it, so the owner can still resume the task.
+    let supersede = async |at: Option<jiff::Timestamp>| {
+        fixture
+            .app
+            .scope(async || {
+                db::table("filament_approval_rounds")
+                    .update(values! { superseded_at: at })
+                    .await
+            })
+            .await
+    };
+    supersede(Some(jiff::Timestamp::now())).await?;
+    let replaced = inbox().await;
+    assert!(replaced.contains("Check review of Sync on"), "{replaced}");
+    supersede(None).await?;
     fixture
         .app
         .scope(async || {
@@ -1283,6 +1487,15 @@ async fn a_task_awaiting_review_reaches_the_inbox_only_once_the_round_is_decided
         .await?;
     let decided = inbox().await;
     assert!(decided.contains("Check review of Sync on"), "{decided}");
+    let item = inbox_item(&fixture, &fixture.alice).await;
+    assert_eq!(
+        json!(common::inbox_actions(&item)),
+        fixture.cases["task"]["inbox"]["review"]
+    );
+    assert_eq!(
+        item["schema"][0]["surfaces"]["modal"]["props"]["description"],
+        "Rejected"
+    );
     Ok(())
 }
 
@@ -1416,13 +1629,16 @@ async fn a_task_stores_a_confirmed_proposal_on_the_requesters_behalf_for_someone
         },
         |projects| {
             vec![
-                Page::new("review").content([Timeline::new()
-                    .subject(
-                        Subject::of::<Project>().resolve_using(|context| async move {
-                            context.new_query::<Project>()?.find_or_fail(11).await
-                        }),
-                    )
-                    .sources([Approvals::for_record(projects)])]),
+                Page::new("review").content((
+                    Timeline::new()
+                        .subject(
+                            Subject::of::<Project>().resolve_using(|context| async move {
+                                context.new_query::<Project>()?.find_or_fail(11).await
+                            }),
+                        )
+                        .sources([Approvals::for_record(projects)]),
+                    Inbox::new().sources([Approvals::inbox(projects)]),
+                )),
             ]
         },
     )
@@ -1494,6 +1710,20 @@ async fn a_task_stores_a_confirmed_proposal_on_the_requesters_behalf_for_someone
     assert_eq!(entry["requester"], "Alice");
     assert_eq!(entry["canDecide"], false);
     let reviewer = fixture.visit(&fixture.bob, "north/review").await;
+    // The reviewer's inbox says the assistant proposed it, as the timeline does.
+    let inbox = fixture
+        .app
+        .get("/admin/north/review")
+        .acting_as(&fixture.bob)
+        .header("X-Inertia", "true")
+        .await
+        .assert_ok()
+        .json();
+    assert_eq!(
+        inbox["props"]["page"]["schema"][1]["schema"][0]["schema"][0]["surfaces"]["modal"]["props"]
+            ["description"],
+        format!("Rename · {}", case["requestedBy"].as_str().unwrap())
+    );
     let surface = async |visit: &Visit<'_>, method: &str, mut arguments: Value| {
         arguments["surface"] = json!("applyApproval");
         arguments["mount"] = json!({"id":id, "explanation":"Reviewed"});

@@ -20,6 +20,7 @@ use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Validation\ValidationException;
 use LogicException;
 use stdClass;
+use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 
 /**
  * @phpstan-import-type Round from ApprovalRounds
@@ -384,6 +385,52 @@ class Approval
         }
 
         $rounds->decide($id, $decision, $explanation);
+    }
+
+    /**
+     * The records a round targets and whether the current user may decide it, or `null` when they're the requester or may neither decide nor view it.
+     *
+     * @internal
+     *
+     * @param  Round&stdClass  $row
+     * @return array{list<array{?string, ?Model}>, bool} | null
+     */
+    public function review(stdClass $row): ?array
+    {
+        $rounds = $this->rounds();
+
+        if ($rounds->isRequester($row)) {
+            return null;
+        }
+
+        $snapshot = $rounds->snapshot($row);
+
+        try {
+            $records = $this->records($snapshot, $row->target);
+        } catch (AuthorizationException | AuthenticationException | ModelNotFoundException) {
+            return null;
+        } catch (HttpExceptionInterface $exception) {
+            return $exception->getStatusCode() < 500 ? null : throw $exception;
+        }
+
+        // A callback that aborts hides only its own request, so one request can't break the whole inbox.
+        $allows = fn (?Closure $callback): bool => $callback !== null && array_all($records, function (array $target) use ($callback, $snapshot): bool {
+            try {
+                $this->authorize($callback, $target[1], $target[0], $snapshot['input']);
+            } catch (AuthorizationException | AuthenticationException | ModelNotFoundException) {
+                return false;
+            } catch (HttpExceptionInterface $exception) {
+                return in_array($exception->getStatusCode(), [401, 403, 404], true) ? false : throw $exception;
+            }
+
+            return true;
+        });
+
+        if ($allows($this->authorizeDecisionUsing)) {
+            return [$records, true];
+        }
+
+        return $allows($this->authorizeViewUsing) ? [$records, false] : null;
     }
 
     /**

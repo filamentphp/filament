@@ -251,7 +251,7 @@ beforeEach(function (): void {
         ]);
     Panel::make('admin')->canAccessPanel(true)->agent(Agent::make(GeneralAssistant::class))
         ->actions([Action::make('projectSummary')->action(ReadProjectName::class)])
-        ->pages([Page::make('home'), Page::make('billing')->agent(false), Page::make('inbox')->content([Inbox::make()->sources([Tasks::inbox()])])])
+        ->pages([Page::make('home'), Page::make('billing')->agent(false), Page::make('inbox')->content([Inbox::make()->sources([Tasks::inbox(), Approvals::inbox($this->projects)])])])
         ->resources([$this->projects])->register();
     $this->visitAgent = fn (string $path) => $this->get('/admin/' . $path, ['X-Inertia' => 'true'])->assertOk()->json('props.panel.agent');
     $this->ask = fn (string $path, string $method, array $arguments) => $this->postJson('/admin/' . $path, [
@@ -366,6 +366,43 @@ describe('delegated tasks', function (): void {
         $this->get('/admin/inbox', ['X-Inertia' => 'true'])->assertOk()->assertDontSee($case['question']);
     });
 
+    it('answers a question from the inbox and refuses an item that changed after it loaded', function (): void {
+        $case = $this->case;
+        ProjectAssistant::fake([
+            new ToolCall('first', 'askUser', ['question' => $case['question']]),
+            new ToolCall('second', 'askUser', ['question' => 'Which supplier?']),
+            $case['result'],
+        ])->preventStrayPrompts();
+        $task = ($this->delegate)()->assertOk()->json('result');
+        $item = fn (): array => $this->get('/admin/inbox', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0.schema.0');
+        $answer = fn (string $key, string $answer) => $this->postJson('/admin/inbox', ['component' => "{$key}.answer", 'method' => 'applySurface', 'arguments' => [
+            'surface' => 'modal', 'key' => 'modal', 'mount' => (object) [],
+            'request' => ['component' => 'form', 'method' => 'submit', 'state' => ['answer' => $answer], 'arguments' => (object) []],
+        ]]);
+        $first = $item();
+        expect($first['key'])->toBe("inbox.agent-task-{$task['id']}-{$task['revision']}")
+            ->and(array_column($first['schema'], 'key'))->toBe(array_map(static fn (string $action): string => "{$first['key']}.{$action}", $case['inbox']['question']))
+            ->and($first['schema'][0]['surfaces']['modal']['props']['heading'])->toBe($case['question']);
+        $answer($first['key'], ' ')->assertOk()->assertJsonStructure(['result' => ['errors' => ['answer']]]);
+
+        $this->actingAs($this->bob);
+        $answer($first['key'], 'Per item')->assertNotFound();
+        $this->actingAs(Member::firstWhere('name', 'Alice'));
+
+        // Answering elsewhere moves the task on, so the old item no longer answers the new question.
+        ($this->respond)($task, 'answer', ['answer' => $case['answer']])->assertOk()->assertJsonPath('result.task.status', 'waiting');
+        $answer($first['key'], 'Per item')->assertNotFound();
+        $second = $item();
+        expect($second['props']['title'])->toBe('Which supplier?');
+        $answer($second['key'], 'Acme')->assertOk();
+        ($this->respond)($task, 'open')->assertOk()->assertJsonPath('result.task.status', 'completed')
+            ->assertJsonPath('result.task.questions', [
+                ['question' => $case['question'], 'answer' => $case['answer'], 'answeredBy' => 'Alice'],
+                ['question' => 'Which supplier?', 'answer' => 'Acme', 'answeredBy' => 'Alice'],
+            ]);
+        expect($this->get('/admin/inbox', ['X-Inertia' => 'true'])->json('props.page.schema.0.schema') ?? [])->toBe([]);
+    });
+
     it('shows questions alongside the original table and reads selected fields without exposing record keys', function (): void {
         ProjectAssistant::fake([
             new ToolCall('record', 'readContext', ['item' => '1:original:selection']),
@@ -469,6 +506,27 @@ describe('delegated tasks', function (): void {
             expect(app(SyncProject::class)->calls)->toBe([]);
         });
 
+        it('confirms or declines a requested action from the inbox', function (string $method, array $calls): void {
+            $this->projects->actions([$this->sync->schema([TextInput::make('note')->label('Note')])]);
+            ProjectAssistant::fake([new ToolCall('sync', 'requestAction', ['action' => 'sync', 'input' => '{"note":"Rush"}']), 'Done'])->preventStrayPrompts();
+            ($this->delegate)(['actions' => ['sync']])->assertOk()->assertJsonPath('result.task.status', 'confirming');
+            $item = $this->get('/admin/inbox', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0.schema.0');
+            expect(array_column($item['schema'], 'key'))->toBe(array_map(static fn (string $action): string => "{$item['key']}.{$action}", $this->case['inbox']['confirmation']))
+                ->and($item['schema'][0]['surfaces']['modal']['props']['heading'])->toBe('Run Sync on Atlas #1?')
+                ->and($this->postJson('/admin/inbox', ['component' => "{$item['key']}.confirm", 'method' => 'prepareSurface', 'arguments' => ['surface' => 'modal', 'mount' => (object) []]])
+                    ->assertOk()->json('result.schema.0.schema.0.props'))->toMatchArray(['label' => 'Note', 'state' => 'Rush']);
+
+            $this->actingAs($this->bob);
+            $this->postJson('/admin/inbox', ['component' => "{$item['key']}.{$method}", 'method' => 'action'])->assertNotFound();
+            $this->actingAs(Member::firstWhere('name', 'Alice'));
+            $this->postJson('/admin/inbox', ['component' => "{$item['key']}.{$method}", 'method' => 'applySurface', 'arguments' => [
+                'surface' => 'modal', 'key' => 'modal', 'mount' => (object) [],
+                'request' => ['component' => 'form', 'method' => 'submit', 'state' => (object) [], 'arguments' => (object) []],
+            ]])->assertOk();
+            expect(app(SyncProject::class)->calls)->toBe($calls)
+                ->and($this->get('/admin/inbox', ['X-Inertia' => 'true'])->json('props.page.schema.0.schema') ?? [])->toBe([]);
+        })->with([['confirm', [[1, 'Alice']]], ['decline', []]]);
+
         it('keeps a confirmation visible and stoppable after a record change hides its action', function (): void {
             $this->projects->actions([$this->sync->hidden(static fn (Project $record): bool => $record->name !== 'Atlas')]);
             ProjectAssistant::fake([new ToolCall('sync', 'requestAction', $this->case['sync'])])->preventStrayPrompts();
@@ -492,11 +550,18 @@ describe('delegated tasks', function (): void {
             $pending = ($this->respond)($review, 'resume')->assertJsonPath('result.task.status', 'review')->json('result');
             expect(app(SyncProject::class)->calls)->toBe([]);
             $this->get('/admin/inbox', ['X-Inertia' => 'true'])->assertOk()->assertDontSee('Sync Atlas');
+            // A replaced round leaves no reviewer to decide it, so the owner can still resume the task.
+            DB::table('filament_approval_rounds')->update(['superseded_at' => now()]);
+            $this->get('/admin/inbox', ['X-Inertia' => 'true'])->assertOk()->assertSee('Check review of Sync Atlas on Atlas #1');
+            DB::table('filament_approval_rounds')->update(['superseded_at' => null]);
             $owner = auth()->user();
             $this->actingAs($this->bob);
             $this->projects->getAction('sync')->findApproval(DB::table('filament_approval_rounds')->sole()->id)->approve();
             $this->actingAs($owner);
-            $this->get('/admin/inbox', ['X-Inertia' => 'true'])->assertOk()->assertSee('Check review of Sync Atlas on Atlas #1');
+            $item = $this->get('/admin/inbox', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0.schema.0');
+            expect($item['props']['title'])->toBe('Check review of Sync Atlas on Atlas #1')
+                ->and(array_column($item['schema'], 'key'))->toBe(array_map(static fn (string $action): string => "{$item['key']}.{$action}", $this->case['inbox']['review']))
+                ->and($item['schema'][0]['surfaces']['modal']['props']['description'])->toBe('Approved');
             $waiting = ($this->respond)($pending, 'resume')->assertOk()->assertJsonPath('result.task.status', 'waiting')
                 ->assertJsonPath('result.task.operations.0.outcome', 'accepted')->json('result');
             ($this->respond)($pending, 'resume')->assertConflict();
@@ -535,6 +600,9 @@ describe('delegated tasks', function (): void {
 
             $owner = auth()->user();
             $this->actingAs($this->bob);
+            // The reviewer's inbox says the assistant proposed it, as the timeline does.
+            $item = $this->get('/admin/inbox', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0.schema.0');
+            expect($item['schema'][0]['surfaces']['modal']['props']['description'])->toBe('Rename · ' . $proposal['requestedBy']);
             $this->projects->getAction('rename')->applyReviewedChanges($round->id, $record, ['name' => $proposal['name']], null);
             $this->actingAs($owner);
             $reply = null;

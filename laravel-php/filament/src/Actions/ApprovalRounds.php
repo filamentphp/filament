@@ -111,6 +111,17 @@ class ApprovalRounds
         return $query->get()->all();
     }
 
+    /**
+     * Undecided rounds that no later round replaced, newest first.
+     *
+     * @return list<Round&stdClass>
+     */
+    public function pending(): array
+    {
+        /** @var list<Round&stdClass> */
+        return $this->rounds()->whereNull('decision')->whereNull('superseded_at')->orderByDesc('requested_at')->orderByDesc('id')->get()->all();
+    }
+
     /** @param Round&stdClass $row */
     public function isRequester(stdClass $row): bool
     {

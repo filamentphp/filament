@@ -52,6 +52,7 @@ type agentCases struct {
 		Proposal                                              struct {
 			Action, Input, Name, RequestedBy, Outcome string
 		}
+		Inbox struct{ Question, Confirmation, Review []string }
 	}
 	First, Resume, Compare, Detach agentCase
 	Replay                         struct{ Revision, Status int }
