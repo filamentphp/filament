@@ -432,6 +432,20 @@ class Context
         ($this->schemaValidator)($key);
     }
 
+    public function canResolveInitialValue(): bool
+    {
+        return $this->resolveInitialValue !== null;
+    }
+
+    public function getInitialValue(): mixed
+    {
+        if ($this->resolveInitialValue === null) {
+            throw new LogicException('Reading the initial value requires field validation outside a draft dialog.');
+        }
+
+        return ($this->resolveInitialValue)();
+    }
+
     /**
      * @internal
      *

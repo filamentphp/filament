@@ -171,7 +171,7 @@ trait HasCustomBlocks
     protected function getCustomBlockRule(Context $context): Closure
     {
         return function (string $attribute, mixed $value, Closure $fail) use ($context): void {
-            if ($context->resolveInitialValue === null || (is_string($value) && ! str_contains($value, 'data-type="customBlock"'))) {
+            if (! $context->canResolveInitialValue() || (is_string($value) && ! str_contains($value, 'data-type="customBlock"'))) {
                 return;
             }
 
@@ -196,7 +196,7 @@ trait HasCustomBlocks
                 // Count copies, not positions, so an unavailable block can move without being duplicated.
                 if (! isset($remaining)) {
                     $remaining = [];
-                    $initial = ($context->resolveInitialValue)();
+                    $initial = $context->getInitialValue();
                     $original = $content->getRenderer(is_array($initial) || is_string($initial) ? $initial : null)->toArray();
 
                     foreach ($this->customBlockSettings($original) as $originalId => $settings) {
