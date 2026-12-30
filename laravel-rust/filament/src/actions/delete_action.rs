@@ -18,7 +18,7 @@ use super::resource_action::{self, Prebuilt};
 use super::{Action, ActionFailed, Approval, RegisteredAction};
 use crate::forms::BoxFuture;
 use crate::props::Prop;
-use crate::resources::Resource;
+use crate::resources::{Resource, ResourceRecord};
 use crate::schemas::{Method, Modal};
 use crate::{Color, Context, Heroicon};
 
@@ -29,16 +29,17 @@ const BUILT_IN: HandlerKind =
 const FAILURE: &str = "filament-actions::delete.single.failure";
 
 /// A registered action that deletes one scoped model after checking its resource policies.
-pub struct DeleteAction<M: Model, A> {
-    action: Arc<Action>,
-    before: Option<Callback<M, A>>,
+pub struct DeleteAction<M: ResourceRecord, A> {
+    pub(super) action: Arc<Action>,
+    pub(super) source: Option<Arc<crate::resources::DataSource>>,
+    pub(super) before: Option<Callback<M, A>>,
     using: Option<Callback<M, A>>,
-    after: Option<Callback<M, A>>,
+    pub(super) after: Option<Callback<M, A>>,
     // Rebuilds the approval's timeline runner when a hook changes.
     refresh_approval: Option<fn(&mut Self)>,
 }
 
-impl<M: Model, A: 'static> DeleteAction<M, A> {
+impl<M: ResourceRecord, A: 'static> DeleteAction<M, A> {
     /// Creates the `delete` action with a confirmation dialog.
     #[must_use]
     pub fn new() -> Self {
@@ -61,6 +62,7 @@ impl<M: Model, A: 'static> DeleteAction<M, A> {
         let action = action.with_handler_kind(BUILT_IN);
         Self {
             action: Arc::new(action),
+            source: None,
             before: None,
             using: None,
             after: None,
@@ -78,7 +80,9 @@ impl<M: Model, A: 'static> DeleteAction<M, A> {
         self.before = Some(callback(hook));
         self.refresh_approval_runner()
     }
+}
 
+impl<M: Model, A: 'static> DeleteAction<M, A> {
     /// Replaces the model's normal delete operation.
     #[must_use]
     pub fn using(
@@ -98,7 +102,9 @@ impl<M: Model, A: 'static> DeleteAction<M, A> {
         self.using = None;
         self.refresh_approval_runner()
     }
+}
 
+impl<M: ResourceRecord, A: 'static> DeleteAction<M, A> {
     /// Runs after successful deletion, before commit.
     #[must_use]
     pub fn after(
@@ -123,7 +129,9 @@ impl<M: Model, A: 'static> DeleteAction<M, A> {
         Arc::make_mut(&mut self.action).requires_read_identifier = required;
         self
     }
+}
 
+impl<M: Model, A: 'static> DeleteAction<M, A> {
     /// Deletes the record by key, with the same hooks and policies as the page action.
     ///
     /// # Errors
@@ -176,7 +184,7 @@ impl<M: Model, A: 'static> DeleteAction<M, A> {
         check_read: impl FnOnce(&M) -> laravel::Result<()>,
     ) -> laravel::Result<()> {
         let delete = async |model| {
-            Self::authorize(resource, access, &model).await?;
+            Self::authorize_model(resource, access, &model).await?;
             check_read(&model)?;
             self.process(access, model, api).await
         };
@@ -189,7 +197,7 @@ impl<M: Model, A: 'static> DeleteAction<M, A> {
         delete(model).await
     }
 
-    pub(super) async fn authorize(
+    pub(super) async fn authorize_model(
         resource: &Resource<M, A>,
         access: &A,
         model: &M,
@@ -348,6 +356,7 @@ impl<M: Model, A: Authenticatable + model::Model> DeleteAction<M, A> {
             let (before, using, after) = hooks.clone();
             let delete = Self {
                 action: Arc::clone(action),
+                source: None,
                 before,
                 using,
                 after,
@@ -404,23 +413,24 @@ impl<M: Model, A: Authenticatable> DeleteAction<M, A> {
             Map::new(),
             approval,
             // A policy refusal happens before the deletion starts, so the approval stays unused.
-            async |model| Self::authorize(resource, access, model).await,
+            async |model| Self::authorize_model(resource, access, model).await,
             async |model| self.process(access, model, false).await,
         );
         Box::pin(run).await
     }
 }
 
-impl<M: Model, A: 'static> Default for DeleteAction<M, A> {
+impl<M: ResourceRecord, A: 'static> Default for DeleteAction<M, A> {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl<M: Model, A> Clone for DeleteAction<M, A> {
+impl<M: ResourceRecord, A> Clone for DeleteAction<M, A> {
     fn clone(&self) -> Self {
         Self {
             action: Arc::clone(&self.action),
+            source: self.source.clone(),
             before: self.before.clone(),
             using: self.using.clone(),
             after: self.after.clone(),
@@ -439,7 +449,7 @@ impl<M: Model, A> RegisteredAction<Resource<M, A>> for DeleteAction<M, A> {
     }
 }
 
-impl<M: Model, A> fmt::Debug for DeleteAction<M, A> {
+impl<M: ResourceRecord, A> fmt::Debug for DeleteAction<M, A> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
             .debug_struct("DeleteAction")
@@ -455,7 +465,7 @@ pub(super) fn heading(model_label: &str) -> String {
     )
 }
 
-fn callback<M: Model, A: 'static>(
+fn callback<M: ResourceRecord, A: 'static>(
     handler: impl for<'a> UiHandler<'a, A, (M,), (), IgnoredAny, ()> + Send + Sync + 'static,
 ) -> Callback<M, A> {
     Arc::new(move |access, model| Box::pin(handler.invoke(access, (model,), IgnoredAny)))

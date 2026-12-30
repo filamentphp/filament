@@ -18,7 +18,8 @@ use super::record_list::{DataListRequest, DataSelection};
 use super::search::ListSearch;
 use super::{
     Attribute, AttributeName, Attributes, DisplayPlan, Grouping, ListLayers, Paginate, Pagination,
-    Record, RecordList, Resource, SelectedField, project, request_user, valid_segment,
+    Record, RecordList, Resource, ResourceRecord, SelectedField, project, request_user,
+    valid_segment,
 };
 use crate::forms::{BoxFuture, CallbackFuture};
 use crate::panel::{MAX_METHOD_BODY, Settings};
@@ -27,6 +28,14 @@ use crate::{Context, Panel};
 pub(crate) use request::DataRequest;
 
 type Load = Box<dyn Fn(Context, DataSourceOptions) -> CallbackFuture<Records> + Send + Sync>;
+type Create =
+    Box<dyn Fn(Context, Map<String, Value>) -> CallbackFuture<Record<String>> + Send + Sync>;
+type Update = Box<
+    dyn Fn(Context, Record<String>, Map<String, Value>) -> CallbackFuture<Record<String>>
+        + Send
+        + Sync,
+>;
+type Delete = Box<dyn Fn(Context, Record<String>) -> CallbackFuture<()> + Send + Sync>;
 type ReadData<M, A> = for<'a> fn(&'a Resource<M, A>, &'a Context) -> BoxFuture<'a, Value>;
 /// Each offered attribute case's name, whether it's sortable and its definition.
 type Cases = Vec<(&'static str, bool, Arc<crate::Attribute>)>;
@@ -35,12 +44,15 @@ type Cases = Vec<(&'static str, bool, Arc<crate::Attribute>)>;
 /// callback, through one `POST` request each. A standalone source reads as the request's
 /// [`Context`].
 pub struct DataSource<A = Context> {
-    name: Option<String>,
+    pub(super) name: Option<String>,
     pub(super) reads: Reads<A>,
-    attributes: Option<Attributes<A>>,
-    record_title_attribute: Option<AttributeName>,
-    list: Option<RecordList<A>>,
-    records: Option<Load>,
+    pub(super) attributes: Option<Attributes<A>>,
+    pub(super) record_title_attribute: Option<AttributeName>,
+    pub(super) list: Option<RecordList<A>>,
+    pub(super) records: Option<Load>,
+    pub(crate) create: Option<Create>,
+    pub(crate) update: Option<Update>,
+    pub(crate) delete: Option<Delete>,
 }
 
 read_builders!(DataSource);
@@ -48,6 +60,8 @@ read_builders!(DataSource);
 /// What a standalone source's [`records()`](DataSource::records) loads for one read.
 #[derive(Debug)]
 pub struct DataSourceOptions {
+    /// The resource's named list, absent for the default list and record lookups.
+    pub list_name: Option<String>,
     /// The validated filters, searches, sort and page. Options and lookups use [`PaginationMode::Simple`].
     pub list: ListOptions,
     /// The text an options request matches against the record title.
@@ -104,6 +118,109 @@ impl DataSource {
             Box::pin(async move { Ok(future.await?.into()) })
         }));
         self
+    }
+
+    /// Creates a record from validated attributes, returning the saved record.
+    #[must_use]
+    pub fn create_using<Fut>(
+        mut self,
+        create: impl Fn(Context, Map<String, Value>) -> Fut + Send + Sync + 'static,
+    ) -> Self
+    where
+        Fut: Future<Output = laravel::Result<Record<String>>> + Send + 'static,
+    {
+        self.create = Some(Box::new(move |context, data| {
+            Box::pin(create(context, data))
+        }));
+        self
+    }
+
+    /// Disables creation without changing the other operations.
+    #[must_use]
+    pub fn without_create_using(mut self) -> Self {
+        self.create = None;
+        self
+    }
+
+    /// Updates a freshly retrieved record and returns it with its original key.
+    #[must_use]
+    pub fn update_using<Fut>(
+        mut self,
+        update: impl Fn(Context, Record<String>, Map<String, Value>) -> Fut + Send + Sync + 'static,
+    ) -> Self
+    where
+        Fut: Future<Output = laravel::Result<Record<String>>> + Send + 'static,
+    {
+        self.update = Some(Box::new(move |context, record, data| {
+            Box::pin(update(context, record, data))
+        }));
+        self
+    }
+
+    /// Disables updates without changing the other operations.
+    #[must_use]
+    pub fn without_update_using(mut self) -> Self {
+        self.update = None;
+        self
+    }
+
+    /// Deletes a freshly retrieved record.
+    #[must_use]
+    pub fn delete_using<Fut>(
+        mut self,
+        delete: impl Fn(Context, Record<String>) -> Fut + Send + Sync + 'static,
+    ) -> Self
+    where
+        Fut: Future<Output = laravel::Result<()>> + Send + 'static,
+    {
+        self.delete = Some(Box::new(move |context, record| {
+            Box::pin(delete(context, record))
+        }));
+        self
+    }
+
+    /// Disables deletion without changing the other operations.
+    #[must_use]
+    pub fn without_delete_using(mut self) -> Self {
+        self.delete = None;
+        self
+    }
+
+    /// Whether this source can look up individual records.
+    #[must_use]
+    pub fn has_record(&self) -> bool {
+        self.records.is_some() && self.reads.record
+    }
+
+    /// Whether this source can list records.
+    #[must_use]
+    pub fn has_default_list(&self) -> bool {
+        self.records.is_some() && self.reads.has_default_list()
+    }
+
+    pub(crate) async fn find(
+        &self,
+        context: &Context,
+        key: &str,
+    ) -> laravel::Result<Option<Record<String>>> {
+        if !self.has_record() {
+            return Err(laravel::Error::msg(
+                "this source does not support record lookups",
+            ));
+        }
+        if context.panel.has_tenancy() {
+            let tenant = context
+                .request()
+                .extension::<crate::panel::tenancy::Verified>()
+                .or_abort(403)?;
+            if !Arc::ptr_eq(&tenant.panel, &context.panel) {
+                return Err(laravel::abort(403));
+            }
+        }
+        let (rows, _) = self
+            .load(context, options(1, 1, Some(vec![key.to_owned()])), None)
+            .await?;
+        Ok(rows.into_iter().next())
     }
 
     /// Registers `POST /_data/{name}` on the application's web router, outside a panel.
@@ -313,6 +430,7 @@ impl DataSource {
                 context,
                 &offered,
                 DataSourceOptions {
+                    list_name: None,
                     list,
                     search: request.option_search,
                     keys: None,
@@ -360,6 +478,31 @@ impl DataSource {
         offered: &Cases,
         options: DataSourceOptions,
     ) -> laravel::Result<(Vec<Record<String>>, Pagination)> {
+        let (mut rows, pagination) = self.load(context, options, None).await?;
+        for record in &mut rows {
+            // Each view decision receives the whole row as its record.
+            let mut shared = None;
+            let mut viewable = BTreeSet::new();
+            for (name, _, case) in offered {
+                if record.attributes.contains_key(*name)
+                    && case.view_access_for(&*record, &mut shared).await?.allowed()
+                {
+                    viewable.insert(*name);
+                }
+            }
+            record
+                .attributes
+                .retain(|name, _| viewable.contains(name.as_str()));
+        }
+        Ok((rows, pagination))
+    }
+
+    pub(super) async fn load(
+        &self,
+        context: &Context,
+        options: DataSourceOptions,
+        resource: Option<&Resource<Record<String>, Context>>,
+    ) -> laravel::Result<(Vec<Record<String>>, Pagination)> {
         let (page, per_page) = (options.list.page, options.list.per_page);
         let mode = options.list.pagination_mode;
         let keys = options.keys.clone();
@@ -389,34 +532,31 @@ impl DataSource {
         if let Some(keys) = &keys {
             rows.retain(|record| keys.contains(&record.key));
         }
-        let (mut rows, pagination) = if let Some(pagination) = pagination {
-            (rows, pagination)
+        if let Some(resource) = resource {
+            let mut allowed = Vec::with_capacity(rows.len());
+            for record in rows {
+                if resource.can_view(context, &record).await? {
+                    allowed.push(record);
+                } else if pagination.is_some() {
+                    return Err(laravel::Error::msg(
+                        "restrict data source records before paginating",
+                    ));
+                }
+            }
+            rows = allowed;
+        }
+        if let Some(pagination) = pagination {
+            Ok((rows, pagination))
         } else {
             // Without a paginator, the callback returned every matching record.
             let total = rows.len() as u64;
             let skip = usize::try_from((page - 1).saturating_mul(per_page)).unwrap_or(usize::MAX);
             let take = usize::try_from(per_page).unwrap_or(usize::MAX);
-            (
+            Ok((
                 rows.into_iter().skip(skip).take(take).collect(),
                 Pagination::Counted(total),
-            )
-        };
-        for record in &mut rows {
-            // Each view decision receives the whole row as its record.
-            let mut shared = None;
-            let mut viewable = BTreeSet::new();
-            for (name, _, case) in offered {
-                if record.attributes.contains_key(*name)
-                    && case.view_access_for(&*record, &mut shared).await?.allowed()
-                {
-                    viewable.insert(*name);
-                }
-            }
-            record
-                .attributes
-                .retain(|name, _| viewable.contains(name.as_str()));
+            ))
         }
-        Ok((rows, pagination))
     }
 }
 
@@ -430,6 +570,9 @@ impl<A> Default for DataSource<A> {
             record_title_attribute: None,
             list: None,
             records: None,
+            create: None,
+            update: None,
+            delete: None,
         }
     }
 }
@@ -470,9 +613,9 @@ impl<A, F: FnOnce(DataSource<A>) -> DataSource<A>> DataSourceConfiguration<A> fo
 }
 
 // Capture the typed read before registration erases the model and caller.
-pub(super) struct Exposure<M: Model, A> {
-    settings: DataSource<A>,
-    read: ReadData<M, A>,
+pub(super) struct Exposure<M: ResourceRecord, A> {
+    pub(super) settings: DataSource<A>,
+    pub(super) read: ReadData<M, A>,
 }
 
 struct DataFields<A> {
@@ -482,7 +625,7 @@ struct DataFields<A> {
     related_cases: BTreeMap<&'static str, Arc<crate::Attribute>>,
 }
 
-impl<M: Model, A> Resource<M, A> {
+impl<M: ResourceRecord, A> Resource<M, A> {
     /// The data source settings, while the data source is enabled.
     pub(super) fn enabled_data_source(&self) -> Option<&DataSource<A>> {
         self.data_source
@@ -498,7 +641,9 @@ impl<M: Model, A> Resource<M, A> {
         self.record_title_attribute = Some(name.into());
         self
     }
+}
 
+impl<M: Model, A> Resource<M, A> {
     /// Data reads offer only declared cases. Manual declarations also restrict related paths.
     fn readable_data(&self, access: &A, paths: &[&'static str]) -> laravel::Result<DataFields<A>> {
         let mut fields = DataFields {
@@ -537,7 +682,9 @@ impl<M: Model, A> Resource<M, A> {
         }
         Ok(fields)
     }
+}
 
+impl<M: ResourceRecord, A> Resource<M, A> {
     pub(super) fn validate_data_source(&self) {
         let Some(source) = self
             .data_source
@@ -613,7 +760,10 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
                 && settings.attributes.is_none()
                 && settings.record_title_attribute.is_none()
                 && settings.list.is_none()
-                && settings.records.is_none(),
+                && settings.records.is_none()
+                && settings.create.is_none()
+                && settings.update.is_none()
+                && settings.delete.is_none(),
             "set the attribute cases, record title and lists on the resource, which names and reads its own data source"
         );
         self.data_source = Some(Exposure {
@@ -945,8 +1095,9 @@ fn allows(only: Option<&[AttributeName]>, name: &str) -> bool {
     only.is_none_or(|only| only.iter().any(|field| field.name == name))
 }
 
-fn options(page: u64, per_page: u64, keys: Option<Vec<String>>) -> DataSourceOptions {
+pub(super) fn options(page: u64, per_page: u64, keys: Option<Vec<String>>) -> DataSourceOptions {
     DataSourceOptions {
+        list_name: None,
         list: ListOptions::new(
             &ListSearch::<Context>::new(None),
             Map::new(),
@@ -969,7 +1120,7 @@ fn record_key<M: Model>(key: &str) -> Option<M::Key> {
         .filter(|parsed: &M::Key| parsed.to_string() == key)
 }
 
-fn data_record(record: &Record<String>) -> Value {
+pub(super) fn data_record(record: &Record<String>) -> Value {
     let mut result = json!({ "key": record.key, "attributes": record.attributes });
     if let Some(group) = &record.group {
         result["group"] = json!(group);
@@ -993,7 +1144,7 @@ fn ordered<K: fmt::Display>(record: &Record<K>, names: &[&str]) -> Value {
     result
 }
 
-fn label(record: &Record<String>, title: Option<&str>) -> String {
+pub(super) fn label(record: &Record<String>, title: Option<&str>) -> String {
     title_label(&record.attributes, title, &record.key)
 }
 

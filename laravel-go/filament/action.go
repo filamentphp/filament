@@ -26,9 +26,10 @@ type Action struct {
 }
 
 type actionLookup struct {
-	source   ActionSource
-	name     string
-	template *Action
+	source     ActionSource
+	name       string
+	template   *Action
+	standalone bool
 }
 
 // Retryable enables durable attempts for a registered handler with result authorization.

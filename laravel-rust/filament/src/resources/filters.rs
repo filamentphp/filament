@@ -703,6 +703,49 @@ impl<A> Filters<A> {
         Ok(filters)
     }
 
+    #[cfg(feature = "database")]
+    pub(super) fn narrow_source(
+        &self,
+        allowed: &mut [BaseFilter<A>],
+        access: &A,
+    ) -> laravel::Result<Vec<BaseFilter<A>>> {
+        let mut selected = self.apply(access, || Ok(allowed.to_vec()))?;
+        let unsupported =
+            || laravel::Error::msg("source filters may only narrow existing filters and options");
+        for filter in &mut selected {
+            let source = allowed
+                .iter_mut()
+                .find(|candidate| candidate.name() == filter.name())
+                .ok_or_else(unsupported)?;
+            if std::mem::discriminant(source) != std::mem::discriminant(filter) {
+                return Err(unsupported());
+            }
+            if let (Some(choice), Some(original)) =
+                (filter.comparison_mut(), source.comparison_mut())
+            {
+                if choice.attribute_name() != original.attribute_name() {
+                    return Err(unsupported());
+                }
+                if let (Some(options), Some(limit)) = (&choice.options, &original.options)
+                    && !Arc::ptr_eq(options, limit)
+                {
+                    let options = choice.options(access)?.ok_or_else(unsupported)?;
+                    let limit = original.options(access)?.ok_or_else(unsupported)?;
+                    if options
+                        .iter()
+                        .any(|option| !limit.iter().any(|allowed| allowed.key() == option.key()))
+                    {
+                        return Err(unsupported());
+                    }
+                }
+                choice.attribute_case.clone_from(&original.attribute_case);
+            } else {
+                filter.clone_from(source);
+            }
+        }
+        Ok(selected)
+    }
+
     pub(super) fn restricted_to(
         &self,
         allowed: &[BaseFilter<A>],

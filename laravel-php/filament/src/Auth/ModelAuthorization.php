@@ -4,6 +4,7 @@ namespace Filament\Auth;
 
 use Closure;
 use Filament\Context;
+use Filament\Resources\Record;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\Access\Response;
 use Illuminate\Contracts\Auth\Authenticatable;
@@ -15,14 +16,14 @@ use ReflectionProperty;
 /** @internal */
 class ModelAuthorization
 {
-    /** @param class-string<Model> | Model $subject */
-    public static function inspect(string $ability, string | Model $subject, ?Closure $callback): Response
+    /** @param class-string<Model | Record> | Model | Record $subject */
+    public static function inspect(string $ability, string | Model | Record $subject, ?Closure $callback): Response
     {
         return self::inspectFor(Context::currentUser(), $ability, $subject, $callback);
     }
 
-    /** @param class-string<Model> | Model $subject */
-    public static function inspectFor(?Authenticatable $user, string $ability, string | Model $subject, ?Closure $callback = null): Response
+    /** @param class-string<Model | Record> | Model | Record $subject */
+    public static function inspectFor(?Authenticatable $user, string $ability, string | Model | Record $subject, ?Closure $callback = null): Response
     {
         $gate = Gate::forUser($user);
         $policy = $gate->getPolicyFor($subject);

@@ -205,6 +205,10 @@ func (p *Page) requireListRecords() {
 }
 
 func (r *Resource[T]) singularLabel() string {
+	if r.source != nil {
+		return cmp.Or(r.modelLabel, str.Singular(strings.NewReplacer("-", " ", "_", " ").Replace(r.source.name)))
+	}
+
 	return cmp.Or(r.modelLabel, strings.ReplaceAll(str.Kebab(reflect.TypeFor[T]().Name()), "-", " "))
 }
 

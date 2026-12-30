@@ -8,9 +8,11 @@ use Filament\Http\DataController;
 use Filament\Tables\Enums\PaginationMode;
 use Illuminate\Contracts\Pagination\CursorPaginator;
 use Illuminate\Contracts\Pagination\Paginator;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Route;
 use LogicException;
 
+/** @phpstan-import-type Pagination from ListSelection */
 class DataSource
 {
     use Concerns\EvaluatesResourceCallbacks;
@@ -24,6 +26,12 @@ class DataSource
     protected ?RecordList $list = null;
 
     protected ?Closure $records = null;
+
+    protected ?Closure $createUsing = null;
+
+    protected ?Closure $updateUsing = null;
+
+    protected ?Closure $deleteUsing = null;
 
     public function __construct(
         protected ?string $name = null,
@@ -77,11 +85,123 @@ class DataSource
         return $this->list ?? RecordList::make();
     }
 
+    /** @internal */
+    public function resolveResourceList(): RecordList
+    {
+        $list = $this->getList();
+
+        return $this->modifyDefaultListUsing === null ? $list : $list->narrowedBy($this->modifyDefaultListUsing, forProvider: true);
+    }
+
     public function records(?Closure $callback): static
     {
         $this->records = $callback;
 
         return $this;
+    }
+
+    public function hasRecord(): bool
+    {
+        return $this->hasRecord && ($this->name === null || $this->records !== null);
+    }
+
+    public function hasDefaultList(): bool
+    {
+        return $this->hasDefaultList && ($this->name === null || $this->records !== null);
+    }
+
+    public function createUsing(?Closure $callback): static
+    {
+        $this->createUsing = $callback;
+
+        return $this;
+    }
+
+    public function updateUsing(?Closure $callback): static
+    {
+        $this->updateUsing = $callback;
+
+        return $this;
+    }
+
+    public function deleteUsing(?Closure $callback): static
+    {
+        $this->deleteUsing = $callback;
+
+        return $this;
+    }
+
+    /** @internal */
+    public function supportsWrite(string $operation): bool
+    {
+        return match ($operation) {
+            'create' => $this->createUsing !== null,
+            'update' => $this->hasRecord() && $this->updateUsing !== null,
+            'delete' => $this->hasRecord() && $this->deleteUsing !== null,
+            default => false,
+        };
+    }
+
+    /** @internal */
+    public function requireWrite(string $operation): void
+    {
+        if ($operation !== 'create' && ! $this->hasRecord()) {
+            throw new LogicException("The [{$operation}] operation requires record lookups on data source [{$this->name}].");
+        }
+
+        if (! $this->supportsWrite($operation)) {
+            throw new LogicException("The [{$operation}] operation requires `{$operation}Using()` on data source [{$this->name}].");
+        }
+    }
+
+    /**
+     * @internal
+     *
+     * @param  array<string, mixed>  $data
+     */
+    public function create(array $data, ?Model $tenant = null): Record
+    {
+        $record = $this->evaluate($this->createUsing ?? throw new LogicException('This source does not support creation.'), compact('data', 'tenant'));
+
+        if (! $record instanceof Record || (string) $record->key === '') {
+            throw new LogicException('Return the created record with its key.');
+        }
+
+        return $record;
+    }
+
+    /**
+     * @internal
+     *
+     * @param  array<string, mixed>  $data
+     */
+    public function update(Record $record, array $data, ?Model $tenant = null): Record
+    {
+        $saved = $this->evaluate($this->updateUsing ?? throw new LogicException('This source does not support updates.'), compact('record', 'data', 'tenant'));
+
+        if (! $saved instanceof Record || (string) $saved->key !== (string) $record->key) {
+            throw new LogicException('Return the updated record with its original key.');
+        }
+
+        return $saved;
+    }
+
+    /** @internal */
+    public function delete(Record $record, ?Model $tenant = null): void
+    {
+        $this->evaluate($this->deleteUsing ?? throw new LogicException('This source does not support deletion.'), compact('record', 'tenant'));
+    }
+
+    /** @internal */
+    public function find(int | string $key, ?Model $tenant = null): ?Record
+    {
+        if (! $this->hasRecord()) {
+            throw new LogicException('This source does not support record lookups.');
+        }
+
+        [$rows] = $this->load(new DataRequest(key: (string) $key), 1, tenant: $tenant);
+
+        return isset($rows[$key]) ? app(Record::class, ['key' => $key, 'attributes' => $rows[$key]]) : null;
     }
 
     public function register(): void
@@ -114,7 +234,8 @@ class DataSource
     /** @internal */
     public function hasStandaloneSettings(): bool
     {
-        return ($this->name !== null) || ($this->attributes !== null) || ($this->recordTitleAttribute !== null) || ($this->list !== null) || ($this->records !== null);
+        return ($this->name !== null) || ($this->attributes !== null) || ($this->recordTitleAttribute !== null) || ($this->list !== null) || ($this->records !== null)
+            || ($this->createUsing !== null) || ($this->updateUsing !== null) || ($this->deleteUsing !== null);
     }
 
     /**
@@ -138,7 +259,7 @@ class DataSource
             abort_unless($this->hasRecord(), 404);
             $only = $this->getRecordOnly();
             $attributes = $request->selectAttributes($only === null ? $offered : array_intersect_key($offered, array_flip($only)));
-            $rows = $this->fetch($offered, 1, 1, keys: [$request->key])[0];
+            [$rows] = $this->load($request, 1, offered: $offered);
             $values = $rows[$request->key] ?? abort(404);
 
             return ['record' => ['key' => $request->key, 'attributes' => (object) array_intersect_key($values, $attributes)]];
@@ -148,6 +269,20 @@ class DataSource
         $list = $this->applyToList($this->getList(), null);
         $declared = array_fill_keys(array_keys($offered), true);
 
+        return $this->readList($request, $list, $offered, $declared, $this->getOnly(), $this->recordTitleAttribute);
+    }
+
+    /**
+     * @internal
+     *
+     * @param  array<string, Attribute>  $offered
+     * @param  array<string, true>  $declared
+     * @param  list<string> | null  $only
+     * @param  (Closure(Record): bool) | null  $canView
+     * @return array<string, mixed>
+     */
+    public function readList(DataRequest $request, RecordList $list, array $offered, array $declared, ?array $only, ?string $title, ?Model $tenant = null, ?Closure $canView = null, ?string $slug = null): array
+    {
         if (($sourceOnly = $list->getSourceOnly()) !== null) {
             $offered = array_intersect_key($offered, array_flip($sourceOnly));
         }
@@ -156,9 +291,8 @@ class DataSource
             $offered = array_intersect_key($offered, array_flip($listOnly));
         }
 
-        $only = $this->getOnly();
         // Labels only show a title the list offers and the caller may view without a record.
-        $title = isset($offered[(string) $this->recordTitleAttribute]) && $offered[$this->recordTitleAttribute]->canViewAttribute() && (($only === null) || in_array($this->recordTitleAttribute, $only, true)) ? $this->recordTitleAttribute : null;
+        $title = isset($offered[(string) $title]) && $offered[$title]->canViewAttribute() && (($only === null) || in_array($title, $only, true)) ? $title : null;
 
         if ($request->optionLabels !== null) {
             $options = $list->getPaginationPageOptions();
@@ -167,7 +301,7 @@ class DataSource
                 throw new InvalidSelection('optionLabels');
             }
 
-            [$rows] = $this->fetch($offered, 1, max($options), keys: $request->optionLabels);
+            [$rows] = $this->load($request, max($options), tenant: $tenant, canView: $canView, offered: $offered);
 
             $labels = [];
 
@@ -193,7 +327,7 @@ class DataSource
             $request->direction,
             $request->page,
             $request->hasOptions ? null : $request->perPage,
-            $this->getOnly(),
+            $only,
             declared: $declared,
             search: $request->hasOptions ? null : $request->search,
             columnSearches: $request->columnSearches,
@@ -203,12 +337,13 @@ class DataSource
         );
         $attributes = $request->selectAttributes($selection->attributes);
 
-        [$rows, $pagination] = $this->fetch($offered, $request->page, $selection->perPage, $selection, $request);
+        $scope = $slug === null ? [] : ['data', $slug, $request->list];
+        [$rows, $pagination] = $this->load($request, $selection->perPage, $selection, $tenant, $scope, $canView, $offered);
 
         if ($request->hasOptions) {
             return [
                 'options' => array_map(static fn (int | string $key, array $values): array => ['value' => (string) $key, 'label' => self::label($values, $title, $key)], array_keys($rows), $rows),
-                'hasMore' => $pagination['hasMore'] ?? (($request->page * $selection->perPage) < $pagination['total']),
+                'hasMore' => $pagination['hasMore'] ?? (isset($pagination['total']) && ($request->page * $selection->perPage) < $pagination['total']),
             ];
         }
 
@@ -240,16 +375,21 @@ class DataSource
     }
 
     /**
-     * Each row keeps only the offered values the caller may view for it.
+     * @internal
      *
-     * @param  array<string, Attribute>  $offered
-     * @param  list<string> | null  $keys
-     * @return array{array<int | string, array<string, mixed>>, array<string, mixed>}
+     * @param  array<array-key, mixed>  $scope
+     * @param  (Closure(Record): bool) | null  $canView
+     * @param  array<string, Attribute> | null  $offered
+     * @return array{array<int | string, array<string, mixed>>, Pagination}
      */
-    private function fetch(array $offered, int $page, int $recordsPerPage, ?ListSelection $selection = null, ?DataRequest $request = null, ?array $keys = null): array
+    public function load(DataRequest $request, int $recordsPerPage, ?ListSelection $selection = null, ?Model $tenant = null, array $scope = [], ?Closure $canView = null, ?array $offered = null): array
     {
-        $position = $selection?->resolveCursor(['source', $this->name], $page, $request?->cursor);
+        $keys = $request->key === null ? $request->optionLabels : [$request->key];
+        $page = $request->page;
+        $position = $selection?->resolveCursor(['source', $this->name, ...$scope], $page, $request->cursor);
         $results = $this->evaluate($this->records ?? throw new LogicException('A standalone data source needs `records()`.'), [
+            'tenant' => $tenant,
+            'list' => $request->list,
             'filters' => $selection->values ?? [],
             'sortColumn' => $selection?->sort,
             'sortDirection' => $selection->direction ?? 'asc',
@@ -258,7 +398,7 @@ class DataSource
             'page' => $position?->encode() ?? $page,
             'paginationMode' => $selection->paginationMode ?? PaginationMode::Simple,
             'recordsPerPage' => $recordsPerPage,
-            'search' => $request?->hasOptions ? $request->search : null,
+            'search' => $request->hasOptions ? $request->search : null,
             'listSearch' => $selection?->search?->search,
             'columnSearches' => $selection->search->columnSearches ?? [],
             'searchWords' => $selection->search->searchWords ?? [],
@@ -288,10 +428,18 @@ class DataSource
                 $row[(string) $name] = $value;
             }
 
-            $rows[$key] = array_filter($row, static fn (string $name): bool => isset($offered[$name]) && $offered[$name]->canViewAttribute($row), ARRAY_FILTER_USE_KEY);
+            if ($canView && ! $canView(app(Record::class, ['key' => $key, 'attributes' => $row]))) {
+                if ($results instanceof Paginator || $results instanceof CursorPaginator) {
+                    throw new LogicException('Restrict records to the caller before paginating a data source.');
+                }
+
+                continue;
+            }
+
+            $rows[$key] = $offered === null ? $row : array_filter($row, static fn (string $name): bool => isset($offered[$name]) && $offered[$name]->canViewAttribute($row), ARRAY_FILTER_USE_KEY);
         }
 
-        if (($selection !== null) && (! $request?->hasOptions) && ($results instanceof Paginator || $results instanceof CursorPaginator || $selection->paginationMode !== PaginationMode::Default)) {
+        if (($selection !== null) && (! $request->hasOptions) && ($results instanceof Paginator || $results instanceof CursorPaginator || $selection->paginationMode !== PaginationMode::Default)) {
             return [$rows, $selection->customPagination($results)];
         }
 

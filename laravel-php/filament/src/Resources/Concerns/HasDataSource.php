@@ -95,9 +95,27 @@ trait HasDataSource
      */
     public function readData(DataSource $source, DataRequest $request): array
     {
-        $model = app($this->getModel());
         $only = $request->key === null ? $source->getOnly() : $source->getRecordOnly();
         $declared = [];
+
+        if (($provider = $this->source) !== null) {
+            if ($request->key !== null) {
+                abort_unless($source->hasRecord() && $provider->hasRecord(), 404);
+                $attributes = $request->selectAttributes($this->declaredAttributes($only, forRecord: true));
+                $record = $this->findSourceRecord($request->key) ?? abort(404);
+
+                return ['record' => $this->dataRecord($this->sourceRecord($record, $attributes))];
+            }
+
+            abort_unless($request->list === null ? $source->hasDefaultList() : in_array($request->list, $source->getLists(), true), 404);
+            $this->authorizeViewAny();
+            $list = $source->applyToList($this->resolveList($request->list), $request->list);
+            $attributes = $this->declaredAttributes(null, $declared);
+
+            return $provider->readList($request, $list, $attributes, $declared, $only, $this->getRecordTitleAttribute(), $this->getSourceTenant(), $this->canView(...), $this->getSlug());
+        }
+
+        $model = app($this->getModel());
         $offered = $this->dataSourceAttributes($model, $only, $declared);
         $title = $this->getRecordTitleAttribute();
 

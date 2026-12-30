@@ -17,7 +17,9 @@ use laravel::url::RouteParam;
 use serde::Serialize;
 use url::form_urlencoded;
 
-use super::{Resource, request_extension_access, request_user_access, valid_segment};
+use super::{
+    Record, Resource, ResourceRecord, request_extension_access, request_user_access, valid_segment,
+};
 pub use crate::Page;
 #[cfg(feature = "agents")]
 use crate::agents::{Agent, Registration, ResolveSource};
@@ -238,7 +240,7 @@ type CreateForm<M, A> = fn(&Resource<M, A>) -> Schema;
 type EditPage<M, A> = fn(&Resource<M, A>, Page) -> (Page, PageTitle);
 type ConfigureView<M, A> = fn(&Resource<M, A>, &mut Page);
 
-pub(super) struct Pages<M: Model, A> {
+pub(super) struct Pages<M: ResourceRecord, A> {
     pub(super) panels: Panels,
     routes: Vec<(String, Page)>,
     authorize: Option<AuthorizePage>,
@@ -256,8 +258,8 @@ pub(super) struct Pages<M: Model, A> {
     protects_editors: bool,
 }
 
-impl<M: Model, A> Pages<M, A> {
-    pub(super) fn new() -> Self {
+impl<M: ResourceRecord, A> Pages<M, A> {
+    pub(super) fn new(label: &str) -> Self {
         Self {
             panels: Panels::default(),
             routes: Vec::new(),
@@ -269,7 +271,7 @@ impl<M: Model, A> Pages<M, A> {
             edit_page: None,
             view_page: None,
             route_key: None,
-            label: M::META.name.kebab().replace('-', " "),
+            label: label.kebab().replace('-', " "),
             plural: None,
             title_case: true,
             defaults: Page::new(""),
@@ -645,6 +647,74 @@ impl<M: Model, A: 'static> Resource<M, A> {
         Ok(access)
     }
 
+    fn with_pages(
+        mut self,
+        pages: impl IntoIterator<Item = (impl Into<String>, Page)>,
+        #[cfg(feature = "agents")] uses_extension: bool,
+        authorize: AuthorizePage,
+        table: ListTable<M, A>,
+    ) -> Self
+    where
+        M: Serialize + RouteModel<Key: IntoExpr> + RouteParam,
+        A: Send + Sync,
+    {
+        self.pages.view_page = Some(Self::configure_view_page);
+        self.pages.route_key = Some(RouteParam::to_route_param);
+        self.page_routes(
+            pages,
+            authorize,
+            table,
+            #[cfg(feature = "agents")]
+            ResolveSource {
+                uses_extension,
+                bind: Self::bind_agent,
+                populate: Self::populate_agent_source,
+            },
+        )
+    }
+}
+
+impl Resource<Record<String>, Context> {
+    /// Registers list pages on this source resource.
+    ///
+    /// # Panics
+    /// Panics for invalid routes, unknown lists or model-only page types.
+    #[must_use]
+    pub fn pages(self, pages: impl IntoIterator<Item = (impl Into<String>, Page)>) -> Self {
+        self.page_routes(
+            pages,
+            |context, slug, _| {
+                Box::pin(async move {
+                    context
+                        .resource::<Record<String>, Context>(slug)?
+                        .view_any_authorization_response(context)
+                        .await
+                })
+            },
+            |resource, page| {
+                let Some(Kind::List(tabs)) = &page.route_kind else {
+                    unreachable!()
+                };
+                Schema::new([resource.source_table(None, Some(tabs))])
+            },
+            #[cfg(feature = "agents")]
+            ResolveSource {
+                uses_extension: true,
+                bind: |context, _| {
+                    Box::pin(async move { Ok((context.clone(), serde_json::Value::Null)) })
+                },
+                populate: |_, _, source| {
+                    Box::pin(async move {
+                        source.participants.clear();
+                        Ok(())
+                    })
+                },
+            },
+        )
+    }
+}
+
+impl<M: ResourceRecord, A: 'static> Resource<M, A> {
     fn page_url(&self, page: &'static str, absolute: bool) -> Prop<String> {
         let identity = Arc::clone(&self.identity);
         Prop::from(move |context: Context| {
@@ -664,32 +734,26 @@ impl<M: Model, A: 'static> Resource<M, A> {
         })
     }
 
-    fn with_pages(
+    fn page_routes(
         mut self,
         pages: impl IntoIterator<Item = (impl Into<String>, Page)>,
-        #[cfg(feature = "agents")] uses_extension: bool,
         authorize: AuthorizePage,
         table: ListTable<M, A>,
-    ) -> Self
-    where
-        M: Serialize + RouteModel<Key: IntoExpr> + RouteParam,
-        A: Send + Sync,
-    {
-        self.pages.authorize = Some(authorize);
+        #[cfg(feature = "agents")] agent_source: ResolveSource,
+    ) -> Self {
         #[cfg(feature = "agents")]
         {
-            self.pages.agent_source = Some(ResolveSource {
-                uses_extension,
-                bind: Self::bind_agent,
-                populate: Self::populate_agent_source,
-            });
+            self.pages.agent_source = Some(agent_source);
         }
+        self.pages.authorize = Some(authorize);
         self.pages.table = Some(table);
-        self.pages.view_page = Some(Self::configure_view_page);
-        self.pages.route_key = Some(RouteParam::to_route_param);
         self.pages.routes.clear();
         for (name, page) in pages {
             let name = name.into();
+            assert!(
+                !matches!(page.route_kind, Some(Kind::View(_))) || self.pages.view_page.is_some(),
+                "a view page requires a model-backed resource"
+            );
             assert!(
                 !matches!(page.route_kind, Some(Kind::Create)) || self.pages.create_form.is_some(),
                 "register create pages with pages() and an authenticated user"

@@ -17,7 +17,7 @@ use crate::forms::Form;
 use crate::notifications::Notification;
 use crate::persistence::{ModelPersistence, Operation};
 use crate::props::Prop;
-use crate::resources::Resource;
+use crate::resources::{Resource, ResourceRecord};
 use crate::schemas::{Method, ModalConfiguration, Wizard, WizardSteps};
 use crate::tree::lock;
 use crate::{Context, Heroicon, Schema, Subject};
@@ -27,14 +27,17 @@ const BUILT_IN: HandlerKind =
 
 /// Edits one scoped resource record through a conflict-protected form.
 #[derive(Clone)]
-pub struct EditAction<M: Model> {
-    action: Arc<Action>,
-    label: Option<Prop<String>>,
-    form: ActionForm,
-    mapping: ModelPersistence<M>,
+pub struct EditAction<M: ResourceRecord> {
+    pub(super) action: Arc<Action>,
+    pub(super) label: Option<Prop<String>>,
+    pub(super) form: ActionForm,
+    pub(super) mapping: M::Mapping,
 }
 
-impl<M: Model + Serialize> EditAction<M> {
+impl<M: ResourceRecord> EditAction<M> {
+    super::save_record::save_schema!();
+    save_action_methods!(@shared EditData);
+
     /// Creates the `edit` action.
     #[must_use]
     pub fn new() -> Self {
@@ -56,11 +59,9 @@ impl<M: Model + Serialize> EditAction<M> {
                 "filament-actions::edit.single.notifications.failed.title",
                 false,
             ),
-            mapping: ModelPersistence::new(),
+            mapping: M::Mapping::default(),
         }
     }
-
-    save_action_methods!(EditData);
 
     /// Restricts this action and its edit page in addition to the resource policies.
     #[must_use]
@@ -75,6 +76,10 @@ impl<M: Model + Serialize> EditAction<M> {
         Arc::make_mut(&mut self.action).requires_read_identifier = required;
         self
     }
+}
+
+impl<M: Model + Serialize> EditAction<M> {
+    save_action_methods!(EditData);
 
     /// Transforms mapped values before filling the form and comparing a later draft.
     #[must_use]
@@ -314,7 +319,7 @@ impl<M: Model + Serialize> EditAction<M> {
     }
 }
 
-impl<M: Model + Serialize> Default for EditAction<M> {
+impl<M: ResourceRecord> Default for EditAction<M> {
     fn default() -> Self {
         Self::new()
     }
@@ -337,7 +342,7 @@ impl<M: Model + Serialize, A: Authenticatable> RegisteredAction<Resource<M, A>> 
     }
 }
 
-impl<M: Model> fmt::Debug for EditAction<M> {
+impl<M: ResourceRecord> fmt::Debug for EditAction<M> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
             .debug_struct("EditAction")

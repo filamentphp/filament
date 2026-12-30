@@ -18,7 +18,11 @@ use Illuminate\Pagination\Cursor;
 use Illuminate\Support\Facades\Crypt;
 use LogicException;
 
-/** @internal */
+/**
+ * @internal
+ *
+ * @phpstan-type Pagination array{page: int, perPage: int, total: int} | array{page: int, perPage: int, hasMore: bool} | array{perPage: int, previousCursor: ?string, nextCursor: ?string}
+ */
 class ListSelection
 {
     /** @var array<string, Group> */
@@ -205,7 +209,7 @@ class ListSelection
 
     /**
      * @param Paginator<*, *> | CursorPaginator<*, *> $results
-     * @return array<string, bool | int | string | null>
+     * @return Pagination
      */
     public static function pagination(Paginator | CursorPaginator $results): array
     {
@@ -213,13 +217,14 @@ class ListSelection
             return ['perPage' => $results->perPage(), 'previousCursor' => $results->previousCursor()?->encode(), 'nextCursor' => $results->nextCursor()?->encode()];
         }
 
-        return [
-            'page' => $results->currentPage(), 'perPage' => $results->perPage(),
-            ...($results instanceof LengthAwarePaginator ? ['total' => $results->total()] : ['hasMore' => $results->hasMorePages()]),
-        ];
+        $page = ['page' => $results->currentPage(), 'perPage' => $results->perPage()];
+
+        return $results instanceof LengthAwarePaginator
+            ? [...$page, 'total' => $results->total()]
+            : [...$page, 'hasMore' => $results->hasMorePages()];
     }
 
-    /** @return array<string, bool | int | string | null> */
+    /** @return Pagination */
     public function customPagination(mixed $results): array
     {
         $mode = match (true) {

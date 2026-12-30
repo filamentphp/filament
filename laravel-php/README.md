@@ -40,7 +40,7 @@ Follow the [installation guide](docs/01-introduction/02-installation.md) to add 
 - An opt-in [resource API](docs/08-resources/02-api.md) for reading, creating, updating and deleting records, with searchable lists and an optional OpenAPI 3.1 document for reads and shared record actions
 - [Panel inspection](docs/02-panels/08-inspection.md) of which interfaces expose each read and action, and the restrictions each applies
 - [Localization](docs/02-panels/09-localization.md) with English and Arabic translations and right-to-left layouts
-- Opt-in [data sources](docs/08-resources/04-data-sources.md) that answer records, lists and options for views built in the browser
+- [Data sources](docs/08-resources/04-data-sources.md) for browser reads and resources that list, read and optionally write records without a model
 - [Tables](docs/09-tables/01-overview.md) with resource lists, Eloquent queries or application records, text and custom columns, [responsive layouts](docs/09-tables/07-layout.md), [global and individual search](docs/09-tables/01-overview.md#searching-records), [filters](docs/09-tables/02-filters.md), a [query builder](docs/09-tables/03-query-builder.md), [grouping](docs/09-tables/06-grouping.md), record links and [bulk actions on resource tables](docs/09-tables/04-actions.md)
 - [Database notifications](docs/10-notifications/02-database-notifications.md) with an unread count and optional pop-ups
 - [Broadcast notifications](docs/10-notifications/03-broadcast-notifications.md) for live pop-ups and updates to the unread count and open list

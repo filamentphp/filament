@@ -46,12 +46,48 @@ func (s *resolvedList) resolveSearch(ctx context.Context, read listRead) error {
 	}
 	search := &s.search
 	search.individual = map[string]searchTargets{}
-	if read.table != nil {
+	if read.table != nil && !read.sourceList {
 		if err := read.table.searchTargets(ctx, search, read); err != nil {
 			return err
 		}
 	} else if err := s.definition.searchTargets(ctx, search, s.fields, read); err != nil {
 		return err
+	}
+	if read.sourceList && read.table != nil {
+		bindings := map[string]bool{}
+		for binding := range read.table.bindings {
+			bindings[binding.name] = true
+		}
+		maps.DeleteFunc(search.individual, func(name string, _ searchTargets) bool { return !bindings[name] })
+		for _, column := range read.table.columns {
+			settings := column.columnBase()
+			name, requested := settings.name, settings.search
+			if requested.enabled == nil || read.denied[name] || read.hiddenColumns[name] {
+				continue
+			}
+			enabled, err := requested.enabled(ctx)
+			if err != nil {
+				return err
+			}
+			if !enabled {
+				delete(search.individual, name)
+				search.global.columns = slices.DeleteFunc(search.global.columns, func(target string) bool { return target == name })
+				continue
+			}
+			if len(requested.columns) != 0 || requested.global && !slices.Contains(search.global.columns, name) {
+				return errors.New("filament: unsupported data source column search")
+			}
+			if _, ok := search.individual[name]; requested.individual && !ok {
+				return errors.New("filament: unsupported individual data source search")
+			}
+		}
+		search.enabled = len(search.global.columns) != 0
+		if enabled := read.table.search.enabled; enabled != nil {
+			if *enabled && !search.enabled {
+				return errors.New("filament: the data source does not support global search")
+			}
+			search.enabled = *enabled
+		}
 	}
 	options.SearchColumns = slices.Clone(search.global.columns)
 
@@ -112,7 +148,7 @@ func (r *RecordList) searchTargets(ctx context.Context, search *listSearch, fiel
 	available := func(name string) bool {
 		field, ok := fields[name]
 
-		return ok && (field.related == nil && !strings.Contains(name, ".") || read.related[name] != nil)
+		return ok && !read.hiddenColumns[name] && (field.related == nil && !strings.Contains(name, ".") || read.related[name] != nil)
 	}
 	for _, name := range r.individual {
 		if available(name) {
@@ -127,7 +163,7 @@ func (r *RecordList) searchTargets(ctx context.Context, search *listSearch, fiel
 		if !available(name) || read.searchable != nil && !slices.Contains(read.searchable, name) {
 			continue
 		}
-		if r.searchable == nil {
+		if r.searchable == nil || read.sourceList && fields[name].attribute.searchable != nil {
 			searchable, err := fields[name].attribute.IsSearchable(ctx)
 			if err != nil {
 				return err

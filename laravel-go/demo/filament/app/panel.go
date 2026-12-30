@@ -3,6 +3,7 @@ package app
 
 import (
 	"context"
+	"time"
 
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/tables"
@@ -12,7 +13,7 @@ import (
 	"app/models"
 )
 
-func Panel(workspaces *filament.Panel) *filament.Panel {
+func Panel(workspaces *filament.Panel, countries *filament.DataSource) *filament.Panel {
 	templates := filament.NewResource[models.ProjectTemplate]().
 		Table(tables.NewTable().Columns(tables.NewTextColumn("name").Sortable(true)).DefaultSort("name")).
 		Pages(map[string]*filament.Page{
@@ -45,6 +46,10 @@ func Panel(workspaces *filament.Panel) *filament.Panel {
 		BrandName("App").
 		SidebarFullyCollapsibleOnDesktop(true).
 		Middleware(auth.Authenticate{}).
-		Resources(templates, organizations).
+		Resources(templates, organizations, filament.NewResourceFromSource(countries).
+			Table(tables.NewTable().
+				Columns(tables.NewTextColumn("name"), tables.NewTextColumn("region")).
+				Poll(10*time.Second)).
+			Pages(map[string]*filament.Page{"index": filament.NewListRecords("/")})).
 		Pages(filament.NewPage("dashboard"), posts())
 }

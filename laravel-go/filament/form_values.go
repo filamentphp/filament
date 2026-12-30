@@ -680,7 +680,35 @@ func (f *formSettings) initialState(ctx context.Context, key string) (*FormState
 		if err != nil {
 			return nil, err
 		}
-		if filled != nil {
+		if filled == nil && f.saveAction != nil && f.saveAction.create == nil && f.saveAction.resourceAction.source != nil {
+			owner := f.saveAction.resourceAction.source
+			here := newContext(ctx, nil)
+			record, err := here.Subject[Record]()
+			if err != nil || record == nil {
+				return nil, err
+			}
+			values := maps.Clone(record.Attributes)
+			if owner.attributes != nil {
+				row, err := owner.projectSourceRecord(ctx, record, nil)
+				if err != nil {
+					return nil, err
+				}
+				values = row.Attributes
+			} else if only := intersectAllowed(owner.source.only, owner.source.recordOnly); only != nil {
+				maps.DeleteFunc(values, func(name string, _ any) bool { return !slices.Contains(only, name) })
+			}
+			if mutate := f.saveAction.mutateRecordDataUsing; mutate != nil {
+				values, err = mutate(here, values)
+				if err != nil {
+					return nil, err
+				}
+			}
+			source = func(field *formField, _ string) (any, bool, error) {
+				value, ok := values[field.persistenceColumn(nil)]
+
+				return value, ok, nil
+			}
+		} else if filled != nil {
 			source = func(_ *formField, path string) (any, bool, error) {
 				value, ok := getPath(filled, path)
 
@@ -1498,7 +1526,7 @@ func (f *formSettings) filledValues(ctx context.Context, key string) (map[string
 	if f.saveAction != nil {
 		fillUsing = f.saveAction.fillUsing
 		override := f.saveAction.fill != nil || fillUsing != nil
-		if f.persistence.load != nil && (override || f.saveAction.mutateRecordDataUsing != nil) {
+		if f.persistence != nil && f.persistence.load != nil && (override || f.saveAction.mutateRecordDataUsing != nil) {
 			// An override replaces the draft, not the evidence for conflict checks.
 			values, err := f.persistence.load(newContext(ctx, nil))
 			if err != nil || !override {

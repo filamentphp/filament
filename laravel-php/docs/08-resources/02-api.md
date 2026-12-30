@@ -119,6 +119,8 @@ Modify the supplied `RecordList` in each callback. You may request the current `
 
 ## Creating, updating and deleting records
 
+For a [resource backed by a data source](data-sources#writing-through-a-source), configure `createUsing()`, `updateUsing()` or `deleteUsing()` on the source for each enabled write. The API runs the registered action and returns only the saved attributes the caller can read.
+
 Register the actions on the resource and enable each route separately. Registering an action or enabling reads alone doesn't enable writes.
 
 ```php
@@ -377,7 +379,9 @@ Copy `data.meta.readIdentifier` from the record response into `meta.readIdentifi
 
 Add `->requiresReadIdentifier()` to the refund action before registration to require an identifier for every caller. The button then sends it automatically. Pass `false` before registration to make it optional again.
 
-When an identifier is required or supplied, Filament locks the scoped record and checks the identifier inside the write transaction. An [approved request](#running-an-approved-action) can supply the identifier for you.
+When an identifier is required or supplied, Filament locks the scoped model and checks the identifier inside the write transaction. An [approved request](#running-an-approved-action) can supply the identifier for you.
+
+For a [data source](data-sources#writing-through-a-source), Filament checks the identifier after loading the current record. The service must compare the version atomically when applying the write.
 
 A missing required identifier or a string that no longer matches returns `409`. A non-string returns `400`. Read the record again and review the change before submitting a new request.
 

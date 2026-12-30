@@ -304,6 +304,9 @@ func (h *recordHandler[T, Input, Result]) registration(source ActionSource) regi
 	if !ok {
 		panic(fmt.Sprintf("filament: action %q needs a resource for %v", h.template.GetKey(), reflect.TypeFor[T]()))
 	}
+	if resource.source != nil {
+		panic("filament: a shared model handler cannot run on a source record")
+	}
 	h.template.checkApprovalInput(reflect.TypeFor[Input]())
 	if h.bulk != nil && h.template.approval != nil && h.template.approval.appliedByReviewer {
 		panic("filament: a bulk handler can't apply changes as the reviewer")
@@ -404,6 +407,9 @@ func (r *Resource[T]) actionSubjectKey(ctx *Context) (any, error) {
 	}
 	var key reflect.Value
 	if subject != nil {
+		if r.source != nil {
+			return r.recordKey(subject)
+		}
 		key = r.key.Value(reflect.ValueOf(subject).Elem())
 	}
 	if !key.IsValid() || key.IsZero() {

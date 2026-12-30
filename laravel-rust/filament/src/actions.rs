@@ -36,6 +36,12 @@ mod reviewer;
 #[cfg(feature = "database")]
 mod save_record;
 #[cfg(feature = "database")]
+mod source;
+#[cfg(feature = "database")]
+pub(crate) use crate::persistence::model::WriteHooks;
+#[cfg(feature = "database")]
+pub(crate) use source::SourceWrite;
+#[cfg(feature = "database")]
 mod view_action;
 
 #[cfg(feature = "database")]

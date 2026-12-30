@@ -64,6 +64,14 @@ func (r *Resource[T]) checkReadIdentifiers(at location) []error {
 }
 
 func (r *Resource[T]) recordKey(record *T) (string, error) {
+	if r.source != nil {
+		key, ok := dataKey(any(record).(*Record).Key)
+		if !ok {
+			return "", errors.New("filament: a source record needs a non-empty string or integer key")
+		}
+
+		return key, nil
+	}
 	return keys.Model(r.key.Value(reflect.ValueOf(record).Elem()).Interface())
 }
 
@@ -79,7 +87,12 @@ func (r *Resource[T]) readIdentifier(ctx context.Context, record *T) (string, er
 	if err != nil {
 		return "", err
 	}
-	identity, err := subjects.ModelDigest(ctx, reflect.TypeFor[T](), key)
+	var identity string
+	if r.source != nil {
+		identity, err = subjects.Digest(ctx, "source", r.source.name, key)
+	} else {
+		identity, err = subjects.ModelDigest(ctx, reflect.TypeFor[T](), key)
+	}
 	if err != nil {
 		return "", err
 	}

@@ -8,6 +8,7 @@ use Filament\Forms\FormState;
 use Filament\History\Change;
 use Filament\Persistence\ModelPersistence;
 use Filament\Persistence\SaveRejectedException;
+use Filament\Resources\Record;
 use Filament\Resources\Resource;
 use Filament\Schema;
 use Filament\Schemas\Tree;
@@ -18,14 +19,14 @@ use LogicException;
 /** @internal */
 class SaveRecord
 {
-    public Model $record;
+    public Model | Record $record;
 
     public bool $committed = false;
 
     /** @param array<string, bool> $submitted */
     public function __construct(
         private readonly FormState $source,
-        private readonly Tree $tree,
+        public readonly Tree $tree,
         private readonly array $submitted,
     ) {}
 

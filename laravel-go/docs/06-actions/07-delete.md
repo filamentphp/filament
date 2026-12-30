@@ -4,6 +4,8 @@ title: Delete action
 
 ## Deleting a record
 
+For records without a model, configure [a data source with `DeleteUsing()`](../resources/data-sources#writing-through-a-source). You can also bind it directly with `actions.NewDeleteAction().Source(source)`. The action reads the current record before deletion without locking a database row.
+
 Register `actions.NewDeleteAction()` on a resource and add it to a record page. Filament asks for confirmation, then locks the record through the resource query and checks [delete access](../resources/overview#checking-delete-access) again before calling `model.Delete()`.
 
 ```go

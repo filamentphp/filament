@@ -4,6 +4,8 @@ title: Edit action
 
 ## Editing a record
 
+For records without a model, configure [`updateUsing()` on a data source](../resources/data-sources#writing-through-a-source). You may also bind it directly with `EditAction::make()->source($source)`.
+
 Register `EditAction` on a [resource](../resources/overview) and add it to a record page. The **Edit** button opens the resource form in a modal. **Save changes** updates the record, closes the modal and shows a **Saved** notification.
 
 ```php

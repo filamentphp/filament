@@ -20,7 +20,7 @@ Resource::<_, User>::new(Project::query)
 
 A data source is off by default. It requires a signed-in user who can access the panel and resource, and it reads through the [restricted resource query](overview#restricting-records). On a [tenant panel](../panels/tenancy), the URL includes the tenant the same way page URLs do. Give the browser the source's path, `/{panel}/_data/{slug}`, such as `/admin/_data/projects`.
 
-Pass the [attribute enum's variants](attributes) to `attributes()` on the resource. If you [declare attributes manually or with a callback](overview#restricting-attributes), the source uses only those built with `Attribute::from_attribute()`, not `Attribute::new()` or table columns.
+Pass the [attribute enum's variants](attributes) to `attributes()` on the resource. On a model resource, if you [declare attributes manually or with a callback](overview#restricting-attributes), the source uses only those built with `Attribute::from_attribute()`, not `Attribute::new()` or table columns. A resource backed by a data source also accepts attributes declared by name.
 
 A caller receives only the attributes they [may view](attributes#restricting-access-to-an-attribute) and the resource lets them read. A value they may not view for one record is left out of that record, and asking a list for, or sorting by, an attribute they may not view without a record returns 422.
 
@@ -123,6 +123,176 @@ Use `options.list.pagination_mode` to distinguish a cursor list from a select's 
 For a named sort, pass the name to `sort()`. Your callback receives the name in `options.list.sort` and applies the ordering before pagination.
 
 An attribute's `authorize_view()` callback receives each row as a `filament::resources::Record<String>` from `context.subject()`, or `None` before the read. When the same enum also describes a `Country` model, check `context.subject::<Country>()` as well.
+
+## Using a source as a resource
+
+Pass a named `DataSource` to `Resource::from_source()` instead of a model query. The resource inherits its slug, attributes, record title and list from the source:
+
+```rust
+use std::time::Duration;
+
+use filament::resources::pages::ListRecords;
+use filament::resources::{DataSource, Record, RecordList, Resource};
+use filament::tables::{Direction, TextColumn};
+use laravel::Enum;
+use serde_json::json;
+
+use crate::models::CountryAttribute;
+
+let countries = DataSource::new("countries")
+    .attributes(CountryAttribute::VARIANTS)
+    .record_title_attribute("name")
+    .list(RecordList::new()
+        .searchable(["name"])
+        .split_search_terms(false)
+        .paginated([5]))
+    .records(|_, options| async move {
+        let mut rows: Vec<_> = [("fr", "France"), ("jp", "Japan")]
+            .into_iter()
+            .filter(|(key, name)| {
+                options.keys.as_ref().is_none_or(|keys| keys.iter().any(|item| item == key))
+                    && options.list.search.as_ref().or(options.search.as_ref()).is_none_or(|term| {
+                        name.to_lowercase().contains(&term.to_lowercase())
+                    })
+            })
+            .map(|(key, name)| Record::new(key.to_owned(), [("name", json!(name))]))
+            .collect();
+        if options.list.direction == Direction::Desc {
+            rows.reverse();
+        }
+        Ok(rows)
+    });
+
+Resource::from_source(countries)
+    .table(|table| table
+        .columns([TextColumn::new("name")])
+        .poll(Duration::from_secs(10)))
+    .pages([("index", ListRecords::route("/"))])
+```
+
+Use unique, nonempty string keys. `find(&context, key)` and `paginate(&context)` return the attributes the caller may view.
+
+`poll(Duration::from_secs(10))` checks the current page for changes every ten seconds. Call `data_source(true)` or `api(true)` on the resource to publish reads outside the table.
+
+### Restricting source attributes
+
+If the source declares attribute variants, use `attributes()` on the resource to select a subset by name. The source's access checks, rules and choices still apply. Without variants, declare attributes by name with `Attribute::new()`.
+
+### Restricting list capabilities
+
+Declare filters, sorts, searches, groups, page sizes and [pagination mode](overview#choosing-a-pagination-mode) on the source's `RecordList`. The resource, its named lists, tables, [API](api) and browser data requests may narrow these choices. Adding an unsupported choice raises a configuration error.
+
+Apply the validated `options.list` settings in `records()`. Use `options.list_name` to distinguish named lists. Set `record(false)` on the source to disable lookups, editing and deletion.
+
+Relationship columns, bulk actions and reordering require a model-backed table.
+
+### Restricting access to source records
+
+Source policies receive `&Context` in `authorize_resource_using()` and `&Context` and `&Record<String>` in `authorize_record_using()`. Use `context.request().user::<User>().await?` to retrieve the signed-in user.
+
+Filament checks record access before paging a vector of results. If you return a paginator, restrict the records to the caller before counting or paging them yourself.
+
+### Scoping a source to a tenant
+
+On a [tenant panel](../panels/tenancy), use `context.tenant::<Organization>()?` in every read and write callback to restrict records to the verified tenant. A standalone route doesn't inherit the resource's access checks.
+
+## Writing through a source
+
+Define `create_using()`, `update_using()` and `delete_using()` independently. Remove a callback with `without_create_using()`, `without_update_using()` or `without_delete_using()`.
+
+Source actions require a signed-in user. Return the complete saved `Record<String>` after creating or updating, keeping its key on update. Return `Ok(())` after deleting.
+
+For example, use `update_using()` to save changes in a shared collection. The provider returns an integer `version` with each record and increments it on each write. You don't need to expose `version` as a readable or writable attribute:
+
+```rust
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex};
+
+use filament::resources::{DataSource, Record};
+use laravel::OrAbort;
+use serde_json::json;
+
+fn allow_updates(
+    source: DataSource,
+    countries: Arc<Mutex<BTreeMap<String, Record<String>>>>,
+) -> DataSource {
+    source.update_using(move |_, record, data| {
+        let countries = Arc::clone(&countries);
+        async move {
+            let mut countries = countries.lock().map_err(|_| laravel::abort(500))?;
+            let current = countries.get_mut(&record.key).or_abort(404)?;
+            let version = current.attributes["version"].as_u64().or_abort(500)?;
+            if record.attributes["version"] != version {
+                return Err(laravel::abort(409));
+            }
+            current.attributes.extend(data);
+            current.attributes.insert("version".to_owned(), json!(version + 1));
+            Ok(current.clone())
+        }
+    })
+}
+```
+
+Register the matching actions to enable writes on the [resource API](api). This example takes a source that implements all three operations and returns `version` on reads and writes:
+
+```rust
+use filament::actions::{CreateAction, DeleteAction, EditAction};
+use filament::resources::{Api, DataSource, Record, Resource};
+use filament::Context;
+
+fn country_resource(source: DataSource) -> Resource<Record<String>, Context> {
+    Resource::from_source(source)
+        .read_identifier_using(|record| record.attributes["version"].clone())
+        .actions([
+            &CreateAction::new(),
+            &EditAction::new().requires_read_identifier(true),
+            &DeleteAction::new().requires_read_identifier(true),
+        ])
+        .api(Api::new()
+            .create(true)
+            .update(true)
+            .delete(true))
+}
+```
+
+Edit and delete actions retrieve the record again before checking permission and comparing its read identifier. Check the revision in the provider when saving too: Filament can't lock a remote record or roll back a remote write.
+
+## Running an action without a resource
+
+Pass the source directly to `source()` on `CreateAction`, `EditAction` or `DeleteAction`. Use `Arc` to share the same source between actions:
+
+```rust
+use std::sync::Arc;
+
+use filament::actions::{CreateAction, EditAction};
+use filament::forms::TextInput;
+use filament::resources::{DataSource, Record};
+use filament::Context;
+use serde_json::{Map, Value};
+
+async fn save_country(
+    context: &Context,
+    source: Arc<DataSource>,
+    key: Option<&str>,
+    data: Map<String, Value>,
+) -> laravel::Result<Record<String>> {
+    let schema = [TextInput::new("name").required(true)];
+    match key {
+        Some(key) => EditAction::new()
+            .source(source)
+            .schema(schema)
+            .run(context, key, data)
+            .await,
+        None => CreateAction::new()
+            .source(source)
+            .schema(schema)
+            .run(context, data)
+            .await,
+    }
+}
+```
+
+A directly bound action checks authentication but has no resource policy. Use `authorize()` on the action and scope the provider's lookups and writes yourself.
 
 ## Searching a list
 

@@ -11,12 +11,14 @@ use Filament\Actions\SaveRecord;
 use Filament\Context;
 use Filament\Expression;
 use Filament\Expression\Operand;
+use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Form;
 use Filament\Forms\FormState;
 use Filament\Localization;
 use Filament\Notifications\Notification;
 use Filament\Persistence\AfterSaveException;
 use Filament\Persistence\SaveRejectedException;
+use Filament\Resources\Record;
 use Filament\Resources\Resource;
 use Filament\Schema;
 use Filament\Schemas\Tree;
@@ -24,11 +26,14 @@ use Filament\Subject\SubjectScope;
 use Illuminate\Database\Connection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\QueryException;
+use Illuminate\Support\Arr;
 use LogicException;
 use Throwable;
 
 trait SavesRecords
 {
+    use HasSource;
+
     protected ?Closure $mutateDataUsing = null;
 
     protected ?Closure $beforeFormFilled = null;
@@ -145,7 +150,7 @@ trait SavesRecords
 
     protected function makeActionForm(string $key): Form
     {
-        return Form::make($key)->subject($this->resource()->getModel())->schema($this->formSchema())->successNotification(null)
+        return Form::make($key)->subject($this->recordType())->schema($this->formSchema())->successNotification(null)
             ->submitActionUsing($this->submitForm(...), function (string $hook, Context $context): void {
                 $callback = match ($hook) {
                     'beforeFormFilled' => $this->beforeFormFilled,
@@ -204,7 +209,7 @@ trait SavesRecords
      * @param  (Closure(Context, Context, array<string, mixed>, FormState, Tree): ?object) | null  $another
      * @return array{redirectUrl?: string, preserve?: object}
      */
-    private function successEffects(Context $context, Model $record, FormState $source, Tree $tree, ?Closure $another): array
+    private function successEffects(Context $context, Model | Record $record, FormState $source, Tree $tree, ?Closure $another): array
     {
         $saved = $context->withSubjectScope(new SubjectScope($record::class, $record));
         $parameters = ['record' => $record, 'action' => $this, 'data' => $source->all()];
@@ -237,7 +242,7 @@ trait SavesRecords
         return $success;
     }
 
-    protected function process(Context $context, array $parameters, bool &$started = false, ?ActionReceipt $receipt = null): Model
+    protected function process(Context $context, array $parameters, bool &$started = false, ?ActionReceipt $receipt = null): Model | Record
     {
         if ($this->apiWriteContext !== null) {
             $source = new FormState($this->formData($parameters['data']));
@@ -251,7 +256,7 @@ trait SavesRecords
             return $this->saveRecord($context, $this->submission, $parameters, $started);
         }
 
-        $form = $this->makeForm('form')->submitActionUsing(function (Context $context, FormState $source, Tree $tree, array $submitted) use ($parameters, &$started): Model {
+        $form = $this->makeForm('form')->submitActionUsing(function (Context $context, FormState $source, Tree $tree, array $submitted) use ($parameters, &$started): Model | Record {
             return $this->saveRecord($context, app(SaveRecord::class, ['source' => $source, 'tree' => $tree, 'submitted' => $submitted]), [...$parameters, 'data' => $context->state->all()], $started);
         });
 
@@ -261,7 +266,7 @@ trait SavesRecords
 
         $record = $form->submitOnce($context, 'form', $this->formData($parameters['data']));
 
-        if (! $record instanceof Model) {
+        if (! $record instanceof Model && ! $record instanceof Record) {
             throw new LogicException('The action requires a saved record.');
         }
 
@@ -295,7 +300,7 @@ trait SavesRecords
     }
 
     /** @return array<string, mixed> */
-    private function formData(mixed $data): array
+    protected function formData(mixed $data): array
     {
         if (! is_array($data)) {
             throw new LogicException('Action data must be an array keyed by form field.');
@@ -313,16 +318,81 @@ trait SavesRecords
         return $fields;
     }
 
+    /**
+     * @param  array<string, mixed> | null  $data
+     * @return array<string, string>
+     */
+    private function sourceFields(Tree $tree, ?Record $record, ?array $data = null): array
+    {
+        $fields = [];
+        $resource = $this->resource();
+        $declared = [];
+        $attributes = $resource->declaredAttributes(declared: $declared, forRecord: true, forWrite: $data !== null);
+        $infer = $this->ensureRegistered === null && ! $declared && $resource->getSource()?->getAttributes() === [];
+        $only = $infer ? $resource->getSource()->getRecordOnly() : null;
+
+        foreach ($tree->fieldsForComparison() as $entry) {
+            /** @var Field $field */
+            $field = $entry->component;
+            $name = $field->getAttribute();
+            $attribute = $attributes[$name] ?? null;
+
+            if (! $infer && $attribute === null) {
+                continue;
+            }
+
+            if ($data === null && $record !== null && (($only !== null && ! in_array($name, $only, true)) || $attribute?->canViewAttribute($record->attributes) === false)) {
+                continue;
+            }
+
+            if ($data !== null) {
+                if (! Arr::has($data, $entry->path)) {
+                    continue;
+                }
+
+                $attribute?->getAttributeCase()?->getAttribute()->getUpdateAuthorizationResponse($record?->attributes)->authorize();
+            }
+
+            $fields[$entry->path] = $name;
+        }
+
+        return $fields;
+    }
+
     /** @param array<string, mixed> $parameters */
-    private function saveRecord(Context $context, SaveRecord $submission, array $parameters, bool &$started): Model
+    private function saveRecord(Context $context, SaveRecord $submission, array $parameters, bool &$started): Model | Record
     {
         $resource = $this->resource();
-        $connection = $resource->scopedQuery()->getModel()->getConnection();
-        $parameters['model'] = $resource->getModel();
+
+        if ($resource->getSource() === null) {
+            $parameters['model'] = $resource->getModel();
+        } elseif ($this->apiWriteContext === null) {
+            $data = $this->formData($parameters['data']);
+            $parameters['data'] = [];
+            $record = $this->checkedRecord instanceof Record ? $this->checkedRecord : null;
+
+            foreach ($this->sourceFields($submission->tree, $record, $data) as $path => $name) {
+                $parameters['data'][$name] = Arr::get($data, $path);
+            }
+        }
 
         if ($this->mutateDataUsing !== null) {
             $parameters['data'] = $this->evaluate($this->mutateDataUsing, $context, $parameters);
         }
+
+        if ($resource->getSource() !== null) {
+            $record = $this->processSource($context, $parameters, $started);
+
+            if (! $record instanceof Record) {
+                throw new LogicException('Return the saved source record.');
+            }
+
+            $submission->committed = true;
+
+            return $submission->record = $record;
+        }
+
+        $connection = $resource->scopedQuery()->getModel()->getConnection();
         $this->evaluate($this->before, $context, $parameters);
         $started = true;
 
@@ -341,7 +411,7 @@ trait SavesRecords
                     $context,
                     $this->apiWriteContext !== null ? null : $this->formSchema(),
                     $this->formData($parameters['data']),
-                    $this->checkedRecord,
+                    $this->checkedRecord instanceof Model ? $this->checkedRecord : null,
                     $this->using === null ? null : fn (): mixed => $this->evaluate($this->using, $context, $parameters),
                 );
                 $this->evaluate($this->after, $context->withSubjectScope(new SubjectScope($record::class, $record)), [...$parameters, 'record' => $record, 'result' => $record]);

@@ -136,6 +136,8 @@ Returning `nil, nil` keeps the supplied list. Returning an error stops the reque
 
 Register the actions on the resource and enable each route separately. Registering an action or enabling reads alone doesn't enable writes.
 
+For a [resource backed by a data source](data-sources#writing-through-a-source), configure `CreateUsing()`, `UpdateUsing()` or `DeleteUsing()` on the source for each enabled write. The API runs the registered action and returns only the saved attributes the caller can read.
+
 ```go
 import (
 	"app/models"
@@ -510,13 +512,15 @@ filament.NewResource[Order]().
 	API(true)
 ```
 
-Copy `data.meta.readIdentifier` from the record response into `meta.readIdentifier` beside `input`. The identifier belongs to the caller, panel, tenant, database connection, resource and record. Use a configured Laravel database connection for these reads and writes.
+Copy `data.meta.readIdentifier` from the record response into `meta.readIdentifier` beside `input`. The identifier belongs to the caller, panel, tenant, resource and record. For a model, it also belongs to the configured Laravel database connection.
 
 Add `RequiresReadIdentifier(true)` before `Handler()` to require an identifier for every caller. The button then sends it automatically. Pass `false` before registration to make it optional again. Use `WithoutReadIdentifierUsing()` to stop issuing identifiers when no action requires them.
 
 For a [direct call](../actions/overview#running-an-action-without-a-page), pass the identifier from `orders.Find(ctx, id)` to `refund.RunWithReadIdentifier(ctx, orders, id, input, record.ReadIdentifier)` in the same scope.
 
-When an identifier is required or supplied, Filament locks the scoped record and checks the identifier inside the write transaction. An [approved request](#running-an-approved-action) can supply the identifier for you.
+When an identifier is required or supplied, Filament locks the scoped model and checks the identifier inside the write transaction. An [approved request](#running-an-approved-action) can supply the identifier for you.
+
+For a [data source](data-sources#writing-through-a-source), Filament checks the identifier after loading the current record. The service must compare the version atomically when applying the write.
 
 A missing required identifier or a string that no longer matches returns `409`. A non-string returns `400`. Read the record again and review the change before submitting a new request.
 

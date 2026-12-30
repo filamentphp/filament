@@ -220,7 +220,9 @@ fn fixture() -> Panel {
         .accepted_file_types(["image/png"])
         .scope_using(|_| async { Ok(None) });
 
-    Panel::new("admin").pages(vec![
+    let countries = tables::countries();
+    let source_table = Page::new("source-table").content([countries.get_table()]);
+    Panel::new("admin").resources([countries]).pages(vec![
         Page::new("conformance").title("Conformance").content(
             [
                 Component::from(Text::new("Fill in the form.")),
@@ -470,6 +472,7 @@ fn fixture() -> Panel {
         .realtime(true)]),
         tables::live_tasks(),
         tables::enum_presentation(),
+        source_table,
         tables::page(),
         tables::header(),
         tables::layout(),

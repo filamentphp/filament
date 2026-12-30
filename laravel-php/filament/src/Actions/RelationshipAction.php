@@ -13,6 +13,7 @@ use Filament\Localization;
 use Filament\Models\TenantOwnership;
 use Filament\Panel;
 use Filament\Persistence\ModelPersistence;
+use Filament\Resources\Record;
 use Filament\Resources\Resource;
 use Filament\Schema;
 use Filament\Schemas\Components\Modal;
@@ -199,7 +200,7 @@ abstract class RelationshipAction extends ResourceAction
             ->withDefaultSubmitActionLabel(Localization::get("filament-actions::{$verb}.single.modal.actions.{$verb}.label"));
     }
 
-    protected function resourceAuthorizationResponse(Resource $resource, ?Model $record): Response
+    protected function resourceAuthorizationResponse(Resource $resource, Model | Record | null $record): Response
     {
         return $record === null ? Response::denyAsNotFound() : $resource->getViewAuthorizationResponse($record);
     }

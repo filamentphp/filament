@@ -210,7 +210,9 @@ class ActionController
 
                 $saved = null;
 
-                if ($operation !== 'delete' && $result instanceof Model) {
+                if ($operation !== 'delete' && $result instanceof Record) {
+                    $saved = $resource->projectSourceRecord($result, $api);
+                } elseif ($operation !== 'delete' && $result instanceof Model) {
                     $savedKey = $result->getKey();
 
                     if (is_int($savedKey) || is_string($savedKey)) {

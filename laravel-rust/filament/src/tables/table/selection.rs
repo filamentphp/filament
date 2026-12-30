@@ -640,6 +640,13 @@ pub(super) struct Changes {
 }
 
 impl Changes {
+    pub(super) fn reject_selection(&self) -> laravel::Result<()> {
+        if self.selection.is_some() || self.validate(false)? {
+            return Err(invalid_selection("selection"));
+        }
+        Ok(())
+    }
+
     fn validate(&self, page_only: bool) -> laravel::Result<bool> {
         match (&self.select, &self.deselect, self.select_all) {
             (None, None, None) => Ok(false),

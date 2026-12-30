@@ -69,6 +69,7 @@ use Filament\Page;
 use Filament\Panel;
 use Filament\Persistence\ModelPersistence;
 use Filament\Resources\Attribute;
+use Filament\Resources\DataSource;
 use Filament\Resources\Filters\SelectFilter;
 use Filament\Resources\Record;
 use Filament\Resources\RecordList;
@@ -562,7 +563,21 @@ class ConformanceFixture
             ->metadataRateLimit(2);
         $restricted = Upload::make('restricted')->scopeUsing(static fn (): null => null)->acceptedFileTypes(['image/png'])->maxSize(1);
 
+        $countries = Resource::fromSource(DataSource::make('countries')
+            ->list(RecordList::make()->searchable(['name'])->sorts(['name'])->paginated([1, 2]))
+            ->records(static fn (?string $listSearch, string $sortDirection): array => collect([
+                'hidden' => ['name' => 'Australia', 'region' => 'Oceania'],
+                '007' => ['name' => 'Canada', 'region' => 'Americas'],
+                0 => ['name' => 'Japan', 'region' => 'Asia'],
+            ])
+                ->filter(static fn (array $country): bool => str_contains($country['name'], $listSearch ?? ''))
+                ->sortBy('name', descending: $sortDirection === 'desc')->all()))
+            ->authorizeRecordUsing(static fn (Record $record): bool => $record->key !== 'hidden')
+            ->attributes([Attribute::make('name')->sortable(), Attribute::make('region')])
+            ->table(Table::make()->columns([TextColumn::make('name'), TextColumn::make('region')])->poll('10s'));
+
         return Panel::make('admin')->middleware([ConformanceLocale::class])->errorNotifications(false)->resources([
+            $countries,
             Resource::make(ConformanceEloquentPost::class)->slug('posts')->attributes([
                 Attribute::make('title')->readable(static fn (): bool => ! request()->hasHeader('X-Hide-Title')),
                 Attribute::make('owner'),
@@ -839,6 +854,7 @@ class ConformanceFixture
                     Select::make('status')->options(ShippingStatus::class),
                 ]),
             ]),
+            Page::make('source-table')->content([$countries->getTable()]),
             Page::make('table-header')->content([
                 Table::make()->key('tasks')
                     ->heading('Open tasks')->headingLevel(HeadingLevel::H3)

@@ -312,36 +312,10 @@ macro_rules! save_action_methods {
             self
         }
 
-        /// Replaces the inferred trigger label.
-        #[must_use]
-        pub fn label(mut self, label: impl Into<Prop<String>>) -> Self {
-            Arc::make_mut(&mut self.action);
-            self.label = Some(label.into());
-            self
-        }
-
         /// Configures the dialog or slide-over.
         #[must_use]
         pub fn modal(mut self, modal: impl ModalConfiguration) -> Self {
             self.action = Arc::new((*self.action).clone().modal(modal));
-            self
-        }
-
-        /// Overrides the resource's schema for this action.
-        #[must_use]
-        pub fn schema(mut self, schema: impl Into<Schema>) -> Self {
-            self.action = Arc::new(
-                (*self.action)
-                    .clone()
-                    .form_schema(Prop::fixed(schema.into())),
-            );
-            self
-        }
-
-        /// Restores the resource's form schema.
-        #[must_use]
-        pub fn without_schema(mut self) -> Self {
-            self.action = Arc::new((*self.action).clone().without_schema());
             self
         }
 
@@ -418,6 +392,18 @@ macro_rules! save_action_methods {
             "Runs once validation succeeds."
         );
 
+        save_action_methods!(@redirect);
+    };
+
+    (@shared $data:ident) => {
+        /// Replaces the inferred trigger label.
+        #[must_use]
+        pub fn label(mut self, label: impl Into<Prop<String>>) -> Self {
+            Arc::make_mut(&mut self.action);
+            self.label = Some(label.into());
+            self
+        }
+
         /// Changes submitted data before the write.
         #[must_use]
         pub fn mutate_data_using<F, Fut>(mut self, mutate: F) -> Self
@@ -426,9 +412,17 @@ macro_rules! save_action_methods {
             Fut: Future<Output = laravel::Result<$data<M>>> + Send + 'static,
         {
             Arc::make_mut(&mut self.action);
-            self.mapping.mutate_action = Some(Arc::new(move |context, data| {
+            M::hooks(&mut self.mapping).mutate_action = Some(Arc::new(move |context, data| {
                 Box::pin(mutate(context, data))
             }));
+            self
+        }
+
+        /// Restores the validated data without a custom mutation.
+        #[must_use]
+        pub fn without_mutate_data_using(mut self) -> Self {
+            Arc::make_mut(&mut self.action);
+            M::hooks(&mut self.mapping).mutate_action = None;
             self
         }
 
@@ -440,12 +434,11 @@ macro_rules! save_action_methods {
             Fut: Future<Output = laravel::Result<()>> + Send + 'static,
         {
             Arc::make_mut(&mut self.action);
-            self.mapping.before_write = Some(Arc::new(move |context| Box::pin(callback(context))));
+            M::hooks(&mut self.mapping).before_write = Some(Arc::new(move |context| Box::pin(callback(context))));
             self
         }
 
-        /// Runs after saving the model and its relationships, before commit.
-        /// Reporting `context.failure()` rolls back the write.
+        /// Runs with the saved record. Model writes can still roll back; source writes cannot.
         #[must_use]
         pub fn after<F, Fut>(mut self, callback: F) -> Self
         where
@@ -453,7 +446,7 @@ macro_rules! save_action_methods {
             Fut: Future<Output = laravel::Result<()>> + Send + 'static,
         {
             Arc::make_mut(&mut self.action);
-            self.mapping.after_write = Some(Arc::new(move |mut context: Context, model, api| {
+            M::hooks(&mut self.mapping).after_write = Some(Arc::new(move |mut context: Context, model, api| {
                 let state = Arc::clone(context.action.get_or_insert_with(Arc::default));
                 let after = callback(context, model);
                 Box::pin(async move {
@@ -472,7 +465,7 @@ macro_rules! save_action_methods {
             self
         }
 
-        /// Sends this popup after commit, evaluated with the saved model.
+        /// Sends this popup on success.
         #[must_use]
         pub fn success_notification(mut self, notification: impl Into<Prop<Notification>>) -> Self {
             Arc::make_mut(&mut self.action);
@@ -480,7 +473,7 @@ macro_rules! save_action_methods {
             self
         }
 
-        /// Sets the notification title, evaluated with the saved model.
+        /// Sets the success notification title.
         #[must_use]
         pub fn success_notification_title(mut self, title: impl Into<Prop<String>>) -> Self {
             Arc::make_mut(&mut self.action);
@@ -495,7 +488,9 @@ macro_rules! save_action_methods {
             self.form.notification = None;
             self
         }
+    };
 
+    (@redirect) => {
         /// Redirects after a successful non-repeating submission.
         #[must_use]
         pub fn success_redirect_url(mut self, url: impl Into<Prop<String>>) -> Self {
@@ -530,4 +525,26 @@ macro_rules! save_action_methods {
     };
 }
 
-pub(super) use {hook, save_action_methods};
+macro_rules! save_schema {
+    () => {
+        /// Overrides the resource's schema for this action.
+        #[must_use]
+        pub fn schema(mut self, schema: impl Into<Schema>) -> Self {
+            self.action = Arc::new(
+                (*self.action)
+                    .clone()
+                    .form_schema(Prop::fixed(schema.into())),
+            );
+            self
+        }
+
+        /// Restores the resource's form schema.
+        #[must_use]
+        pub fn without_schema(mut self) -> Self {
+            self.action = Arc::new((*self.action).clone().without_schema());
+            self
+        }
+    };
+}
+
+pub(super) use {hook, save_action_methods, save_schema};

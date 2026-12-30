@@ -198,6 +198,17 @@ func (r *Resource[T]) recordTitle(ctx *Context) (string, error) {
 	if record == nil || r.titleAttribute == "" {
 		return label, nil
 	}
+	if r.source != nil {
+		row, err := r.projectSourceRecord(ctx, any(record).(*Record), []string{r.titleAttribute})
+		if err != nil {
+			return "", err
+		}
+		if value := row.Attributes[r.titleAttribute]; value != nil && strings.TrimSpace(fmt.Sprint(value)) != "" {
+			label = fmt.Sprint(value)
+		}
+
+		return label, nil
+	}
 	if allowed, err := r.canReadFormAttribute(ctx, r.titleAttribute); err != nil || !allowed {
 		return label, err
 	}
@@ -231,7 +242,7 @@ func (r *Resource[T]) canReadFormAttribute(ctx *Context, column string) (bool, e
 }
 
 func (a *ActionBase[Self]) bindActionSubject(ctx *Context, address string) (*Context, error) {
-	refresh := a.resourceAction != nil && (a.resourceAction.ability == abilityEdit || a.resourceAction.ability == abilityRelationship || a.isView())
+	refresh := a.resourceAction != nil && (a.resourceAction.ability == abilityEdit || a.resourceAction.ability == abilityRelationship || a.isView() || a.resourceAction.source != nil && a.requiresRecordLock)
 	if ctx.subject == nil && a.subject.set || ctx.subject != nil && (!refresh || ctx.subject.explicitConnection) {
 		return ctx, nil
 	}

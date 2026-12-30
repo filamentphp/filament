@@ -8,8 +8,11 @@ use Filament\Forms\FormState;
 use Filament\Inspection;
 use Filament\Localization;
 use Filament\Panel;
+use Filament\Persistence\AfterSaveException;
 use Filament\Resources\Api;
+use Filament\Resources\DataSource;
 use Filament\Resources\Pages\Page;
+use Filament\Resources\Record;
 use Filament\Resources\Resource;
 use Filament\Subject;
 use Filament\Subject\SubjectScope;
@@ -20,17 +23,20 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\QueryException;
 use LogicException;
+use Throwable;
 
 /** @internal */
 abstract class ResourceAction extends Action
 {
+    protected const ?string SOURCE_OPERATION = null;
+
     protected ?Closure $using = null;
 
     protected bool $refreshesRecord = false;
 
     protected ?Context $apiWriteContext = null;
 
-    abstract protected function resourceAuthorizationResponse(Resource $resource, ?Model $record): Response;
+    abstract protected function resourceAuthorizationResponse(Resource $resource, Model | Record | null $record): Response;
 
     /** @internal */
     public function requiresExistingRecord(): bool
@@ -40,9 +46,38 @@ abstract class ResourceAction extends Action
 
     public function using(?Closure $using): static
     {
+        if ($using !== null && $this->resource?->getSource() !== null) {
+            throw new LogicException('Configure writes on the data source instead of calling `using()` on the action.');
+        }
+
         $this->using = $using;
 
         return $this;
+    }
+
+    /** @internal */
+    public function bindRegistration(Closure $ensureRegistered, ?Resource $resource): static
+    {
+        if (($source = $resource?->getSource()) !== null) {
+            $this->validateSource($source);
+        }
+
+        return parent::bindRegistration($ensureRegistered, $resource);
+    }
+
+    protected function validateSource(DataSource $source): void
+    {
+        if ($this->using !== null) {
+            throw new LogicException('Configure writes on the data source instead of calling `using()` on the action.');
+        }
+
+        if (static::SOURCE_OPERATION !== null) {
+            $source->requireWrite(static::SOURCE_OPERATION);
+        } elseif (! $this instanceof ViewAction) {
+            throw new LogicException("Action [{$this->key}] requires a model-backed resource.");
+        } elseif (! $source->hasRecord()) {
+            throw new LogicException("Action [{$this->key}] requires record lookups on the data source.");
+        }
     }
 
     protected function inspectHandler(): array
@@ -52,7 +87,23 @@ abstract class ResourceAction extends Action
 
     protected function resource(): Resource
     {
-        return $this->resource ?? throw new LogicException("Register action [{$this->key}] on a resource first.");
+        $resource = $this->resource ?? throw new LogicException("Register action [{$this->key}] on a resource first.");
+
+        if ($this->ensureRegistered === null && is_string(request()->route('filamentPanel'))) {
+            // Scope a standalone source to this request's panel without publishing a resource or routes.
+            $resource = clone $resource;
+            $resource->registerOnPanel(Panel::fromRequest(request()), $resource->getSlug());
+        }
+
+        return $resource;
+    }
+
+    /** @return class-string<Model | Record> */
+    protected function recordType(): string
+    {
+        $resource = $this->resource();
+
+        return $resource->getSource() === null ? $resource->getModel() : Record::class;
     }
 
     protected function pageRecordKey(Context $context): ?string
@@ -78,6 +129,25 @@ abstract class ResourceAction extends Action
         }
 
         $resource = $this->resource();
+
+        if ($resource->getSource() !== null) {
+            if ($context->getResolvedComponent()?->isRecordAction() && $context->getSubjectScope()?->resource === $resource) {
+                return $context;
+            }
+
+            $record = $context->getSubject();
+            $key = $this->subjectBinding !== null || $context->getSubjectScope() !== null
+                ? ($record instanceof Record ? $record->key : null)
+                : $this->pageRecordKey($context);
+
+            if ($key === null || ! Context::currentUser() || ! $resource->canViewAny()) {
+                return $context->withSubjectScope(null);
+            }
+
+            $record = $resource->findSourceRecord($key, requireView: static::SOURCE_OPERATION !== 'delete');
+
+            return $context->withSubjectScope(new SubjectScope(Record::class, $record, $context->getSubjectScope()?->parent, $resource));
+        }
 
         if ($this->subjectBinding !== null || $context->getSubjectScope() !== null) {
             $isRecordAction = $context->getResolvedComponent()?->isRecordAction();
@@ -129,7 +199,7 @@ abstract class ResourceAction extends Action
     {
         $record = $context->getSubject();
 
-        return $record instanceof Model ? $this->resource()->getRecordTitle($record) : $this->resource()->getTitleCaseModelLabel();
+        return $record instanceof Model || $record instanceof Record ? $this->resource()->getRecordTitle($record) : $this->resource()->getTitleCaseModelLabel();
     }
 
     public function isAuthorized(Context $context): bool
@@ -144,6 +214,11 @@ abstract class ResourceAction extends Action
 
         if ($this->requiresExistingRecord()) {
             $record = $context->getSubject();
+
+            if ($resource->getSource() !== null) {
+                return $record instanceof Record && $this->resourceAuthorizationResponse($resource, $record)->allowed() && parent::isAuthorized($context);
+            }
+
             $model = $resource->getModel();
 
             // A successful delete or restore makes the original target unavailable for a retry.
@@ -161,22 +236,22 @@ abstract class ResourceAction extends Action
         return $this->resourceAuthorizationResponse($resource, $record)->allowed() && parent::isAuthorized($context);
     }
 
-    protected function authorizeRun(?Model $record): void
+    protected function authorizeRun(Model | Record | null $record): void
     {
         $resource = $this->resource();
         $resource->authorizeViewAny();
         $this->resourceAuthorizationResponse($resource, $record)->authorize();
     }
 
-    protected function authorizeWrite(Context $context, ?Model $record): void
+    protected function authorizeWrite(Context $context, Model | Record | null $record): void
     {
-        if ($record !== null) {
+        if ($record instanceof Model) {
             // A resource can share reads of a model whose writes still belong to the tenant.
             Panel::fromRequest($context->request)->getTenantOwnershipForModel($record::class, $context->request)?->check($record, lock: true);
         }
 
         $this->authorizeRun($record);
-        $context = $context->withSubjectScope(new SubjectScope($this->resource()->getModel(), $record));
+        $context = $context->withSubjectScope(new SubjectScope($this->recordType(), $record));
         abort_unless($this->allowsAuthorization($context), 403);
     }
 
@@ -184,10 +259,10 @@ abstract class ResourceAction extends Action
      * @param  array<string, mixed>  $input
      * @return array<string, mixed>
      */
-    protected function validateWrite(Context $context, Api $api, ?Model $record, array $input): array
+    protected function validateWrite(Context $context, Api $api, Model | Record | null $record, array $input): array
     {
         $resource = $this->resource();
-        $context = $context->withSubjectScope(new SubjectScope($resource->getModel(), $record));
+        $context = $context->withSubjectScope(new SubjectScope($this->recordType(), $record));
 
         return $this instanceof DeleteAction ? [] : $resource->validateApiAttributes($api, $context->at(new FormState($input)), $record, $input);
     }
@@ -202,10 +277,14 @@ abstract class ResourceAction extends Action
             throw new LogicException("Invalid target for action [{$this->key}].");
         }
 
-        $this->authorizeRun($record);
-
         $isPage = $context !== null;
         $context ??= app(Context::class, ['request' => request()]);
+
+        if ($resource->getSource() !== null && $record === null && $this->apiWriteContext === null) {
+            $this->authorizeWrite($context, null);
+        } else {
+            $this->authorizeRun($record);
+        }
 
         if ($record !== null) {
             $context = $context->withSubjectScope(new SubjectScope($record::class, $record, $context->getSubjectScope()?->parent));
@@ -230,8 +309,46 @@ abstract class ResourceAction extends Action
     }
 
     /** @param array<string, mixed> $parameters */
+    protected function processSource(Context $context, array $parameters, bool &$started): Record | bool
+    {
+        $resource = $this->resource();
+        $source = $resource->getSource() ?? throw new LogicException('A source action needs a data source.');
+        $record = $this->checkedRecord;
+        $tenant = $resource->getSourceTenant();
+        $this->evaluate($this->before, $context, $parameters);
+        $this->checkWriteFeedback();
+        $started = true;
+
+        $result = $this->writeSource($source, $record instanceof Record ? $record : null, $parameters['data'], $tenant);
+
+        if ($result instanceof Record) {
+            $context = $context->withSubjectScope(new SubjectScope(Record::class, $result));
+            $parameters['record'] = $result;
+        }
+
+        // A remote write cannot be rolled back if an after hook fails.
+        try {
+            $this->evaluate($this->after, $context, [...$parameters, 'result' => $result]);
+            $this->checkWriteFeedback();
+        } catch (Throwable $exception) {
+            throw new AfterSaveException('The source write completed but its action did not finish.', previous: $exception);
+        }
+
+        return $result;
+    }
+
+    protected function writeSource(DataSource $source, ?Record $record, mixed $data, ?Model $tenant): Record | bool
+    {
+        throw new LogicException('Unsupported source action.');
+    }
+
+    /** @param array<string, mixed> $parameters */
     protected function process(Context $context, array $parameters, bool &$started = false, ?ActionReceipt $receipt = null): mixed
     {
+        if ($this->checkedRecord instanceof Record) {
+            return $this->processSource($context, $parameters, $started);
+        }
+
         $this->evaluate($this->before, $context, $parameters);
         $started = true;
 
@@ -270,6 +387,13 @@ abstract class ResourceAction extends Action
         return ! in_array('fireModelEvent', $calls, true)
             && array_intersect($calls, ['performInsert', 'performUpdate', 'performDeleteOnModel']) !== []
             && count(array_filter($trace, static fn (array $call): bool => $call['function'] === 'run' && ($call['class'] ?? null) === Connection::class)) === 1;
+    }
+
+    private function checkWriteFeedback(): void
+    {
+        if ($this->feedback !== null) {
+            $this->throwWriteFeedback($this->feedback);
+        }
     }
 
     protected function throwWriteFeedback(ActionInterrupted $feedback): never

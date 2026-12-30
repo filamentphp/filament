@@ -12,7 +12,6 @@ use Filament\Models\TenantOwnership;
 use Filament\Panel;
 use Filament\Resources\Api;
 use Filament\Resources\Attribute;
-use Filament\Resources\AttributeGroup;
 use Filament\Resources\ListSelection;
 use Filament\Resources\Record;
 use Illuminate\Database\Eloquent\Model;
@@ -99,14 +98,22 @@ trait HasApi
      *
      * @internal
      */
-    public function apiRecordAttributes(Model $model, Api $api): array
+    public function apiRecordAttributes(?Model $model, Api $api): array
     {
-        return $this->viewableAttributes($this->withoutTableDefaults(fn (): array => $this->getReadableAttributes($model, $api->getRecordOnly())));
+        return $this->viewableAttributes($this->withoutTableDefaults(fn (): array => $model === null
+            ? $this->declaredAttributes($api->getRecordOnly(), forRecord: true)
+            : $this->getReadableAttributes($model, $api->getRecordOnly())));
     }
 
     /** @internal */
     public function findForApi(Api $api, int | string $key): ?Record
     {
+        if ($this->getSource() !== null) {
+            $record = $this->findSourceRecord($key);
+
+            return $record === null ? null : $this->projectSourceRecord($record, $api);
+        }
+
         $only = array_keys($this->apiRecordAttributes(app($this->getModel()), $api));
 
         return $this->withoutTableDefaults(fn (): ?Record => $this->find($key, $only));
@@ -118,44 +125,39 @@ trait HasApi
      *
      * @internal
      */
-    public function validateApiAttributes(Api $api, Context $context, ?Model $record, array $input): array
+    public function validateApiAttributes(Api $api, Context $context, Model | Record | null $record, array $input): array
     {
         $only = $record === null ? $api->getCreateOnly() : $api->getUpdateOnly();
-        $model = $record ?? app($this->getModel());
-        $panel = Panel::fromRequest($context->request);
-        $ownership = $panel->getTenantOwnershipForModel($model::class, $context->request);
-        $resourceOwnership = $panel->hasTenancy() && $this->isScopedToTenant() && $this->getTenantOwnershipRelationshipName() !== $panel->getTenantOwnershipRelationshipName($model::class)
-            ? app(TenantOwnership::class, ['tenant' => $context->request->attributes->get('filament.tenant'), 'name' => $this->getTenantOwnershipRelationshipName()])
-            : null;
-        $declared = $writable = $errors = [];
+        $subject = $record instanceof Record ? $record->attributes : $record;
+        $model = $record instanceof Model ? $record : ($this->getSource() === null ? app($this->getModel()) : null);
 
-        foreach ($this->withoutTableDefaults($this->getAttributes(...)) as $definition) {
-            foreach ($definition instanceof AttributeGroup ? $definition->getAttributes() : [$definition] as $attribute) {
-                $name = $attribute->getName();
+        if ($model !== null) {
+            $panel = Panel::fromRequest($context->request);
+            $ownership = $panel->getTenantOwnershipForModel($model::class, $context->request);
+            $resourceOwnership = $panel->hasTenancy() && $this->isScopedToTenant() && $this->getTenantOwnershipRelationshipName() !== $panel->getTenantOwnershipRelationshipName($model::class)
+                ? app(TenantOwnership::class, ['tenant' => $context->request->attributes->get('filament.tenant'), 'name' => $this->getTenantOwnershipRelationshipName()])
+                : null;
+        }
 
-                if (isset($declared[$name])) {
-                    throw new LogicException("Duplicate resource attribute [{$name}].");
-                }
+        $writable = $errors = [];
 
-                $declared[$name] = true;
+        foreach ($this->withoutTableDefaults(fn (): array => $this->declaredAttributes(forWrite: true)) as $name => $attribute) {
+            if (
+                ($record !== null && ! array_key_exists($name, $input)) ||
+                ($only !== null && ! in_array($name, $only, true)) ||
+                ! JsonApi::isAttribute($name) || ! preg_match('/\A[a-zA-Z_][a-zA-Z0-9_]*\z/', $name) ||
+                ($model !== null && (strcasecmp($name, $model->getKeyName()) === 0 || $ownership?->ownsColumn($model, $name) || $resourceOwnership?->ownsColumn($model, $name)))
+            ) {
+                continue;
+            }
 
-                if (
-                    ($record !== null && ! array_key_exists($name, $input)) ||
-                    ($only !== null && ! in_array($name, $only, true)) ||
-                    ! JsonApi::isAttribute($name) || ! preg_match('/\A[a-zA-Z_][a-zA-Z0-9_]*\z/', $name) ||
-                    strcasecmp($name, $model->getKeyName()) === 0 || $ownership?->ownsColumn($model, $name) || $resourceOwnership?->ownsColumn($model, $name)
-                ) {
-                    continue;
-                }
+            $case = $attribute->getAttributeCase();
+            $access = $case?->getAttribute()->getUpdateAuthorizationResponse($subject);
 
-                $case = $attribute->getAttributeCase();
-                $access = $case?->getAttribute()->getUpdateAuthorizationResponse($record);
-
-                if (! $access?->denied()) {
-                    $writable[$name] = $case;
-                } elseif (array_key_exists($name, $input)) {
-                    $errors[$name] = $access->message() ?? Localization::get('filament-forms::validation.form.unauthorized');
-                }
+            if (! $access?->denied()) {
+                $writable[$name] = $case;
+            } elseif (array_key_exists($name, $input)) {
+                $errors[$name] = $access->message() ?? Localization::get('filament-forms::validation.form.unauthorized');
             }
         }
 
@@ -168,7 +170,7 @@ trait HasApi
         foreach ($writable as $name => $case) {
             $rules[$name] = $case === null ? ['nullable'] : Hidden::fromAttribute($case)->getRules($context);
             $attribute = $case?->getAttribute();
-            $type = $attribute?->getType($model);
+            $type = $model === null ? null : $attribute?->getType($model);
             $rule = match ($type) {
                 'int' => 'integer:strict',
                 'bool' => 'boolean:strict',
@@ -180,7 +182,7 @@ trait HasApi
 
             if ($rule !== null) {
                 $rules[$name][] = $rule;
-            } elseif (is_array($input[$name] ?? null) && ! $model->hasCast($name, ['array', 'json', 'object', 'collection'])) {
+            } elseif (is_array($input[$name] ?? null) && ! $model?->hasCast($name, ['array', 'json', 'object', 'collection'])) {
                 $rules[$name][] = 'string';
             }
 
@@ -204,12 +206,14 @@ trait HasApi
     }
 
     /** @internal */
-    public function apiListSelection(Model $model, Api $api, ?string $name): ListSelection
+    public function apiListSelection(?Model $model, Api $api, ?string $name): ListSelection
     {
         return $this->withoutTableDefaults(function () use ($model, $api, $name): ListSelection {
             $list = $api->applyToList($this->resolveList($name), $name);
             $declared = [];
-            $attributes = $this->getReadableAttributes($model, $list->getSourceOnly(), $declared);
+            $attributes = $model === null
+                ? $this->declaredAttributes($list->getSourceOnly(), $declared)
+                : $this->getReadableAttributes($model, $list->getSourceOnly(), $declared);
 
             return $list->select(
                 $attributes,
@@ -223,7 +227,7 @@ trait HasApi
                 model: $model,
                 fromApi: true,
                 declared: $declared,
-                groupAttributes: fn (array $requested): array => $this->groupingAttributes($model, $this, $requested),
+                groupAttributes: $model === null ? null : fn (array $requested): array => $this->groupingAttributes($model, $this, $requested),
             );
         });
     }

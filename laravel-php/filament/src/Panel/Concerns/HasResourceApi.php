@@ -90,6 +90,21 @@ trait HasResourceApi
     private function registerResourceApi(string $slug, Resource $resource): void
     {
         $api = $resource->resolveApi();
+        $source = $resource->getSource();
+
+        if ($api->isEnabled() && $source !== null) {
+            foreach (array_keys($api->getWriteRoutes()) as $operation) {
+                $source->requireWrite($operation);
+            }
+
+            if (! $source->hasRecord()) {
+                $api->record(false);
+            }
+
+            if (! $source->hasDefaultList()) {
+                $api->defaultList(false);
+            }
+        }
 
         foreach ($resource->getRegisteredActionNames() as $name) {
             $action = $resource->getAction($name);

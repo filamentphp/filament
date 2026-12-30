@@ -6,6 +6,8 @@ title: Resource API
 
 Pass the [record attribute enum's variants](attributes) to `attributes()` and call `api(true)` to expose individual records and the default list, if it has one. The API is off by default and requires an authenticated user.
 
+A [resource backed by a data source](data-sources#using-a-source-as-a-resource) exposes only its supported reads. Each [write](data-sources#writing-through-a-source) needs both a provider callback and a registered action.
+
 ```rust
 use filament::resources::Resource;
 use laravel::Enum;
@@ -188,7 +190,7 @@ Install the [receipts migration](../actions/overview#retrying-an-action-safely) 
 
 ### Restricting writable attributes
 
-Create and update accept declared model columns the caller may [update](attributes#restricting-access-to-an-attribute). String-only declarations, primary keys and tenant ownership columns aren't writable.
+Create and update accept declared attributes the caller may [update](attributes#restricting-access-to-an-attribute), independently of view permission. For models, string-only declarations, primary keys and tenant ownership columns aren't writable. For a [data source](data-sources#writing-through-a-source), you may also declare a writable attribute by name, such as `Attribute::new("name")`. JSON:API reserves `id` and `type`.
 
 Use `create_only()` and `update_only()` to narrow the attributes independently, by field name or typed column. `only()` and `record_only()` restrict reads only.
 
@@ -505,7 +507,7 @@ Copy `data.meta.readIdentifier` from the record response into `meta.readIdentifi
 
 Add `.requires_read_identifier(true)` after `.handler(refund_order)` before registration to require an identifier for every caller. The button then sends it automatically. Pass `false` before registration to make it optional again.
 
-When an identifier is required or supplied, Filament locks the scoped record and checks the identifier inside the write transaction. An [approved request](#running-an-approved-action) can supply the identifier for you.
+When an identifier is required or supplied, Filament locks the scoped model and checks the identifier inside the write transaction. An [approved request](#running-an-approved-action) can supply the identifier for you. For a data source, Filament reads the record again without a SQL lock or transaction. Check the revision in the provider when saving.
 
 A missing required identifier or a string that no longer matches returns `409`. A non-string returns `400`. Read the record again and review the change before submitting a new request.
 

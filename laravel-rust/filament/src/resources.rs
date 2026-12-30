@@ -25,6 +25,8 @@ mod record_list;
 #[cfg(feature = "database")]
 mod record_selection;
 pub(crate) mod search;
+#[cfg(feature = "database")]
+pub(crate) mod source;
 
 use std::fmt;
 #[cfg(feature = "database")]
@@ -85,7 +87,7 @@ use crate::{Context, Page, Schema};
 #[cfg(feature = "database")]
 pub use api::Api;
 #[cfg(feature = "database")]
-pub(crate) use api::{MEDIA_TYPE, Write, open_api, valid_segment};
+pub(crate) use api::{MEDIA_TYPE, Write, is_json_api_attribute, open_api, valid_segment};
 #[cfg(feature = "database")]
 use attribute::SelectedField;
 #[cfg(feature = "database")]
@@ -267,13 +269,60 @@ impl<A, I: IntoIterator + 'static, F: Fn(&A) -> I + Send + Sync + 'static> IntoI
     }
 }
 
-/// A model query, reads and actions for callers with verified application access `A`.
+/// The storage and key types associated with a resource's record.
+#[doc(hidden)]
 #[cfg(feature = "database")]
-pub struct Resource<M: Model, A> {
+pub trait ResourceRecord: Clone + Send + Sync + 'static {
+    type Id: fmt::Debug + Send + Sync;
+    type Provider: Send + Sync;
+    type Mapping: Clone + Default + Send + Sync;
+
+    fn hooks(mapping: &mut Self::Mapping) -> &mut crate::actions::WriteHooks<Self>;
+
+    #[must_use]
+    fn default_attributes<A>(_: &Self::Provider) -> Option<Attributes<A>> {
+        None
+    }
+
+    #[must_use]
+    fn allows_lookup(_: &Self::Provider) -> bool {
+        true
+    }
+
+    #[must_use]
+    fn allows_create(_: &Self::Provider) -> bool {
+        true
+    }
+
+    #[must_use]
+    fn allows_edit(_: &Self::Provider) -> bool {
+        true
+    }
+
+    #[must_use]
+    fn allows_delete(_: &Self::Provider) -> bool {
+        true
+    }
+}
+
+#[cfg(feature = "database")]
+impl<M: Model> ResourceRecord for M {
+    type Id = M::Key;
+    type Provider = fn() -> Builder<M>;
+    type Mapping = ModelPersistence<M>;
+
+    fn hooks(mapping: &mut Self::Mapping) -> &mut crate::actions::WriteHooks<Self> {
+        &mut mapping.hooks
+    }
+}
+
+/// Scoped reads and actions for callers with verified application access `A`.
+#[cfg(feature = "database")]
+pub struct Resource<M: ResourceRecord, A> {
     pub(crate) identity: Arc<()>,
     pub(crate) slug: String,
     pages: pages::Pages<M, A>,
-    query: fn() -> Builder<M>,
+    query: M::Provider,
     is_scoped_to_tenant: bool,
     tenant_relationship: Option<String>,
     tenant_registration: OnceLock<Option<Weak<Self>>>,
@@ -288,7 +337,7 @@ pub struct Resource<M: Model, A> {
     edit: Option<AuthorizeRecord<M, A>>,
     delete: Option<AuthorizeRecord<M, A>>,
     participants: BTreeMap<Option<String>, Arc<dyn Participants>>,
-    attributes: Option<Attributes<A>>,
+    pub(crate) attributes: Option<Attributes<A>>,
     relationships: Option<Rule<A, display::Relationships<M>>>,
     queryable_relationships: Option<Rule<A, display::Relationships<M>>>,
     table: Option<(Arc<Table<A>>, ConfigureTable<A>)>,
@@ -297,13 +346,13 @@ pub struct Resource<M: Model, A> {
     list: Option<Arc<RecordList<A>>>,
     lists: BTreeMap<&'static str, Arc<RecordList<A>>>,
     pub(crate) actions: Actions,
-    pub(crate) create_write: Option<Arc<ModelPersistence<M>>>,
-    pub(crate) edit_write: Option<Arc<ModelPersistence<M>>>,
+    pub(crate) create_write: Option<Arc<M::Mapping>>,
+    pub(crate) edit_write: Option<Arc<M::Mapping>>,
     pub(crate) delete_write: Option<Arc<DeleteAction<M, A>>>,
     version: Option<Version<M, A>>,
     api: Option<api::Exposure<M, A>>,
     record_title_attribute: Option<AttributeName>,
-    global_search: global_search::Settings<A, M::Key>,
+    global_search: global_search::Settings<A, M::Id>,
     data_source: Option<data_source::Exposure<M, A>>,
 }
 
@@ -315,10 +364,18 @@ impl<M: Model, A> Resource<M, A> {
     /// source's connection and conditions, not builder-specific reader/writer overrides.
     #[must_use]
     pub fn new(query: fn() -> Builder<M>) -> Self {
+        Self::with_provider(query, M::META.name.plural().kebab(), M::META.name)
+    }
+}
+
+#[cfg(feature = "database")]
+impl<M: ResourceRecord, A> Resource<M, A> {
+    fn with_provider(query: M::Provider, slug: String, label: &str) -> Self {
         Self {
             identity: Arc::new(()),
-            slug: M::META.name.plural().kebab(),
-            pages: pages::Pages::new(),
+            slug,
+            pages: pages::Pages::new(label),
+            attributes: M::default_attributes(&query),
             query,
             is_scoped_to_tenant: true,
             tenant_relationship: None,
@@ -334,7 +391,6 @@ impl<M: Model, A> Resource<M, A> {
             edit: None,
             delete: None,
             participants: BTreeMap::new(),
-            attributes: None,
             relationships: None,
             queryable_relationships: None,
             table: None,
@@ -363,7 +419,10 @@ impl<M: Model, A> Resource<M, A> {
 
     /// Restores the slug inferred from the model name.
     #[must_use]
-    pub fn without_slug(self) -> Self {
+    pub fn without_slug(self) -> Self
+    where
+        M: Model,
+    {
         self.slug(M::META.name.plural().kebab())
     }
 
@@ -376,7 +435,10 @@ impl<M: Model, A> Resource<M, A> {
 
     /// Overrides the model's ownership relationship for this resource only.
     #[must_use]
-    pub fn tenant_ownership_relationship_name(mut self, name: impl Into<String>) -> Self {
+    pub fn tenant_ownership_relationship_name(mut self, name: impl Into<String>) -> Self
+    where
+        M: Model,
+    {
         self.tenant_relationship = Some(name.into());
         self
     }
@@ -393,7 +455,10 @@ impl<M: Model, A> Resource<M, A> {
     pub fn modify_query_using(
         mut self,
         scope: impl Fn(&A, Builder<M>) -> Builder<M> + Send + Sync + 'static,
-    ) -> Self {
+    ) -> Self
+    where
+        M: Model,
+    {
         self.scopes.push(Box::new(scope));
         self
     }
@@ -459,6 +524,9 @@ impl<M: Model, A> Resource<M, A> {
     /// # Errors
     /// Returns the policy error if it could not decide.
     pub async fn create_authorization_response(&self, access: &A) -> laravel::Result<Access> {
+        if !M::allows_create(&self.query) {
+            return Ok(Access::deny_with_status(403));
+        }
         match &self.create {
             Some(authorize) => authorize(access).await,
             None => Ok(Access::allow()),
@@ -535,7 +603,10 @@ impl<M: Model, A> Resource<M, A> {
         }));
         self
     }
+}
 
+#[cfg(feature = "database")]
+impl<M: Model, A> Resource<M, A> {
     /// Checks the unnamed record audience for this model across the panel.
     #[must_use]
     pub fn authorize_participant_using<User, F, Fut, Decision>(self, authorize: F) -> Self
@@ -596,7 +667,10 @@ impl<M: Model, A> Resource<M, A> {
         self.participants.insert(name, Arc::new(policy));
         self
     }
+}
 
+#[cfg(feature = "database")]
+impl<M: ResourceRecord, A> Resource<M, A> {
     /// Returns the resource policy's decision, allowing access if no policy was configured.
     ///
     /// # Errors
@@ -686,6 +760,9 @@ impl<M: Model, A> Resource<M, A> {
         access: &A,
         record: &M,
     ) -> laravel::Result<Access> {
+        if !M::allows_edit(&self.query) {
+            return Ok(Access::deny_with_status(403));
+        }
         match &self.edit {
             Some(authorize) => authorize(access, record).await,
             None => Ok(Access::allow()),
@@ -734,6 +811,9 @@ impl<M: Model, A> Resource<M, A> {
         access: &A,
         record: &M,
     ) -> laravel::Result<Access> {
+        if !M::allows_delete(&self.query) {
+            return Ok(Access::deny_with_status(403));
+        }
         match &self.delete {
             Some(authorize) => authorize(access, record).await,
             None => Ok(Access::allow()),
@@ -769,13 +849,17 @@ impl<M: Model, A> Resource<M, A> {
         self
     }
 
-    /// Removes API reads and restores table attribute inference for direct reads.
+    /// Restores the source's attributes or, on a model, removes API reads and
+    /// restores table attribute inference for direct reads.
     #[must_use]
     pub fn without_attributes(mut self) -> Self {
-        self.attributes = None;
+        self.attributes = M::default_attributes(&self.query);
         self
     }
+}
 
+#[cfg(feature = "database")]
+impl<M: Model, A> Resource<M, A> {
     /// Configures the table that [`get_table()`](Self::get_table) returns, which also supplies
     /// the default attributes and list settings for direct reads, not the API. The callback
     /// receives a table without columns.
@@ -1036,7 +1120,10 @@ impl<M: Model, A> Resource<M, A> {
         let fields = Attributes::record_fields(self.readable_attributes(), access, None)?;
         SelectedField::denied(&fields, Some(model)).await
     }
+}
 
+#[cfg(feature = "database")]
+impl<M: ResourceRecord, A> Resource<M, A> {
     /// Configures the default list, whose settings named lists inherit.
     #[must_use]
     pub fn list(mut self, list: RecordList<A>) -> Self {
@@ -1068,7 +1155,10 @@ impl<M: Model, A> Resource<M, A> {
         }
         self
     }
+}
 
+#[cfg(feature = "database")]
+impl<M: Model, A> Resource<M, A> {
     /// Issues scoped read identifiers using a string or integer revision of each record.
     #[must_use]
     pub fn read_identifier_using<V: Serialize>(
@@ -1087,13 +1177,6 @@ impl<M: Model, A> Resource<M, A> {
             }
             Ok(serde_json::to_value((access.auth_id(), revision))?)
         }));
-        self
-    }
-
-    /// Stops issuing read identifiers.
-    #[must_use]
-    pub fn without_read_identifier_using(mut self) -> Self {
-        self.version = None;
         self
     }
 
@@ -1120,6 +1203,16 @@ impl<M: Model, A> Resource<M, A> {
             version(access, model)?,
         ))?;
         Ok(Some(payload))
+    }
+}
+
+#[cfg(feature = "database")]
+impl<M: ResourceRecord, A> Resource<M, A> {
+    /// Stops issuing read identifiers.
+    #[must_use]
+    pub fn without_read_identifier_using(mut self) -> Self {
+        self.version = None;
+        self
     }
 
     /// Replaces the resource's shared actions.
@@ -1155,9 +1248,12 @@ impl<M: Model, A> Resource<M, A> {
         }
         self.actions.get(name)
     }
+}
 
+#[cfg(feature = "database")]
+impl<M: ResourceRecord, A> Resource<M, A> {
     /// Looks up a key in the caller's scope. Awaiting returns `None` for missing or denied records.
-    pub fn find<'a>(&'a self, access: &'a A, key: M::Key) -> Find<'a, M, A> {
+    pub fn find<'a>(&'a self, access: &'a A, key: M::Id) -> Find<'a, M, A> {
         Find {
             resource: self,
             access,
@@ -1172,7 +1268,10 @@ impl<M: Model, A> Resource<M, A> {
     pub fn paginate<'a>(&'a self, access: &'a A) -> Paginate<'a, M, A> {
         Paginate::new(ListSource::Resource(self), access)
     }
+}
 
+#[cfg(feature = "database")]
+impl<M: Model, A> Resource<M, A> {
     pub(crate) async fn with_action_record<R>(
         &self,
         access: &A,
@@ -1383,12 +1482,12 @@ pub(crate) enum ActionRecord<M: Model> {
 }
 
 #[cfg(feature = "database")]
-impl<M: Model, A> fmt::Debug for Resource<M, A> {
+impl<M: ResourceRecord, A> fmt::Debug for Resource<M, A> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
             .debug_struct("Resource")
             .field("slug", &self.slug)
-            .field("model", &M::META.name)
+            .field("record", &std::any::type_name::<M>())
             .finish_non_exhaustive()
     }
 }
@@ -1399,12 +1498,15 @@ impl Context {
     ///
     /// # Errors
     /// Returns an error if the slug isn't registered or either type differs.
-    pub fn resource<M: Model, A: 'static>(&self, slug: &str) -> laravel::Result<&Resource<M, A>> {
+    pub fn resource<M: ResourceRecord, A: 'static>(
+        &self,
+        slug: &str,
+    ) -> laravel::Result<&Resource<M, A>> {
         self.panel.resource(slug)
     }
 
     // Placements may be built before the resource receives its final slug.
-    pub(crate) fn resource_by_identity<M: Model, A: 'static>(
+    pub(crate) fn resource_by_identity<M: ResourceRecord, A: 'static>(
         &self,
         identity: &Arc<()>,
     ) -> laravel::Result<Arc<Resource<M, A>>> {
@@ -1491,7 +1593,7 @@ impl<T> RegisteredResource<T> {
 }
 
 #[cfg(feature = "database")]
-impl<M: Model, A: 'static, T> From<Resource<M, A>> for RegisteredResource<T>
+impl<M: ResourceRecord, A: 'static, T> From<Resource<M, A>> for RegisteredResource<T>
 where
     Self: From<Arc<Resource<M, A>>>,
 {
@@ -1521,17 +1623,17 @@ impl<M: Model, A: 'static, T: Model> From<Arc<Resource<M, A>>> for RegisteredRes
 #[cfg(feature = "database")]
 #[derive(Debug)]
 #[must_use = "the query only runs when awaited"]
-pub struct Find<'a, M: Model, A> {
+pub struct Find<'a, M: ResourceRecord, A> {
     resource: &'a Resource<M, A>,
     access: &'a A,
-    key: M::Key,
+    key: M::Id,
     use_write_connection: bool,
     only: Option<Vec<AttributeName<&'a str>>>,
     api: bool,
 }
 
 #[cfg(feature = "database")]
-impl<'a, M: Model, A> Find<'a, M, A> {
+impl<'a, M: ResourceRecord, A> Find<'a, M, A> {
     /// Narrows the readable attributes by field name or model column.
     pub fn only<Kind>(mut self, names: impl IntoAttributeNames<'a, Kind>) -> Self {
         self.only = Some(names.into_attribute_names());

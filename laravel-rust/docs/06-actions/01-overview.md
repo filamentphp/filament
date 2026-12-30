@@ -4,6 +4,8 @@ title: Overview
 
 ## Adding actions to a schema
 
+You may also [run create, edit and delete actions directly on a data source](../resources/data-sources#running-an-action-without-a-resource), without a model or a registered resource.
+
 You may add an action to a schema to open a URL, run a server method or display a [modal](modals). Give each action a unique name within its container:
 
 ```rust

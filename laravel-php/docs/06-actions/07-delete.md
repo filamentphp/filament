@@ -4,6 +4,8 @@ title: Delete action
 
 ## Deleting a record
 
+For records without a model, configure [`deleteUsing()` on a data source](../resources/data-sources#writing-through-a-source). You may also bind it directly with `DeleteAction::make()->source($source)`.
+
 Register `DeleteAction` on a resource and add it to a record page. Filament asks for confirmation, then loads the record through the resource query and checks [delete access](../resources/overview#checking-delete-access) again before calling the model's `delete()` method.
 
 ```php

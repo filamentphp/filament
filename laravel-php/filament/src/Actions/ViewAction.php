@@ -9,6 +9,7 @@ use Filament\Heroicon;
 use Filament\Inspection;
 use Filament\Localization;
 use Filament\Panel;
+use Filament\Resources\Record;
 use Filament\Resources\Resource;
 use Filament\Resources\ViewSchema;
 use Filament\Schema;
@@ -46,7 +47,7 @@ class ViewAction extends ResourceAction
         return $this->resource?->inspectAuthorization($inspection, 'view');
     }
 
-    protected function resourceAuthorizationResponse(Resource $resource, ?Model $record): Response
+    protected function resourceAuthorizationResponse(Resource $resource, Model | Record | null $record): Response
     {
         return $record === null ? Response::denyAsNotFound() : $resource->getViewAuthorizationResponse($record);
     }
@@ -92,7 +93,7 @@ class ViewAction extends ResourceAction
         $resource = $this->resource();
         $record = $context->getSubject();
 
-        if (! $record instanceof Model) {
+        if (! $record instanceof Model && ! $record instanceof Record) {
             abort(404);
         }
 

@@ -246,9 +246,22 @@ pub enum Operation {
 }
 
 /// Validated form values and typed model attributes added by a create or edit action.
-pub struct SaveData<M: Model> {
+pub struct SaveData<M> {
     values: Map<String, Value>,
     attributes: Vec<Arc<dyn Attribute<M>>>,
+}
+
+impl SaveData<crate::resources::Record<String>> {
+    pub(crate) fn source(values: Map<String, Value>) -> Self {
+        Self {
+            values,
+            attributes: Vec::new(),
+        }
+    }
+
+    pub(crate) fn into_values(self) -> Map<String, Value> {
+        self.values
+    }
 }
 
 impl<M: Model> SaveData<M> {
@@ -272,7 +285,7 @@ impl<M: Model> SaveData<M> {
     }
 }
 
-impl<M: Model> std::ops::Deref for SaveData<M> {
+impl<M> std::ops::Deref for SaveData<M> {
     type Target = Map<String, Value>;
 
     fn deref(&self) -> &Self::Target {
@@ -280,15 +293,39 @@ impl<M: Model> std::ops::Deref for SaveData<M> {
     }
 }
 
-impl<M: Model> std::ops::DerefMut for SaveData<M> {
+impl<M> std::ops::DerefMut for SaveData<M> {
     fn deref_mut(&mut self) -> &mut Self::Target {
         &mut self.values
     }
 }
 
-impl<M: Model> fmt::Debug for SaveData<M> {
+impl<M> fmt::Debug for SaveData<M> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.debug_struct("SaveData").finish_non_exhaustive()
+    }
+}
+
+#[doc(hidden)]
+#[derive(Clone)]
+pub struct WriteHooks<M> {
+    pub(crate) mutate_action: Option<MutateAction<M>>,
+    pub(crate) before_write: Option<AfterSave>,
+    pub(crate) after_write: Option<AfterRootWrite<M>>,
+}
+
+impl<M> Default for WriteHooks<M> {
+    fn default() -> Self {
+        Self {
+            mutate_action: None,
+            before_write: None,
+            after_write: None,
+        }
+    }
+}
+
+impl<M> fmt::Debug for WriteHooks<M> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.debug_struct("WriteHooks").finish_non_exhaustive()
     }
 }
 
@@ -307,9 +344,7 @@ pub struct ModelPersistence<M: Model> {
     pub(crate) lock_query: Option<LockQuery<M>>,
     before_commit: Option<AfterSave>,
     pub(crate) create: Option<Create<M>>,
-    pub(crate) mutate_action: Option<MutateAction<M>>,
-    pub(crate) before_write: Option<AfterSave>,
-    pub(crate) after_write: Option<AfterRootWrite<M>>,
+    pub(crate) hooks: WriteHooks<M>,
     api_failure: Option<&'static str>,
     after_save: Option<AfterSave>,
     after_create: Option<AfterWrite>,
@@ -348,9 +383,7 @@ impl<M: Model> ModelPersistence<M> {
             create: None,
             before_commit: None,
             lock_query: None,
-            mutate_action: None,
-            before_write: None,
-            after_write: None,
+            hooks: WriteHooks::default(),
             api_failure: None,
             after_save: None,
             after_create: None,
@@ -1153,7 +1186,7 @@ impl<M: Model> ModelPersistence<M> {
                 let saved = mapping
                     .write(context.clone(), record, input, create)
                     .await?;
-                if let Some(after) = &mapping.after_write {
+                if let Some(after) = &mapping.hooks.after_write {
                     after(
                         context.with_fresh_record(saved.clone()),
                         saved.clone(),
@@ -1333,7 +1366,7 @@ impl<M: Model> ModelPersistence<M> {
                                 Ok::<_, laravel::Error>(saved)
                             })
                             .await?;
-                            if let Some(after) = &mapping.after_write {
+                            if let Some(after) = &mapping.hooks.after_write {
                                 after(context.clone().with_fresh_record(saved.clone()), saved.clone(), false).await?;
                             }
                             mapping
@@ -1583,7 +1616,7 @@ impl<M: Model> ModelPersistence<M> {
                 Operation::Create => &mapping.mutate_data_before_create,
                 _ => &mapping.mutate_data_before_save,
             };
-            let (values, context) = if mapping.mutate_action.is_some() || mutate.is_some() {
+            let (values, context) = if mapping.hooks.mutate_action.is_some() || mutate.is_some() {
                 let mut checked = Vec::new();
                 if let (Some(edit), Some(plan)) = (&context.edit, mapping.plans.first()) {
                     let container = plan.container.join(".");
@@ -1598,7 +1631,7 @@ impl<M: Model> ModelPersistence<M> {
                         }
                     }
                 }
-                let values = if let Some(mutate) = &mapping.mutate_action {
+                let values = if let Some(mutate) = &mapping.hooks.mutate_action {
                     let data = mutate(
                         context,
                         SaveData {
@@ -1623,7 +1656,7 @@ impl<M: Model> ModelPersistence<M> {
             } else {
                 (values, context)
             };
-            if let Some(before) = &mapping.before_write {
+            if let Some(before) = &mapping.hooks.before_write {
                 before(context.clone()).await?;
             }
 
@@ -2389,7 +2422,7 @@ enum Write<'a, M: Model> {
     Update(UpdateBuilder<'a, M>),
 }
 
-trait Attribute<M: Model>: Send + Sync {
+trait Attribute<M>: Send + Sync {
     fn column(&self) -> &str;
     fn path(&self) -> Option<&str>;
     fn server_only(&self) -> bool {
@@ -2398,7 +2431,9 @@ trait Attribute<M: Model>: Send + Sync {
     fn read<'a>(&'a self, record: &M) -> laravel::Result<Option<(&'a str, Value)>>;
     fn source(&self, context: Context) -> CallbackFuture<Option<Value>>;
     fn accepts(&self, value: &Value) -> bool;
-    fn apply<'a>(&self, write: Write<'a, M>, value: Value) -> laravel::Result<Write<'a, M>>;
+    fn apply<'a>(&self, write: Write<'a, M>, value: Value) -> laravel::Result<Write<'a, M>>
+    where
+        M: Model;
 }
 
 struct MappedColumn<M, T> {

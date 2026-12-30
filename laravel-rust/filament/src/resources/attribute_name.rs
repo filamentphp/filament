@@ -57,7 +57,7 @@ impl<S: AsRef<str>> AttributeName<S> {
         field.to_owned()
     }
 
-    pub(crate) fn resolve<M: Model>(&self) -> laravel::Result<&str> {
+    pub(crate) fn resolve<M: 'static>(&self) -> laravel::Result<&str> {
         if self.model.is_some_and(|model| model != TypeId::of::<M>()) {
             return Err(laravel::Error::msg(
                 "column must belong to the resource model",

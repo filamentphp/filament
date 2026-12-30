@@ -332,6 +332,48 @@ impl<A> Table<A> {
             .copied()
     }
 
+    #[cfg(feature = "database")]
+    pub(crate) async fn narrow_source_search(
+        &self,
+        access: &A,
+        list: &mut crate::resources::ResolvedList<A>,
+    ) -> laravel::Result<()> {
+        let selected = self
+            .resolve_search(access, None, &list.denied_columns, &list.hidden_columns)
+            .await?;
+        let search = &mut list.search;
+        if selected.using.is_some()
+            || !selected.global.queries.is_empty()
+            || selected
+                .global
+                .columns
+                .iter()
+                .any(|name| !search.global.columns.contains(name))
+            || selected.individual.iter().any(|(name, targets)| {
+                !targets.queries.is_empty()
+                    || targets.columns != [*name]
+                    || !search.individual.contains_key(name)
+            })
+            || self.search.enabled == Some(true) && !search.enabled
+        {
+            return Err(laravel::Error::msg("unsupported data source search"));
+        }
+        if self.search.enabled == Some(false) {
+            search.global.columns.clear();
+        } else if selected.enabled {
+            search
+                .global
+                .columns
+                .retain(|name| selected.global.columns.contains(name));
+        }
+        if !selected.individual.is_empty() {
+            search
+                .individual
+                .retain(|name, _| selected.individual.contains_key(name));
+        }
+        Ok(())
+    }
+
     pub(crate) async fn resolve_search(
         &self,
         access: &A,

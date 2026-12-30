@@ -122,7 +122,7 @@ func (a *Action) runSave[T any](ctx context.Context, resource *Resource[T], abil
 		return submit(here)
 	}
 
-	return runActionTransaction(ctx, func(transaction context.Context) (*T, error) {
+	return button.resourceAction.run(ctx, func(transaction context.Context) (*T, error) {
 		here := newContext(withMemo(transaction), nil)
 		if err := button.resourceAction.prepare(here, key, identifier); err != nil {
 			return nil, err
@@ -285,9 +285,11 @@ func (a *Action) saveForm(key string, owner *Context, schema *Prop[*Schema]) *Fo
 	form := NewForm(key).Schema(schema.value).WithoutSuccessNotification()
 	form.saveAction = a
 	form.beforeFill, form.afterFill = a.save.beforeFill, a.save.afterFill
-	form.persistence = a.save.persistence(&form.formSettings, nil)
+	if a.resourceAction.source == nil {
+		form.persistence = a.save.persistence(&form.formSettings, nil)
+	}
 	if a.create == nil {
-		return form.Subject(a.editSubject(owner)).ProtectAgainstConflicts(true)
+		return form.Subject(a.editSubject(owner)).ProtectAgainstConflicts(a.resourceAction.source == nil)
 	}
 
 	return form.Visible(func(ctx *Context) (bool, error) {
@@ -326,6 +328,13 @@ func (a *Action) prepareSave(ctx *Context, form *formSettings, declared []Compon
 				return err
 			}
 		}
+		if form != nil && a.resourceAction.source != nil {
+			data, err := a.resourceAction.source.sourceFormData(ctx)
+			if err != nil {
+				return err
+			}
+			ctx.State = NewFormState(data)
+		}
 		if settings.mutate != nil {
 			data, err := settings.mutate(ctx, ctx.State.All())
 			if err != nil {
@@ -339,8 +348,16 @@ func (a *Action) prepareSave(ctx *Context, form *formSettings, declared []Compon
 
 		return nil
 	}
-	a.transaction = true
+	a.transaction = a.resourceAction.source == nil
 	a.handler.call = func(writing *Context, _ map[string]any) (any, error) {
+		if a.resourceAction.source != nil {
+			if err := a.resourceAction.saveSource(writing); err != nil {
+				return nil, err
+			}
+			saved(writing)
+
+			return nil, nil
+		}
 		if edit := editing(writing); edit != nil {
 			if err := edit.checkMutation("", reconciled, writing.State.values()); err != nil {
 				return nil, err
@@ -386,7 +403,7 @@ func (f *formSettings) submitSave(ctx *Context, source *FormState, declared []Co
 		ctx.actionFeedback = &actionOutcome{}
 		var err error
 		if action.create != nil {
-			_, err = runActionTransaction(ctx, func(transaction context.Context) (any, error) {
+			_, err = action.resourceAction.run(ctx, func(transaction context.Context) (any, error) {
 				here := *ctx
 				here.Context = transaction
 				if err := action.resourceAction.prepare(&here, nil, nil); err != nil {

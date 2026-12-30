@@ -159,6 +159,11 @@ trait CanReorderRecords
         if ($source !== null && ! $source instanceof Resource && ! $source instanceof Builder) {
             throw new LogicException('A table query must return an Eloquent builder.');
         }
+
+        if ($source instanceof Resource && $source->getSource() !== null) {
+            throw new LogicException('Reordering requires a model-backed resource table.');
+        }
+
         $model = $source instanceof Resource ? app($source->getModel()) : $source?->getModel();
 
         if ($model !== null) {

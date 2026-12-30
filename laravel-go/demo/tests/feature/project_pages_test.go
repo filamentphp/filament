@@ -21,7 +21,7 @@ func TestProjectPagesOnlyOpenForAuthorizedMembers(t *testing.T) {
 	member := client.Create(factories.User)
 	client.Create(factories.Organization.For(member, "user"))
 	workspaces := workspace.Panel()
-	panel := app.Panel(workspaces)
+	panel := app.Panel(workspaces, workspace.Countries())
 	projects, err := workspaces.Resource("projects")
 	if err != nil {
 		t.Fatal(err)

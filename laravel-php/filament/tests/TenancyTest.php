@@ -36,6 +36,7 @@ use Filament\QueryBuilder\Constraints\Operators\Operator;
 use Filament\QueryBuilder\Constraints\TextConstraint;
 use Filament\Resources\Api;
 use Filament\Resources\Attribute;
+use Filament\Resources\DataSource;
 use Filament\Resources\Filters\Filter;
 use Filament\Resources\Filters\QueryBuilder;
 use Filament\Resources\Filters\SelectFilter;
@@ -178,6 +179,42 @@ beforeEach(function (): void {
     $this->member = new Member;
     $this->member->id = 7;
     $this->actingAs($this->member);
+});
+
+it('scopes source lists, lookups, options and writes to the verified tenant', function (): void {
+    $rows = [
+        'north' => ['private' => ['name' => 'Secret'], '007' => ['name' => 'Atlas', 'cost' => 30]],
+        'south' => ['other' => ['name' => 'Elm']],
+    ];
+    $source = DataSource::make('projects')
+        ->recordTitleAttribute('name')
+        ->records(static function (Organization $tenant) use (&$rows): array {
+            return $rows[$tenant->slug];
+        })
+        ->updateUsing(static function (Organization $tenant, Record $record, array $data) use (&$rows): Record {
+            return new Record($record->key, $rows[$tenant->slug][$record->key] = $data);
+        });
+    $projects = Resource::fromSource($source)
+        ->attributes([Attribute::make('name')])
+        ->authorizeRecordUsing(static fn (Record $record): bool => $record->key !== 'private')
+        ->actions([EditAction::make()])
+        ->api(static fn (Api $api) => $api->update())
+        ->dataSource();
+    Panel::make('app')->tenant(Organization::class, 'slug')->resources([$projects])->pages([])->register();
+
+    expect(fn () => $projects->find('007'))->toThrow(HttpException::class);
+    $this->postJson('/app/north/_data/projects', ['key' => '007'])->assertExactJson(['record' => ['key' => '007', 'attributes' => ['name' => 'Atlas']]]);
+    $this->postJson('/app/north/_data/projects', ['key' => 'private'])->assertNotFound();
+    $this->postJson('/app/north/_data/projects', [])->assertOk()->assertJsonPath('total', 1)->assertJsonPath('records.0.key', '007');
+    $this->postJson('/app/north/_data/projects', ['options' => []])->assertExactJson(['options' => [['value' => '007', 'label' => 'Atlas']], 'hasMore' => false]);
+    $this->postJson('/app/north/_data/projects', ['optionLabels' => ['007', 'private', 'other']])->assertExactJson(['optionLabels' => ['007' => 'Atlas']]);
+    $this->postJson('/app/south/_data/projects', ['key' => '007'])->assertNotFound();
+    $this->get('/api/app/south/projects')->assertOk()->assertJsonPath('data.0.id', 'other');
+    $edit = '{"data":{"type":"projects","id":"007","attributes":{"name":"Orion"}}}';
+    $headers = ['CONTENT_TYPE' => 'application/vnd.api+json'];
+    $this->call('PATCH', '/api/app/south/projects/007', server: $headers, content: $edit)->assertNotFound();
+    $this->call('PATCH', '/api/app/north/projects/007', server: $headers, content: $edit)->assertOk();
+    expect($rows['north']['007'])->toBe(['name' => 'Orion'])->and($rows['south'])->not->toHaveKey('007');
 });
 
 it('creates records for the current API tenant and never edits or deletes another tenant’s records', function (): void {

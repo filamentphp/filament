@@ -17,6 +17,7 @@ use Filament\Inspection;
 use Filament\Localization;
 use Filament\Notifications\Notification;
 use Filament\Resources\Api;
+use Filament\Resources\Record;
 use Filament\Resources\RecordSelection;
 use Filament\Resources\Resource;
 use Filament\Schema;
@@ -106,7 +107,7 @@ class Action extends ActionTrigger
 
     private string | int | null $expectedGeneration = null;
 
-    protected ?Model $checkedRecord = null;
+    protected Model | Record | null $checkedRecord = null;
 
     protected ?string $repeaterOperation = null;
 
@@ -619,6 +620,14 @@ class Action extends ActionTrigger
     /** @internal */
     public function bindRegistration(Closure $ensureRegistered, ?Resource $resource): static
     {
+        if ($this->ensureRegistered === null && $this->resource !== null) {
+            throw new LogicException('Set the source on the resource instead of its registered action.');
+        }
+
+        if ($resource?->getSource() !== null && ($this->approval !== null || $this->isRetryable())) {
+            throw new LogicException('Approvals and retryable actions require a model-backed resource.');
+        }
+
         $this->ensureRegistered = $ensureRegistered;
         $this->registeredHandler = $this->handler;
         $this->resource = $resource;
@@ -813,7 +822,7 @@ class Action extends ActionTrigger
         abort_if($this->approval === null && $approvalId !== null, 409);
         $approved = $approvalId === null ? null : $this->getApproval()?->rounds()->snapshot($approvalId)['input'];
         $expected = null;
-        $map = static function (Action $action, ?Model $record) use ($api, $context, $input, $requestId, &$expected): mixed {
+        $map = static function (Action $action, Model | Record | null $record) use ($api, $context, $input, $requestId, &$expected): mixed {
             // Input validation can disclose the record's relationships.
             if ($api instanceof Api && $action instanceof ResourceAction) {
                 if ($record === null) {
@@ -857,7 +866,7 @@ class Action extends ActionTrigger
 
                 return $action->invokeHandler($key, $data, null, $receipt);
             };
-            $execute = static fn (Action $action, ?Model $record): mixed => $run($action, $map($action, $record));
+            $execute = static fn (Action $action, Model | Record | null $record): mixed => $run($action, $map($action, $record));
             $result = match (true) {
                 $this->approval !== null => $this->runApproved($key, $approved ?? $input, $identifier, $approvalId, $run, $map),
                 $key === null => $execute(clone $this, null),
@@ -1182,6 +1191,20 @@ class Action extends ActionTrigger
     {
         Context::currentUser() ?? throw new AuthenticationException;
         $resource = $this->resource ?? throw new LogicException('Read identifiers require a resource action.');
+
+        if ($this instanceof ResourceAction && ($source = $resource->getSource()) !== null) {
+            $resource = $this->resource();
+            $subject = $context?->getSubject();
+            $key = $subject instanceof Record ? $subject->key : $key;
+            $resource->authorizeViewAny();
+            $record = $source->find($key ?? abort(404), $resource->getSourceTenant()) ?? abort(404);
+
+            // The provider must compare this version atomically when applying the write.
+            $this->authorizeWrite($context ?? $this->apiWriteContext ?? app(Context::class, ['request' => request()]), $record);
+
+            return $this->runWithRecord($resource, $record, $identifier, $run);
+        }
+
         $query = $selection?->query($resource) ?? $resource->scopedQuery(withTrashed: $this->requiresTrashedRecord);
 
         $result = $this->runInTransaction(function () use ($resource, $query, $key, $context, $identifier, $run, $selection): mixed {
@@ -1195,17 +1218,7 @@ class Action extends ActionTrigger
                 $this->authorizeWrite($this->apiWriteContext, $record);
             }
 
-            if (
-                ($this->expectedGeneration !== null && $resource->getGeneration($record) !== $this->expectedGeneration) ||
-                ($check && ($identifier === null || ($current = $resource->getReadIdentifier($record)) === null || ! hash_equals($current, $identifier)))
-            ) {
-                throw new StaleRecord(Localization::get('filament-actions::action.errors.stale_record'));
-            }
-
-            $action = clone $this;
-            $action->checkedRecord = $record;
-
-            return $run($action, $record);
+            return $this->runWithRecord($resource, $record, $identifier, $run);
         }, $query->getConnection());
 
         if ($result instanceof ActionInterrupted) {
@@ -1213,6 +1226,21 @@ class Action extends ActionTrigger
         }
 
         return $result;
+    }
+
+    private function runWithRecord(Resource $resource, Model | Record $record, ?string $identifier, Closure $run): mixed
+    {
+        if (
+            ($this->expectedGeneration !== null && $resource->getGeneration($record) !== $this->expectedGeneration) ||
+            (($this->requiresReadIdentifier || $identifier !== null) && ($identifier === null || ($current = $resource->getReadIdentifier($record)) === null || ! hash_equals($current, $identifier)))
+        ) {
+            throw new StaleRecord(Localization::get('filament-actions::action.errors.stale_record'));
+        }
+
+        $action = clone $this;
+        $action->checkedRecord = $record;
+
+        return $run($action, $record);
     }
 
     private function hasRecordParameter(): bool
@@ -1314,7 +1342,7 @@ class Action extends ActionTrigger
         }
 
         $accepted = null;
-        $target = $record?->getKey();
+        $target = $record instanceof Record ? $record->key : $record?->getKey();
         $this->acceptWork = $this->isBulk ? static fn (): never => throw new LogicException('Bulk actions can\'t accept background work.') : function () use ($receipt, $target, $record, &$accepted): ActionReceipt {
             $receipts = app(ActionReceipts::class);
 
@@ -1499,7 +1527,9 @@ class Action extends ActionTrigger
     {
         $props = parent::getProps($context);
 
-        if ($this->handler !== null && $this->requiresReadIdentifier && $this->resource !== null && ($subject = $context->getSubject()) instanceof Model) {
+        $subject = $context->getSubject();
+
+        if ($this->handler !== null && $this->requiresReadIdentifier && $this->resource !== null && ($subject instanceof Model || $subject instanceof Record)) {
             $props['arguments'] = (object) [...(array) ($props['arguments'] ?? []), 'readIdentifier' => $this->resource->getReadIdentifier($subject)];
         }
 

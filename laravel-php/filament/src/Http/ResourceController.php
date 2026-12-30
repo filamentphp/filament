@@ -66,6 +66,10 @@ class ResourceController
     /** @internal */
     public static function recordKey(Resource $resource, string $key): int | string
     {
+        if ($resource->getSource() !== null) {
+            return $key;
+        }
+
         $model = app($resource->getModel());
 
         if (in_array($model->getKeyType(), ['int', 'integer'], true)) {

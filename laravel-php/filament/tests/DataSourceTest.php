@@ -367,7 +367,9 @@ enum CountryAccess: string implements HasAttribute
 
     public function getAttribute(): RecordAttribute
     {
-        return RecordAttribute::make($this)->authorizeView(static fn (?Record $record): Response => $record?->key === 'jp' ? Response::deny() : Response::allow());
+        return RecordAttribute::make($this)
+            ->authorizeView(static fn (?Record $record): Response => $record?->key === 'jp' ? Response::deny() : Response::allow())
+            ->authorizeUpdate(static fn (Record $record): Response => $record->key === 'fr' ? Response::allow() : Response::deny());
     }
 }
 
@@ -375,7 +377,7 @@ it('checks grouping access on each custom table record', function (): void {
     $table = Table::make()
         ->list(RecordList::make()->only(['region', 'active'])->defaultGroup(Group::make('region')
             ->getTitleFromRecordUsing(static fn (Record $record): string => implode(':', $record->attributes))))
-        ->columns([TextColumn::fromAttribute(CountryAttribute::Region), CheckboxColumn::fromAttribute(CountryAccess::Active), TextColumn::make('name')])
+        ->columns([TextColumn::fromAttribute(CountryAttribute::Region), CheckboxColumn::fromAttribute(CountryAccess::Active)->updateStateUsing(static fn (): bool => true), TextColumn::make('name')])
         ->records(static fn (): array => [
             'jp' => ['name' => 'Japan', 'region' => 'asia', 'active' => true],
             'fr' => ['name' => 'France', 'region' => 'europe', 'active' => true],
@@ -384,6 +386,7 @@ it('checks grouping access on each custom table record', function (): void {
     $this->actingAs(new GenericUser(['id' => 2]));
 
     $this->get('/admin/overview', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.props.records.1.cells.1.props.disabled', false)
         ->assertJsonPath('props.page.schema.0.props.records.*.group.key', [null, 'europe'])
         ->assertJsonPath('props.page.schema.0.props.records.*.group.title', ['', 'europe:1']);
 });

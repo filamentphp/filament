@@ -166,9 +166,9 @@ class ActiveProjectResource extends Resource
         return parent::getEloquentQuery()->where('active', true);
     }
 
-    public function getViewAuthorizationResponse(Model $record): Response
+    public function getViewAuthorizationResponse(Model | Record $record): Response
     {
-        return $record->status === 'open' ? parent::getViewAuthorizationResponse($record) : Response::deny();
+        return $record instanceof Model && $record->status === 'open' ? parent::getViewAuthorizationResponse($record) : Response::deny();
     }
 
     public function configureList(RecordList $list): RecordList

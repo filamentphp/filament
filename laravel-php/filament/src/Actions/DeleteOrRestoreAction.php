@@ -6,6 +6,7 @@ use Filament\Context;
 use Filament\Heroicon;
 use Filament\Localization;
 use Filament\Panel;
+use Filament\Resources\Record;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Modal;
 use Illuminate\Auth\Access\Response;
@@ -51,9 +52,9 @@ abstract class DeleteOrRestoreAction extends ResourceAction
 
     abstract protected function recordAuthorizationResponse(Resource $resource, Model $record): Response;
 
-    protected function resourceAuthorizationResponse(Resource $resource, ?Model $record): Response
+    protected function resourceAuthorizationResponse(Resource $resource, Model | Record | null $record): Response
     {
-        if ($record === null || Resource::isRecordTrashed($record) !== $this->requiresTrashedRecord) {
+        if (! $record instanceof Model || Resource::isRecordTrashed($record) !== $this->requiresTrashedRecord) {
             return Response::denyAsNotFound(Localization::get('filament-actions::action.errors.record_unavailable'));
         }
 
@@ -97,7 +98,7 @@ abstract class DeleteOrRestoreAction extends ResourceAction
     protected function isPageRecord(Context $context): bool
     {
         $record = $context->getSubject();
-        $key = $record instanceof Model ? $record->getRouteKey() : null;
+        $key = $record instanceof Record ? $record->key : ($record instanceof Model ? $record->getRouteKey() : null);
 
         return (is_string($key) || is_int($key)) && (string) $key === $this->pageRecordKey($context);
     }

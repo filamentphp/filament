@@ -10,16 +10,22 @@ use Filament\Heroicon;
 use Filament\Inspection;
 use Filament\Localization;
 use Filament\Persistence\ModelPersistence;
+use Filament\Resources\DataSource;
 use Filament\Resources\Pages\EditRecord;
+use Filament\Resources\Record;
 use Filament\Resources\Resource;
 use Filament\Schema;
+use Filament\Schemas\Tree;
 use Illuminate\Auth\Access\Response;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Arr;
 use LogicException;
 
 class EditAction extends ResourceAction
 {
     use SavesRecords;
+
+    protected const string SOURCE_OPERATION = 'update';
 
     protected const string SUCCESS_TITLE_KEY = 'filament-actions::edit.single.notifications.saved.title';
 
@@ -62,9 +68,14 @@ class EditAction extends ResourceAction
         return $this->resource?->inspectAuthorization($inspection, 'update');
     }
 
-    protected function resourceAuthorizationResponse(Resource $resource, ?Model $record): Response
+    protected function writeSource(DataSource $source, ?Record $record, mixed $data, ?Model $tenant): Record
     {
-        if ($record === null || ! $resource->canView($record) || Resource::isRecordTrashed($record)) {
+        return $source->update($record ?? abort(404), $this->formData($data), $tenant);
+    }
+
+    protected function resourceAuthorizationResponse(Resource $resource, Model | Record | null $record): Response
+    {
+        if ($record === null || ! $resource->canView($record) || ($record instanceof Model && Resource::isRecordTrashed($record))) {
             return Response::denyAsNotFound(Localization::get('filament-actions::edit.single.unavailable'));
         }
 
@@ -75,32 +86,56 @@ class EditAction extends ResourceAction
     public function getPageAuthorizationResponse(Context $context): Response
     {
         $record = $context->getSubject();
-        $access = $this->resourceAuthorizationResponse($this->resource(), $record instanceof Model ? $record : null);
+        $access = $this->resourceAuthorizationResponse($this->resource(), $record instanceof Model || $record instanceof Record ? $record : null);
 
         return $access->denied() ? $access : $this->getActionAuthorizationResponse($context);
     }
 
     protected function makeForm(string $key): Form
     {
-        $mapping = ModelPersistence::make()->forResourceEdit($this->resource(), $this->getActionAuthorizationResponse(...));
+        if ($this->resource()->getSource() !== null) {
+            return $this->makeActionForm($key)->fillUsing(function (Context $context, Record $record): array {
+                $data = [];
+                $tree = new Tree($this->formSchema(), $context, $context->state);
 
-        if ($this->fillForm !== null || $this->mutateRecordDataUsing !== null) {
-            $mapping->mutateDataBeforeFillUsing(function (Context $context, array $data): array {
-                if (is_array($this->fillForm)) {
-                    return $this->splitFormFill($this->fillForm)[0];
+                foreach ($this->sourceFields($tree, $record) as $path => $name) {
+                    if (array_key_exists($name, $record->attributes)) {
+                        Arr::set($data, $path, $record->attributes[$name]);
+                    }
                 }
 
-                if ($this->fillForm !== null) {
-                    $context = $context->withSurfaceOwnerState();
-                }
-
-                return $this->formData($this->evaluate($this->fillForm ?? $this->mutateRecordDataUsing, $context, [
-                    'action' => $this, 'record' => $context->getSubject(), 'data' => $data,
-                ]));
+                return $this->mutateFill($context, $this->formData($data));
             });
         }
 
+        $mapping = ModelPersistence::make()->forResourceEdit($this->resource(), $this->getActionAuthorizationResponse(...));
+
+        if ($this->fillForm !== null || $this->mutateRecordDataUsing !== null) {
+            $mapping->mutateDataBeforeFillUsing($this->mutateFill(...));
+        }
+
         return $this->makeActionForm($key)->persistence($mapping)->protectAgainstConflicts();
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    private function mutateFill(Context $context, array $data): array
+    {
+        if (is_array($this->fillForm)) {
+            return $this->splitFormFill($this->fillForm)[0];
+        }
+
+        if ($this->fillForm !== null) {
+            $context = $context->withSurfaceOwnerState();
+        }
+
+        $callback = $this->fillForm ?? $this->mutateRecordDataUsing;
+
+        return $callback === null ? $data : $this->formData($this->evaluate($callback, $context, [
+            'action' => $this, 'record' => $context->getSubject(), 'data' => $data,
+        ]));
     }
 
     public function getForm(): Form

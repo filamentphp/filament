@@ -31,6 +31,10 @@ class Realtime
     /** @internal */
     public function registerResource(Panel $panel, Resource $resource): void
     {
+        if ($resource->getSource() !== null) {
+            return;
+        }
+
         $this->resources[$resource->getModel()][] = [$panel, $resource];
     }
 

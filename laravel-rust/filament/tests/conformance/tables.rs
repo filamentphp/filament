@@ -4,7 +4,9 @@ use filament::actions::{Action, ActionGroup, ActionGroupItem};
 use filament::forms::{Form, Radio, Select, TextInput};
 use filament::infolists::TextEntry;
 use filament::resources::filters::SelectFilter;
-use filament::resources::{AttributeName, Record, RecordList};
+use filament::resources::{
+    Attribute as ResourceAttribute, AttributeName, DataSource, Record, RecordList, Resource,
+};
 use filament::schemas::{Breakpoint, HeadingLevel, Method, Modal, Span, Text};
 use filament::tables::{
     CheckboxColumn, Column, Direction, Filters, FiltersLayout, Grid, Group, HeaderActions,
@@ -18,6 +20,54 @@ use laravel::{Enum, OrAbort};
 use serde::de::IgnoredAny;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+
+pub fn countries() -> Resource<Record<String>, Context> {
+    Resource::from_source(
+        DataSource::new("countries")
+            .list(
+                RecordList::new()
+                    .searchable(["name"])
+                    .sorts(["name"])
+                    .paginated([1, 2]),
+            )
+            .records(|_, options| async move {
+                let mut rows: Vec<_> = [
+                    ("hidden", "Australia", "Oceania"),
+                    ("007", "Canada", "Americas"),
+                    ("0", "Japan", "Asia"),
+                ]
+                .into_iter()
+                .filter(|(_, name, _)| {
+                    options
+                        .list
+                        .search
+                        .as_ref()
+                        .is_none_or(|term| name.contains(term))
+                })
+                .map(|(key, name, region)| {
+                    Record::new(
+                        key.to_owned(),
+                        [("name", json!(name)), ("region", json!(region))],
+                    )
+                })
+                .collect();
+                if options.list.direction == Direction::Desc {
+                    rows.reverse();
+                }
+                Ok(rows)
+            }),
+    )
+    .attributes([
+        ResourceAttribute::new("name").sortable(true),
+        ResourceAttribute::new("region"),
+    ])
+    .authorize_record_using(|_: &Context, row: &Record<String>| row.key != "hidden")
+    .table(|table| {
+        table
+            .columns([TextColumn::new("name"), TextColumn::new("region")])
+            .poll(std::time::Duration::from_secs(10))
+    })
+}
 
 struct StatusColumn<A> {
     column: Column<A>,

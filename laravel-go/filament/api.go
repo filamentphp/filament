@@ -215,6 +215,12 @@ func (r *Resource[T]) resourceAPI() API {
 		api.Record(false).DefaultList(false).Lists().Only().Create(false).Update(false)
 	}
 	api.defaultList = api.defaultList && r.list != nil
+	if r.source != nil {
+		r.source.restrictReads(&api.readNarrowing)
+		if api.enabled && (api.create && !r.source.supports(abilityCreate) || api.update && !r.source.supports(abilityEdit) || api.delete && !r.source.supports(abilityDelete)) {
+			panic("filament: the data source does not support the configured API write")
+		}
+	}
 
 	return api
 }

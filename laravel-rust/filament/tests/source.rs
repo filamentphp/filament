@@ -1,0 +1,797 @@
+//! Source-backed resources and actions on opaque, non-model records.
+
+mod common;
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::time::Duration;
+
+use filament::actions::{CreateAction, DeleteAction, EditAction};
+use filament::forms::TextInput;
+use filament::resources::filters::TextFilter;
+use filament::resources::{Api, Attribute, DataSource, Record, RecordList, Resource};
+use filament::tables::TextColumn;
+use filament::{Context, Page, Panel};
+use laravel::Enum;
+use laravel::auth::{Access, Authenticatable, RememberToken};
+use laravel::hash::PasswordHash;
+use laravel::model::{Users, model};
+use laravel::testing::prelude::*;
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
+
+const MEDIA_TYPE: &str = "application/vnd.api+json";
+
+#[model]
+#[derive(Default, Authenticatable)]
+struct User {
+    id: i64,
+    email: String,
+    #[serde(skip)]
+    password: Option<PasswordHash>,
+    #[serde(skip)]
+    remember_token: Option<RememberToken>,
+}
+
+fn app(panel: Panel) -> Application {
+    common::configure([panel])
+        .with_auth(|auth, _| {
+            auth.session::<Users<User>>();
+        })
+        .create()
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize, Enum)]
+enum CountryAttribute {
+    Name,
+    Region,
+    Rank,
+}
+
+impl filament::Attributes for CountryAttribute {
+    fn attribute(self) -> filament::Attribute {
+        match self {
+            Self::Name => {
+                filament::Attribute::new("name").rules([laravel::validation::Rule::required()])
+            }
+            Self::Region => {
+                filament::Attribute::new("region").authorize_update(Access::deny_as_not_found())
+            }
+            Self::Rank => filament::Attribute::new("rank")
+                .sortable(true)
+                .searchable(true),
+        }
+    }
+}
+
+#[laravel::test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "the same provider and caller exercise the table, API and browser routes"
+)]
+async fn source_tables_api_and_browser_data_share_scoped_lists() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let reads = Arc::clone(&calls);
+    let countries = Resource::from_source(
+        DataSource::new("countries")
+            .list(RecordList::new().searchable(["name"]).paginated([1, 2, 3]))
+            .default_list(RecordList::new().paginated([1, 2]))
+            .records(move |_, input| {
+                reads.fetch_add(1, Ordering::SeqCst);
+                async move {
+                    if let Some(name) = input.list_name {
+                        assert_eq!(name, "brief");
+                        assert_eq!(input.list.per_page, 1);
+                    }
+                    Ok([("9", "Private"), ("007", "Canada"), ("0", "Japan")]
+                        .into_iter()
+                        .filter(|(_, name)| {
+                            input
+                                .list
+                                .search
+                                .as_ref()
+                                .is_none_or(|term| name.contains(term))
+                        })
+                        .map(|(key, name)| {
+                            Record::new(
+                                key.to_owned(),
+                                [
+                                    ("name", json!(name)),
+                                    ("region", json!("Public")),
+                                    ("secret", json!(true)),
+                                ],
+                            )
+                        })
+                        .collect::<Vec<_>>())
+                }
+            }),
+    )
+    .attributes([
+        Attribute::new("name").sortable(true),
+        Attribute::new("region"),
+        Attribute::new("secret").readable(false),
+    ])
+    .authorize_record_using(|_: &Context, row: &Record<String>| row.key != "9")
+    .lists([("brief", RecordList::new().paginated([1]).sorts([]))])
+    .api(Api::new().lists(["brief"]).only(["name"]))
+    .data_source(DataSource::default().lists(["brief"]).only(["name"]))
+    .table(|table| {
+        table
+            .columns([
+                TextColumn::new("name"),
+                TextColumn::new("summary").state(|_: Context, row: Record<String>| async move {
+                    assert_eq!(row.attributes.len(), 1);
+                    Ok(row.attributes["name"].clone())
+                }),
+                TextColumn::new("location")
+                    .requires(["region", "secret"])
+                    .state(|_: Context, row: Record<String>| async move {
+                        assert!(!row.attributes.contains_key("secret"));
+                        Ok(row.attributes["region"].clone())
+                    }),
+            ])
+            .poll(Duration::from_secs(10))
+    });
+    let page = Page::new("source-table").content([countries.get_table()]);
+    let app = app(Panel::new("admin")
+        .resources([countries])
+        .pages([page])
+        .open_api(true));
+    let member = User {
+        id: 7,
+        ..Default::default()
+    };
+    let document = app
+        .get("/api/admin/openapi.json")
+        .acting_as(&member)
+        .await
+        .assert_ok()
+        .json();
+    let path = "/api/admin/countries/lists/brief";
+    let parameters = document["paths"][path]["get"]["parameters"]
+        .as_array()
+        .unwrap();
+    assert!(
+        parameters
+            .iter()
+            .any(|parameter| parameter["name"] == "searchTerm")
+    );
+    assert!(
+        !parameters
+            .iter()
+            .any(|parameter| parameter["name"] == "sort")
+    );
+    app.get(format!("{path}?sort=name"))
+        .acting_as(&member)
+        .await
+        .assert_status(400);
+    let browser = "/admin/_data/countries";
+    app.post(browser)
+        .acting_as(&member)
+        .json(json!({"attributes":["secret"]}))
+        .await
+        .assert_status(422);
+    app.post(browser)
+        .acting_as(&member)
+        .json(json!({"list":"brief","perPage":2}))
+        .await
+        .assert_status(422);
+    let table = async |method: &str, arguments: Value| {
+        app.post("/admin/source-table")
+            .json(json!({"component":"countries","method":method,"arguments":arguments}))
+            .await
+    };
+    table("getRecords", json!({"sort":"secret"}))
+        .await
+        .assert_status(422);
+    table("getRecords", json!({"perPage":3}))
+        .await
+        .assert_status(422);
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+    table("filament:refresh", json!({}))
+        .await
+        .assert_ok()
+        .assert_json_path("result.pollingInterval", 10000)
+        .assert_json_path("result.props.total", 2)
+        .assert_json_path("result.props.records.0.key", "007")
+        .assert_json_path("result.props.records.0.cells.1.props.state", "Canada")
+        .assert_json_path("result.props.records.0.cells.2.props.state", "Public");
+    table(
+        "getRecords",
+        json!({"sort":"name","perPage":2,"search":" Japan "}),
+    )
+    .await
+    .assert_ok()
+    .assert_json_path("result.records.0.key", "0");
+    app.get(path)
+        .acting_as(&member)
+        .await
+        .assert_ok()
+        .assert_json_path("data.0.attributes", json!({"name":"Canada"}));
+    app.post(browser)
+        .acting_as(&member)
+        .json(json!({"key":"9"}))
+        .await
+        .assert_status(404);
+    app.post(browser)
+        .acting_as(&member)
+        .json(json!({"key":"007"}))
+        .await
+        .assert_ok()
+        .assert_json_path("record.attributes", json!({"name":"Canada"}));
+}
+
+#[laravel::test]
+async fn source_actions_use_the_list_subject_but_reload_before_deleting() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let reads = Arc::clone(&calls);
+    let source = DataSource::new("countries")
+        .records(move |_, _| {
+            let version = reads.fetch_add(1, Ordering::SeqCst);
+            async move {
+                Ok(["fr", "jp"]
+                    .map(|key| {
+                        Record::new(
+                            key.to_owned(),
+                            [
+                                ("name", json!(key)),
+                                ("internal", json!("staff-only")),
+                                ("version", json!(version)),
+                            ],
+                        )
+                    })
+                    .to_vec())
+            }
+        })
+        .update_using(|_, _, _| async { unreachable!() })
+        .delete_using(|_, row| async move {
+            assert_eq!(row.attributes["version"], 1);
+            Ok(())
+        });
+    let countries = Resource::from_source(source)
+        .attributes([Attribute::new("name")])
+        .authorize_record_using(|_: &Context, row: &Record<String>| row.attributes["version"] == 0)
+        .authorize_delete_using(|_: &Context, row: &Record<String>| {
+            row.attributes["internal"] == "staff-only"
+        })
+        .read_identifier_using(|row| row.attributes["version"].clone())
+        .actions([
+            &EditAction::new().requires_read_identifier(true),
+            &DeleteAction::new(),
+        ])
+        .api(Api::new().delete(true))
+        .table(|table| table.columns([TextColumn::new("name")]));
+    let table = countries.get_table().record_actions([
+        countries.action("edit").unwrap(),
+        countries.action("delete").unwrap(),
+    ]);
+    let app = app(Panel::new("admin")
+        .resources([countries])
+        .pages([Page::new("list").content([table])]));
+    let member = User {
+        id: 7,
+        ..Default::default()
+    };
+    let result = app
+        .post("/admin/list")
+        .acting_as(&member)
+        .json(json!({"component":"countries","method":"getRecords","arguments":{}}))
+        .await
+        .assert_ok()
+        .json();
+    let records = &result["result"]["records"];
+    assert_eq!(records[0]["recordActions"].as_array().unwrap().len(), 2);
+    assert!(!result.to_string().contains("staff-only"));
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    app.delete("/api/admin/countries/fr")
+        .acting_as(&member)
+        .header("Accept", MEDIA_TYPE)
+        .await
+        .assert_ok();
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+}
+
+#[laravel::test]
+async fn source_attributes_limit_local_overrides_and_hidden_columns_keep_the_server_order() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let reads = Arc::clone(&calls);
+    let resource = Resource::from_source(
+        DataSource::new("countries")
+            .attributes(CountryAttribute::VARIANTS)
+            .list(RecordList::new().default_sort("rank").sort("alphabetical"))
+            .records(move |_, options| {
+                reads.fetch_add(1, Ordering::SeqCst);
+                async move {
+                    assert_eq!(options.list.search_columns, Vec::<&str>::new());
+                    assert!(matches!(
+                        options.list.sort.as_deref(),
+                        Some("rank" | "alphabetical")
+                    ));
+                    Ok(vec![Record::new(
+                        "jp".to_owned(),
+                        [("name", json!("Japan")), ("rank", json!(1))],
+                    )])
+                }
+            }),
+    )
+    .attributes([
+        Attribute::new("name").searchable(true).sortable(true),
+        Attribute::new("rank").searchable(false),
+    ])
+    .table(|table| {
+        table.columns([
+            TextColumn::new("name"),
+            TextColumn::new("rank").hidden(true),
+        ])
+    });
+    let page = Page::new("countries").content([resource.get_table()]);
+    let app = app(Panel::new("admin").resources([resource]).pages([page]));
+    let read = async |arguments: Value| {
+        app.post("/admin/countries")
+            .json(json!({"component":"countries","method":"getRecords","arguments":arguments}))
+            .await
+    };
+    for arguments in [
+        json!({"sort":"rank"}),
+        json!({"sort":"name"}),
+        json!({"search":"Japan"}),
+    ] {
+        read(arguments).await.assert_status(422);
+    }
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+    read(json!({})).await.assert_ok();
+    read(json!({"sort":"alphabetical"})).await.assert_ok();
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+}
+
+#[laravel::test]
+async fn manual_attributes_narrow_explicit_source_search_once_per_request() {
+    let checks = Arc::new(AtomicUsize::new(0));
+    let checked = Arc::clone(&checks);
+    let source = DataSource::new("countries")
+        .list(RecordList::new().searchable(["name", "region"]))
+        .default_list(RecordList::new().sorts(["name"]))
+        .records(|_, options| async move {
+            assert_eq!(options.list.search_columns, ["region"]);
+            Ok(Vec::<Record<String>>::new())
+        });
+    let countries = Resource::from_source(source)
+        .attributes([
+            Attribute::new("name").searchable(false).sortable(false),
+            Attribute::new("region")
+                .searchable(move |_: &Context| checked.fetch_add(1, Ordering::SeqCst) != 0),
+        ])
+        .data_source(true);
+    let app = app(Panel::new("admin").resources([countries]));
+    let member = User {
+        id: 7,
+        ..Default::default()
+    };
+    let search = async || {
+        app.post("/admin/_data/countries")
+            .acting_as(&member)
+            .json(json!({"search":"Asia"}))
+            .await
+    };
+    search().await.assert_status(422);
+    assert_eq!(checks.load(Ordering::SeqCst), 1);
+    search().await.assert_ok();
+    assert_eq!(checks.load(Ordering::SeqCst), 2);
+}
+
+#[laravel::test]
+async fn provider_defaults_cannot_add_search_or_sort_choices_before_the_resource_narrows_them() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let resources = [
+        ("global", RecordList::new().searchable(["region"])),
+        (
+            "individual",
+            RecordList::new().individually_searchable(["region"]),
+        ),
+        ("ordering", RecordList::new().sorts(["region"])),
+        ("unknown", RecordList::new().sorts(["missing"])),
+    ]
+    .map(|(slug, defaults)| {
+        let reads = Arc::clone(&calls);
+        let source = DataSource::new(slug)
+            .list(
+                RecordList::new()
+                    .searchable(["name"])
+                    .individually_searchable(["name"])
+                    .sorts(["name"]),
+            )
+            .default_list(defaults)
+            .records(move |_, _| {
+                reads.fetch_add(1, Ordering::SeqCst);
+                async { Ok(Vec::<Record<String>>::new()) }
+            });
+        Resource::from_source(source)
+            .attributes([
+                Attribute::new("name").sortable(true),
+                Attribute::new("region").sortable(true),
+            ])
+            .data_source(true)
+    });
+    let app = app(Panel::new("admin").resources(resources));
+    let member = User {
+        id: 7,
+        ..Default::default()
+    };
+    for slug in ["global", "individual", "ordering", "unknown"] {
+        app.post(format!("/admin/_data/{slug}"))
+            .acting_as(&member)
+            .json(json!({}))
+            .await
+            .assert_status(500);
+    }
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+}
+
+#[laravel::test]
+async fn inherited_source_choices_are_intersected_before_consumers_narrow_the_list() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let reads = Arc::clone(&calls);
+    let choices = || {
+        RecordList::new()
+            .sorts(["rank", "region"])
+            .searchable(["rank", "region"])
+            .individually_searchable(["rank", "region"])
+            .filters([TextFilter::new("rank"), TextFilter::new("region")])
+            .groups(["rank", "region"])
+    };
+    let source = DataSource::new("countries")
+        .attributes(CountryAttribute::VARIANTS)
+        .list(choices().sort("region"))
+        .default_list(choices())
+        .records(move |_, options| {
+            reads.fetch_add(1, Ordering::SeqCst);
+            async move {
+                assert!(options.list.sort.is_none());
+                assert_eq!(options.list.search_columns, ["rank"]);
+                Ok(vec![Record::new(
+                    "jp".to_owned(),
+                    [("rank", json!(1)), ("region", json!("Asia"))],
+                )])
+            }
+        });
+    let countries = Resource::from_source(source)
+        .attributes([Attribute::new("rank").sortable(false)])
+        .lists([("expanded", RecordList::new().sorts(["rank"]))])
+        .data_source(DataSource::default().lists(["expanded"]));
+    let app = app(Panel::new("admin").resources([countries]));
+    let member = User {
+        id: 7,
+        ..Default::default()
+    };
+    let read = async |input: Value| {
+        app.post("/admin/_data/countries")
+            .acting_as(&member)
+            .json(input)
+            .await
+    };
+    read(json!({"list":"expanded"})).await.assert_status(500);
+    for input in [
+        json!({"sort":"rank"}),
+        json!({"sort":"region"}),
+        json!({"columnSearches":{"region":"Asia"}}),
+        json!({"filters":{"region":"Asia"}}),
+        json!({"grouping":"region"}),
+    ] {
+        read(input).await.assert_status(422);
+    }
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+    read(json!({}))
+        .await
+        .assert_ok()
+        .assert_json_path("records.0.attributes", json!({"rank":1}));
+    read(json!({
+        "search": "1",
+        "columnSearches": {"rank": "1"},
+        "filters": {"rank": "1"},
+        "grouping": "rank"
+    }))
+    .await
+    .assert_ok()
+    .assert_json_path("grouping", "rank");
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+}
+
+#[laravel::test]
+async fn source_api_rechecks_the_original_record_and_rejects_stale_or_unexpected_input() {
+    let writes = Arc::new(AtomicUsize::new(0));
+    let updates = Arc::clone(&writes);
+    let source = DataSource::new("countries")
+        .records(|_, _| async {
+            Ok(vec![Record::new(
+                "007".to_owned(),
+                [("name", json!("Canada")), ("version", json!(1))],
+            )])
+        })
+        .update_using(move |_, row, mut data| {
+            updates.fetch_add(1, Ordering::SeqCst);
+            async move {
+                assert_eq!(row.attributes["version"], 1);
+                assert_eq!(data["secret"], "private");
+                data.insert("version".to_owned(), json!(2));
+                Ok(Record::new(row.key, data))
+            }
+        });
+    let countries = Resource::from_source(source)
+        .attributes([
+            Attribute::new("name"),
+            Attribute::new("secret").readable(false),
+            Attribute::new("id"),
+            Attribute::new("blocked"),
+        ])
+        .read_identifier_using(|record| record.attributes["version"].clone())
+        .authorize_edit_using(|_: &Context, record: &Record<String>| {
+            record.attributes["version"] == 1
+        })
+        .actions([&EditAction::new().requires_read_identifier(true).after(
+            |context, saved: Record<String>| async move {
+                let current = context.subject::<Record<String>>()?.unwrap();
+                assert_eq!(current.attributes, saved.attributes);
+                assert_eq!(current.attributes["version"], 2);
+                if saved.attributes["name"] == "Fail" {
+                    return Err(laravel::validation::InvalidInput::new()
+                        .with("name", "Already saved")
+                        .into());
+                }
+                Ok(())
+            },
+        )])
+        .api(
+            Api::new()
+                .update(true)
+                .update_only(["name", "secret", "id"]),
+        );
+    let app = app(Panel::new("admin").resources([countries]));
+    let member = User {
+        id: 7,
+        ..Default::default()
+    };
+    let url = "/api/admin/countries/007";
+    let read = app.get(url).acting_as(&member).await.assert_ok().json();
+    let identifier = &read["data"]["meta"]["readIdentifier"];
+    assert!(identifier.is_string());
+    let patch = async |attributes: Value, version: &Value| {
+        let body = json!({
+            "data": {"type": "countries", "id": "007", "attributes": attributes},
+            "meta": {"readIdentifier": version},
+        });
+        app.patch(url)
+            .acting_as(&member)
+            .header("Content-Type", MEDIA_TYPE)
+            .header("Accept", MEDIA_TYPE)
+            .body(body.to_string())
+            .await
+    };
+    patch(json!({"name":"New"}), &json!("stale"))
+        .await
+        .assert_status(409);
+    patch(json!({"version":9}), identifier)
+        .await
+        .assert_status(422);
+    patch(json!({"id":"changed"}), identifier)
+        .await
+        .assert_status(422);
+    patch(json!({"blocked":true}), identifier)
+        .await
+        .assert_status(422);
+    assert_eq!(writes.load(Ordering::SeqCst), 0);
+    let saved = patch(json!({"name":"New","secret":"private"}), identifier)
+        .await
+        .assert_ok()
+        .assert_json_path("data.attributes", json!({"name":"New"}))
+        .json();
+    assert_ne!(&saved["data"]["meta"]["readIdentifier"], identifier);
+    assert_eq!(writes.load(Ordering::SeqCst), 1);
+    patch(json!({"name":"Fail","secret":"private"}), identifier)
+        .await
+        .assert_status(500)
+        .assert_json_path("meta.outcome", "unknown");
+    assert_eq!(writes.load(Ordering::SeqCst), 2);
+}
+
+#[laravel::test]
+async fn direct_source_actions_validate_without_registering_a_resource() {
+    let source = Arc::new(
+        DataSource::new("countries")
+            .records(|_, _| async {
+                Ok(vec![Record::new(
+                    "0".to_owned(),
+                    [("name", json!("Japan"))],
+                )])
+            })
+            .create_using(|_, data| async move { Ok(Record::new("0".to_owned(), data)) })
+            .update_using(|_, row, data| async move { Ok(Record::new(row.key, data)) })
+            .delete_using(|_, row| async move {
+                assert_eq!(row.key, "0");
+                Ok(())
+            }),
+    );
+    let create = CreateAction::new()
+        .source(Arc::clone(&source))
+        .schema([TextInput::new("name").required(true)]);
+    let edit = EditAction::new()
+        .source(Arc::clone(&source))
+        .schema([TextInput::new("name").required(true)]);
+    let delete = DeleteAction::new().source(source);
+    let page = Page::new("actions").content([filament::schemas::CustomComponent::new(
+        "source",
+        move |context: Context| {
+            let (create, edit, delete) = (create.clone(), edit.clone(), delete.clone());
+            async move {
+                assert!(create.run(&context, Map::new()).await.is_err());
+                let input = Map::from_iter([("name".to_owned(), json!("New"))]);
+                let created = create.run(&context, input.clone()).await?;
+                let disabled = Resource::from_source(
+                    DataSource::new("disabled")
+                        .create_using(|_, _| async { unreachable!() })
+                        .without_create_using()
+                        .update_using(|_, _, _| async { unreachable!() })
+                        .delete_using(|_, _| async { unreachable!() }),
+                );
+                assert!(!disabled.can_create(&context).await?);
+                assert!(!disabled.can_edit(&context, &created).await?);
+                assert!(!disabled.can_delete(&context, &created).await?);
+                let updated = edit.run(&context, &created.key, input.clone()).await?;
+                assert_eq!(updated.attributes, input);
+                assert!(
+                    delete
+                        .clone()
+                        .authorize(false)
+                        .run(&context, &updated.key)
+                        .await
+                        .is_err()
+                );
+                delete.run(&context, &updated.key).await?;
+                Ok(json!({"key":updated.key}))
+            }
+        },
+    )]);
+    let app = app(Panel::new("admin").pages([page]));
+    app.get("/admin/actions")
+        .header("X-Inertia", "true")
+        .await
+        .assert_status(401);
+    app.get("/admin/actions")
+        .acting_as(&User {
+            id: 7,
+            ..Default::default()
+        })
+        .header("X-Inertia", "true")
+        .await
+        .assert_ok()
+        .assert_json_path("props.page.schema.0.props.key", "0");
+}
+
+#[laravel::test]
+async fn a_create_only_source_applies_the_modal_field_transform_once() {
+    let writes = Arc::new(AtomicUsize::new(0));
+    let saved = Arc::clone(&writes);
+    let source = DataSource::new("countries").create_using(move |_, data| {
+        saved.fetch_add(1, Ordering::SeqCst);
+        async move {
+            assert_eq!(data["name"], "Japan!");
+            Ok(Record::new("0".to_owned(), data))
+        }
+    });
+    let action = CreateAction::new()
+        .label("Add country")
+        .without_success_notification_title()
+        .schema([TextInput::new("name").submit_using(|_, value| async move {
+            Ok(json!(format!("{}!", value.as_str().unwrap())))
+        })]);
+    let resource = Resource::from_source(source)
+        .attributes([Attribute::new("name")])
+        .actions([&action]);
+    let page = Page::new("new").content([resource.action("create").unwrap()]);
+    let app = app(Panel::new("admin").resources([resource]).pages([page]));
+    let request = common::call("form", "submit", json!({}), json!({"name":"Japan"}));
+    let submit = common::call(
+        "create",
+        "applySurface",
+        json!({"surface":"modal","key":"modal","request":request}),
+        json!({}),
+    );
+    app.post("/admin/new")
+        .json(submit.clone())
+        .await
+        .assert_status(404);
+    assert_eq!(writes.load(Ordering::SeqCst), 0);
+    app.post("/admin/new")
+        .acting_as(&User {
+            id: 7,
+            ..Default::default()
+        })
+        .json(submit)
+        .await
+        .assert_ok();
+    assert_eq!(writes.load(Ordering::SeqCst), 1);
+}
+
+#[laravel::test]
+async fn clearing_resource_attributes_restores_provider_write_authorization_for_modal_forms() {
+    let writes = Arc::new(AtomicUsize::new(0));
+    let saved = Arc::clone(&writes);
+    let source = DataSource::new("countries")
+        .attributes(CountryAttribute::VARIANTS)
+        .create_using(move |_, data| {
+            saved.fetch_add(1, Ordering::SeqCst);
+            async move { Ok(Record::new("jp".to_owned(), data)) }
+        });
+    let action = CreateAction::new().schema([TextInput::new("name"), TextInput::new("region")]);
+    let resource = Resource::from_source(source)
+        .attributes([Attribute::new("name")])
+        .without_attributes()
+        .actions([&action]);
+    let page = Page::new("new").content([resource.action("create").unwrap()]);
+    let app = app(Panel::new("admin").resources([resource]).pages([page]));
+    let request = common::call(
+        "form",
+        "submit",
+        json!({}),
+        json!({"name":"Japan","region":"Asia"}),
+    );
+    app.post("/admin/new")
+        .acting_as(&User {
+            id: 7,
+            ..Default::default()
+        })
+        .json(common::call(
+            "create",
+            "applySurface",
+            json!({"surface":"modal","key":"modal","request":request}),
+            json!({}),
+        ))
+        .await
+        .assert_ok()
+        .assert_json_path("result.errors.region", "Unexpected action input.");
+    assert_eq!(writes.load(Ordering::SeqCst), 0);
+}
+
+#[laravel::test]
+async fn a_create_only_api_exposes_no_reads_and_enforces_source_rules() {
+    static ALLOWED: AtomicBool = AtomicBool::new(true);
+    let source = DataSource::new("countries")
+        .attributes(CountryAttribute::VARIANTS)
+        .create_using(|_, data| {
+            ALLOWED.store(data["name"] != "Private", Ordering::SeqCst);
+            async move { Ok(Record::new("007".to_owned(), data)) }
+        });
+    let resource = Resource::from_source(source)
+        .authorize_resource_using(|_: &Context| ALLOWED.load(Ordering::SeqCst))
+        .actions([&CreateAction::new()])
+        .api(Api::new().create(true));
+    let app = app(Panel::new("admin").resources([resource]).open_api(true));
+    let member = User {
+        id: 7,
+        ..Default::default()
+    };
+    app.get("/api/admin/openapi.json")
+        .acting_as(&member)
+        .await
+        .assert_ok()
+        .assert_json_path("paths", json!({}));
+    let create = async |attributes: Value| {
+        app.post("/api/admin/countries")
+            .acting_as(&member)
+            .header("Content-Type", MEDIA_TYPE)
+            .body(json!({"data":{"type":"countries","attributes":attributes}}).to_string())
+            .await
+    };
+    create(json!({})).await.assert_status(422);
+    create(json!({"name":"Canada", "region":"Americas"}))
+        .await
+        .assert_status(422);
+    create(json!({"name":"Canada"}))
+        .await
+        .assert_status(201)
+        .assert_json_path("data.id", "007");
+    let result = create(json!({"name":"Private"}))
+        .await
+        .assert_status(201)
+        .json();
+    assert!(result.get("data").is_none());
+}

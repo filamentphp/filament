@@ -20,6 +20,13 @@ func TestResourceListsShareTemplatesAndOnlyShowAdministratorsTheirOwnWorkspaces(
 	user := client.Create(factories.User)
 	client.WithHeader("Accept", "application/json").Get("/app/project-templates").AssertUnauthorized()
 	member := client.ActingAs(&user)
+	member.Get("/app/countries").AssertOK().
+		AssertProp("page.title", "Countries").
+		AssertProp("page.schema.0.props.records.0.cells.0.props.state", "Brazil").
+		AssertProp("page.schema.0.props.total", 6)
+	member.PostJSON("/app/countries", map[string]any{
+		"component": "countries", "method": "getRecords", "arguments": map[string]any{"search": "Japan"},
+	}).AssertOK().AssertJSONPath("result.records.0.key", "jp").AssertJSONPath("result.total", 1)
 	member.Get("/app/project-templates").AssertOK().
 		AssertProp("page.schema.0.props.records.0.cells.0.props.state", "Design review").
 		AssertProp("page.schema.0.props.records.1.cells.0.props.state", "Product launch").

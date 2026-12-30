@@ -97,14 +97,18 @@ var countrySource = filament.NewDataSource().
 			filters.NewSelectFilter("region").Options([][2]string{{"europe", "Europe"}, {"asia", "Asia"}}),
 		}).
 		Sort("region_then_name").
+		Searchable("name").
+		SplitSearchTerms(false).
+		Paginated(5).
 		DefaultSort("name")).
 	Records(func(_ *filament.Context, options filament.DataSourceOptions) ([]filament.Record, error) {
+		search := cmp.Or(options.ListOptions.Search, options.Search)
 		var matches []filament.Record
 		for _, country := range countries {
 			name := country.Attributes["name"].(string)
 			region, filtered := options.Filters["region"]
 			if filtered && region != country.Attributes["region"] ||
-				options.Search != nil && !strings.Contains(strings.ToLower(name), strings.ToLower(*options.Search)) ||
+				search != nil && !strings.Contains(strings.ToLower(name), strings.ToLower(*search)) ||
 				options.Keys != nil && !slices.Contains(options.Keys, country.Key.(string)) {
 				continue
 			}
@@ -143,6 +147,100 @@ Cursor callbacks receive the validated native cursor in `options.Cursor`; parse 
 For a named sort, pass the name to `Sort()`. Your callback receives the name in `options.Sort` and applies the ordering before pagination.
 
 An attribute's `AuthorizeView()` callback receives each row's attributes as its record, so read them with `ctx.Subject[map[string]any]()`, which returns nil before the read. When the same attribute also describes a `Country` model, check `ctx.SubjectType()` before calling `Subject()`, since asking for another type returns an error.
+
+## Using a source as a resource
+
+Pass a named source like `countrySource` above to `NewResourceFromSource()` instead of supplying a model. You don't need to register the standalone route. This resource uses the same records, attributes and list for its [table](../tables/overview), browser data and [API](api):
+
+```go
+import (
+	"time"
+
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/tables"
+)
+
+func Countries(source *filament.DataSource) *filament.Resource[filament.Record] {
+	return filament.NewResourceFromSource(source).
+		Table(tables.NewTable().
+			Columns(tables.NewTextColumn("name"), tables.NewTextColumn("region")).
+			Poll(10 * time.Second)).
+		Pages(map[string]*filament.Page{"index": filament.NewListRecords("/")}).
+		DataSource(true).
+		API(true)
+}
+```
+
+Register the resource on the panel with `Resources()`. `Find()` passes the requested key in `options.Keys`. Keep string keys such as `"007"` intact. Set `Record(false)` on the source for a list without lookups, or `DefaultList(false)` for lookups without any lists, including named lists.
+
+### Restricting source attributes
+
+When the source declares attribute cases, the resource's `Attributes()` can select a subset by name. The source's access checks, rules and choices still apply. If the source declares no cases, you can use `NewAttribute()` on the resource instead, including for browser data.
+
+### Restricting list capabilities
+
+Declare supported filters, sorts, searches, groups and pagination on the source's `List()`. A `DefaultList()` override on the source further limits every resource list.
+
+The resource, its [named lists](overview#defining-named-lists), table, browser data and API can restrict these choices. For example, a list can offer just `Paginated(5)` when the provider supports `Paginated(5, 10)`. Adding an unsupported choice raises a configuration error.
+
+Use `options.List` to distinguish named lists in `Records()`. Query callbacks, relationship columns, reordering, inline editing and bulk actions require a model.
+
+### Restricting access to source records
+
+Use `AuthorizeResourceUsing()` to check access before loading records. `AuthorizeRecordUsing()` receives a `*filament.Record`.
+
+Filament removes denied records from a slice before counting and paging. If you return a paginator, restrict the records to the caller before counting or paging them yourself.
+
+### Scoping a source to a tenant
+
+On a [tenant panel](../panels/tenancy), use `filament.Tenant[Team](ctx)` in every read and write callback to restrict the provider to the verified team. A scoped resource won't call the provider without its tenant. Use `ScopeToTenant(false)` only for records shared by all tenants. A standalone route doesn't inherit the resource's policies or tenant checks.
+
+## Writing through a source
+
+Enable each operation separately. `CreateUsing()` and `UpdateUsing()` return the saved record, including its key. `DeleteUsing()` returns an error if deletion fails. Edit and delete require `Records()` and enabled record lookups. To remove an operation, use `WithoutCreateUsing()`, `WithoutUpdateUsing()` or `WithoutDeleteUsing()`.
+
+Configure writes on the source, not with the action's `Using()` method. Register the corresponding built-in actions on the resource to use them in forms and the API:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/forms"
+)
+
+func EditableCountries(source *filament.DataSource, update func(*filament.Context, *filament.Record, map[string]any) (filament.Record, error)) *filament.Resource[filament.Record] {
+	return filament.NewResourceFromSource(source.UpdateUsing(update)).
+		Form(filament.NewSchema(forms.NewTextInput("name").Required(true))).
+		Actions(actions.NewEditAction()).
+		API(filament.NewAPI().Update(true).UpdateOnly("name"))
+}
+```
+
+An edit checks the current record and `AuthorizeEditUsing()` before updating it. Use `ReadIdentifierUsing()` with `RequiresReadIdentifier(true)` on the action to reject a stale read. The provider must enforce any atomic version check itself. Filament doesn't start a database transaction or retry a source write. If `After()` fails after the provider saves a change, the outcome is `unknown`. Check the provider before trying again.
+
+The form validates submitted fields and maps them to attribute names before `MutateDataUsing()`. The API validates the attributes' rules, options and update permissions instead of submitting the form. Both run the same action hooks. An attribute's `AuthorizeUpdate()` receives the original attributes as its subject, or no subject for a create.
+
+## Running an action without a resource
+
+To run an action as an authenticated user without registering a resource or a panel, call `Source()` and supply the action's own schema and authorization. For example, pass a source with `CreateUsing()` to this function:
+
+```go
+import (
+	"context"
+
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/forms"
+)
+
+func CreateCountry(ctx context.Context, source *filament.DataSource, name string) (*filament.Record, error) {
+	return actions.NewCreateAction().Source(source).
+		Schema(filament.NewSchema(forms.NewTextInput("name").Required(true))).
+		RunSourceCreate(ctx, map[string]any{"name": name})
+}
+```
+
+Use `RunSourceEdit(ctx, key, data)` or `RunSourceDelete(ctx, key)` for an existing record. Standalone actions use the active panel tenant when called on a tenant panel. They don't apply policies from a resource that happens to use the same source.
 
 ## Searching a list
 

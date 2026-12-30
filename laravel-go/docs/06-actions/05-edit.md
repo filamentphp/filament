@@ -4,6 +4,8 @@ title: Edit action
 
 ## Editing a record
 
+For records without a model, configure [a data source with `UpdateUsing()`](../resources/data-sources#writing-through-a-source). You can also bind it directly with `actions.NewEditAction().Source(source)`.
+
 Register `actions.NewEditAction()` on a [resource](../resources/overview) and add it to a record page. The **Edit** button opens the resource form in a modal. **Save changes** updates the record, closes the modal and shows a **Saved** notification.
 
 ```go

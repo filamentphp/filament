@@ -975,6 +975,11 @@ class Context
             if ($component instanceof Field) {
                 $named['rawState'] = $this->getRaw($component->getName());
                 $named['state'] = $component->getCallbackState($named['rawState']);
+
+                // An attribute case sees the same source row in its rules, options and access checks.
+                if ($component->getAttributeCase() !== null && ($subject instanceof Record || $this->getSubjectType() === Record::class)) {
+                    $named['record'] = $subject instanceof Record ? $subject->attributes : null;
+                }
             }
         }
 

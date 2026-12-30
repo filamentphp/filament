@@ -16,6 +16,7 @@ import (
 // The resource supplies the native model type at registration, so the action
 // definition can be reused across resources without repeating that type.
 type resourceAction struct {
+	source      *Resource[Record]
 	definition  *Action
 	bind        func(ActionSource, *Action) registeredAction
 	using       any
@@ -209,11 +210,16 @@ func runResourceAction(ctx context.Context, registered registeredAction, key any
 		}
 	}
 	reported := ""
-	completed, err := runActionTransaction(ctx, func(ctx context.Context) (bool, error) {
+	completed, err := template.resourceAction.run(ctx, func(ctx context.Context) (bool, error) {
 		here := newContext(ctx, nil)
 		here.actionFeedback = &actionOutcome{}
 		if err := template.resourceAction.prepareRun(here, key, identifier, approved); err != nil {
 			return false, err
+		}
+		if template.resourceAction.source != nil && template.lookup != nil && template.authorize != nil {
+			if err := template.authorize(here); err != nil {
+				return false, err
+			}
 		}
 		_, err := template.process(here, registered.method, nil)
 		reported = here.actionFeedback.outcome
@@ -231,6 +237,14 @@ func runResourceAction(ctx context.Context, registered registeredAction, key any
 
 func (a *resourceAction) prepare(ctx *Context, key any, identifier *string) error {
 	return a.prepareFor(ctx, key, identifier, false)
+}
+
+func (a *resourceAction) run[R any](ctx context.Context, run func(context.Context) (R, error)) (R, error) {
+	if a.source != nil {
+		return run(ctx)
+	}
+
+	return runActionTransaction(ctx, run)
 }
 
 func (a *resourceAction) prepareRun(ctx *Context, key any, identifier *string, approved *approvedRun) error {
@@ -266,6 +280,15 @@ func (a *Action) registerResourceAction(source ActionSource) registeredAction {
 
 func (r *Resource[T]) bindResourceAction(template *Action, policy func(context.Context, *T) error, handler Method) registeredAction {
 	action := template.resourceAction
+	if r.source != nil {
+		if action.using != nil || action.resultGuard != nil || template.approval != nil || template.transaction || template.retryable {
+			panic("filament: a source action cannot use model persistence, transactions, receipts or approvals")
+		}
+		if !r.source.supports(action.ability) {
+			panic("filament: the data source does not support this resource action")
+		}
+		action.source = r.sourceResource()
+	}
 	if template.approval != nil {
 		template.checkApprovalInput(reflect.TypeFor[struct{}]())
 		// Every path to the built-in operation or Using passes through this check.
@@ -312,6 +335,21 @@ func (r *Resource[T]) bindResourceAction(template *Action, policy func(context.C
 		action.subject.resolve = func(ctx *Context) (any, error) {
 			if auth.ID(ctx) == "" {
 				return nil, nil
+			}
+			if action.source != nil {
+				if ctx.subject != nil && ctx.subject.resource == r {
+					return ctx.subjectInstance(), nil
+				}
+				key, err := r.actionSubjectKey(ctx)
+				if err != nil {
+					return nil, nil
+				}
+				record, err := r.findSourceRecord(ctx, key, action.ability != abilityDelete)
+				if record == nil {
+					return nil, err
+				}
+
+				return record, err
 			}
 			if action.ability == abilityEdit || action.ability == abilityRelationship || template.isView() {
 				if template.isView() && (memoOf(ctx).panel.resources[r.slug] != r || !registered.isRegistered(ctx)) {
@@ -365,6 +403,11 @@ func (r *Resource[T]) bindResourceAction(template *Action, policy func(context.C
 		if err := r.AuthorizeViewAny(ctx); err != nil {
 			return err
 		}
+		if action.source != nil {
+			if _, err := r.sourceContext(ctx); err != nil {
+				return err
+			}
+		}
 		if !template.requiresRecordLock {
 			if err := policy(ctx, nil); err != nil || !apiWrite || template.authorize == nil {
 				return err
@@ -382,11 +425,24 @@ func (r *Resource[T]) bindResourceAction(template *Action, policy func(context.C
 				return err
 			}
 		}
-		record, err := r.findModel(ctx, key, true)
-		if err != nil {
-			return err
+		var record T
+		if action.source != nil {
+			current, err := r.findSourceRecord(ctx, key, action.ability != abilityDelete)
+			if err != nil {
+				return err
+			}
+			if current == nil {
+				return auth.DenyAsNotFound()
+			}
+			record = any(*current).(T)
+		} else {
+			var err error
+			record, err = r.findModel(ctx, key, true)
+			if err != nil {
+				return err
+			}
 		}
-		if apiWrite {
+		if apiWrite && action.source == nil {
 			// A resource can share reads while the panel still scopes writes to this model.
 			ownership, err := scopedOwnership[T](ctx)
 			if err != nil {
@@ -403,7 +459,7 @@ func (r *Resource[T]) bindResourceAction(template *Action, policy func(context.C
 			ctx.subject = ctx.subject.parent
 		}
 		ctx.subject = recordContext(ctx, &record).subject
-		if apiWrite && template.authorize != nil {
+		if (apiWrite || action.source != nil) && template.authorize != nil {
 			if err := template.authorize(ctx); err != nil {
 				return err
 			}

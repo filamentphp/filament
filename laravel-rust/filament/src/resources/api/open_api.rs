@@ -120,6 +120,10 @@ pub(crate) async fn document(
     Ok(document)
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "read and action paths share the same authorized record schema"
+)]
 pub(super) async fn paths<M: Model + Serialize, A: Send + Sync + 'static>(
     resource: &Resource<M, A>,
     access: &A,
@@ -171,8 +175,21 @@ pub(super) async fn paths<M: Model + Serialize, A: Send + Sync + 'static>(
             .as_ref()
             .is_some_and(|(list, _)| !list.grouping.groups.is_empty());
         let mut item = json!({"get": {"operationId": format!("{panel}.{slug}.{operation}")}});
-        item["get"]["parameters"] =
-            parameters(&path, slug, &properties, list, &fields, access, context).await?;
+        item["get"]["parameters"] = parameters(
+            &path,
+            slug,
+            &properties,
+            list,
+            |filter| {
+                fields
+                    .iter()
+                    .find(|field| field.column.field == filter.attribute_name())
+                    .and_then(|field| filter.input_binding(field.column))
+            },
+            access,
+            context,
+        )
+        .await?;
         item["get"]["responses"] =
             responses(slug, &properties, mode, grouped, resource.version.is_some());
         paths.insert(path, item);
@@ -236,7 +253,7 @@ async fn properties<M: Model, A>(
         if is_json_api_attribute(name) {
             let schema = match api.attribute_schemas.get(name) {
                 Some((_, schema)) => schema.clone(),
-                None => inferred_schema(field, context).await?,
+                None => inferred_schema(field.case.as_deref(), field.value_type, context).await?,
             };
             properties.insert(name.to_owned(), schema);
         }
@@ -336,11 +353,11 @@ fn action_responses(result: Option<&Value>, rejections: &[&str], accepts: bool) 
     responses
 }
 
-async fn inferred_schema<M: Model>(
-    field: &SelectedField<M>,
+pub(super) async fn inferred_schema(
+    case: Option<&Attribute>,
+    value_type: Option<TypeId>,
     context: &Context,
 ) -> laravel::Result<Value> {
-    let case = field.case.as_deref();
     let mut values: Vec<_> = case
         .and_then(Attribute::option_list)
         .and_then(Prop::value)
@@ -352,7 +369,7 @@ async fn inferred_schema<M: Model>(
         .collect();
     let scalar = case
         .and_then(Attribute::value_type)
-        .or(field.value_type)
+        .or(value_type)
         .and_then(Scalar::classify);
     let nullable = case
         .and_then(Attribute::is_nullable)
@@ -456,12 +473,14 @@ async fn condition_parameters<A>(
     Ok(())
 }
 
-async fn parameters<M: Model, A>(
+pub(super) async fn parameters<A>(
     path: &str,
     slug: &str,
     properties: &Map<String, Value>,
     list: Option<(ResolvedList<A>, PaginationMode)>,
-    fields: &[SelectedField<M>],
+    binding: impl Fn(
+        &crate::resources::filters::TextFilter<A>,
+    ) -> Option<(fn(&Value) -> laravel::Result<laravel::db::Expr>, TypeId)>,
     access: &A,
     context: &Context,
 ) -> laravel::Result<Value> {
@@ -505,10 +524,7 @@ async fn parameters<M: Model, A>(
             }
             BaseFilter::Text(filter) | BaseFilter::Select(SelectFilter(filter)) => filter,
         };
-        let input = fields
-            .iter()
-            .find(|field| field.column.field == filter.attribute_name())
-            .and_then(|field| filter.input_binding(field.column));
+        let input = binding(&filter);
         let schema = if let Some(options) = filter.options(access)? {
             let mut seen = BTreeSet::new();
             let keys: Vec<_> = options
@@ -530,9 +546,9 @@ async fn parameters<M: Model, A>(
         parameters
             .push(json!({"name": format!("filter[{name}]"), "in": "query", "schema": schema}));
     }
-    let attributes = fields
-        .iter()
-        .map(|field| field.column.field)
+    let attributes = properties
+        .keys()
+        .map(String::as_str)
         .filter(|name| !list.custom_sorts.iter().any(|(key, _)| key == name));
     let sorts = list
         .custom_sorts
@@ -634,7 +650,7 @@ fn path_parameters(path: &str) -> Vec<Value> {
         .collect()
 }
 
-fn responses(
+pub(super) fn responses(
     slug: &str,
     properties: &Map<String, Value>,
     mode: Option<PaginationMode>,

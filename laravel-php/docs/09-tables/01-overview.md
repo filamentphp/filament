@@ -820,6 +820,8 @@ Calling `query()` again replaces the previous query. Use `query(null)` or `recor
 
 ## Supplying your own records
 
+To share a callback's records, list choices and access checks with other views or an API, use a [resource backed by a data source](../resources/data-sources#using-a-source-as-a-resource).
+
 Use `records()` instead of `resource()` or `query()` to supply records from your application. Return authorized attribute arrays indexed by stable record keys, never by their position on the current page. Filament calls the provider again when opening a record.
 
 ```php

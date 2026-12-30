@@ -17,7 +17,7 @@ use crate::forms::Form;
 use crate::notifications::Notification;
 use crate::persistence::{ModelPersistence, Operation};
 use crate::props::Prop;
-use crate::resources::Resource;
+use crate::resources::{Resource, ResourceRecord};
 use crate::schemas::{Method, ModalConfiguration, Wizard, WizardSteps};
 use crate::tree::lock;
 use crate::{Color, Context, Heroicon, Schema};
@@ -27,15 +27,18 @@ const BUILT_IN: HandlerKind =
 
 /// Creates a record through a registered resource's form and policies.
 #[derive(Clone)]
-pub struct CreateAction<M: Model> {
-    action: Arc<Action>,
-    label: Option<Prop<String>>,
-    form: ActionForm,
+pub struct CreateAction<M: ResourceRecord> {
+    pub(super) action: Arc<Action>,
+    pub(super) label: Option<Prop<String>>,
+    pub(super) form: ActionForm,
     customize_another: Option<Arc<dyn Fn(Action) -> Action + Send + Sync>>,
-    mapping: ModelPersistence<M>,
+    pub(super) mapping: M::Mapping,
 }
 
-impl<M: Model> CreateAction<M> {
+impl<M: ResourceRecord> CreateAction<M> {
+    super::save_record::save_schema!();
+    save_action_methods!(@shared CreateData);
+
     /// Creates the `create` action.
     #[must_use]
     pub fn new() -> Self {
@@ -57,10 +60,12 @@ impl<M: Model> CreateAction<M> {
                 true,
             ),
             customize_another: None,
-            mapping: ModelPersistence::new(),
+            mapping: M::Mapping::default(),
         }
     }
+}
 
+impl<M: Model> CreateAction<M> {
     save_action_methods!(CreateData);
 
     /// Requires a request ID and stores a receipt for API creates.
@@ -262,7 +267,7 @@ impl<M: Model> CreateAction<M> {
     }
 }
 
-impl<M: Model> Default for CreateAction<M> {
+impl<M: ResourceRecord> Default for CreateAction<M> {
     fn default() -> Self {
         Self::new()
     }
@@ -290,7 +295,7 @@ impl<M: Model, A: Authenticatable> RegisteredAction<Resource<M, A>> for CreateAc
     }
 }
 
-impl<M: Model> fmt::Debug for CreateAction<M> {
+impl<M: ResourceRecord> fmt::Debug for CreateAction<M> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
             .debug_struct("CreateAction")

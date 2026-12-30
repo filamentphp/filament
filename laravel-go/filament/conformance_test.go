@@ -46,6 +46,7 @@ import (
 	"github.com/filamentphp/filament-laravel-go/infolists"
 	"github.com/filamentphp/filament-laravel-go/realtime"
 	"github.com/filamentphp/filament-laravel-go/schemas"
+	"github.com/filamentphp/filament-laravel-go/tables"
 )
 
 func historyConformancePanel() *filament.Panel {
@@ -640,7 +641,26 @@ func conformanceFixture() *filament.Panel {
 	restricted := filament.NewUpload("restricted").MaxSize(1).AcceptedFileTypes("image/png").
 		ScopeUsing(func(*filament.Context) (string, error) { return "", nil })
 
-	return filament.NewPanel("admin").Middleware(web.MiddlewareFunc(requestLocale)).Pages(
+	countries := filament.NewResourceFromSource(filament.NewDataSource().Name("countries").
+		List(filament.NewRecordList().Searchable("name").Sorts("name").Paginated(1, 2)).
+		Records(func(_ *filament.Context, options filament.DataSourceOptions) ([]filament.Record, error) {
+			rows := []filament.Record{
+				{Key: "hidden", Attributes: map[string]any{"name": "Australia", "region": "Oceania"}},
+				{Key: "007", Attributes: map[string]any{"name": "Canada", "region": "Americas"}},
+				{Key: 0, Attributes: map[string]any{"name": "Japan", "region": "Asia"}},
+			}
+			if options.Direction == "desc" {
+				slices.Reverse(rows)
+			}
+			return slices.DeleteFunc(rows, func(row filament.Record) bool {
+				return options.ListOptions.Search != nil && !strings.Contains(row.Attributes["name"].(string), *options.ListOptions.Search)
+			}), nil
+		})).Attributes([]filament.ResourceAttribute{filament.NewAttribute("name").Sortable(true), filament.NewAttribute("region")}).
+		AuthorizeRecordUsing(func(_ context.Context, row *filament.Record) error { return auth.Allow(row.Key != "hidden") }).
+		Table(tables.NewTable().Columns(tables.NewTextColumn("name"), tables.NewTextColumn("region")).Poll(10 * time.Second))
+
+	return filament.NewPanel("admin").Middleware(web.MiddlewareFunc(requestLocale)).Resources(countries).Pages(
+		filament.NewPage("source-table").Content(filament.NewSchema(countries.GetTable())),
 		filament.NewPage("discussions").Content([]filament.Component{
 			schemas.NewTimeline().Sources([]filament.TimelineSource{
 				collaboration.ForPage[panelUser]().AuthorizeUsing(func(*filament.Context, *panelUser) error { return nil }),

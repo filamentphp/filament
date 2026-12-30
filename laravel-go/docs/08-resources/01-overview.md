@@ -6,6 +6,8 @@ title: Overview
 
 A resource defines which records and attributes a user can read. You can find a record by primary key or retrieve a page of records without building a page or table.
 
+For records supplied by a service or an in-memory collection, use [a data source instead of a model](data-sources#using-a-source-as-a-resource).
+
 ## Defining a resource
 
 Pass your model type to `NewResource()` and use `Attributes()` to choose which values to return alongside the primary key:

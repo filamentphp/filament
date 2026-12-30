@@ -19,6 +19,48 @@ use crate::history::Change;
 use crate::models::TenantOwnership;
 use crate::resources::{RecordCheck, Resource, Write};
 
+impl crate::resources::source::SourceResource {
+    pub(crate) async fn write_source_api(
+        &self,
+        context: &Context,
+        operation: Write,
+    ) -> laravel::Result<Response> {
+        let input = document(context, false, false, Some((operation, &self.slug)))?;
+        let key = context.request().route("key");
+        let result = self
+            .run_source_action(
+                operation,
+                context,
+                key,
+                input.input,
+                input.identifier.as_deref(),
+                crate::actions::source::SourceInput::Api,
+            )
+            .await;
+        let mut body = json!({"meta":{"outcome":"success"}});
+        match result {
+            Ok(Some(saved)) => match self.source_result(context, saved).await {
+                Ok(Some(record)) => body["data"] = record,
+                Ok(None) => (),
+                Err(error) => return Ok(unknown(error)),
+            },
+            Ok(None) => (),
+            Err(error) => {
+                let error = if let Some(message) = rejection(&error) {
+                    InvalidInput::new().with("", message).into()
+                } else {
+                    error
+                };
+                return rejected(failure(error, "/data/attributes", None), false);
+            }
+        }
+        Ok(response(
+            if operation == Write::Create { 201 } else { 200 },
+            body,
+        ))
+    }
+}
+
 impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
     pub(crate) async fn write_for_api(
         &self,
@@ -211,7 +253,7 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
                 snapshot,
                 async |model| {
                     check_owner(model).await?;
-                    DeleteAction::authorize(self, access, model).await?;
+                    DeleteAction::authorize_model(self, access, model).await?;
                     authorize_action(Some(model.clone())).await?;
                     Ok((Map::new(), ()))
                 },
@@ -234,7 +276,7 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
             if operation == Write::Delete {
                 let delete = self.delete_write.as_ref().or_abort(404)?;
                 self.actions.require(&delete.definition())?;
-                DeleteAction::authorize(self, access, &record).await?;
+                DeleteAction::authorize_model(self, access, &record).await?;
                 authorize_action(Some(record.clone())).await?;
                 delete
                     .execute_locked(self, access, record, true, check_read)

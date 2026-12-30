@@ -44,7 +44,7 @@ class OpenApiController
                 continue;
             }
 
-            $model = app($resource->getModel());
+            $model = $resource->getSource() === null ? app($resource->getModel()) : null;
 
             foreach ($operations as $operation => $definition) {
                 $route = Route::getRoutes()->getByName("{$prefix}{$slug}.{$operation}");
@@ -130,10 +130,10 @@ class OpenApiController
      * @param  array<string, Attribute>  $attributes
      * @return array<array-key, mixed>
      */
-    private function properties(array $attributes, Model $model, Api $api): array
+    private function properties(array $attributes, ?Model $model, Api $api): array
     {
         $properties = [];
-        $casts = $model->getCasts();
+        $casts = $model?->getCasts();
 
         foreach ($attributes as $attribute) {
             $name = $attribute->getName();
@@ -146,8 +146,8 @@ class OpenApiController
             $definition = $attribute->getAttributeCase()?->getAttribute();
 
             if (($schema === null) && ($definition !== null)) {
-                $type = $definition->getType($model);
-                $nullable = $definition->isNullable($model) ?? true;
+                $type = $model === null ? null : $definition->getType($model);
+                $nullable = $model === null || ($definition->isNullable($model) ?? true);
                 $options = $definition->getOptions($model);
                 $values = match (true) {
                     is_string($options) && enum_exists($options) => $this->optionValues($options::cases()),
@@ -180,7 +180,7 @@ class OpenApiController
             }
 
             if ($schema === null) {
-                $type = match ($model->hasAnyGetMutator($name) ? null : ($casts[$name] ?? null)) {
+                $type = match ($model?->hasAnyGetMutator($name) ? null : ($casts[$name] ?? null)) {
                     'boolean', 'bool' => 'boolean',
                     'integer', 'int', 'timestamp' => 'integer',
                     'real', 'float', 'double' => 'number',

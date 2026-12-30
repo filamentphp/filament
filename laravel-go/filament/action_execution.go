@@ -294,6 +294,11 @@ func (a *ActionBase[Self]) executePrepared(ctx *Context, arguments map[string]an
 			}
 		}
 		result, err := a.process(&here, handler, arguments)
+		if _, unconfirmed := errors.AsType[unconfirmedSourceWrite](err); unconfirmed {
+			ctx.Request().Report(web.Errorf(http.StatusInternalServerError, "filament: could not confirm the action outcome: %w", err))
+
+			return markActionUncertain(ctx), nil
+		}
 		if err == nil && attempt != nil && attempt.result != nil {
 			if receipt, ok := attempt.result().(ActionReceipt); ok && receipt.Outcome == "accepted" {
 				requestID, _ := ctx.mount["requestId"].(string)
@@ -328,7 +333,9 @@ func (a *ActionBase[Self]) executePrepared(ctx *Context, arguments map[string]an
 			return nil, err
 		}
 	}
-	if a.transaction || check || a.requiresRecordLock || approved != nil {
+	if a.resourceAction != nil && a.resourceAction.source != nil {
+		result, err = run(ctx.Context)
+	} else if a.transaction || check || a.requiresRecordLock || approved != nil {
 		result, err = runActionTransaction(ctx, run)
 		_, committed := errors.AsType[*db.AfterCommitError](err)
 		if err != nil && !committed && ctx.saveFormComponent != nil {
@@ -444,6 +451,10 @@ func (a *ActionBase[Self]) callWithHooks(ctx *Context, handler Method, arguments
 	}
 	if a.after != nil {
 		if err := a.after(ctx); err != nil {
+			if a.resourceAction != nil && a.resourceAction.source != nil {
+				return nil, unconfirmedSourceWrite{err}
+			}
+
 			return nil, err
 		}
 	}

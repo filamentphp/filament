@@ -3,6 +3,8 @@ mod cursor;
 mod grouping;
 #[cfg(feature = "database")]
 mod model_groups;
+#[cfg(feature = "database")]
+mod source;
 
 #[cfg(feature = "database")]
 use std::any::Any;
@@ -40,7 +42,7 @@ use super::{AttributeName, IntoAttributeNames, IntoItems, Rule, invalid_selectio
 #[cfg(feature = "database")]
 use super::{
     Attributes, DisplayPlan, DisplaySource, Pagination, Record, RecordPage, Resource,
-    SelectedField, matches_keys, project,
+    ResourceRecord, SelectedField, matches_keys, project,
 };
 use crate::Context;
 use crate::tables::{Column, Direction, PaginationMode};
@@ -1188,7 +1190,7 @@ pub(super) struct DataListSelection {
 
 #[cfg(feature = "database")]
 #[derive(Debug)]
-pub(crate) enum ListSource<'a, M: Model, A> {
+pub(crate) enum ListSource<'a, M: ResourceRecord, A> {
     Resource(&'a Resource<M, A>),
     Query {
         table: &'a Table<A>,
@@ -1203,7 +1205,7 @@ pub(crate) enum ListSource<'a, M: Model, A> {
 #[cfg(feature = "database")]
 #[derive(Debug)]
 #[must_use = "the query only runs when awaited"]
-pub struct Paginate<'a, M: Model, A> {
+pub struct Paginate<'a, M: ResourceRecord, A> {
     source: ListSource<'a, M, A>,
     access: &'a A,
     list: Option<String>,
@@ -1228,12 +1230,12 @@ pub struct Paginate<'a, M: Model, A> {
 /// How a data source reads a resource list.
 #[cfg(feature = "database")]
 #[derive(Debug)]
-pub(super) struct DataSelection<'a, M: Model, A> {
+pub(super) struct DataSelection<'a, M: ResourceRecord, A> {
     pub declared: &'a BTreeSet<&'static str>,
     /// The attributes offered instead of the resource's, without the selection a table infers.
     pub attributes: &'a Attributes<A>,
     /// Only these records.
-    pub keys: Option<Vec<M::Key>>,
+    pub keys: Option<Vec<M::Id>>,
     /// Orders by this field first and, with a search, matches it.
     pub title: Option<(&'static str, Option<String>)>,
     /// Option and label reads always use numbered lookahead, regardless of list mode.
@@ -1241,7 +1243,7 @@ pub(super) struct DataSelection<'a, M: Model, A> {
 }
 
 #[cfg(feature = "database")]
-impl<'a, M: Model, A> Paginate<'a, M, A> {
+impl<'a, M: ResourceRecord, A> Paginate<'a, M, A> {
     pub(crate) fn new(source: ListSource<'a, M, A>, access: &'a A) -> Self {
         Self {
             source,
@@ -1374,7 +1376,10 @@ impl<'a, M: Model, A> Paginate<'a, M, A> {
         self.per_page = Some(size);
         self
     }
+}
 
+#[cfg(feature = "database")]
+impl<M: Model, A> Paginate<'_, M, A> {
     fn query(
         &self,
         mut query: Builder<M>,

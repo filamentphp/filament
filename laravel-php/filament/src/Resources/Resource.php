@@ -43,6 +43,7 @@ class Resource
     use Concerns\HasLabels;
     use Concerns\HasNavigation;
     use Concerns\HasPages;
+    use Concerns\HasRecordSource;
     use Concerns\ReadsModels;
     use HasActions;
     use HasAgent;
@@ -139,6 +140,10 @@ class Resource
     /** @return class-string<Model> */
     public function getModel(): string
     {
+        if ($this->source !== null) {
+            throw new LogicException("Resource [{$this->getSlug()}] uses a data source, not an Eloquent model.");
+        }
+
         $model = $this->model ?? app()->getNamespace() . 'Models\\' . Str::beforeLast(class_basename(static::class), 'Resource');
 
         if (! is_subclass_of($model, Model::class)) {
@@ -161,7 +166,7 @@ class Resource
 
     public function getSlug(): string
     {
-        return $this->slug ?? Str::kebab(Str::pluralStudly(class_basename($this->getModel())));
+        return $this->slug ?? $this->source?->getName() ?? Str::kebab(Str::pluralStudly(class_basename($this->getModel())));
     }
 
     /** @internal */
@@ -285,26 +290,30 @@ class Resource
         $this->getCreateAuthorizationResponse()->authorize();
     }
 
-    public function getViewAuthorizationResponse(Model $record): Response
+    public function getViewAuthorizationResponse(Model | Record $record): Response
     {
         return $this->authorizationResponse('view', $this->authorizeRecordUsing, $record);
     }
 
-    private function authorizationResponse(string $ability, ?Closure $callback, ?Model $record = null): Response
+    private function authorizationResponse(string $ability, ?Closure $callback, Model | Record | null $record = null): Response
     {
+        if ($this->source !== null && ! in_array($ability, ['viewAny', 'view'], true) && ! $this->source->supportsWrite($ability)) {
+            return Response::deny();
+        }
+
         return ModelAuthorization::inspect(
             $ability,
-            $record ?? $this->getModel(),
+            $record ?? ($this->source === null ? $this->getModel() : Record::class),
             $callback === null ? null : fn (): mixed => $this->evaluate($callback, $record === null ? [] : ['record' => $record]),
         );
     }
 
-    final public function canView(Model $record): bool
+    final public function canView(Model | Record $record): bool
     {
         return $this->getViewAuthorizationResponse($record)->allowed();
     }
 
-    final public function authorizeView(Model $record): void
+    final public function authorizeView(Model | Record $record): void
     {
         $this->getViewAuthorizationResponse($record)->authorize();
     }
@@ -316,24 +325,28 @@ class Resource
         return $this;
     }
 
-    public function getEditAuthorizationResponse(Model $record): Response
+    public function getEditAuthorizationResponse(Model | Record $record): Response
     {
         return $this->authorizationResponse('update', $this->authorizeEditUsing, $record);
     }
 
-    final public function canEdit(Model $record): bool
+    final public function canEdit(Model | Record $record): bool
     {
         return $this->getEditAuthorizationResponse($record)->allowed();
     }
 
-    final public function authorizeEdit(Model $record): void
+    final public function authorizeEdit(Model | Record $record): void
     {
         $this->getEditAuthorizationResponse($record)->authorize();
     }
 
     /** @internal */
-    public function canReadFormAttribute(Model $record, string $name): bool
+    public function canReadFormAttribute(Model | Record $record, string $name): bool
     {
+        if ($record instanceof Record) {
+            return ($this->declaredAttributes([$name], forRecord: true)[$name] ?? null)?->canViewAttribute($record->attributes) ?? false;
+        }
+
         if (! $this->hasDeclaredAttributes()) {
             return $this->visibleAttributes($record, [$name => Attribute::make($name)]) !== [];
         }
@@ -341,17 +354,17 @@ class Resource
         return isset($this->viewableAttributes($this->readableDisplayAttributes($record, [$name]), $record)[$name]);
     }
 
-    public function getDeleteAuthorizationResponse(Model $record): Response
+    public function getDeleteAuthorizationResponse(Model | Record $record): Response
     {
         return $this->authorizationResponse('delete', $this->authorizeDeleteUsing, $record);
     }
 
-    final public function canDelete(Model $record): bool
+    final public function canDelete(Model | Record $record): bool
     {
         return $this->getDeleteAuthorizationResponse($record)->allowed();
     }
 
-    final public function authorizeDelete(Model $record): void
+    final public function authorizeDelete(Model | Record $record): void
     {
         $this->getDeleteAuthorizationResponse($record)->authorize();
     }
@@ -469,10 +482,31 @@ class Resource
      */
     public function readableDisplayAttributes(Model $model, ?array $only, array &$declared = []): array
     {
-        $readable = [];
+        return $this->visibleAttributes($model, $this->declaredAttributes($only, $declared));
+    }
+
+    /**
+     * @internal
+     *
+     * @param  list<string> | null  $only
+     * @param  array<string, true>  $declared
+     * @return array<string, Attribute>
+     */
+    public function declaredAttributes(?array $only = null, array &$declared = [], bool $forRecord = false, bool $forWrite = false): array
+    {
+        $attributes = $provider = [];
+        $allowedNames = $forWrite ? null : ($forRecord ? $this->source?->getRecordOnly() : $this->source?->getOnly());
+
+        foreach ($this->source?->getAttributes() ?? [] as $attribute) {
+            $provider[$attribute->getName()] = $attribute;
+        }
+
+        if ($allowedNames !== null) {
+            $only = $only === null ? $allowedNames : array_intersect($only, $allowedNames);
+        }
 
         foreach ($this->getAttributes() as $definition) {
-            $allowed = (! $definition instanceof AttributeGroup) || $this->allowsRead($definition);
+            $allowed = $forWrite || (! $definition instanceof AttributeGroup) || $this->allowsRead($definition);
 
             foreach ($definition instanceof AttributeGroup ? $definition->getAttributes() : [$definition] as $attribute) {
                 $name = $attribute->getName();
@@ -483,13 +517,27 @@ class Resource
 
                 $declared[$name] = true;
 
-                if ($allowed && (($only === null) || in_array($name, $only, true)) && $this->allowsRead($attribute)) {
-                    $readable[$name] = $attribute;
+                if ($provider) {
+                    $original = $provider[$name] ?? throw new LogicException("Unknown data source attribute [{$name}].");
+                    $case = $original->getAttributeCase();
+
+                    if ($attribute->getAttributeCase() !== null && $attribute->getAttributeCase() !== $case) {
+                        throw new LogicException("Use the data source's attribute case for [{$name}].");
+                    }
+
+                    $attribute = $attribute->forSource($original);
+                }
+
+                if ($forWrite || ($allowed && (($only === null) || in_array($name, $only, true)) && $this->allowsRead($attribute))) {
+                    $attributes[$name] = $attribute;
                 }
             }
         }
 
-        return $this->visibleAttributes($model, $readable);
+        // Inherited choices can refer to source attributes this resource doesn't expose.
+        $declared += array_fill_keys(array_keys($provider), true);
+
+        return $attributes;
     }
 
     public function form(?Schema $form): static
@@ -573,12 +621,12 @@ class Resource
     {
         $slug = $this->getSlug();
         $class = static::class;
-        $model = $this->getModel();
+        $source = $this->source ?? $this->getModel();
 
-        return static function (Request $request) use ($slug, $class, $model): Resource {
+        return static function (Request $request) use ($slug, $class, $source): Resource {
             $resource = Panel::fromRequest($request)->getResource($slug);
 
-            if (($resource::class !== $class) || ($resource->getModel() !== $model)) {
+            if (($resource::class !== $class) || (($resource->getSource() ?? $resource->getModel()) !== $source)) {
                 throw new LogicException("The panel's [{$slug}] resource isn't the resource this table belongs to.");
             }
 
@@ -596,12 +644,16 @@ class Resource
             $preloaded = [];
             $resource = $registered($request);
 
-            $find = static function () use ($resource, $key, &$record, &$preloaded): Model {
+            $find = static function () use ($resource, $key, &$record, &$preloaded): Model | Record {
                 if ($record === null) {
                     $id = $key instanceof Closure ? $resource->evaluate($key) : $key;
 
                     if (! is_int($id) && ! is_string($id)) {
                         throw new LogicException('Expected a record key.');
+                    }
+
+                    if ($resource->source !== null) {
+                        return $record = $resource->findSourceRecord($id) ?? abort(404);
                     }
 
                     $record = $resource->findViewableRecord($id) ?? abort(404);
@@ -615,10 +667,10 @@ class Resource
                 'read' => static function (?array $paths) use ($resource, $find, &$preloaded): array {
                     $record = $find();
 
-                    return $resource->displayValues($record, $paths, $preloaded);
+                    return $record instanceof Record ? $resource->getViewData($record, $paths) : $resource->displayValues($record, $paths, $preloaded);
                 },
                 'record' => $find,
-                'model' => $resource->getModel(),
+                'model' => $resource->source === null ? $resource->getModel() : null,
             ]);
         };
     }
@@ -630,8 +682,14 @@ class Resource
      *
      * @internal
      */
-    public function getViewData(Model $record, ?array $paths, array $preloaded = []): array
+    public function getViewData(Model | Record $record, ?array $paths, array $preloaded = []): array
     {
+        if ($record instanceof Record) {
+            $only = $paths === null ? null : array_values(array_filter($paths, is_string(...)));
+
+            return $this->sourceRecord($record, $this->declaredAttributes($only, forRecord: true))->attributes;
+        }
+
         if ($this->hasDeclaredAttributes()) {
             $attributes = $this->viewableAttributes($this->readableDisplayAttributes($record, $paths === null ? null : array_values(array_filter($paths, is_string(...)))), $record);
 
@@ -802,11 +860,11 @@ class Resource
 
     public function getList(): ?RecordList
     {
-        if ($this->list === null) {
+        if ($this->list === null || $this->source?->hasDefaultList() === false) {
             return null;
         }
 
-        if (! $this->usesTableDefaults) {
+        if (($this->source !== null) || ! $this->usesTableDefaults) {
             return $this->configureList(clone $this->list);
         }
 
@@ -835,15 +893,25 @@ class Resource
     /** @return array<string, RecordList> */
     public function getLists(): array
     {
-        return $this->lists;
+        return $this->source?->hasDefaultList() === false ? [] : $this->lists;
     }
 
     public function resolveList(?string $name = null): RecordList
     {
         $default = $this->getList();
 
+        if ($name === null && $default === null) {
+            throw new InvalidArgumentException('This resource has no default list.');
+        }
+
+        // Resolve the provider's restrictions for this caller, not during route registration.
+        if ($this->source?->hasDefaultList()) {
+            $provider = $this->isInspecting ? $this->source->getList() : $this->source->resolveResourceList();
+            $default = $default?->forSource($provider) ?? $provider;
+        }
+
         if ($name === null) {
-            return $default ?? throw new InvalidArgumentException('This resource has no default list.');
+            return $default;
         }
 
         if ($name === '') {
@@ -851,6 +919,10 @@ class Resource
         }
 
         $list = $this->getLists()[$name] ?? throw new InvalidArgumentException('Unknown resource list.');
+
+        if ($this->source !== null && $default !== null) {
+            return $list->forSource($default);
+        }
 
         return $default === null ? $list : $list->withDefaults($default);
     }
@@ -981,7 +1053,7 @@ class Resource
         return $this;
     }
 
-    public function getGeneration(Model $record): string | int | null
+    public function getGeneration(Model | Record $record): string | int | null
     {
         if ($this->generationUsing === null) {
             return null;
@@ -1008,7 +1080,7 @@ class Resource
         return $this->readIdentifierUsing !== null || $this->generationUsing !== null;
     }
 
-    public function getReadIdentifier(Model $record): ?string
+    public function getReadIdentifier(Model | Record $record): ?string
     {
         $generation = $this->getGeneration($record);
 
@@ -1027,7 +1099,8 @@ class Resource
         return hash_hmac('sha256', serialize([
             request()->route('filamentPanel'), $tenant instanceof Model ? $tenant->getKey() : null,
             Context::currentUser()?->getAuthIdentifier(), $this->getSlug(), $record::class,
-            $record->getConnection()->getName(), $record->getKey(), $version,
+            $record instanceof Record ? $this->source?->getName() : $record->getConnection()->getName(),
+            $record instanceof Record ? (string) $record->key : $record->getKey(), $version,
             ...($generation === null ? [] : [$generation]),
         ]), Crypt::getKey());
     }
@@ -1082,6 +1155,12 @@ class Resource
     /** @param list<string> | null $only */
     public function find(int | string $key, ?array $only = null): ?Record
     {
+        if ($this->source !== null) {
+            $record = $this->findSourceRecord($key);
+
+            return $record === null ? null : $this->sourceRecord($record, $this->declaredAttributes($only, forRecord: true));
+        }
+
         $record = $this->findViewableRecord($key);
 
         if ($record === null) {
@@ -1134,6 +1213,10 @@ class Resource
         ?string $grouping = null,
         ?string $groupingDirection = null,
     ): LengthAwarePaginator | Paginator | CursorPaginator {
+        if ($this->source !== null) {
+            return $this->sourcePage($list, $filters, $sort, $direction, $page, $perPage, $cursor, $search, $columnSearches, $grouping, $groupingDirection);
+        }
+
         [$query, $selection] = $this->listQuery($list, $filters, $sort, $direction, $page, $perPage, search: $search, columnSearches: $columnSearches, grouping: $grouping, groupingDirection: $groupingDirection);
 
         return $this->paginateQuery($query, $selection, $page, false, $cursor, ['resource', $this->getSlug(), $list]);
@@ -1160,6 +1243,10 @@ class Resource
         ?string $grouping = null,
         ?string $groupingDirection = null,
     ): LengthAwarePaginator | Paginator | CursorPaginator {
+        if ($this->source !== null) {
+            return $this->withoutTableDefaults(fn () => $this->sourcePage($list, $filters, $sort, $direction, $page, $perPage, $cursor, $searchTerm, $columnSearches, $grouping, $groupingDirection, $api));
+        }
+
         [$query, $selection] = $this->withoutTableDefaults(fn (): array => $this->listQuery($list, $filters, $sort, $direction, $page, $perPage, $api, search: $searchTerm, columnSearches: $columnSearches, grouping: $grouping, groupingDirection: $groupingDirection));
 
         return $this->paginateQuery($query, $selection, $page, true, $cursor, ['api', $this->getSlug(), $list]);

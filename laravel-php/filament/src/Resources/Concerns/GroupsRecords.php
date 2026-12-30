@@ -9,6 +9,7 @@ use Filament\Resources\ListSelection;
 use Filament\Tables\Enums\PaginationMode;
 use Filament\Tables\Grouping\Group;
 use InvalidArgumentException;
+use LogicException;
 
 trait GroupsRecords
 {
@@ -36,22 +37,26 @@ trait GroupsRecords
     /** @return array<string, Group> */
     public function getGroups(): array
     {
-        return $this->resolveGroups(is_array($this->groups) && ! $this->isNarrowed ? [] : ($this->defaults?->getGroups() ?? []));
+        return $this->resolveGroups(is_array($this->groups) && ! $this->isNarrowed && ! $this->isSourceList ? [] : ($this->defaults?->getGroups() ?? []));
     }
 
     /**
      * @param  array<string, Group>  $source
+     * @param  array<string, Group> | null  $overrides
      * @return array<string, Group>
      */
-    private function resolveGroups(array $source): array
+    private function resolveGroups(array $source, ?array $overrides = null): array
     {
-        if ($this->groups === null) {
+        $definitions = $overrides ?? $this->groups;
+
+        if ($definitions === null) {
             return $source;
         }
 
-        $definitions = $this->groups instanceof Closure
-            ? $this->evaluate($this->groups, ['groups' => array_values(array_map(static fn (Group $group): Group => clone $group, $source))])
-            : $this->groups;
+        if ($definitions instanceof Closure) {
+            $definitions = $this->evaluate($definitions, ['groups' => array_values(array_map(static fn (Group $group): Group => clone $group, $source))]);
+        }
+
         $groups = [];
 
         if (! is_array($definitions)) {
@@ -59,6 +64,18 @@ trait GroupsRecords
         }
 
         foreach ($definitions as $group) {
+            if ($this->isSourceList && (is_string($group) || $group instanceof Group)) {
+                $id = is_string($group) ? $group : $group->getId();
+
+                if (! isset($source[$id]) || ($group instanceof Group && $group != $source[$id])) {
+                    throw new LogicException("Use the grouping [{$id}] defined by the data source list.");
+                }
+
+                $groups[$id] = $source[$id];
+
+                continue;
+            }
+
             $group = is_string($group) ? Group::make($group) : $group;
 
             if (! $group instanceof Group) {
@@ -97,14 +114,16 @@ trait GroupsRecords
     /**
      * @param  Closure(array<string, Attribute>): array<string, Attribute> | null  $groupAttributes
      * @param  list<string> | null  $only
+     * @param  array<string, true>  $declared
      */
-    private function selectGrouping(ListSelection $selection, ?string $grouping, ?string $direction, ?Closure $groupAttributes, ?array $only): void
+    private function selectGrouping(ListSelection $selection, ?string $grouping, ?string $direction, ?Closure $groupAttributes, ?array $only, array $declared): void
     {
         if ($direction !== null && (blank($grouping) || ! in_array($direction, ['asc', 'desc'], true))) {
             throw new InvalidSelection('groupingDirection');
         }
 
-        $source = $this->isNarrowed ? ($this->defaults ?? $this) : $this;
+        $lists = $this->isSourceList ? $this->sourceLists() : [$this->isNarrowed ? ($this->defaults ?? $this) : $this];
+        $source = $lists[0];
         $groups = $source->getGroups();
         [$default, $defaultDirection] = $source->getDefaultGroup();
         $id = $default instanceof Group ? $default->getId() : $default;
@@ -112,6 +131,39 @@ trait GroupsRecords
 
         if ($fixed) {
             $groups[$id] = $default instanceof Group ? $default : Group::make($id);
+        }
+
+        if ($this->isSourceList) {
+            if ($groups && ($selection->paginationMode === PaginationMode::Cursor)) {
+                throw new LogicException('Cursor pagination does not support grouping.');
+            }
+
+            foreach ($groups as $group) {
+                if (! isset($declared[$group->getColumn()]) || $group != (clone $group)->orderQueryUsing(null)) {
+                    throw new LogicException("Group [{$group->getId()}] must use a data source attribute without a query callback.");
+                }
+            }
+
+            foreach ($lists as $list) {
+                if ($list !== $source) {
+                    $groups = $list->resolveGroups($groups, $list->overrides('getGroups') ? $list->getGroups() : null);
+
+                    if (($list->defaultGroup !== null) || $list->overrides('getDefaultGroup')) {
+                        [$default, $defaultDirection] = $list->getDefaultGroup();
+                        $id = $default instanceof Group ? $default->getId() : $default;
+                    }
+                }
+
+                if ($id === null) {
+                    continue;
+                }
+
+                $allowed = $list->getOnly();
+
+                if (! isset($groups[$id]) || ($default instanceof Group && $default != $groups[$id]) || (($allowed !== null) && ! in_array($groups[$id]->getColumn(), $allowed, true))) {
+                    throw new LogicException("The data source list does not support the default grouping [{$id}].");
+                }
+            }
         }
 
         if ($this->isNarrowed) {

@@ -362,7 +362,7 @@ fn persist<M: Model>(
             Ok(())
         }
     });
-    mapping.before_write.clone_from(&column.before);
+    mapping.hooks.before_write.clone_from(&column.before);
     if let Some(after) = &column.after {
         let after = Arc::clone(after);
         mapping = mapping.after_save(move |context| after(context));

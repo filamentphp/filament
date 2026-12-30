@@ -22,7 +22,7 @@ import (
 	"go.laravel.com/web"
 )
 
-// Record contains the model key and only the attributes allowed for this read.
+// Record contains a key and the attributes allowed for this read.
 type Record struct {
 	Key            any            `json:"key"`
 	Attributes     map[string]any `json:"attributes"`
@@ -72,9 +72,10 @@ type ResourceReader interface {
 	listOwner(*Panel) (reflect.Type, db.Field, error)
 }
 
-// Resource scopes reads and action lookups of a Laravel Go model to the current caller.
+// Resource scopes reads and action lookups to the current caller.
 type Resource[T any] struct {
 	actionRegistry
+	source              *DataSource
 	slug                string
 	panels              []*Panel
 	pages               map[string]*Page
@@ -118,14 +119,18 @@ type Resource[T any] struct {
 // NewResource starts with an unscoped query and a default list, returning keys only.
 func NewResource[T any]() *Resource[T] {
 	key, keyType := modelKey[T]()
+	resource := newResource[T](str.Plural(str.Kebab(reflect.TypeFor[T]().Name())))
+	resource.key, resource.keyType = key, keyType
 
+	return resource
+}
+
+func newResource[T any](slug string) *Resource[T] {
 	return &Resource[T]{
-		slug:                str.Plural(str.Kebab(reflect.TypeFor[T]().Name())),
+		slug:                slug,
 		titleCaseModelLabel: true,
 		navigation:          pageNavigation{navigationSort: -1},
 		isScopedToTenant:    true,
-		key:                 key,
-		keyType:             keyType,
 		list:                NewRecordList(),
 		api:                 *NewAPI().Enabled(false),
 		dataSource:          *NewDataSource().Enabled(false),
@@ -145,6 +150,10 @@ func (r *Resource[T]) Slug(slug string) *Resource[T] {
 
 // WithoutSlug restores the slug inferred from the model name.
 func (r *Resource[T]) WithoutSlug() *Resource[T] {
+	if r.source != nil {
+		return r.Slug(r.source.name)
+	}
+
 	return r.Slug(str.Plural(str.Kebab(reflect.TypeFor[T]().Name())))
 }
 
@@ -188,7 +197,7 @@ func (r *Resource[T]) AuthorizeResourceUsing(authorize func(ctx context.Context)
 	return r
 }
 
-// AuthorizeRecordUsing replaces the check on a record found by key. It doesn't filter lists.
+// AuthorizeRecordUsing checks lookups and source rows. Scope model lists with ModifyQueryUsing.
 func (r *Resource[T]) AuthorizeRecordUsing(authorize func(ctx context.Context, record *T) error) *Resource[T] {
 	if authorize == nil {
 		panic("filament: AuthorizeRecordUsing takes a callback, not nil")
@@ -241,6 +250,9 @@ func (r *Resource[T]) AuthorizeEditUsing(authorize func(context.Context, *T) err
 
 // AuthorizeEdit returns the update policy's original denial or failure for a loaded record.
 func (r *Resource[T]) AuthorizeEdit(ctx context.Context, record *T) error {
+	if r.source != nil && !r.source.supports(abilityEdit) {
+		return auth.Allow(false)
+	}
 	if r.authorizeEdit == nil {
 		return nil
 	}
@@ -265,6 +277,9 @@ func (r *Resource[T]) AuthorizeDeleteUsing(authorize func(context.Context, *T) e
 
 // AuthorizeDelete returns the policy's original denial or failure for a loaded record.
 func (r *Resource[T]) AuthorizeDelete(ctx context.Context, record *T) error {
+	if r.source != nil && !r.source.supports(abilityDelete) {
+		return auth.Allow(false)
+	}
 	if r.authorizeDelete == nil {
 		return nil
 	}
@@ -299,6 +314,9 @@ func (r *Resource[T]) Attributes[V []HasAttribute | []ResourceAttribute | func(c
 // WithoutAttributes restores table defaults for direct reads and removes
 // the declaration required to register API reads, creation and updates.
 func (r *Resource[T]) WithoutAttributes() *Resource[T] {
+	if r.source != nil && r.source.attributes != nil {
+		return r.Attributes(r.source.attributes)
+	}
 	r.attributes, r.attributesUsing, r.attributesAreCases = nil, false, false
 
 	return r
@@ -319,7 +337,7 @@ func (r *Resource[T]) GetTable() *Table {
 }
 
 func (r *Resource[T]) embeddedTable() *Table {
-	if r.list == nil || r.table == nil || len(r.table.columns) == 0 {
+	if r.list == nil || r.table == nil || len(r.table.columns) == 0 || r.source != nil && !r.source.supportsLists() {
 		return nil
 	}
 
@@ -350,9 +368,11 @@ func (r *Resource[T]) GetTableForList(name string) *Table {
 		table.ComponentBase.Key(key)
 	}
 	table.pluralModelLabel = r.pluralLabel()
-	table.defaults = *definition
-	// The registered resource's conditions apply in the query instead.
-	table.defaults.conditions = nil
+	if r.source == nil {
+		table.defaults = *definition
+		// The registered resource's conditions apply in the query instead.
+		table.defaults.conditions = nil
+	}
 	slug := r.slug
 	table.list = &tableList{slug: slug, name: name, paginationMode: definition.paginationMode}
 	table.checkFilters = checkFilterModels[T]
@@ -370,18 +390,23 @@ func (r *Resource[T]) GetTableForList(name string) *Table {
 		if err != nil {
 			return nil, err
 		}
+		if resource.source != r.source {
+			return nil, errors.New("filament: the table belongs to a different data source")
+		}
 
 		return resource, resource.AuthorizeViewAny(ctx)
 	}
 	table.query = func(ctx *Context, read listRead, request ListOptions) (*RecordPage, *resolvedList, error) {
-		resource, err := registeredResource[T](ctx, slug)
+		registered, err := table.resource(ctx)
 		if err != nil {
 			return nil, nil, err
 		}
-		if err := resource.AuthorizeViewAny(ctx); err != nil {
-			return nil, nil, err
-		}
+		resource := registered.(*Resource[T])
 		listName := read.table.listName(read.tab)
+		if resource.source != nil {
+			request.List = listName
+			return resource.sourcePage(ctx, read, request)
+		}
 		list := resource.listDefinition(listName)
 		if list == nil {
 			return nil, nil, errors.New("filament: unknown resource list")
@@ -426,6 +451,9 @@ func (r *Resource[T]) tableQuery(ctx context.Context, list *RecordList, tab *Lis
 }
 
 func (r *Resource[T]) tabBadges(ctx *Context, tabs []*ListTab) (map[string]string, error) {
+	if r.source != nil {
+		return nil, errors.New("filament: list tab badges require a model-backed resource table")
+	}
 	badges := map[string]string{}
 	for _, tab := range tabs {
 		enabled, err := tab.hasBadge.Resolve(ctx)
@@ -499,6 +527,14 @@ func (r *Resource[T]) Lists(lists map[string]*RecordList) *Resource[T] {
 // names to narrow the readable attributes. An absent, out-of-scope or denied
 // record returns nil without an error.
 func (r *Resource[T]) Find(ctx context.Context, key any, only ...string) (*Record, error) {
+	if r.source != nil {
+		record, err := r.findSourceRecord(ctx, key, true)
+		if err != nil || record == nil {
+			return nil, err
+		}
+
+		return r.projectSourceRecord(ctx, record, only)
+	}
 	record, err := r.findViewableRecord(ctx, key)
 	if err != nil || record == nil {
 		return nil, err
@@ -553,6 +589,9 @@ func (r *Resource[T]) Paginate(ctx context.Context, options ...ListOptions) (*Re
 func (r *Resource[T]) paginate(ctx context.Context, read listRead, options ...ListOptions) (*RecordPage, *resolvedList, error) {
 	if err := r.AuthorizeViewAny(ctx); err != nil {
 		return nil, nil, err
+	}
+	if r.source != nil {
+		return r.sourcePage(ctx, read, options...)
 	}
 
 	selection, err := r.resolveList(ctx, read, options...)
@@ -622,6 +661,9 @@ func (r *Resource[T]) resolveList(ctx context.Context, read listRead, options ..
 	var request ListOptions
 	if len(options) == 1 {
 		request = options[0]
+	}
+	if r.source != nil && len(options) <= 1 {
+		return r.resolveSourceList(ctx, read, request)
 	}
 	definition := r.listDefinition(request.List)
 	if len(options) > 1 || definition == nil {
@@ -707,7 +749,16 @@ func (r *Resource[T]) resolveList(ctx context.Context, read listRead, options ..
 // Named lists inherit the default list, which inherits the table's settings.
 func (r *Resource[T]) listDefinition(name string) *RecordList {
 	definition := r.list
-	if definition != nil && r.table != nil {
+	if r.source != nil {
+		if !r.source.supportsLists() {
+			return nil
+		}
+		if definition != nil {
+			definition = definition.withDefaults(cmp.Or(r.source.list, NewRecordList()))
+		} else if name != "" {
+			definition = r.source.list
+		}
+	} else if definition != nil && r.table != nil {
 		r.table.validateResourceDefinition()
 		defaults := r.table.defaults
 		if r.table.columns != nil {
@@ -760,6 +811,9 @@ func (r *Resource[T]) resourcePanels() []*Panel { return r.panels }
 func (r *Resource[T]) registerPanel(panel *Panel) { r.panels = append(r.panels, panel) }
 
 func (r *Resource[T]) listOwner(panel *Panel) (reflect.Type, db.Field, error) {
+	if r.source != nil {
+		return nil, db.Field{}, errors.New("filament: use Poll or an explicit subject key for a data source")
+	}
 	record := reflect.TypeFor[T]()
 	if !panel.HasTenancy() || !r.isScopedToTenant {
 		return record, db.Field{}, nil
@@ -780,7 +834,7 @@ func (r *Resource[T]) listOwner(panel *Panel) (reflect.Type, db.Field, error) {
 }
 
 func (r *Resource[T]) tenantScopedModel() reflect.Type {
-	if !r.isScopedToTenant {
+	if !r.isScopedToTenant || r.source != nil {
 		return nil
 	}
 
@@ -809,6 +863,9 @@ func resourceAllowed(err error) (bool, error) {
 
 // Shared record actions use the same tenant boundary without running read policies.
 func (r *Resource[T]) verifiedTenant(ctx context.Context) (*identifiedTenant, error) {
+	if r.source != nil && (len(r.modifiers) != 0 || r.relationships != nil || r.ownership != "" || r.globalSearch.enabled) {
+		return nil, errors.New("filament: model query modifiers, relationships and global search cannot be applied to a data source")
+	}
 	if !r.isScopedToTenant || !slices.ContainsFunc(r.panels, (*Panel).HasTenancy) {
 		return nil, nil
 	}
@@ -1002,7 +1059,7 @@ func (r *Resource[T]) attributeDefinitions(ctx context.Context, declared map[str
 		attributes = r.table.boundAttributes()
 	}
 
-	return resolveAttributeGroups(ctx, attributes, declared, true)
+	return r.source.resolveAttributes(ctx, attributes, declared, true)
 }
 
 func readableDefinitions(ctx context.Context, attributes []ResourceAttribute, only []string, declared map[string]bool) ([]*Attribute, error) {
@@ -1109,6 +1166,9 @@ func (r *Resource[T]) hasTableAggregate(name string) bool {
 }
 
 func (r *Resource[T]) modelFields(ctx context.Context, attributes []*Attribute) (map[string]resourceField, error) {
+	if r != nil && r.source != nil {
+		return sourceFields(attributes), nil
+	}
 	fields := map[string]resourceField{}
 	var reads relatedReads
 	for _, attribute := range attributes {

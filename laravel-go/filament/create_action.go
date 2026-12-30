@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/filamentphp/filament-laravel-go/internal/localization"
+	"go.laravel.com/auth"
 )
 
 type createSettings struct {
@@ -29,6 +30,9 @@ func (r *Resource[T]) AuthorizeCreateUsing(authorize func(context.Context) error
 
 // AuthorizeCreate returns the policy's denial or error, allowing creation by default.
 func (r *Resource[T]) AuthorizeCreate(ctx context.Context) error {
+	if r.source != nil && !r.source.supports(abilityCreate) {
+		return auth.Allow(false)
+	}
 	if r.authorizeCreate == nil {
 		return nil
 	}

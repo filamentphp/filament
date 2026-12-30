@@ -84,6 +84,8 @@ pub fn countries() -> DataSource {
                     ("Asia", "Asia"),
                     ("Americas", "Americas"),
                 ])])
+                .searchable(["name"])
+                .split_search_terms(false)
                 .default_sort("name")
                 .paginated([5]),
         )
@@ -96,9 +98,14 @@ pub fn countries() -> DataSource {
                         .filters
                         .get("region")
                         .is_none_or(|filter| *filter == *region)
-                        && options.search.as_ref().is_none_or(|search| {
-                            name.to_lowercase().contains(&search.to_lowercase())
-                        })
+                        && options
+                            .list
+                            .search
+                            .as_ref()
+                            .or(options.search.as_ref())
+                            .is_none_or(|search| {
+                                name.to_lowercase().contains(&search.to_lowercase())
+                            })
                         && options
                             .keys
                             .as_ref()

@@ -19,7 +19,7 @@ Resource::make(Project::class)
 
 A data source is off by default. It requires a signed-in user who can access the panel and resource, and it reads through the [restricted resource query](overview#restricting-records). On a [tenant panel](../panels/tenancy), the URL includes the tenant the same way page URLs do. Give the browser the route's path, named `filament.{panel}.data.{slug}`, such as `route('filament.admin.data.projects', absolute: false)`.
 
-`attributes()` names the [attribute enum](attributes) whose cases the source may return. In a manual list, only attributes built with [`fromAttribute()`](attributes#using-attributes-on-a-resource) supply default values. Without cases or related values, the source returns record keys only. `recordTitleAttribute()` labels options by that attribute, falling back to the record key.
+`attributes()` names the [attribute enum](attributes) whose cases the source may return. On a model-backed resource with a manual list, only attributes built with [`fromAttribute()`](attributes#using-attributes-on-a-resource) supply default values. Without cases or related values, a model-backed resource returns record keys only. `recordTitleAttribute()` labels options by that attribute, falling back to the record key.
 
 A caller receives only the attributes they [may view](attributes#restricting-access-to-an-attribute) and the resource [lets them read](overview#restricting-attributes). A value they may not view for one record is left out of that record, and asking a list for, or sorting by, an attribute they may not view without a record returns 422.
 
@@ -92,6 +92,99 @@ Request `PaginationMode $paginationMode` to distinguish a cursor list from a sel
 For a named sort, pass the name to `sort()` without a query. Your callback receives the name in `$sortColumn` and applies the ordering before pagination.
 
 An attribute's `authorizeView()` callback receives each row as an array `$record`, or `null` before the read. Type it `array | Country | null` when the same enum also describes a `Country` model.
+
+## Using a source as a resource
+
+Pass a named source to `Resource::fromSource()` instead of registering a standalone route. The resource uses `records()` for both `find()` and `paginate()`:
+
+```php
+use App\Enums\CountryAttribute;
+use Filament\Resources\DataSource;
+use Filament\Resources\Pages\ListRecords;
+use Filament\Resources\RecordList;
+use Filament\Resources\Resource;
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Table;
+use Illuminate\Support\Facades\Http;
+
+$source = DataSource::make('countries')
+    ->attributes(CountryAttribute::class)
+    ->recordTitleAttribute('name')
+    ->list(RecordList::make()
+        ->searchable(['name'])
+        ->paginated([10, 25]))
+    ->records(static fn (?array $keys, ?string $listSearch, ?string $search): array => Http::get('https://example.com/countries', [
+        'codes' => $keys,
+        'name' => $listSearch ?? $search,
+    ])->throw()->json());
+
+Resource::fromSource($source)
+    ->table(Table::make()
+        ->columns([TextColumn::make('name'), TextColumn::make('region')])
+        ->poll('10s'))
+    ->pages(['index' => ListRecords::route('/')]);
+```
+
+This service returns all matching countries keyed by code. `poll('10s')` checks the current page for changes every ten seconds. Enable `dataSource()` or the [API](api) separately to publish reads outside the table.
+
+### Restricting source attributes
+
+If the source declares an attribute enum, the resource may select a subset by name. The source's attribute permissions still apply, including when an action submits a field built with `make()`. Attribute callbacks receive the original row as an array, or `null` on create.
+
+Without an enum, declare the resource's attributes by name. Use `only()` to limit the values you publish. Eloquent query callbacks, relationship columns, reordering and bulk actions require a model-backed resource.
+
+### Restricting list capabilities
+
+Use `$list` to distinguish [named lists](overview#defining-named-lists) in `records()`. Set `record(false)` on the source for a list without lookups, or `defaultList(false)` for lookups without a default list.
+
+Declare the supported filters, sorts, searches, groupings and [pagination mode](overview#choosing-a-pagination-mode) on the source's list. Resource lists, tables and the API may narrow those choices. Adding an unsupported choice raises a configuration error. Use `paginationMode(PaginationMode::Simple)` and return a `Paginator` if the service doesn't count records.
+
+### Restricting access to source records
+
+Use `authorizeResourceUsing()` to check access before loading records. `authorizeRecordUsing()` receives a `Filament\Resources\Record` with `key` and `attributes`. A Laravel policy for `Record` applies to every source, so use resource callbacks for restrictions specific to one resource.
+
+Filament removes denied records from an array before counting and paging. If you return a paginator, restrict the records to the caller before counting or paging them yourself.
+
+### Scoping a source to a tenant
+
+On a [tenant panel](../panels/tenancy), request `$tenant` in each read and write callback and scope the service request to it. Use `scopeToTenant(false)` only for records shared by all tenants. A standalone route doesn't inherit the resource's access checks.
+
+## Writing through a source
+
+Define only the operations the service supports. `createUsing()` and `updateUsing()` return the saved `Record`. `deleteUsing()` returns nothing:
+
+```php
+use Filament\Actions\EditAction;
+use Filament\Forms\Components\TextInput;
+use Filament\Resources\DataSource;
+use Filament\Resources\Record;
+use Illuminate\Support\Facades\Http;
+
+$source = DataSource::make('countries')
+    ->records(static fn (?array $keys): array => Http::get('https://example.com/countries', [
+        'codes' => $keys,
+    ])->throw()->json())
+    ->updateUsing(static function (Record $record, array $data): Record {
+        $url = 'https://example.com/countries/' . rawurlencode((string) $record->key);
+        $response = Http::patch($url, $data)->throw();
+
+        return new Record($record->key, $response->json());
+    });
+
+$editCountry = EditAction::make()
+    ->source($source)
+    ->schema([TextInput::make('name')->required()]);
+```
+
+For a resource, omit `source()` on the action and register it in `actions()`. The [API](api#creating-updating-and-deleting-records) runs the same action hooks, validating the attributes' rules, options and update permissions instead of submitting the form.
+
+Create and update callbacks may request the validated `$data`. Update and delete callbacks receive the freshly loaded `$record` and require record lookups.
+
+Use [`readIdentifierUsing()`](api#rejecting-stale-records) with `requiresReadIdentifier()` on the action to reject a stale read. Compare the version in the service's write itself. Filament doesn't lock remote records. Approvals and retryable actions require a model-backed resource.
+
+## Running an action without a resource
+
+Run the action above as an authenticated user with `$editCountry->run('fr', ['name' => 'France'])`. A standalone action uses its own schema and authorization. It doesn't inherit policies from a resource that uses the same source.
 
 ## Searching a list
 

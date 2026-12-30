@@ -264,7 +264,7 @@ trait HasTenancy
     protected function bootTenancy(): void
     {
         foreach ($this->resources as $resource) {
-            if ($resource->isScopedToTenant()) {
+            if (($resource->getSource() === null) && $resource->isScopedToTenant()) {
                 $this->tenantScopedModels[$resource->getModel()] ??= null;
             }
         }

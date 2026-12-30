@@ -1,4 +1,5 @@
 pub(crate) mod open_api;
+mod source;
 
 use std::any::Any;
 use std::collections::{BTreeMap, BTreeSet};
@@ -20,7 +21,7 @@ use url::form_urlencoded;
 use super::reads::{Reads, read_builders};
 use super::{
     AttributeName, Attributes, IntoAttributeNames, InvalidSelection, Paginate, Record, Resource,
-    SelectedField, request_extension, request_user,
+    ResourceRecord, SelectedField, request_extension, request_user,
 };
 use crate::actions::Exposed;
 use crate::forms::BoxFuture;
@@ -122,7 +123,9 @@ impl<A> Api<A> {
         .flatten()
     }
 
-    pub(super) fn record_fields<M: Model>(&self) -> laravel::Result<Option<Vec<AttributeName>>> {
+    pub(super) fn record_fields<M: ResourceRecord>(
+        &self,
+    ) -> laravel::Result<Option<Vec<AttributeName>>> {
         if let (Some(only), Some(record)) = (&self.reads.only, &self.reads.record_only) {
             for field in only.iter().chain(record) {
                 field.resolve::<M>()?;
@@ -153,7 +156,7 @@ impl<A> Api<A> {
         self
     }
 
-    pub(super) fn routes<M: Model>(
+    pub(super) fn routes<M: ResourceRecord>(
         &self,
         base: &str,
         resource: &Resource<M, A>,
@@ -165,7 +168,7 @@ impl<A> Api<A> {
         if resource.list.is_some() && self.reads.has_default_list() {
             routes.push((base.to_owned(), Endpoint::List(None)));
         }
-        if self.reads.record {
+        if self.reads.record && M::allows_lookup(&resource.query) {
             routes.push((format!("{base}/{{key}}"), Endpoint::Record));
         }
         for &name in &self.reads.lists {
@@ -220,7 +223,7 @@ pub(super) enum Endpoint {
     List(Option<&'static str>),
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Write {
     Create,
     Update,
@@ -250,7 +253,7 @@ type Describe<M, A> = for<'a> fn(
 
 // Capture the typed read before registration erases the model and caller. Direct reads
 // don't require an authenticated user type or a serializable model at registration.
-pub(super) struct Exposure<M: Model, A> {
+pub(super) struct Exposure<M: ResourceRecord, A> {
     settings: Api<A>,
     access: ResolveAccess<A>,
     read: Read<M, A>,
@@ -269,7 +272,9 @@ impl<M: Model, A> Resource<M, A> {
         fields.retain(|field| !denied.contains(field.column.field));
         Ok(fields)
     }
+}
 
+impl<M: ResourceRecord, A> Resource<M, A> {
     /// The API settings, while the API is enabled.
     pub(super) fn enabled_api(&self) -> Option<&Api<A>> {
         self.api
@@ -361,7 +366,14 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
         });
         self
     }
+}
 
+impl<M: ResourceRecord, A> Resource<M, A>
+where
+    M::Id: std::fmt::Display + serde::de::DeserializeOwned,
+    for<'a> Paginate<'a, M, A>: IntoFuture<Output = laravel::Result<super::RecordPage<M::Id>>>,
+    for<'a> super::Find<'a, M, A>: IntoFuture<Output = laravel::Result<Option<Record<M::Id>>>>,
+{
     async fn read(
         &self,
         access: &A,
@@ -406,7 +418,9 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
         })
         .into_response())
     }
+}
 
+impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
     pub(crate) async fn validate_api_attributes(
         &self,
         access: &A,
@@ -513,19 +527,29 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
             Err(ValidationError::Failed(error)) => Err(error),
         }
     }
+}
 
+impl<M: ResourceRecord, A> Resource<M, A> {
     fn api_lookup<'a>(
         &'a self,
         access: &'a A,
-        key: M::Key,
+        key: M::Id,
     ) -> laravel::Result<super::Find<'a, M, A>> {
         let mut lookup = self.find(access, key).for_api();
-        if let Some(only) = self.enabled_api().or_abort(404)?.record_fields::<M>()? {
+        if let Some(only) = self
+            .api
+            .as_ref()
+            .or_abort(404)?
+            .settings
+            .record_fields::<M>()?
+        {
             lookup = lookup.only(only);
         }
         Ok(lookup)
     }
+}
 
+impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
     pub(crate) async fn saved_for_api(
         &self,
         access: &A,
@@ -534,10 +558,15 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
         let saved = self.api_lookup(access, key)?.use_write_connection().await?;
         Ok(saved.map(|record| serde_json::json!(self.api_object(record, None))))
     }
+}
 
-    fn api_object(
+impl<M: ResourceRecord, A> Resource<M, A>
+where
+    M::Id: fmt::Display,
+{
+    pub(crate) fn api_object(
         &self,
-        mut record: Record<M::Key>,
+        mut record: Record<M::Id>,
         fields: Option<&BTreeSet<String>>,
     ) -> ResourceObject<'_> {
         record.attributes.retain(|name, _| {
@@ -560,7 +589,7 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
 }
 
 #[derive(Serialize)]
-struct ResourceObject<'a> {
+pub(crate) struct ResourceObject<'a> {
     r#type: &'a str,
     id: String,
     attributes: Map<String, Value>,
@@ -594,7 +623,29 @@ pub(crate) trait Definition: Any + fmt::Debug + Send + Sync {
     ) -> BoxFuture<'a, Map<String, Value>>;
 }
 
-impl<M: Model, A: 'static> Definition for Resource<M, A> {
+trait ApiResource {
+    fn validate_source(&self) {}
+    fn facts<'a>(
+        &'a self,
+        inspector: &'a Inspector,
+        exposure: &'a ResourceExposure<'a>,
+    ) -> BoxFuture<'a, Map<String, Value>>;
+}
+
+impl<M: Model, A: 'static> ApiResource for Resource<M, A> {
+    fn facts<'a>(
+        &'a self,
+        inspector: &'a Inspector,
+        exposure: &'a ResourceExposure<'a>,
+    ) -> BoxFuture<'a, Map<String, Value>> {
+        Box::pin(self.inspection_facts(inspector, exposure))
+    }
+}
+
+impl<M: ResourceRecord, A: 'static> Definition for Resource<M, A>
+where
+    Self: ApiResource,
+{
     fn embedded_table<'a>(&'a self, context: &'a Context) -> BoxFuture<'a, Schema> {
         match self.embedded_table {
             Some(resolve) => resolve(self, context),
@@ -614,6 +665,7 @@ impl<M: Model, A: 'static> Definition for Resource<M, A> {
             );
         }
         self.validate_data_source();
+        self.validate_source();
         let Some(api) = self.api.as_ref().filter(|api| api.settings.reads.enabled) else {
             return;
         };
@@ -758,7 +810,7 @@ impl<M: Model, A: 'static> Definition for Resource<M, A> {
         inspector: &'a Inspector,
         exposure: &'a ResourceExposure<'a>,
     ) -> BoxFuture<'a, Map<String, Value>> {
-        Box::pin(self.inspection_facts(inspector, exposure))
+        self.facts(inspector, exposure)
     }
 }
 
@@ -792,12 +844,12 @@ pub(crate) fn is_json_api_attribute(name: &str) -> bool {
     !matches!(name, "id" | "type") && is_json_api_member(name)
 }
 
-struct Selection<'a, M: Model, A> {
+struct Selection<'a, M: ResourceRecord, A> {
     list: Option<Paginate<'a, M, A>>,
     fields: Option<BTreeSet<String>>,
 }
 
-fn selection<'a, M: Model, A>(
+fn selection<'a, M: ResourceRecord, A>(
     mut list: Option<Paginate<'a, M, A>>,
     query: &str,
     slug: &str,

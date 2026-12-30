@@ -23,7 +23,7 @@ use super::{Action, ActionHandle, ActionReceipt, ActionReceipts};
 use crate::context::ActionStop;
 use crate::forms::{BoxFuture, CallbackFuture, Form};
 use crate::models::TenantOwnership;
-use crate::resources::{MEDIA_TYPE, RecordCheck, Resource, Write};
+use crate::resources::{MEDIA_TYPE, RecordCheck, Resource, ResourceRecord, Write};
 use crate::schemas::Inner;
 use crate::tables::ResolveAccess;
 use crate::tree::lock;
@@ -431,7 +431,7 @@ impl Description {
     }
 }
 
-pub(crate) struct Exposed<M: Model, A> {
+pub(crate) struct Exposed<M: ResourceRecord, A> {
     pub(crate) endpoint: Endpoint<M, A>,
     pub(crate) description: Description,
 }

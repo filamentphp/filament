@@ -5,6 +5,8 @@ mod picker;
 mod reordering;
 #[cfg(feature = "database")]
 mod selection;
+#[cfg(feature = "database")]
+mod source;
 
 use std::any::Any;
 use std::collections::{BTreeMap, BTreeSet};
@@ -2155,7 +2157,7 @@ struct Arguments {
 
 impl Arguments {
     #[cfg(feature = "database")]
-    fn apply<'a, M: Model, A>(
+    fn apply<'a, M: crate::resources::ResourceRecord, A>(
         &self,
         mut query: Paginate<'a, M, A>,
     ) -> laravel::Result<Paginate<'a, M, A>> {

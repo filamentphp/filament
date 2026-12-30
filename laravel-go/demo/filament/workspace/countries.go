@@ -28,15 +28,18 @@ func Countries() *filament.DataSource {
 			Filters([]filament.ListFilter{
 				filters.NewSelectFilter("region").Options([][2]string{{"Europe", "Europe"}, {"Asia", "Asia"}, {"Americas", "Americas"}}),
 			}).
+			Searchable("name").
+			SplitSearchTerms(false).
 			DefaultSort("name").
 			Paginated(5)).
 		Records(func(_ *filament.Context, options filament.DataSourceOptions) ([]filament.Record, error) {
+			search := cmp.Or(options.ListOptions.Search, options.Search)
 			var matches []filament.Record
 			for _, country := range countries {
 				name := country.Attributes["name"].(string)
 				region, filtered := options.Filters["region"]
 				if filtered && region != country.Attributes["region"] ||
-					options.Search != nil && !strings.Contains(strings.ToLower(name), strings.ToLower(*options.Search)) ||
+					search != nil && !strings.Contains(strings.ToLower(name), strings.ToLower(*search)) ||
 					options.Keys != nil && !slices.Contains(options.Keys, country.Key.(string)) {
 					continue
 				}

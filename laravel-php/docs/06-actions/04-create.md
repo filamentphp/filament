@@ -4,6 +4,8 @@ title: Create action
 
 ## Creating a record
 
+For records without a model, configure [`createUsing()` on a data source](../resources/data-sources#writing-through-a-source). You may also bind it directly with `CreateAction::make()->source($source)`.
+
 Register `CreateAction` on a [resource](../resources/overview) and add it to the list page header. The **New project** button opens the resource form in a modal. Submitting it creates a project, closes the modal and shows a **Created** notification.
 
 ```php

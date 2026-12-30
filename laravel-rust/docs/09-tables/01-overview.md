@@ -6,6 +6,8 @@ title: Overview
 
 A `Table` displays a [resource list](../resources/overview), [records from a query](#displaying-records-from-a-query) or [records you supply](#supplying-your-own-records). Add it to a page's schema where you want it to appear.
 
+To share a provider with the API or browser views, [build a resource from a data source](../resources/data-sources#using-a-source-as-a-resource). Configure the supported searches, filters, sorts and pagination on the source before adding the table's columns.
+
 Use [`record_actions()`](actions) to add actions to each row, such as editing a project in a modal.
 
 When the table or its surrounding layout refreshes, Filament keeps the current position, page size, searches, sort, applied filters and unfinished filter edits. If the current page disappears, Filament loads the last remaining page with counted pagination or the first page with simple or cursor pagination. If the server rejects the table settings, Filament restores the initial settings.

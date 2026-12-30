@@ -4,7 +4,9 @@ namespace Filament\Concerns;
 
 use Filament\Context;
 use Filament\Contracts\HasAttribute;
+use Filament\Resources\Record;
 use Filament\Subject\DisplaySubject;
+use Filament\Tables\Columns\Column;
 use Illuminate\Auth\Access\Response;
 
 trait HasAttributeCase
@@ -32,20 +34,29 @@ trait HasAttributeCase
     /** @internal */
     public function getAttributeViewResponse(Context $context): Response
     {
-        return $this->attributeCase?->getAttribute()->getViewAuthorizationResponse(self::getAttributeRecord($context)) ?? Response::allow();
+        return $this->attributeCase?->getAttribute()->getViewAuthorizationResponse($this->getAttributeRecord($context)) ?? Response::allow();
     }
 
     /** @internal */
     public function getAttributeUpdateResponse(Context $context): Response
     {
-        return $this->attributeCase?->getAttribute()->getUpdateAuthorizationResponse(self::getAttributeRecord($context)) ?? Response::allow();
+        return $this->attributeCase?->getAttribute()->getUpdateAuthorizationResponse($this->getAttributeRecord($context)) ?? Response::allow();
     }
 
     /** @return object | array<array-key, mixed> | null */
-    private static function getAttributeRecord(Context $context): object | array | null
+    private function getAttributeRecord(Context $context): object | array | null
     {
         $subject = $context->getSubject();
 
-        return $subject instanceof DisplaySubject ? $subject->getRecord() : $subject;
+        if ($subject instanceof DisplaySubject) {
+            $subject = $subject->getRecord();
+        }
+
+        // A standalone table's `records()` callback supplies a `Record`, not a data source row.
+        if ($this instanceof Column && $context->getSubjectScope()?->resource === null) {
+            return $subject;
+        }
+
+        return $subject instanceof Record ? $subject->attributes : $subject;
     }
 }

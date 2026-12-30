@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"math"
 	"reflect"
@@ -49,6 +50,7 @@ type RecordList struct {
 	modifiers        []any
 	only             []string
 	filters          []ListFilter
+	filterOptions    map[string]context.Context
 	inheritedFilters *RecordList
 	restrictFilters  bool
 	amend            func(context.Context, []ListFilter) ([]ListFilter, error)
@@ -556,6 +558,7 @@ type listRead struct {
 	unpaginated   bool
 	describe      bool
 	fromAPI       bool
+	sourceList    bool
 	optionRead    bool
 	activeFilters map[string]listCondition
 	resetFilters  map[string]bool
@@ -722,6 +725,9 @@ func (r *RecordList) resolvePage(ctx context.Context, selection *resolvedList, o
 }
 
 func (s *resolvedList) filterContext(ctx context.Context, filter ListFilter) context.Context {
+	if s.definition != nil && s.definition.filterOptions[filter.Name()] != nil {
+		return s.definition.filterOptions[filter.Name()]
+	}
 	field := s.fields[filter.Column()].columnType
 	if field == nil || filterAttributeCase(filter) == nil {
 		return ctx
@@ -1038,22 +1044,29 @@ func (r *RecordList) resolveOrder(ctx context.Context, selection *resolvedList, 
 	options.Direction = direction.String()
 	if read.table != nil {
 		for binding := range read.table.bindings {
-			if _, custom := selection.sortable[binding.name]; custom || read.hiddenColumns[binding.name] || !read.controls && binding.name != requestedSort {
+			if _, custom := selection.sortable[binding.name]; custom || read.hiddenColumns[binding.name] || !read.sourceList && !read.controls && binding.name != requestedSort {
 				continue
 			}
 			field, readable := fields[binding.name]
 			if !readable {
+				if read.sourceList && binding.sortable != nil && !read.declared[binding.name] {
+					return fmt.Errorf("filament: unknown data source sort %q", binding.name)
+				}
 				continue
 			}
 			allowed, err := r.canSort(ctx, field.attribute)
 			if err != nil {
 				return err
 			}
-			if allowed && binding.sortable != nil && field.attribute != binding {
-				allowed, err = binding.sortable(ctx)
+			if (allowed || read.sourceList) && binding.sortable != nil && field.attribute != binding {
+				requested, err := binding.sortable(ctx)
 				if err != nil {
 					return err
 				}
+				if requested && !allowed {
+					return fmt.Errorf("filament: the data source does not support sorting by %q", binding.name)
+				}
+				allowed = requested
 			}
 			selection.sortable[binding.name] = allowed
 		}

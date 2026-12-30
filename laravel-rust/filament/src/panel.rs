@@ -34,8 +34,6 @@ use laravel::http::{
     IntoMiddleware, IntoResponse, Json, MiddlewareGroup, Redirect, Request, Response,
 };
 use laravel::inertia::{self, props};
-#[cfg(feature = "database")]
-use laravel::model::Model;
 use laravel::routing::Router;
 use laravel::validation::InvalidInput;
 #[cfg(feature = "database")]
@@ -73,7 +71,9 @@ use crate::realtime::Subscription;
 #[cfg(feature = "database")]
 use crate::resources::pages::Kind;
 #[cfg(feature = "database")]
-use crate::resources::{RegisteredResource, Registration, Resource, open_api, valid_segment};
+use crate::resources::{
+    RegisteredResource, Registration, Resource, ResourceRecord, open_api, valid_segment,
+};
 use crate::schemas::{Dispatch, Node};
 use crate::tree::{self, Mode};
 use crate::upload::{FORM_OVERHEAD, PendingUpload, UploadThrottle};
@@ -528,7 +528,10 @@ impl<User, Tenant> Panel<User, Tenant> {
     ///
     /// Returns an error if the slug isn't registered or either type differs.
     #[cfg(feature = "database")]
-    pub fn resource<M: Model, A: 'static>(&self, slug: &str) -> laravel::Result<&Resource<M, A>> {
+    pub fn resource<M: ResourceRecord, A: 'static>(
+        &self,
+        slug: &str,
+    ) -> laravel::Result<&Resource<M, A>> {
         self.settings.resource(slug)
     }
 
@@ -647,7 +650,7 @@ pub(crate) struct Settings {
 
 impl Settings {
     #[cfg(feature = "database")]
-    pub(crate) fn resource<M: Model, A: 'static>(
+    pub(crate) fn resource<M: ResourceRecord, A: 'static>(
         &self,
         slug: &str,
     ) -> laravel::Result<&Resource<M, A>> {

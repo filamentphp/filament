@@ -17,7 +17,7 @@ use crate::tables::Table;
 /// A model field offered by a resource.
 #[derive(Debug)]
 pub struct Attribute<A> {
-    pub(super) field: AttributeName,
+    pub(crate) field: AttributeName,
     pub(super) binding: Option<ColumnBinding>,
     pub(super) readable: Rule<A, bool>,
     pub(crate) sortable: Option<Arc<Rule<A, bool>>>,
@@ -311,7 +311,7 @@ impl<A> Attributes<A> {
     }
 
     // Visits every declared attribute with whether its group is readable.
-    pub(super) fn visit_declared<M: Model>(
+    pub(super) fn visit_declared<M: 'static>(
         attributes: Option<&Self>,
         access: &A,
         mut visit: impl FnMut(&Attribute<A>, &str, bool) -> laravel::Result<()>,

@@ -4,6 +4,8 @@ title: Overview
 
 ## Introduction
 
+If you want to share a callback's records, list choices and access checks with other views or an API, use a [resource backed by a data source](../resources/data-sources#using-a-source-as-a-resource).
+
 A table displays records from a [resource](../resources/overview), a [query](#displaying-records-from-a-query) or a [callback](#supplying-your-own-records). Use `Columns()` to choose which values to display and in which order:
 
 ```go

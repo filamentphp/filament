@@ -139,6 +139,8 @@ class FilamentServiceProvider extends ServiceProvider
             ->register();
 
         $workspace = Panel::make('workspace');
+        $countries = $this->countries();
+        Route::middleware('auth')->group($countries->register(...));
 
         Panel::make('app')
             ->brandName('App')
@@ -157,6 +159,9 @@ class FilamentServiceProvider extends ServiceProvider
                         ->defaultSort('slug')
                         ->recordUrl(static fn (Record $record): string => $workspace->getResource('projects')->getUrl(tenant: Organization::query()->findOrFail($record->key))))
                     ->pages(['index' => ListRecords::route('/')->subheading('Select a workspace to view its projects.')]),
+                Resource::fromSource($countries)
+                    ->table(Table::make()->columns([TextColumn::make('name'), TextColumn::make('region')])->poll('10s'))
+                    ->pages(['index' => ListRecords::route('/')]),
             ])
             ->pages([Page::make('dashboard'), Posts::class])
             ->register();
@@ -251,31 +256,33 @@ class FilamentServiceProvider extends ServiceProvider
             ->passwordReset()
             ->emailVerification(EmailVerificationPrompt::class)
             ->register();
+    }
 
-        Route::middleware('auth')->group(static function (): void {
-            $countries = [
-                'fr' => ['name' => 'France', 'region' => 'Europe'],
-                'it' => ['name' => 'Italy', 'region' => 'Europe'],
-                'jp' => ['name' => 'Japan', 'region' => 'Asia'],
-                'kr' => ['name' => 'South Korea', 'region' => 'Asia'],
-                'ca' => ['name' => 'Canada', 'region' => 'Americas'],
-                'br' => ['name' => 'Brazil', 'region' => 'Americas'],
-            ];
+    private function countries(): DataSource
+    {
+        $countries = [
+            'fr' => ['name' => 'France', 'region' => 'Europe'],
+            'it' => ['name' => 'Italy', 'region' => 'Europe'],
+            'jp' => ['name' => 'Japan', 'region' => 'Asia'],
+            'kr' => ['name' => 'South Korea', 'region' => 'Asia'],
+            'ca' => ['name' => 'Canada', 'region' => 'Americas'],
+            'br' => ['name' => 'Brazil', 'region' => 'Americas'],
+        ];
 
-            DataSource::make('countries')
-                ->attributes(CountryAttribute::class)
-                ->recordTitleAttribute('name')
-                ->list(RecordList::make()
-                    ->filters([SelectFilter::make('region')->options(['Europe' => 'Europe', 'Asia' => 'Asia', 'Americas' => 'Americas'])])
-                    ->defaultSort('name')
-                    ->paginated([5]))
-                ->records(static fn (array $filters, string $sortDirection, ?string $search, ?array $keys): array => collect($countries)
-                    ->filter(static fn (array $country, string $key): bool => (($filters['region'] ?? $country['region']) === $country['region'])
-                        && (($search === null) || str_contains(mb_strtolower($country['name']), mb_strtolower($search)))
-                        && (($keys === null) || in_array($key, $keys, true)))
-                    ->sortBy('name', descending: $sortDirection === 'desc')
-                    ->all())
-                ->register();
-        });
+        return DataSource::make('countries')
+            ->attributes(CountryAttribute::class)
+            ->recordTitleAttribute('name')
+            ->list(RecordList::make()
+                ->filters([SelectFilter::make('region')->options(['Europe' => 'Europe', 'Asia' => 'Asia', 'Americas' => 'Americas'])])
+                ->searchable(['name'])
+                ->splitSearchTerms(false)
+                ->defaultSort('name')
+                ->paginated([5]))
+            ->records(static fn (array $filters, string $sortDirection, ?string $search, ?string $listSearch, ?array $keys): array => collect($countries)
+                ->filter(static fn (array $country, string $key): bool => (($filters['region'] ?? $country['region']) === $country['region'])
+                    && str_contains(mb_strtolower($country['name']), mb_strtolower($listSearch ?? $search ?? ''))
+                    && (($keys === null) || in_array($key, $keys, true)))
+                ->sortBy('name', descending: $sortDirection === 'desc')
+                ->all());
     }
 }

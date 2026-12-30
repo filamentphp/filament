@@ -4,6 +4,8 @@ title: Create action
 
 ## Creating a record
 
+To create a record without a model, configure [a data source with `CreateUsing()`](../resources/data-sources#writing-through-a-source). You can also bind it directly with `actions.NewCreateAction().Source(source)`.
+
 Register `actions.NewCreateAction()` on a [resource](../resources/overview) and add it to the list page header. The **New project** button opens the resource form in a modal. Submitting it creates a project, closes the modal and shows a **Created** notification.
 
 ```go

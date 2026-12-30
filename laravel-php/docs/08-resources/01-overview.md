@@ -6,6 +6,8 @@ title: Overview
 
 A resource describes which records and attributes a caller may read on a panel. For example, staff and customers can use the same `Project` model, while only staff see project budgets.
 
+To manage records from another service without an Eloquent model, [use a data source](data-sources#using-a-source-as-a-resource).
+
 ## Defining a resource class
 
 For an existing `App\Models\Project` model with `name` and `status` columns, create `app/Filament/Resources/Projects/ProjectResource.php`. Extend `Resource` and return the attributes to include alongside the primary key from `getAttributes()`:
@@ -127,10 +129,11 @@ The [edit action](../actions/edit) also requires view access. This check doesn't
 To add a restriction on `ProjectResource`, override `getViewAuthorizationResponse()`. Keep any denial returned by the parent:
 
 ```php
+use Filament\Resources\Record;
 use Illuminate\Auth\Access\Response;
 use Illuminate\Database\Eloquent\Model;
 
-public function getViewAuthorizationResponse(Model $record): Response
+public function getViewAuthorizationResponse(Model | Record $record): Response
 {
     $response = parent::getViewAuthorizationResponse($record);
 
@@ -138,7 +141,7 @@ public function getViewAuthorizationResponse(Model $record): Response
         return $response;
     }
 
-    return $record->getAttribute('status') === 'archived' ? Response::denyAsNotFound() : $response;
+    return $record instanceof Model && $record->getAttribute('status') === 'archived' ? Response::denyAsNotFound() : $response;
 }
 ```
 

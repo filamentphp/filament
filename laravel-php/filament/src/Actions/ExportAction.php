@@ -20,6 +20,7 @@ use Filament\Forms\Components\TextInput;
 use Filament\Forms\Set;
 use Filament\Heroicon;
 use Filament\Localization;
+use Filament\Resources\Record;
 use Filament\Resources\RecordSelection;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Component;
@@ -106,7 +107,7 @@ class ExportAction extends FileAction
             ->withDefaultHeading(Localization::get('filament-actions::export.modal.heading', ['label' => $this->resource?->getPluralModelLabel() ?? Localization::get('filament-tables::table.default_plural_model_label')]));
     }
 
-    protected function resourceAuthorizationResponse(Resource $resource, ?Model $record): Response
+    protected function resourceAuthorizationResponse(Resource $resource, Model | Record | null $record): Response
     {
         return $resource->getViewAnyAuthorizationResponse();
     }

@@ -40,18 +40,18 @@ class ViewSchema
     }
 
     /** @param (Closure(array<string, mixed>): array<array-key, mixed>) | null $mutate */
-    public static function subject(Resource $resource, Model $record, ?Closure $mutate = null, bool $replace = false): DisplaySubject
+    public static function subject(Resource $resource, Model | Record $record, ?Closure $mutate = null, bool $replace = false): DisplaySubject
     {
-        $preloaded = $record->getRelations();
+        $preloaded = $record instanceof Model ? $record->getRelations() : [];
         $read = static fn (?array $paths): array => $resource->getViewData($record, $paths, $preloaded);
 
         if ($mutate !== null) {
             $data = $read(null);
             $values = array_filter($mutate($data), static fn (int | string $name): bool => array_key_exists($name, $data)
-                || (is_string($name) && ! str_contains($name, '.') && ! $record->hasAttribute($name) && ! $record->isRelation($name) && ! $resource->hasDeclaredAttributes()), ARRAY_FILTER_USE_KEY);
+                || ($record instanceof Model && is_string($name) && ! str_contains($name, '.') && ! $record->hasAttribute($name) && ! $record->isRelation($name) && ! $resource->hasDeclaredAttributes()), ARRAY_FILTER_USE_KEY);
 
             // Inferred relationships are requested by the schema, not part of the model's own attributes.
-            $inferRelationships = ! $replace && ! $resource->hasDeclaredAttributes();
+            $inferRelationships = $record instanceof Model && ! $replace && ! $resource->hasDeclaredAttributes();
             $read = static function (?array $paths) use ($values, $inferRelationships, $read): array {
                 $related = $inferRelationships ? array_filter($paths ?? [], static fn (mixed $path): bool => is_string($path) && str_contains($path, '.')) : [];
 
@@ -61,7 +61,7 @@ class ViewSchema
 
         return app(DisplaySubject::class, [
             'read' => $read,
-            'record' => static fn (): Model => $record,
+            'record' => static fn (): Model | Record => $record,
             'resource' => $resource,
         ]);
     }

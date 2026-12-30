@@ -99,7 +99,7 @@ func (a resourceAPI) write(ctx context.Context, registered registeredAction, key
 	started := false
 	execute := func(ctx context.Context) error {
 		var failure error
-		saved, failure = runActionTransaction(ctx, func(transaction context.Context) (any, error) {
+		saved, failure = registered.template.resourceAction.run(ctx, func(transaction context.Context) (any, error) {
 			here := newContext(transaction, nil)
 			if registered.template.create != nil {
 				here.subject = &subjectScope{subjectType: a.resource.resourceModel()}
@@ -121,7 +121,8 @@ func (a resourceAPI) write(ctx context.Context, registered registeredAction, key
 		err = approved.run(ctx, execute, func() string { return feedback.outcome })
 	}
 	response, wrapped := errors.AsType[*web.Error](err)
-	if uncertainActionError(err) || (wrapped && response.Status >= http.StatusInternalServerError) {
+	_, unconfirmed := errors.AsType[unconfirmedSourceWrite](err)
+	if unconfirmed || uncertainActionError(err) || (wrapped && response.Status >= http.StatusInternalServerError) {
 		return web.Fail(&web.Error{Status: http.StatusInternalServerError, Err: err})
 	}
 	if attempt != nil && err != nil {
@@ -224,6 +225,10 @@ func (a resourceAPI) processWrite(ctx *Context, registered registeredAction, app
 	case "":
 		return saved, nil
 	case "failure":
+		if action.resourceAction.source != nil {
+			return nil, unconfirmedSourceWrite{ErrActionFailed}
+		}
+
 		return nil, ErrActionFailed
 	default:
 		return nil, errors.New("filament: could not confirm the action outcome")
@@ -231,6 +236,22 @@ func (a resourceAPI) processWrite(ctx *Context, registered registeredAction, app
 }
 
 func (a resourceAPI) savedRecord(ctx context.Context, saved any) (*apiObject, error) {
+	if owner, ok := a.resource.(*Resource[Record]); ok && owner.source != nil {
+		record := saved.(*Record)
+		if allowed, err := owner.CanViewAny(ctx); err != nil || !allowed {
+			return nil, err
+		}
+		if allowed, err := owner.CanView(ctx, record); err != nil || !allowed {
+			return nil, err
+		}
+		row, err := owner.projectSourceRecord(ctx, record, intersectAllowed(a.only, a.recordOnly))
+		if err != nil {
+			return nil, err
+		}
+		data, err := a.object(*row, nil)
+
+		return &data, err
+	}
 	field, err := model.KeyField(a.resource.resourceModel())
 	if err != nil {
 		return nil, err
@@ -256,20 +277,27 @@ func (r *Resource[T]) validateAPIAttributes(ctx *Context, only []string) error {
 	if err != nil {
 		return err
 	}
-	attributes, err := resolveAttributeGroups(ctx, definitions, nil, false)
-	if err != nil {
-		return err
-	}
-	ownership, err := scopedOwnership[T](ctx)
-	if err != nil {
-		return err
-	}
-	resourceOwnership, err := r.tenantOwnership(ctx)
+	attributes, err := r.source.resolveAttributes(ctx, definitions, nil, false)
 	if err != nil {
 		return err
 	}
 	input := ctx.State.values()
 	record := ctx.subjectInstance()
+	var ownership, resourceOwnership *tenantOwnership[T]
+	var target any
+	if r.source == nil {
+		target = new(T)
+		ownership, err = scopedOwnership[T](ctx)
+		if err != nil {
+			return err
+		}
+		resourceOwnership, err = r.tenantOwnership(ctx)
+		if err != nil {
+			return err
+		}
+	} else if record != nil {
+		record = record.(*Record).Attributes
+	}
 	writable := map[string]*Attribute{}
 	for _, attribute := range attributes {
 		name := attribute.name
@@ -282,8 +310,10 @@ func (r *Resource[T]) validateAPIAttributes(ctx *Context, only []string) error {
 		if only != nil && !slices.Contains(only, name) {
 			continue
 		}
-		if _, err := persistenceColumn[T](name); err != nil {
-			continue
+		if r.source == nil {
+			if _, err := persistenceColumn[T](name); err != nil {
+				continue
+			}
 		}
 		allowed, err := resourceAllowed(attribute.UpdateAuthorization(ctx, record))
 		if err != nil {
@@ -306,7 +336,7 @@ func (r *Resource[T]) validateAPIAttributes(ctx *Context, only []string) error {
 		if writable[attribute.name] == nil {
 			continue
 		}
-		if err := attribute.validateAPIValue(ctx.Clone(), new(T), &invalid); err != nil {
+		if err := attribute.validateAPIValue(ctx.Clone(), target, &invalid); err != nil {
 			return err
 		}
 	}
@@ -343,14 +373,16 @@ func (a *Attribute) validateAPIValue(ctx *Context, model any, invalid *validatio
 	if !supplied {
 		return nil
 	}
-	field := a.fieldType(model)
-	raw, err := json.Marshal(value)
-	if err != nil {
-		return err
-	}
-	if value == nil && field.Kind() != reflect.Pointer || json.Unmarshal(raw, reflect.New(field).Interface()) != nil {
-		invalid.Add(a.name, localization.Get(ctx, "filament-forms::validation.invalid_type"))
-		return nil
+	if model != nil {
+		field := a.fieldType(model)
+		raw, err := json.Marshal(value)
+		if err != nil {
+			return err
+		}
+		if value == nil && field.Kind() != reflect.Pointer || json.Unmarshal(raw, reflect.New(field).Interface()) != nil {
+			invalid.Add(a.name, localization.Get(ctx, "filament-forms::validation.invalid_type"))
+			return nil
+		}
 	}
 	if value != nil {
 		options, err := a.GetOptions(ctx, model)
