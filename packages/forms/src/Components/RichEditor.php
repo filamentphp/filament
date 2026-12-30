@@ -22,6 +22,7 @@ use Filament\Forms\Components\RichEditor\RichEditorDocumentNormalizer;
 use Filament\Forms\Components\RichEditor\RichEditorTool;
 use Filament\Forms\Components\RichEditor\StateCasts\RichEditorStateCast;
 use Filament\Forms\Components\RichEditor\TextColor;
+use Filament\Forms\Components\RichEditor\TipTapExtensions\MentionExtension;
 use Filament\Forms\Components\RichEditor\ToolbarButtonGroup;
 use Filament\Forms\View\FormsIconAlias;
 use Filament\Schemas\Components\StateCasts\Contracts\StateCast;
@@ -1709,7 +1710,7 @@ class RichEditor extends Field implements Contracts\CanBeLengthConstrained, HasE
                     return;
                 }
 
-                $textLength = $this->getTextLength($value);
+                $textLength = $this->getStateTextLength($value);
 
                 if ($textLength > $maxLength) {
                     $fail('validation.max.string')->translate([
@@ -1725,7 +1726,7 @@ class RichEditor extends Field implements Contracts\CanBeLengthConstrained, HasE
                     return;
                 }
 
-                $textLength = $this->getTextLength($value);
+                $textLength = $this->getStateTextLength($value);
 
                 if ($textLength < $minLength) {
                     $fail('validation.min.string')->translate([
@@ -1741,7 +1742,7 @@ class RichEditor extends Field implements Contracts\CanBeLengthConstrained, HasE
                     return;
                 }
 
-                $textLength = $this->getTextLength($value);
+                $textLength = $this->getStateTextLength($value);
 
                 if ($textLength !== $length) {
                     $fail('validation.size.string')->translate([
@@ -1754,25 +1755,32 @@ class RichEditor extends Field implements Contracts\CanBeLengthConstrained, HasE
         return $rules;
     }
 
-    protected function getTextLength(mixed $value): int
+    protected function getStateTextLength(mixed $state): int
     {
         $length = 0;
+        $mentionExtension = app(MentionExtension::class);
 
-        // Only the text is counted, without separators between blocks. Line breaks,
-        // mentions and merge tags count as a single character.
+        // Only the text is counted, without separators between blocks. A line break and a
+        // merge tag count as one character, and a mention counts as its visible label.
         app(RichEditorDocumentNormalizer::class)
-            ->setEditorContent($this->getTipTapEditor(), $value)
-            ->descendants(static function (object $node) use (&$length): void {
-                // A merge tag parsed from HTML can contain its label as text.
-                if ($node->type === 'mergeTag') {
+            ->setEditorContent($this->getTipTapEditor(), $state)
+            ->descendants(static function (object $node) use (&$length, $mentionExtension): void {
+                // Mentions and merge tags are counted as a whole, so text inside them is ignored.
+                if (in_array($node->type, ['mention', 'mergeTag'], strict: true)) {
                     return;
                 }
 
                 // `descendants()` does not visit text nodes, so they are counted from their parent.
                 foreach ($node->content ?? [] as $child) {
+                    // An invalid trigger character falls back to `@`, as it does when the content is rendered.
+                    if (($child->type === 'mention') && isset($child->attrs->char) && (! is_string($child->attrs->char))) {
+                        unset($child->attrs->char);
+                    }
+
                     $length += match ($child->type) {
                         'text' => Str::length($child->text ?? ''),
-                        'hardBreak', 'mention', 'mergeTag' => 1,
+                        'hardBreak', 'mergeTag' => 1,
+                        'mention' => Str::length($mentionExtension->renderText($child)),
                         default => 0,
                     };
                 }

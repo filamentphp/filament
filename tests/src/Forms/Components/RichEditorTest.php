@@ -1320,9 +1320,36 @@ describe('length validation', function (): void {
                     ],
                 ],
             ],
-            5,
+            9,
         ],
+        'mention with a custom trigger character' => ['<p>Hi <span data-type="mention" data-id="1" data-label="Jane" data-char="#">#Jane</span>!</p>', 9],
     ]);
+
+    it('falls back to the default trigger character when a mention has an invalid one', function (): void {
+        $field = RichEditor::make('content')->maxLength(8);
+
+        $schema = Schema::make(Livewire::make())
+            ->statePath('data')
+            ->components([$field])
+            ->fill();
+
+        $field->rawState([
+            'type' => 'doc',
+            'content' => [
+                [
+                    'type' => 'paragraph',
+                    'content' => [
+                        ['type' => 'text', 'text' => 'Hi '],
+                        ['type' => 'mention', 'attrs' => ['id' => '1', 'label' => 'Jane', 'char' => ['#']]],
+                        ['type' => 'text', 'text' => '!'],
+                    ],
+                ],
+            ],
+        ]);
+
+        expect(static fn () => $schema->validate())
+            ->toThrow(ValidationException::class, 'must not be greater than 8 characters');
+    });
 });
 
 describe('rendering', function (): void {
