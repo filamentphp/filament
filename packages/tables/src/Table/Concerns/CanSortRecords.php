@@ -68,6 +68,14 @@ trait CanSortRecords
         return $column;
     }
 
+    /**
+     * @internal Never call or override this method. It is not part of the public API and may change in minor and patch releases.
+     */
+    public function hasDefaultSort(): bool
+    {
+        return $this->defaultSort !== null;
+    }
+
     public function getDefaultSort(Builder $query, string $direction): string | Builder | null
     {
         return $this->evaluate($this->defaultSort, [

@@ -9,13 +9,17 @@ use Closure;
 use Filament\Support\Components\Component;
 use Filament\Support\Contracts\HasLabel as LabelInterface;
 use Filament\Support\Services\RelationshipOrderer;
+use Filament\Tables\Enums\PaginationMode;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Database\Eloquent\Builder as EloquentBuilder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Database\Query\Builder;
+use Illuminate\Database\Query\Grammars\Grammar;
 use Illuminate\Database\Query\Grammars\SqlServerGrammar;
 use Illuminate\Support\Arr;
+
+use function Filament\Support\is_database_driver_supported;
 
 class Group extends Component
 {
@@ -353,11 +357,7 @@ class Group extends Component
         }
 
         if ($this->isDate()) {
-            $column = $query->getGrammar()->wrap($column);
-
-            return $query->groupByRaw($query->getGrammar() instanceof SqlServerGrammar
-                ? "cast({$column} as date)"
-                : "date({$column})");
+            return $query->groupByRaw($this->getDateExpression($query->getGrammar(), $query->getGrammar()->wrap($column)));
         }
 
         return $query->groupBy($column);
@@ -373,7 +373,25 @@ class Group extends Component
             ]) ?? $query;
         }
 
-        if (filled($relationshipName = $this->getRelationshipName())) {
+        $relationshipName = $this->getRelationshipName();
+
+        if ($this->shouldOrderQueryByDate($query)) {
+            $grammar = $query->getQuery()->getGrammar();
+
+            $subquery = filled($relationshipName)
+                ? app(RelationshipOrderer::class)->buildSubquery($query, $relationshipName, $this->getRelationshipAttribute())
+                : null;
+
+            $column = $subquery ? "({$subquery->toSql()})" : $grammar->wrap($this->getRelationshipAttribute());
+            $direction = (strtolower($direction) === 'desc') ? 'desc' : 'asc';
+
+            return $query->orderByRaw(
+                "{$this->getDateExpression($grammar, $column)} {$direction}",
+                $subquery?->getBindings() ?? [],
+            );
+        }
+
+        if (filled($relationshipName)) {
             return app(RelationshipOrderer::class)->orderQuery(
                 $query,
                 $relationshipName,
@@ -383,6 +401,35 @@ class Group extends Component
         }
 
         return $query->orderBy($this->getRelationshipAttribute(), $direction);
+    }
+
+    protected function shouldOrderQueryByDate(EloquentBuilder $query): bool
+    {
+        if (! $this->isDate()) {
+            return false;
+        }
+
+        if (! is_database_driver_supported($query->getConnection())) {
+            return false;
+        }
+
+        $table = $this->getTable();
+
+        // Cursor pagination cannot read the value of an expression from the last record.
+        if ($table->getPaginationMode() === PaginationMode::Cursor) {
+            return false;
+        }
+
+        // Ordering by the time as well would prevent the table from sorting the records of the same date.
+        // Without a sort, the column is used as it is, so that the database can use its index.
+        return filled($table->getSortColumn()) || $table->hasDefaultSort();
+    }
+
+    protected function getDateExpression(Grammar $grammar, string $column): string
+    {
+        return ($grammar instanceof SqlServerGrammar)
+            ? "cast({$column} as date)"
+            : "date({$column})";
     }
 
     /**
