@@ -200,7 +200,7 @@ class Group
     {
         $column = $this->getColumn();
         $value = $record->attributes[$column] ?? null;
-        $parameters = compact('record', 'column') + ['group' => $this];
+        $parameters = ['record' => $record, 'column' => $column] + ['group' => $this];
         $key = $this->getKeyFromRecordUsing ? $this->evaluate($this->getKeyFromRecordUsing, $parameters) : $value;
         $key = $this->normalizeKey($key);
 
@@ -492,7 +492,7 @@ class Group
         $column = $this->getColumn();
 
         if ($this->orderQueryUsing) {
-            $ordered = $this->evaluate($this->orderQueryUsing, compact('query', 'column', 'direction') + ['group' => $this]) ?? $query;
+            $ordered = $this->evaluate($this->orderQueryUsing, ['query' => $query, 'column' => $column, 'direction' => $direction] + ['group' => $this]) ?? $query;
 
             if (! $ordered instanceof Builder) {
                 throw new LogicException('Return the ordered query or nothing.');

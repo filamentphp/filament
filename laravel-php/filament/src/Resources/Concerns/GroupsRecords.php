@@ -102,7 +102,7 @@ trait GroupsRecords
             throw new InvalidArgumentException('Invalid default grouping direction.');
         }
 
-        $group = $group instanceof Closure ? $this->evaluate($group, compact('direction')) : $group;
+        $group = $group instanceof Closure ? $this->evaluate($group, ['direction' => $direction]) : $group;
 
         if ($group !== null && ! is_string($group) && ! $group instanceof Group) {
             throw new InvalidArgumentException('Return a group, group name or null.');

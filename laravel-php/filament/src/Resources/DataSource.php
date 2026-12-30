@@ -176,7 +176,7 @@ class DataSource
      */
     public function create(array $data, ?Model $tenant = null, ?Model $parentRecord = null): Record
     {
-        $record = $this->evaluate($this->createUsing ?? throw new LogicException('This source does not support creation.'), compact('data', 'tenant', 'parentRecord'));
+        $record = $this->evaluate($this->createUsing ?? throw new LogicException('This source does not support creation.'), ['data' => $data, 'tenant' => $tenant, 'parentRecord' => $parentRecord]);
 
         if (! $record instanceof Record || (string) $record->key === '') {
             throw new LogicException('Return the created record with its key.');
@@ -192,7 +192,7 @@ class DataSource
      */
     public function update(Record $record, array $data, ?Model $tenant = null, ?Model $parentRecord = null): Record
     {
-        $saved = $this->evaluate($this->updateUsing ?? throw new LogicException('This source does not support updates.'), compact('record', 'data', 'tenant', 'parentRecord'));
+        $saved = $this->evaluate($this->updateUsing ?? throw new LogicException('This source does not support updates.'), ['record' => $record, 'data' => $data, 'tenant' => $tenant, 'parentRecord' => $parentRecord]);
 
         if (! $saved instanceof Record || (string) $saved->key !== (string) $record->key) {
             throw new LogicException('Return the updated record with its original key.');
@@ -204,7 +204,7 @@ class DataSource
     /** @internal */
     public function delete(Record $record, ?Model $tenant = null, ?Model $parentRecord = null): void
     {
-        $this->evaluate($this->deleteUsing ?? throw new LogicException('This source does not support deletion.'), compact('record', 'tenant', 'parentRecord'));
+        $this->evaluate($this->deleteUsing ?? throw new LogicException('This source does not support deletion.'), ['record' => $record, 'tenant' => $tenant, 'parentRecord' => $parentRecord]);
     }
 
     /** @internal */

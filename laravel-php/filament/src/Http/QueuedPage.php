@@ -121,7 +121,7 @@ class QueuedPage
         // A nested page carries its parents, which the worker verifies again like any request.
         $parents = ComponentOrigin::parentsFrom($origin['parents'] ?? []) ?? abort(404);
 
-        $request = Request::create(route($name, [...$parents, ...array_filter(compact('tenant', 'record'), is_string(...))]) . ($query === '' ? '' : '?' . $query));
+        $request = Request::create(route($name, [...$parents, ...array_filter(['tenant' => $tenant, 'record' => $record], is_string(...))]) . ($query === '' ? '' : '?' . $query));
         $route = (clone $registered)->bind($request);
         abort_unless($route->matches($request) && $route->parameter('tenant') === $tenant && $route->parameter('record') === $record && (ComponentOrigin::parentParameters($route) === $parents), 404);
         abort_if($record !== null && ! ComponentOrigin::matches(request(), $request, $name), 404);

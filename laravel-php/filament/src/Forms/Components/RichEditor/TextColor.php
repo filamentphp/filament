@@ -16,7 +16,7 @@ class TextColor
 
     public static function make(?string $label = null, ?string $color = null, ?string $darkColor = null): static
     {
-        return app(static::class, compact('label', 'color', 'darkColor'));
+        return app(static::class, ['label' => $label, 'color' => $color, 'darkColor' => $darkColor]);
     }
 
     public function getLabel(): ?string

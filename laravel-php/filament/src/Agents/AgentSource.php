@@ -310,6 +310,6 @@ class AgentSource
             $record ? Audience::recordIdentity($record) : null,
         ], JSON_THROW_ON_ERROR));
 
-        return compact('agent', 'key', 'location', 'audience', 'page', 'record');
+        return ['agent' => $agent, 'key' => $key, 'location' => $location, 'audience' => $audience, 'page' => $page, 'record' => $record];
     }
 }

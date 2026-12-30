@@ -78,7 +78,7 @@ trait HasLayout
     /** @return array<string, mixed> */
     protected function layoutParameters(Table $table, ?Record $record, ?object $rowLoop): array
     {
-        return compact('table', 'record', 'rowLoop') + [($this instanceof Column ? 'column' : 'layout') => $this];
+        return ['table' => $table, 'record' => $record, 'rowLoop' => $rowLoop] + [($this instanceof Column ? 'column' : 'layout') => $this];
     }
 
     public function isHidden(Context $context, Table $table, ?Record $record = null, ?object $rowLoop = null, bool $staticOnly = false): bool
