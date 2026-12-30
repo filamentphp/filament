@@ -55,8 +55,7 @@ use crate::resources::pages::EditDestination;
 use crate::schemas::Inner;
 use crate::schemas::{
     Component, ComponentSchema, CustomComponent, Method, MethodMode, Modal, ModalConfiguration,
-    NodeProps, RefreshForm, Responsive, ResultSerializationError, Schema, Span, Triggers, Wizard,
-    WizardSteps,
+    NodeProps, RefreshForm, ResultSerializationError, Schema, Triggers, Wizard, WizardSteps,
 };
 use crate::tree::lock;
 use crate::{Color, Context};

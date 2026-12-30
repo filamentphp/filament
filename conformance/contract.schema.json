@@ -5416,8 +5416,17 @@
                         "schemaLayout": {
                             "$ref": "#/definitions/SchemaLayout"
                         },
+                        "gridContainer": {
+                            "type": "boolean"
+                        },
                         "columnSpan": {
-                            "$ref": "#/definitions/ColumnSpan"
+                            "$ref": "#/definitions/GridSetting%3C(ColumnCount%7C%22full%22)%3E"
+                        },
+                        "columnStart": {
+                            "$ref": "#/definitions/GridSetting%3CColumnCount%3E"
+                        },
+                        "columnOrder": {
+                            "$ref": "#/definitions/GridSetting%3CColumnOrder%3E"
                         },
                         "grow": {
                             "type": "boolean",
@@ -14086,7 +14095,7 @@
                 },
                 "itemIdentity": {
                     "type": "string",
-                    "description": "An untrusted selector at `<name>.<item>.{itemIdentity}` for each rendered item."
+                    "description": "Untrusted selector at `<name>.<item>.{itemIdentity}`. `type` is reserved for repeatable block types."
                 },
                 "label": {
                     "type": "string"
