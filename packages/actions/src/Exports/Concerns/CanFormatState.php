@@ -117,7 +117,7 @@ trait CanFormatState
         $state = $this->getState();
 
         if (! is_array($state)) {
-            $state = $this->formatState($state);
+            $state = $this->stringifyState($this->formatState($state));
         } else {
             $state = array_map($this->formatState(...), $state);
 
@@ -126,7 +126,8 @@ trait CanFormatState
                 : implode(', ', array_map($this->stringifyState(...), $state));
         }
 
-        $state = $this->stringifyState($state);
+        // `json_encode()` returns `false` when it fails, which is written as an empty cell.
+        $state = ($state === null) ? null : (string) $state;
 
         if ($this->shouldPreventFormulaInjection()) {
             // Security: Neutralize CSV/spreadsheet formula injection

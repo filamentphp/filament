@@ -292,6 +292,11 @@ describe('state formatting', function (): void {
 
         expect($column->getFormattedState())->toBe('1, 0, ');
         expect($column->listAsJson()->getFormattedState())->toBe('[true,false,null]');
+
+        // A list that cannot be encoded as JSON is still an empty cell, not `0`.
+        $column->fakeState(["\xB1"])->listAsJson();
+
+        expect($column->getFormattedState())->toBe('');
     });
 
     it('injects the original item state into limits and affixes in formatting order', function (): void {
