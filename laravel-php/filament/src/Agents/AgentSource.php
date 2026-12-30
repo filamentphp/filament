@@ -48,19 +48,33 @@ class AgentSource
     /** @var array<string, Authenticatable> */
     public array $participants;
 
+    /** @var array<string, Authenticatable> */
+    public array $taskParticipants = [];
+
+    /** @var list<string>|null */
+    public ?array $taskActions = null;
+
     /** @param array{page: string, route: string, record: ?string, query: array<array-key, mixed>} $location */
     private function __construct(
         public Agent $agent,
         public string $key,
         public array $location,
-        Audience $audience,
-        Page $page,
-        ?Model $record,
+        public Audience $audience,
+        public Page $page,
+        public ?Model $record,
+        bool $task,
     ) {
         $context = $audience->context;
         $this->participants = $agent->getParticipants($audience, $page, $record);
         $this->title = $page->getTitle() . ($record ? ' #' . $this->location['record'] : '');
         $this->views = $agent->getViews($context);
+
+        if ($agent->hasTasks($context)) {
+            $this->taskParticipants = $agent->getParticipants($audience, $page, $record, task: true);
+            $this->taskActions = $record && ($names = $agent->getTaskActions($context))
+                ? TaskAction::available($context, $page, $record, $names)
+                : [];
+        }
 
         foreach ($agent->getTools($context) as $name => $tool) {
             $choice = $this->add('tool', (string) $name, null);
@@ -97,6 +111,11 @@ class AgentSource
                     $this->add('selection', '#' . $selected->key . ': ' . implode(', ', array_keys($selected->attributes)), $selected->attributes);
                 }
             }
+        }
+
+        // Tasks never read live table or draft state. Building that tree could resolve the task inbox again.
+        if ($task) {
+            return;
         }
 
         if (($key = $settings->getTable()) !== null) {
@@ -244,11 +263,11 @@ class AgentSource
         return $key;
     }
 
-    public static function resolve(Context $context, Page $page): ?self
+    public static function resolve(Context $context, Page $page, bool $task = false): ?self
     {
         $registration = self::registration($context, $page);
 
-        return $registration ? new self(...$registration) : null;
+        return $registration ? new self(...$registration, task: $task) : null;
     }
 
     /** @return array{agent: Agent, key: string, location: array{page: string, route: string, record: ?string, query: array<array-key, mixed>}, audience: Audience, page: Page, record: ?Model}|null */

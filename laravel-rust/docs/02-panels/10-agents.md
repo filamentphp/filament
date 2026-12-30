@@ -215,7 +215,7 @@ Agent::new(Advisor)
 
 <DynamicSetting language="rust" methods="tools()" expressions="none" />
 
-Give each tool a unique, nonblank name other than `readContext`, `suggestChange`, `editDraft` or `showView`. Use `tools(Tools::new())` from `laravel::ai::Tools` to remove all application tools.
+Give each tool a unique, nonblank name other than `readContext`, `suggestChange`, `editDraft`, `showView`, `askUser` or `requestAction`. Use `tools(Tools::new())` from `laravel::ai::Tools` to remove all application tools.
 
 Only register trusted, read-only tools that check permissions each time they run. Return `Tools` from a `tools()` callback using the original page's context to offer a tool only while the caller may read its results. Removing a tool hides conversations that used it, even after deselection.
 
@@ -293,3 +293,126 @@ Sharing requires the author and at least one other authorized participant. If th
 Shared conversations exclude private history, page data and tools. Other participants can read answers but can't continue the conversation or see the questions, unless the answers quote them.
 
 Use `without_audience_using()` to stop offering shared answers. You may [replace the assistant](../../../ui/docs/03-custom-components.md#replacing-the-assistant) for one panel or the whole application.
+
+## Delegating a task
+
+Use `tasks(true)` to add **Delegate task** to the assistant. The requester starts a separate task and can return to history to check its progress, answer questions or read the result:
+
+```rust
+use filament::agents::Agent;
+
+#[derive(Clone)]
+#[laravel::ai::agent(instructions = "Review the selected projects.")]
+struct Advisor;
+
+Agent::new(Advisor)
+    .tasks(true)
+```
+
+<DynamicSetting language="rust" methods="tasks()" expressions="none" />
+
+On resources, use `pages()` rather than `pages_from_extension()` so the worker can recheck access.
+
+Configure an asynchronous Laravel queue and run `cargo run -- queue:work` so the task can continue after sign-out. Put access checks in the panel, page, agent and action policies, since the worker has no browser session.
+
+The requester chooses which saved values and read-only tools to include. Tasks accept tools returned from a `tools()` callback only with `authorize_using()` or a [profile page](05-authentication.md#enabling-a-profile-page), so Filament can recheck the requester before each call. Tasks don't use unsaved drafts or table controls.
+
+The agent can call `askUser` to pause until the assignee answers. Filament rechecks access and resumes as the original requester, passing the answer as the tool result. Use `tasks(false)` to disable tasks, including access to existing tasks.
+
+## Allowing a task to request an action
+
+Use `agent_tasks(true)` on a [retryable action](../06-actions/01-overview.md#retrying-an-action-safely) to make its typed handler available to the worker. Register it on the resource and pass its name to `task_actions()`. On a record page, the requester chooses which actions a private task may request:
+
+```rust
+use filament::actions::{Action, ResultContext};
+use filament::agents::Agent;
+use filament::resources::Resource;
+
+use crate::models::{Project, User};
+
+#[derive(Clone)]
+#[laravel::ai::agent(instructions = "Check the selected project and sync it when it is out of date.")]
+struct Advisor;
+
+async fn sync_project(user: &User, mut project: Project) -> laravel::Result<()> {
+    if !user.editor || project.organization_id != user.organization_id {
+        return Err(laravel::abort(403));
+    }
+
+    project.update().status("synced").await?;
+    Ok(())
+}
+
+let sync = Action::new("sync")
+    .retryable(true)
+    .record_handler(sync_project)
+    .authorize_result_using(|user: &User, context: ResultContext<'_, Project>| {
+        user.editor && context.record.is_some_and(|project| project.organization_id == user.organization_id)
+    })
+    .agent_tasks(true);
+
+Resource::<_, User>::new(Project::query)
+    .modify_query_using(|user: &User, query| {
+        query.filter(Project::organization_id.eq(user.organization_id))
+    })
+    .actions([&sync])
+    .agent(Agent::new(Advisor)
+        .tasks(true)
+        .task_actions(["sync"]))
+```
+
+<DynamicSetting language="rust" methods="task_actions()" expressions="none" />
+
+Use an action that takes the current record and either no input or a fixed, flat schema of editable, submitted fields. Exclude passwords and uploads. The worker needs a `Send + Sync + 'static` handler and input that supports `Serialize` and `Deserialize`.
+
+Use `agent_tasks(false)` to withdraw an action from all agents. If the requester loses access to a result the agent received, Filament hides the task and prevents it from resuming.
+
+The requester confirms the target and validated input. If the action [requires approval](../06-actions/09-approvals.md), the requester can check the decision and resume after review. Use requester-run actions, not `applied_by_reviewer(true)`.
+
+If the record changes, the agent must reconsider the change and request fresh confirmation. A cancellation request becomes **Stopped** when the agent stops. Stopping leaves completed actions intact and lets accepted work continue independently. Reopen the task to check those outcomes.
+
+## Sharing a task
+
+Use `task_audience_using()` to let the requester share the request, questions, replies and result with a fixed group. On a project record page, authorize each participant as you would when [sharing answers](#sharing-answers):
+
+```rust
+use filament::agents::Agent;
+use laravel::OrAbort;
+
+use crate::models::{Project, User};
+
+#[derive(Clone)]
+#[laravel::ai::agent(instructions = "Review the project plan.")]
+struct Advisor;
+
+Agent::new(Advisor)
+    .tasks(true)
+    .authorize_using(|context, participant: User| async move {
+        let project = context.subject::<Project>()?.or_abort(404)?;
+        Ok(participant.editor && participant.organization_id == project.organization_id)
+    })
+    .task_audience_using(|context| async move {
+        let project = context.subject::<Project>()?.or_abort(404)?;
+        context.new_query::<User>()?
+            .filter(User::organization_id.eq(project.organization_id))
+            .filter(User::editor.eq(true))
+            .get()
+            .await
+    })
+```
+
+Include the requester and at least one other authorized user. The requester can reassign a question within that group without granting access to anything else. If the group changes or anyone loses access, the shared task becomes unavailable.
+
+Shared tasks exclude page data, application tools and actions. Use `without_task_audience_using()` to remove the sharing option.
+
+## Adding tasks to the inbox
+
+Add `Tasks::inbox()` to your [inbox](../03-schemas/09-inbox.md) sources to link to outstanding questions, confirmations and reviews:
+
+```rust
+use filament::agents::Tasks;
+use filament::schemas::Inbox;
+
+Inbox::new()
+    .sources([Tasks::inbox()])
+```

@@ -190,7 +190,7 @@ Agent::make(ProjectAssistant::class)
 
 Accept `Filament\Context $context` in the tool's constructor to use the original page's subject and verified tenant. Check the caller's permission in the shared action each time the tool runs, and return only the permitted fields.
 
-Give each tool a unique, nonblank name other than `readContext`, `suggestChange`, `editDraft` or `showView`. Use `tools([])` to remove all application tools.
+Give each tool a unique, nonblank name other than `readContext`, `suggestChange`, `editDraft`, `showView`, `askUser` or `requestAction`. Use `tools([])` to remove all application tools.
 
 Only offer trusted, read-only tools while the caller may read their results. Removing a tool hides conversations that used it, even after deselection.
 
@@ -252,3 +252,78 @@ Sharing requires the author and at least one other authorized participant. If th
 Shared conversations exclude private history, page data and tools. Other participants can read answers but can't continue the conversation or see the questions, unless the answers quote them.
 
 Use `audienceUsing(null)` to stop offering shared answers. You may [replace the assistant](../../../ui/docs/03-custom-components.md#replacing-the-assistant) for one panel or the whole application.
+
+## Delegating a task
+
+Use `tasks()` to add **Delegate task** to the assistant. The requester starts a separate task and can return to history to check its progress, answer questions or read the result:
+
+```php
+use App\Ai\Agents\ProjectAssistant;
+use Filament\Agents\Agent;
+
+Agent::make(ProjectAssistant::class)
+    ->tasks();
+```
+
+<DynamicSetting language="php" methods="tasks()" expressions="none" />
+
+Configure an asynchronous [Laravel queue](https://laravel.com/docs/queues) and run `php artisan queue:work` so the task can continue after sign-out. Put access checks in the panel, page, agent and action policies, since the worker has no browser session.
+
+The requester chooses which saved values and read-only tools to include. Tasks don't use unsaved drafts or table controls.
+
+The agent can call `askUser` to pause until the assignee answers. Filament rechecks access and resumes as the original requester, passing the answer as the tool result. Use `tasks(false)` to disable tasks, including access to existing tasks.
+
+## Allowing a task to request an action
+
+Pass the names of [retryable actions](../06-actions/01-overview.md#retrying-an-action-safely) registered on the resource to `taskActions()`. On a record page, the requester chooses which actions a private task may request:
+
+```php
+use App\Ai\Agents\ProjectAssistant;
+use Filament\Agents\Agent;
+
+Agent::make(ProjectAssistant::class)
+    ->tasks()
+    ->taskActions(['sync']);
+```
+
+<DynamicSetting language="php" methods="taskActions()" expressions="none" />
+
+Use an action that takes the current record and either no input or a fixed, flat schema of editable, submitted fields. Exclude passwords and uploads.
+
+If the requester loses access to a result the agent received, Filament hides the task and prevents it from resuming.
+
+The requester confirms the target and validated input. If the action [requires approval](../06-actions/09-approvals.md), the requester can check the decision and resume after review. Use requester-run actions, not `appliedByReviewer()`.
+
+If the record changes, the agent must reconsider the change and request fresh confirmation. A cancellation request becomes **Stopped** when the agent stops. Stopping leaves completed actions intact and lets accepted work continue independently. Reopen the task to check those outcomes.
+
+## Sharing a task
+
+Use `taskAudienceUsing()` to let the requester share the request, questions, replies and result with a fixed group. On a project record page, authorize each participant as you would when [sharing answers](#sharing-answers):
+
+```php
+use App\Ai\Agents\ProjectAssistant;
+use App\Models\Project;
+use App\Models\User;
+use Filament\Agents\Agent;
+
+Agent::make(ProjectAssistant::class)
+    ->tasks()
+    ->authorizeUsing(static fn (User $participant, Project $subject): bool => $participant->can('view', $subject))
+    ->taskAudienceUsing(static fn (Project $subject) => $subject->members);
+```
+
+Include the requester and at least one other authorized user. The requester can reassign a question within that group without granting access to anything else. If the group changes or anyone loses access, the shared task becomes unavailable.
+
+Shared tasks exclude page data, application tools and actions. Use `taskAudienceUsing(null)` to remove the sharing option.
+
+## Adding tasks to the inbox
+
+Add `Tasks::inbox()` to your [inbox](../03-schemas/09-inbox.md) sources to link to outstanding questions, confirmations and reviews:
+
+```php
+use Filament\Agents\Tasks;
+use Filament\Schemas\Components\Inbox;
+
+Inbox::make()
+    ->sources([Tasks::inbox()]);
+```

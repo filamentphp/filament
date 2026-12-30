@@ -3,10 +3,16 @@
 namespace Filament\Tests\Agents;
 
 use Filament\Actions\Action;
+use Filament\Actions\ActionReceipt;
+use Filament\Actions\ActionReceipts;
+use Filament\Actions\Approval;
 use Filament\Actions\EditAction;
 use Filament\Agents\Agent;
 use Filament\Agents\AgentContext;
 use Filament\Agents\ReadContext;
+use Filament\Agents\RunTask;
+use Filament\Agents\Task;
+use Filament\Agents\Tasks;
 use Filament\Agents\View;
 use Filament\Collaboration\Discussion;
 use Filament\Context;
@@ -23,6 +29,7 @@ use Filament\Resources\Pages\EditRecord;
 use Filament\Resources\Pages\Page as ResourcePage;
 use Filament\Resources\Resource;
 use Filament\Schema;
+use Filament\Schemas\Components\Inbox;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Timeline;
 use Filament\Tables\Columns\TextColumn;
@@ -31,9 +38,12 @@ use Illuminate\Auth\Access\Response;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Foundation\Auth\User;
+use Illuminate\JsonSchema\JsonSchemaTypeFactory;
+use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Route;
 use Laravel\Ai\AiServiceProvider;
 use Laravel\Ai\Attributes\MaxSteps;
 use Laravel\Ai\Concerns\RemembersConversations;
@@ -97,6 +107,18 @@ class ProjectAssistant implements Conversational, HasTools, LaravelAgent
 }
 
 class GeneralAssistant extends ProjectAssistant {}
+
+class SyncProject
+{
+    public array $calls = [];
+
+    public function __invoke(Action $action, Project $record, Member $user): ActionReceipt
+    {
+        $this->calls[] = [$record->getKey(), $user->name];
+
+        return $action->accept();
+    }
+}
 
 class MiddlewareAssistant extends ProjectAssistant implements HasMiddleware
 {
@@ -190,6 +212,7 @@ beforeEach(function (): void {
                         ->columns([TextColumn::make('name')->sortable(fn (): bool => $this->canSort)->toggleable(isToggledHiddenByDefault: true)])
                         ->sort('urgent')
                         ->filters([TextFilter::make('name'), Filter::make('cost')->form([TextInput::make('amount')->numeric()])]),
+                    Inbox::make()->sources([Tasks::inbox()]),
                 ]),
             'view' => ResourcePage::route('/{record}')
                 ->authorizeAccess(fn (): Response => $this->pageAccess)
@@ -209,12 +232,346 @@ beforeEach(function (): void {
         ]);
     Panel::make('admin')->canAccessPanel(true)->agent(Agent::make(GeneralAssistant::class))
         ->actions([Action::make('projectSummary')->action(ReadProjectName::class)])
-        ->pages([Page::make('home'), Page::make('billing')->agent(false)])
+        ->pages([Page::make('home'), Page::make('billing')->agent(false), Page::make('inbox')->content([Inbox::make()->sources([Tasks::inbox()])])])
         ->resources([$this->projects])->register();
     $this->visitAgent = fn (string $path) => $this->get('/admin/' . $path, ['X-Inertia' => 'true'])->assertOk()->json('props.panel.agent');
     $this->ask = fn (string $path, string $method, array $arguments) => $this->postJson('/admin/' . $path, [
         'component' => 'filament:agent', 'method' => $method, 'arguments' => $arguments,
     ]);
+});
+
+describe('delegated tasks', function (): void {
+    beforeEach(function (): void {
+        $this->case = $this->cases['task'];
+        $this->agent = Agent::make(ProjectAssistant::class)->tasks()
+            ->authorizeUsing(static fn (Member $participant): bool => $participant->name !== 'Revoked')
+            ->taskAudienceUsing(static fn () => Member::all());
+        $this->projects->agent($this->agent);
+        $this->source = ($this->visitAgent)('projects/1');
+        $this->delegate = fn (array $options = []) => ($this->ask)('projects/1', 'delegate', $options + [
+            'scope' => $this->source['scope'], 'source' => $this->source['source']['key'], 'question' => $this->case['request'],
+        ]);
+        $this->respond = fn (array $task, string $method, array $options = []) => ($this->ask)('home', $method, $options + [
+            'scope' => ($this->visitAgent)('home')['scope'], 'id' => $task['id'], 'revision' => $task['revision'],
+        ]);
+    });
+
+    it('leaves a question after sign-out and resumes once as the requester after reassignment', function (): void {
+        Bus::fake([RunTask::class]);
+        $case = $this->case;
+        ProjectAssistant::fake([new ToolCall('unit', 'askUser', ['question' => $case['question']]), $case['result']])->preventStrayPrompts();
+        $answers = [];
+        Event::listen(ToolInvoked::class, static function (ToolInvoked $event) use (&$answers): void {
+            $answers[] = [auth()->user()->name, json_decode($event->result, true)['answer']];
+        });
+        $queued = ($this->delegate)(['audience' => $this->source['source']['tasks']['audience']['key']])->assertOk()->json('result');
+        $owner = auth()->user();
+        auth()->forgetGuards();
+        $job = Bus::dispatched(RunTask::class)->first();
+        unserialize(serialize($job))->handle();
+        $job->handle();
+        $this->actingAs($owner);
+        $task = ($this->respond)($queued, 'open')->assertOk()->assertJsonPath('result.task.status', $case['waiting'])
+            ->assertJsonPath('result.task.questions.0.question', $case['question'])->json('result');
+        ($this->respond)($task, 'assign', ['assignee' => 'unknown'])->assertConflict();
+        $assigned = ($this->respond)($task, 'assign', ['assignee' => $task['task']['assignees'][0]['key']])->assertOk()->json('result');
+        ($this->respond)($assigned, 'answer', ['answer' => 'Old assignee'])->assertConflict();
+        $this->actingAs($this->bob);
+        ($this->respond)($assigned, 'cancel')->assertForbidden();
+        ($this->respond)($assigned, 'answer', ['answer' => $case['answer']])->assertOk();
+        ($this->respond)($assigned, 'answer', ['answer' => 'Replay'])->assertStatus($case['replay']);
+        $job->handle();
+        expect($answers)->toBeEmpty();
+        Bus::dispatched(RunTask::class)->last()->handle();
+        expect($answers)->toBe([['Alice', $case['answer']]])->and(auth()->id())->toBe($this->bob->id);
+        ($this->respond)($assigned, 'open')->assertOk()->assertJsonPath('result.task.status', $case['completed'])
+            ->assertJsonPath('result.task.requester', 'Alice')->assertJsonPath('result.task.questions.0.answeredBy', 'Bob')
+            ->assertJsonPath('result.task.result', $case['result']);
+        Member::forceCreate(['name' => 'Carol']);
+        ($this->respond)($assigned, 'open')->assertNotFound();
+    });
+
+    it('rechecks the original tenant when the worker resumes after an answer', function (): void {
+        $tenancy = json_decode(file_get_contents(__DIR__ . '/../../../conformance/tenancy.json'), true, flags: JSON_THROW_ON_ERROR);
+        DB::statement('create table organizations (id integer primary key, slug text, suspended boolean default false)');
+        DB::table('organizations')->insert($tenancy['organizations']);
+        Panel::make('teams')->login()->canAccessPanel(true)->tenant(Organization::class, 'slug')
+            ->pages([Page::make('home')->agent(Agent::make(GeneralAssistant::class)->tasks())])->register();
+        Route::getRoutes()->refreshNameLookups();
+        GeneralAssistant::fake([new ToolCall('unit', 'askUser', ['question' => $this->case['question']])])->preventStrayPrompts();
+        $visit = fn (string $tenant) => $this->get("/teams/{$tenant}/home", ['X-Inertia' => 'true'])->assertOk()->json('props');
+        $send = fn (array $props, string $method, array $arguments) => $this->postJson($props['page']['methodsUrl'], [
+            'component' => 'filament:agent', 'method' => $method, 'arguments' => $arguments + ['scope' => $props['panel']['agent']['scope']],
+        ]);
+        $north = $visit('north');
+        $task = $send($north, 'delegate', ['source' => $north['panel']['agent']['source']['key'], 'question' => $this->case['request']])
+            ->assertOk()->assertJsonPath('result.task.status', 'waiting')->json('result');
+        $answer = ['id' => $task['id'], 'revision' => $task['revision'], 'answer' => $this->case['answer']];
+        $send($visit('south'), 'answer', $answer)->assertNotFound();
+        Bus::fake([RunTask::class]);
+        $send($north, 'answer', $answer)->assertOk();
+        DB::table('organizations')->where('slug', 'north')->update(['suspended' => true]);
+        Bus::dispatched(RunTask::class)->sole()->handle();
+        DB::table('organizations')->where('slug', 'north')->update(['suspended' => false]);
+        $send($north, 'open', ['id' => $task['id']])->assertOk()->assertJsonPath('result.task.status', 'failed');
+        GeneralAssistant::assertPromptedTimes(1);
+    });
+
+    it('shows only outstanding questions in the inbox and withholds results after cancellation', function (): void {
+        $case = $this->case;
+        $observed = null;
+        ProjectAssistant::fake([new ToolCall('unit', 'askUser', ['question' => $case['question']]), static function () use (&$observed): string {
+            $running = Task::fromRow(DB::table('filament_agent_conversations')->sole());
+            $observed = $running->respond(app(Context::class), auth()->user(), 'cancel', ['revision' => $running->revision])->status;
+
+            return 'Should not be published';
+        }])->preventStrayPrompts();
+        $task = ($this->delegate)()->assertOk()->json('result');
+        $this->get('/admin/inbox', ['X-Inertia' => 'true'])->assertOk()->assertSee($case['question'])->assertSee('#filament-agent-task=' . $task['id']);
+        ($this->respond)($task, 'answer', ['answer' => $case['answer']])->assertOk()->assertJsonPath('result.task.status', 'stopped')->assertJsonMissingPath('result.task.result');
+        expect($observed)->toBe('cancelling');
+        $this->get('/admin/inbox', ['X-Inertia' => 'true'])->assertOk()->assertDontSee($case['question']);
+    });
+
+    it('shows questions alongside the original table and reads selected fields without exposing record keys', function (): void {
+        ProjectAssistant::fake([
+            new ToolCall('record', 'readContext', ['item' => '1:original:selection']),
+            new ToolCall('unit', 'askUser', ['question' => $this->case['question']]),
+        ])->preventStrayPrompts();
+        $page = ($this->visitAgent)('projects');
+        $id = ($this->ask)('projects', 'delegate', [
+            'source' => $page['source']['key'], 'scope' => $page['scope'], 'question' => $this->case['request'],
+            'choices' => [$page['source']['choices'][0]['key']],
+        ])->assertOk()->assertJsonPath('result.task.status', 'waiting')->json('result.id');
+        ProjectAssistant::assertPrompted(static function (AgentPrompt $prompt): bool {
+            $tool = collect($prompt->tools)->first(static fn (Tool $tool): bool => $tool instanceof ReadContext);
+
+            return $tool->schema(app(JsonSchemaTypeFactory::class))['item']->toArray()['enum'] === ['1:original:selection'];
+        });
+        expect($this->reads)->toBe(['1:original:selection' => ['name' => 'Atlas']]);
+        $this->get('/admin/projects', ['X-Inertia' => 'true'])->assertOk()->assertSee($this->case['question'])->assertSee('#filament-agent-task=' . $id);
+    });
+
+    it('reads a selected value with the requester’s current permissions during inference', function (): void {
+        Panel::make('work')->canAccessPanel(true)->agent(Agent::make(GeneralAssistant::class)->tasks())
+            ->pages([Page::make('home')->agentContext(AgentContext::make()->page(static fn (): array => [
+                'budget' => auth()->user()->name === 'Alice' ? 42000 : 'Redacted',
+            ]))])->register();
+        Route::getRoutes()->refreshNameLookups();
+        GeneralAssistant::fake([static function (): ToolCall {
+            Member::whereKey(auth()->id())->update(['name' => 'Former admin']);
+
+            return new ToolCall('budget', 'readContext', ['item' => '1:original:page:budget']);
+        }, 'Unable to read the budget.'])->preventStrayPrompts();
+        $agent = $this->get('/work/home', ['X-Inertia' => 'true'])->assertOk()->json('props.panel.agent');
+        $this->postJson('/work/home', [
+            'component' => 'filament:agent', 'method' => 'delegate',
+            'arguments' => ['scope' => $agent['scope'], 'source' => $agent['source']['key'], 'question' => 'Check the budget.', 'choices' => [$agent['source']['choices'][0]['key']]],
+        ])->assertOk()->assertJsonPath('result.task.status', 'completed');
+        expect($this->reads)->toBe(['1:original:page:budget' => 'Redacted']);
+    });
+
+    it('does not invoke an application tool constructed with an outdated requester', function (): void {
+        $tool = new class(app(Context::class)) extends ProjectSummary
+        {
+            private readonly string $requester;
+
+            public function __construct(Context $context)
+            {
+                parent::__construct($context);
+                $this->requester = auth()->user()->name;
+            }
+
+            public function handle(Request $request): string
+            {
+                return self::$reads[] = $this->requester;
+            }
+        };
+        ProjectSummary::$reads = [];
+        $this->agent->tools([$tool::class]);
+        $source = ($this->visitAgent)('projects/1')['source'];
+        ProjectAssistant::fake([static function (): ToolCall {
+            Member::whereKey(auth()->id())->update(['name' => 'Former admin']);
+
+            return new ToolCall('summary', 'projectSummary', []);
+        }, 'Done'])->preventStrayPrompts();
+        ($this->delegate)(['choices' => [array_column($source['choices'], 'key', 'field')['projectSummary']]])
+            ->assertOk()->assertJsonPath('result.task.status', 'failed');
+        expect(ProjectSummary::$reads)->toBeEmpty();
+    });
+
+    it('flags changed context in the tool reply and fails closed on a missing result', function (): void {
+        $reply = null;
+        Event::listen(ToolInvoked::class, static function (ToolInvoked $event) use (&$reply): void {
+            $reply = json_decode($event->result, true, flags: JSON_THROW_ON_ERROR);
+        });
+        ProjectAssistant::fake([new ToolCall('unit', 'askUser', ['question' => $this->case['question']]), ' '])->preventStrayPrompts();
+        $task = ($this->delegate)(['choices' => $this->source['source']['defaults']])->assertOk()->json('result');
+        DB::table('projects')->where('id', 1)->update(['name' => 'Revised']);
+        ($this->respond)($task, 'answer', ['answer' => $this->case['answer']])->assertOk()->assertJsonPath('result.task.status', 'failed')->assertJsonMissingPath('result.task.result');
+        expect($reply)->toHaveKey('warning')->and($reply['answer'])->toBe($this->case['answer']);
+    });
+
+    describe('task actions', function (): void {
+        beforeEach(function (): void {
+            (require __DIR__ . '/../database/migrations/2026_12_21_000000_create_filament_action_receipts_table.php')->up();
+            (require __DIR__ . '/../database/migrations/2026_12_22_000000_create_filament_approval_rounds_table.php')->up();
+            $this->app->singleton(SyncProject::class);
+            $this->sync = Action::make('sync')->retryable()->action(SyncProject::class)->authorizeResultUsing(static fn (): bool => true);
+            $this->projects->recordTitleAttribute('name')->actions([$this->sync]);
+            $this->agent->taskActions(['sync']);
+        });
+
+        it('shows the exact submitted value even beyond the browser integer range', function (): void {
+            $this->projects->actions([$this->sync->schema([
+                TextInput::make('reference')->label('External reference')->submitUsing(static fn (string $state): int => (int) $state),
+                TextInput::make('note'),
+            ])]);
+            ProjectAssistant::fake([new ToolCall('sync', 'requestAction', ['action' => 'sync', 'input' => '{"reference":"9007199254740993","note":"Rush"}']), 'Not synced'])->preventStrayPrompts();
+            $task = ($this->delegate)(['actions' => ['sync']])->assertOk()->assertJsonPath('result.task.confirmation.available', true)
+                ->assertJsonPath('result.task.confirmation.input', [['label' => 'External reference', 'value' => '9007199254740993'], ['label' => 'Note', 'value' => 'Rush']])->json('result');
+            $this->agent->taskActions([]);
+            ($this->respond)($task, 'open')->assertOk()->assertJsonPath('result.task.confirmation.available', false);
+            ($this->respond)($task, 'confirm')->assertOk()->assertJsonPath('result.task.status', 'completed')->assertJsonPath('result.task.operations', []);
+            expect(app(SyncProject::class)->calls)->toBe([]);
+        });
+
+        it('keeps a confirmation visible and stoppable after a record change hides its action', function (): void {
+            $this->projects->actions([$this->sync->hidden(static fn (Project $record): bool => $record->name !== 'Atlas')]);
+            ProjectAssistant::fake([new ToolCall('sync', 'requestAction', $this->case['sync'])])->preventStrayPrompts();
+            $task = ($this->delegate)(['actions' => ['sync']])->assertOk()->assertJsonPath('result.task.status', 'confirming')->json('result');
+            DB::table('projects')->where('id', 1)->update(['name' => 'Atlas UK']);
+            ($this->ask)('home', 'list', ['scope' => $this->source['scope']])->assertJsonPath('result.items.0.taskStatus', 'confirming');
+            ($this->respond)($task, 'cancel')->assertOk()->assertJsonPath('result.task.status', 'stopped');
+            expect(app(SyncProject::class)->calls)->toBe([]);
+        });
+
+        it('keeps approved application work visible after stopping and never runs it twice', function (): void {
+            $this->projects->actions([$this->sync->disabled(static fn (): bool => app(SyncProject::class)->calls !== [])
+                ->label(static fn (Project $record): string => "Sync {$record->name}")
+                ->requiresApproval(Approval::make()->authorizeRequestUsing(static fn (): bool => true)->authorizeDecisionUsing(static fn (): bool => true))]);
+            expect(($this->visitAgent)('projects/1')['source']['tasks']['actions'])->toBe([['key' => 'sync', 'label' => 'Sync Atlas']]);
+            ProjectAssistant::fake([new ToolCall('sync', 'requestAction', $this->case['sync']), new ToolCall('unit', 'askUser', ['question' => $this->case['question']])])->preventStrayPrompts();
+            $task = ($this->delegate)(['actions' => ['sync']])->assertOk()->assertJsonPath('result.task.status', 'confirming')
+                ->assertJsonPath('result.task.confirmation.action', 'Sync Atlas')->assertJsonPath('result.task.confirmation.target', 'Atlas #1')->json('result');
+            $this->get('/admin/inbox', ['X-Inertia' => 'true'])->assertOk()->assertSee('Sync Atlas');
+            $review = ($this->respond)($task, 'confirm')->assertOk()->assertJsonPath('result.task.status', 'review')->json('result');
+            $pending = ($this->respond)($review, 'resume')->assertJsonPath('result.task.status', 'review')->json('result');
+            expect(app(SyncProject::class)->calls)->toBe([]);
+            $this->get('/admin/inbox', ['X-Inertia' => 'true'])->assertOk()->assertDontSee('Sync Atlas');
+            $owner = auth()->user();
+            $this->actingAs($this->bob);
+            $this->projects->getAction('sync')->findApproval(DB::table('filament_approval_rounds')->sole()->id)->approve();
+            $this->actingAs($owner);
+            $this->get('/admin/inbox', ['X-Inertia' => 'true'])->assertOk()->assertSee('Check review of Sync Atlas on Atlas #1');
+            $waiting = ($this->respond)($pending, 'resume')->assertOk()->assertJsonPath('result.task.status', 'waiting')
+                ->assertJsonPath('result.task.operations.0.outcome', 'accepted')->json('result');
+            ($this->respond)($pending, 'resume')->assertConflict();
+            ($this->respond)($waiting, 'cancel')->assertJsonPath('result.task.status', 'stopped')->assertJsonPath('result.task.operations.0.outcome', 'accepted');
+            app(ActionReceipts::class)->complete(DB::table('filament_action_receipts')->sole()->id);
+            ($this->respond)($waiting, 'open')->assertJsonPath('result.task.status', 'stopped')->assertJsonPath('result.task.operations.0', ['action' => 'Sync Atlas', 'outcome' => 'success']);
+            expect(app(SyncProject::class)->calls)->toBe([[1, 'Alice']]);
+        });
+
+        it('rechecks the requester when a permission changes while claiming the receipt', function (): void {
+            $this->projects->actions([$this->sync->disabled(static fn (): bool => auth()->user()->name !== 'Alice')
+                ->authorizeResultUsing(static function (?array $data): bool {
+                    if ($data !== null) {
+                        Member::whereKey(auth()->id())->update(['name' => 'Former admin']);
+                    }
+
+                    return true;
+                })]);
+            ProjectAssistant::fake([new ToolCall('sync', 'requestAction', $this->case['sync']), 'Accepted'])->preventStrayPrompts();
+            $task = ($this->delegate)(['actions' => ['sync']])->assertOk()->json('result');
+            ($this->respond)($task, 'confirm')->assertOk()->assertJsonPath('result.task.status', 'completed')->assertJsonPath('result.task.operations.0.outcome', 'failure');
+            expect(app(SyncProject::class)->calls)->toBe([]);
+        });
+
+        it('keeps the task and its outcome after the action stops being retryable', function (): void {
+            ProjectAssistant::fake([new ToolCall('sync', 'requestAction', $this->case['sync']), new ToolCall('unit', 'askUser', ['question' => $this->case['question']])])->preventStrayPrompts();
+            $task = ($this->delegate)(['actions' => ['sync']])->assertOk()->json('result');
+            $waiting = ($this->respond)($task, 'confirm')->assertOk()->assertJsonPath('result.task.status', 'waiting')->json('result');
+            $this->projects->actions([Action::make('sync')->action(SyncProject::class)->authorizeResultUsing(static fn (): bool => true)]);
+            ($this->ask)('home', 'list', ['scope' => $this->source['scope']])->assertJsonPath('result.items.0.taskStatus', 'waiting');
+            ($this->respond)($waiting, 'open')->assertOk()->assertJsonPath('result.task.operations.0.outcome', 'accepted');
+        });
+
+        it('withholds follow-up questions and stops continuation when result access is revoked', function (): void {
+            $allowed = true;
+            $this->projects->actions([$this->sync->authorizeResultUsing(static function () use (&$allowed): bool {
+                return $allowed;
+            })]);
+            ProjectAssistant::fake([new ToolCall('sync', 'requestAction', $this->case['sync']), new ToolCall('unit', 'askUser', ['question' => 'Accepted. Notify Alice?']), 'Notified'])->preventStrayPrompts();
+            $task = ($this->delegate)(['actions' => ['sync']])->assertOk()->json('result');
+            $waiting = ($this->respond)($task, 'confirm')->assertOk()->assertJsonPath('result.task.status', 'waiting')->json('result');
+            $allowed = false;
+            ($this->respond)($waiting, 'open')->assertNotFound();
+            ($this->respond)($waiting, 'answer', ['answer' => 'Yes'])->assertNotFound();
+            $this->get('/admin/inbox', ['X-Inertia' => 'true'])->assertOk()->assertDontSee('Accepted. Notify Alice?');
+
+            $allowed = true;
+            Bus::fake([RunTask::class]);
+            ($this->respond)($waiting, 'answer', ['answer' => 'Yes'])->assertOk();
+            $allowed = false;
+            Bus::dispatched(RunTask::class)->sole()->handle();
+            $allowed = true;
+            ($this->respond)($waiting, 'open')->assertJsonPath('result.task.status', 'failed');
+            ProjectAssistant::assertPromptedTimes(2);
+        });
+
+        it('refuses a task grant withdrawn while claiming the receipt', function (): void {
+            $this->projects->actions([$this->sync->authorizeResultUsing(function (?array $data): bool {
+                if ($data !== null) {
+                    $this->agent->taskActions([]);
+                }
+
+                return true;
+            })]);
+            ProjectAssistant::fake([new ToolCall('sync', 'requestAction', $this->case['sync']), 'Accepted'])->preventStrayPrompts();
+            $task = ($this->delegate)(['actions' => ['sync']])->assertOk()->json('result');
+            ($this->respond)($task, 'confirm')->assertOk()->assertJsonPath('result.task.status', 'completed');
+            expect(app(SyncProject::class)->calls)->toBe([]);
+        });
+
+        it('reconsiders a record changed during a model step before asking for confirmation', function (): void {
+            ProjectAssistant::fake([function (): ToolCall {
+                DB::table('projects')->where('id', 1)->update(['name' => 'Revised']);
+
+                return new ToolCall('first', 'requestAction', $this->case['sync']);
+            }, 'No longer needed'])->preventStrayPrompts();
+            ($this->delegate)(['actions' => ['sync']])->assertOk()->assertJsonPath('result.task.result', 'No longer needed');
+            expect(app(SyncProject::class)->calls)->toBe([]);
+        });
+
+        it('asks again after the record changes instead of applying a stale confirmation', function (): void {
+            ProjectAssistant::fake([new ToolCall('first', 'requestAction', $this->case['sync']), new ToolCall('second', 'requestAction', $this->case['sync']), 'Accepted'])->preventStrayPrompts();
+            $task = ($this->delegate)(['actions' => ['sync']])->assertJsonPath('result.task.confirmation.target', 'Atlas #1')->json('result');
+            DB::table('projects')->where('id', 1)->update(['name' => 'Revised']);
+            $changed = ($this->respond)($task, 'confirm')->assertJsonPath('result.task.confirmation.target', 'Revised #1')->json('result');
+            expect(app(SyncProject::class)->calls)->toBe([]);
+            ($this->respond)($changed, 'confirm')->assertJsonPath('result.task.status', 'completed')->assertJsonPath('result.task.operations.0.outcome', 'accepted');
+            expect(app(SyncProject::class)->calls)->toBe([[1, 'Alice']]);
+        });
+    });
+
+    it('keeps tasks separate from chat and withholds revoked, unselected and private context', function (): void {
+        $choices = $this->source['source']['defaults'];
+        ($this->delegate)(['choices' => $choices, 'audience' => $this->source['source']['tasks']['audience']['key']])->assertUnprocessable();
+        ($this->delegate)(['actions' => ['sync']])->assertUnprocessable();
+        ProjectAssistant::fake([new ToolCall('read', 'readContext', ['item' => '1:original:record:name']), new ToolCall('unit', 'askUser', ['question' => $this->case['question']])])->preventStrayPrompts();
+        $task = ($this->delegate)(['choices' => $choices])->assertOk()->assertJsonPath('result.task.status', 'waiting')->json('result');
+        expect($this->reads)->toBe($this->cases['first']['reads']);
+        ($this->respond)($task, 'send', ['question' => 'Another request'])->assertConflict();
+        ($this->ask)('home', 'list', ['scope' => $this->source['scope']])->assertJsonPath('result.items.0.taskStatus', 'waiting');
+        $this->pageAccess = Response::deny();
+        ($this->respond)($task, 'answer', ['answer' => 'No access'])->assertNotFound();
+        $this->pageAccess = Response::allow();
+        ($this->respond)($task, 'cancel')->assertJsonPath('result.task.status', 'stopped');
+        ($this->respond)($task, 'answer', ['answer' => 'Too late'])->assertConflict();
+        $this->actingAs($this->bob);
+        ($this->respond)($task, 'open')->assertNotFound();
+    });
 });
 
 describe('discussion participation', function (): void {

@@ -1,4 +1,14 @@
 {
+    "task": {
+        "request": "Review the supplier prices.",
+        "question": "Are prices per item or per case?",
+        "answer": "Per case",
+        "result": "The case prices match the catalogue.",
+        "waiting": "waiting",
+        "completed": "completed",
+        "replay": 409,
+        "sync": { "action": "sync", "input": "{}" }
+    },
     "first": {
         "question": "What is this project called?",
         "answer": "The project is Atlas.",

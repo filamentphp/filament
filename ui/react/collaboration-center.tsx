@@ -243,10 +243,7 @@ export function CollaborationCenter({
                 {workspace && (
                     <TabsPanel value="conversations">
                         {conversations && (
-                            <Conversations
-                                workspace={workspace}
-                                onSelect={workspace.open}
-                            />
+                            <Conversations workspace={workspace} />
                         )}
                     </TabsPanel>
                 )}

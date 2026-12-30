@@ -4222,7 +4222,7 @@ func compileContract(t *testing.T, path string) map[string]*jsonschema.Schema {
 
 	types := map[string]*jsonschema.Schema{}
 
-	for _, name := range []string{"MethodResponse", "Panel", "Page", "UploadFile", "UploadTicket", "MultipartUploadTicket", "UploadDestination"} {
+	for _, name := range []string{"MethodResponse", "Panel", "Page", "UploadFile", "UploadTicket", "MultipartUploadTicket", "UploadDestination", "AgentProps", "AgentTask"} {
 		if types[name], err = compiler.Compile("contract.schema.json#/definitions/" + name); err != nil {
 			t.Fatal(err)
 		}

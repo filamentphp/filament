@@ -43,6 +43,7 @@ type registeredAction struct {
 type recordBinding struct {
 	input      reflect.Type
 	required   bool
+	task       *taskActionBinding
 	identifier func(*Context) (string, error)
 	locked     func(*Context, *string) (Method, error)
 	runAPI     func(ctx context.Context, key string, input map[string]any, identifier *string, approvalID string) (actionAPIResult, error)
@@ -350,6 +351,7 @@ func (h *recordHandler[T, Input, Result]) registration(source ActionSource) regi
 	binding := &recordBinding{
 		input:      reflect.TypeFor[Input](),
 		required:   h.template.requiresReadIdentifier,
+		task:       h.taskBinding(resource),
 		identifier: resource.actionIdentifier,
 		locked: func(ctx *Context, identifier *string) (Method, error) {
 			if err := checkAction(ctx, resource, h.template); err != nil {

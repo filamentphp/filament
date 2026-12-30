@@ -1205,7 +1205,7 @@ impl<'a, A: Sync + 'static, M: Model + Serialize> Attempt<'a, A, M> {
 }
 
 impl<F, A: Authenticatable, M: Model + Serialize, Input, R> ActionHandle<F, ((A, M), Input, R)> {
-    fn request<'a>(
+    pub(super) fn request<'a>(
         &'a self,
         resource: &'a Resource<M, A>,
         user: &'a A,
@@ -1271,6 +1271,29 @@ impl<F, A: Authenticatable, M: Model + Serialize, Input, R> ActionHandle<F, ((A,
     where
         R: 'static,
     {
+        self.execute_checked_record(
+            request,
+            key,
+            input,
+            false,
+            async |_| Ok(None),
+            async |_, model| run(model).await,
+        )
+        .await
+    }
+
+    pub(super) async fn execute_checked_record(
+        &self,
+        request: Attempt<'_, A, M>,
+        key: M::Key,
+        input: Value,
+        lock: bool,
+        verify: impl AsyncFnOnce(&M) -> laravel::Result<Option<A>>,
+        run: impl AsyncFnOnce(&A, M) -> laravel::Result<R>,
+    ) -> laravel::Result<ActionReceipt>
+    where
+        R: 'static,
+    {
         let Attempt {
             resource,
             user,
@@ -1284,33 +1307,33 @@ impl<F, A: Authenticatable, M: Model + Serialize, Input, R> ActionHandle<F, ((A,
             .and_then(Guarded::record)
             .zip(approval_id);
         self.execute(request, Some(key.clone()), input.clone(), async |started| {
-            let handler = async |model| {
+            let handler = async |model, refreshed: Option<A>| {
                 ensure_approved(&self.action)?;
                 *started = true;
-                run(model).await
+                run(refreshed.as_ref().unwrap_or(user), model).await
             };
             let Some((required, id)) = approval else {
-                let run = resource.with_action_record(
-                    user,
-                    key,
-                    &self.action,
-                    identifier,
-                    async |model| {
+                let mut action = Arc::clone(&self.action);
+                if lock {
+                    Arc::make_mut(&mut action).requires_record_lock = true;
+                }
+                let run =
+                    resource.with_action_record(user, key, &action, identifier, async |model| {
+                        let refreshed = verify(&model).await?;
                         if let Some(required) = self.action.approval::<A, M>()? {
                             required
                                 .direct_record(
                                     &self.action,
                                     resource,
-                                    user,
+                                    refreshed.as_ref().unwrap_or(user),
                                     &model,
                                     Some(input.as_object().or_abort(422)?),
                                 )
                                 .await?;
-                            return approved(&self.action, handler(model)).await;
+                            return approved(&self.action, handler(model, refreshed)).await;
                         }
-                        handler(model).await
-                    },
-                );
+                        handler(model, refreshed).await
+                    });
                 return Box::pin(run).await;
             };
             let input = input.as_object().cloned().or_abort(422)?;
@@ -1328,8 +1351,24 @@ impl<F, A: Authenticatable, M: Model + Serialize, Input, R> ActionHandle<F, ((A,
                 key,
                 id,
                 snapshot,
-                async move |_| Ok((input, ())),
-                async |model, ()| handler(model).await,
+                async |model: &M| {
+                    let refreshed = verify(model).await?;
+                    if let Some(current) = &refreshed {
+                        if review.participant(current)? != review.participant(user)? {
+                            return Err(laravel::abort(403));
+                        }
+                        review
+                            .authorize_request(
+                                current,
+                                Some(model),
+                                Some(&M::META.key.get(model).to_string()),
+                                &input,
+                            )
+                            .await?;
+                    }
+                    Ok((input, refreshed))
+                },
+                handler,
                 direct_outcome,
             ))
             .await

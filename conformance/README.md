@@ -20,6 +20,8 @@ The [presence cases](presence.json) use two signed-in sessions on one page. Ada 
 
 The [agent cases](agents.json) use each host's Laravel AI SDK fake for the `answer` to each `question`. Each new prompt is exactly the question. Fake `readContext` calls for the items in `reads` and check their returned values and answer coverage. Resolve scope, source and choice keys from the page.
 
+For `task`, delegate `request` and have the agent ask `question` through `askUser`. Check the `waiting` state, answer as the assignee and reject a second reply at the same revision with `replay`. Resume the original task with `answer` as the tool result and check its `completed` state and `result`. For `sync`, request the registered action through `requestAction` and check that continuing the task doesn't repeat the effect.
+
 Start with project 1 (Atlas), then open the same conversation on project 2 (Orion). Keep the original agent and select only Atlas's name for `resume`. Retry that send at `replay.revision`, then explicitly select both names for `compare` and neither for `detach`. Revoke access to Orion after detaching it: check `list` against `revoked.items` and both `open` and `send` against `revoked.status`. Rejected requests must not prompt the agent.
 
 For `read`, offer a read-only tool backed by the project's shared action. Start on Atlas without selecting any tools. From Orion, reject Orion's tool, then fake a call to the selected Atlas tool. Check that the action returned `read.result` exactly once even after reopening the conversation. Removing the tool must remove access to that history.

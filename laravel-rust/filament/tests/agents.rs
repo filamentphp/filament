@@ -10,14 +10,17 @@ use std::panic::catch_unwind;
 use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
 use std::sync::{Arc, Mutex};
 
-use filament::actions::EditAction;
-use filament::agents::{Agent, AgentContext, View};
+use filament::actions::{
+    Action, ActionReceipts, Approval, ApprovalContext, ApprovalRounds, EditAction, ResultContext,
+};
+use filament::agents::{Agent, AgentContext, Tasks, View};
 use filament::collaboration::Discussion;
+use filament::expression::{state, when};
 use filament::forms::{Form, Hidden, Select, SelectOptions, TextInput, Textarea};
 use filament::resources::filters::{Filter, TextFilter};
 use filament::resources::pages::EditRecord;
 use filament::resources::{Attribute, Resource};
-use filament::schemas::{Component, Timeline};
+use filament::schemas::{Component, Inbox, Timeline};
 use filament::tables::{Table, TextColumn};
 use filament::{Context, HasTenants, Page, Panel, Subject};
 use laravel::ai::{self, Agent as LaravelAgent, Reply, Tool, ToolOutput, Tools};
@@ -75,6 +78,7 @@ impl HasTenants<Organization> for User {
 #[derive(Clone, Default)]
 struct Advisor {
     steps: Arc<Mutex<Vec<ai::PendingStep>>>,
+    revoke_membership: bool,
 }
 
 impl Advisor {
@@ -161,12 +165,15 @@ impl LaravelAgent for Advisor {
         panic!("the SDK's default tools must never be loaded")
     }
 
-    fn prepare_step(
-        &self,
-        step: ai::PendingStep,
-    ) -> impl Future<Output = laravel::Result<ai::PendingStep>> {
+    async fn prepare_step(&self, step: ai::PendingStep) -> laravel::Result<ai::PendingStep> {
+        if self.revoke_membership && step.number == 0 {
+            db::table("users")
+                .filter(col("name").eq("Alice"))
+                .update(values! {membership: "member"})
+                .await?;
+        }
         self.steps.lock().unwrap().push(step.clone());
-        ready(Ok(step))
+        Ok(step)
     }
 }
 
@@ -340,6 +347,13 @@ async fn setup() -> laravel::Result<Fixture> {
 async fn setup_with<M: Model, A: 'static>(
     configure: impl FnOnce(Resource<Project, User>) -> Resource<M, A>,
 ) -> laravel::Result<Fixture> {
+    setup_with_profile(true, configure).await
+}
+
+async fn setup_with_profile<M: Model, A: 'static>(
+    profile: bool,
+    configure: impl FnOnce(Resource<Project, User>) -> Resource<M, A>,
+) -> laravel::Result<Fixture> {
     let revoked = Arc::new(AtomicBool::new(false));
     let name_hidden = Arc::new(AtomicBool::new(false));
     let rows_loaded = Arc::new(AtomicBool::new(false));
@@ -358,15 +372,23 @@ async fn setup_with<M: Model, A: 'static>(
         .with_migrations(discussions())
         .with_config(|config, _| {
             config.set(Ai::default());
+            config.queue.default = "sync".into();
         })
         .with_providers(move |providers| {
+            let mut panel = Panel::new("admin").can_access_panel::<User>(true);
+            if profile {
+                panel = panel.profile((User::name, User::email, User::email_verified_at));
+            }
             providers.add(
-                Panel::new("admin")
-                    .can_access_panel::<User>(true)
+                panel
                     .tenant::<Organization>()
                     .tenant_slug_attribute(Organization::handle)
                     .agent(Agent::new(General))
-                    .pages([Page::new("home"), Page::new("billing").without_agent()])
+                    .pages([
+                        Page::new("home"),
+                        Page::new("billing").without_agent(),
+                        Page::new("tasks").content([Inbox::new().sources([Tasks::inbox()])]),
+                    ])
                     .resources([projects]),
             );
         })
@@ -446,6 +468,11 @@ impl Visit<'_> {
         self.call("send", arguments).await
     }
 
+    async fn delegate(&self, mut arguments: Value) -> TestResponse {
+        arguments["source"] = self.agent["source"]["key"].clone();
+        self.call("delegate", arguments).await
+    }
+
     async fn timeline(&self, method: &str, arguments: Value) -> TestResponse {
         self.app
             .post(&self.url)
@@ -461,6 +488,1010 @@ impl Visit<'_> {
             .json()["result"]["sources"]
             .clone()
     }
+}
+
+#[test]
+fn task_permissions_reject_client_expressions() {
+    assert!(catch_unwind(|| Agent::new(General).tasks(state("enabled").is_true())).is_err());
+    assert!(
+        catch_unwind(|| Agent::new(General).task_actions(when(
+            state("enabled").is_true(),
+            vec!["sync".to_owned()],
+            Vec::new()
+        )))
+        .is_err()
+    );
+}
+
+#[laravel::test]
+async fn an_inbox_on_the_task_origin_does_not_rebuild_its_table_or_send_selection_keys()
+-> laravel::Result<()> {
+    let advisor = Advisor::default();
+    let fixture = setup_with(|projects| {
+        projects
+            .agent(Agent::new(advisor.clone()).tasks(true))
+            .pages([(
+                "index",
+                Page::route("/")
+                    .agent_context(
+                        AgentContext::new()
+                            .selection([11], [Project::name])
+                            .table("table"),
+                    )
+                    .content([
+                        Component::from(Inbox::new().sources([Tasks::inbox()])),
+                        Table::new()
+                            .columns([TextColumn::new("name")])
+                            .records(|_, _| async { Ok(Vec::new()) })
+                            .into(),
+                    ]),
+            )])
+    })
+    .await?;
+    let _fake = fixture
+        .app
+        .scope(async || {
+            ai::fake().prevent_stray_prompts().script::<Advisor>([
+                Reply::call("readContext", json!({"item":"1:original:selection"})),
+                Reply::call("askUser", json!({"question":"Which supplier?"})),
+            ])
+        })
+        .await;
+    let page = fixture.visit(&fixture.alice, "north/projects").await;
+    let selection = page.choice("selection");
+    let response = page
+        .delegate(json!({"question":"Review", "choices":[selection["key"]]}))
+        .await;
+    let task = &response.assert_ok().json()["result"];
+    assert_eq!(task["task"]["requester"], "Alice");
+    assert_eq!(task["task"]["status"], "waiting", "{task}");
+    advisor.assert_reads("Review", &json!({"1:original:selection":{"name":"Atlas"}}));
+    assert!(
+        !json!(advisor.step("Review").tools)
+            .to_string()
+            .contains("#11")
+    );
+    let inbox = fixture
+        .app
+        .get("/admin/north/projects")
+        .acting_as(&fixture.alice)
+        .await;
+    assert!(inbox.assert_ok().text().contains(&format!(
+        "#filament-agent-task={}",
+        task["id"].as_str().unwrap()
+    )));
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_shared_task_resumes_only_for_the_assignee_without_granting_private_context()
+-> laravel::Result<()> {
+    let advisor = Advisor::default();
+    let fixture = setup_with(|projects| {
+        projects.agent(
+            Agent::new(advisor.clone())
+                .authorize_using(|_, _: User| async { Ok(true) })
+                .tasks(|_: Context| async { Ok(true) })
+                .task_audience_using(
+                    |context| async move { context.new_query::<User>()?.get().await },
+                ),
+        )
+    })
+    .await?;
+    let case = &fixture.cases["task"];
+    let _fake = fixture
+        .app
+        .scope(async || {
+            ai::fake()
+                .prevent_stray_prompts()
+                .script::<Advisor>([Reply::call("askUser", json!({"question":case["question"]}))])
+                .reply::<Advisor>(case["result"].as_str().unwrap())
+        })
+        .await;
+    let page = fixture.visit(&fixture.alice, "north/projects/11").await;
+    let home = fixture.visit(&fixture.bob, "north/home").await;
+    assert!(home.agent["source"].get("tasks").is_none());
+    home.delegate(json!({"question":"Unexpected"}))
+        .await
+        .assert_status(409);
+    let audience = &page.agent["source"]["tasks"]["audience"]["key"];
+    page.delegate(json!({"question":case["request"],"audience":audience,"choices":[page.choice("record")["key"]]})).await.assert_status(422);
+    let response = page
+        .delegate(json!({"question":case["request"],"audience":audience}))
+        .await;
+    let task = &response.assert_ok().json()["result"];
+    assert_eq!(task["task"]["status"], case["waiting"], "{task}");
+    assert_eq!(task["task"]["questions"][0]["question"], case["question"]);
+    let id = &task["id"];
+    let assignee = &task["task"]["assignees"][0]["key"];
+    let reassignment = page
+        .call(
+            "assign",
+            json!({"id":id,"revision":task["revision"],"assignee":assignee}),
+        )
+        .await;
+    let revision = &reassignment.assert_ok().json()["result"]["revision"];
+    let inbox = fixture
+        .app
+        .get("/admin/north/tasks")
+        .acting_as(&fixture.bob)
+        .await;
+    assert!(
+        inbox
+            .assert_ok()
+            .text()
+            .contains(&format!("#filament-agent-task={}", id.as_str().unwrap()))
+    );
+    fixture
+        .app
+        .scope(async || {
+            db::table("projects")
+                .filter(col("id").eq(11))
+                .update(values! {name: "Changed"})
+                .await
+        })
+        .await?;
+    let answer = json!({"id":id,"revision":revision,"answer":case["answer"]});
+    page.call("answer", answer.clone()).await.assert_status(409);
+    home.call("cancel", answer.clone()).await.assert_status(403);
+    let result = home.call("answer", answer.clone()).await;
+    let completed = &result.assert_ok().json()["result"]["task"];
+    assert_eq!(completed["status"], case["completed"], "{completed}");
+    assert_eq!(completed["result"], case["result"]);
+    assert_eq!(completed["questions"][0]["answeredBy"], "Bob");
+    home.call("answer", answer)
+        .await
+        .assert_status(serde_json::from_value::<u16>(case["replay"].clone())?);
+    assert!(
+        advisor
+            .steps
+            .lock()
+            .unwrap()
+            .iter()
+            .all(|step| step.tools.len() == 1)
+    );
+    assert_eq!(answer_output(&advisor), json!({"answer":case["answer"]}));
+    Ok(())
+}
+
+fn answer_output(advisor: &Advisor) -> Value {
+    let steps = advisor.steps.lock().unwrap();
+    let reply = steps
+        .last()
+        .unwrap()
+        .messages
+        .iter()
+        .flat_map(ai::Message::tool_results_iter)
+        .find(|result| result.name == "askUser")
+        .unwrap();
+    let ToolOutput::Json(value) = &reply.output else {
+        panic!("expected a JSON answer")
+    };
+    value.clone()
+}
+
+#[laravel::test]
+async fn a_task_reads_the_redacted_value_when_the_requester_loses_membership_during_inference()
+-> laravel::Result<()> {
+    let advisor = Advisor {
+        revoke_membership: true,
+        ..Advisor::default()
+    };
+    let fixture = setup_with(|projects| {
+        projects
+            .agent(Agent::new(advisor.clone()).tasks(true))
+            .pages([(
+                "view",
+                Page::route("/{record}").agent_context(AgentContext::new().page(
+                    |context: Context| async move {
+                        let requester = context.request().user::<User>().await?.unwrap();
+                        let budget = if requester.membership == "editor" {
+                            json!(42000)
+                        } else {
+                            json!("redacted")
+                        };
+                        Ok([("budget".to_owned(), budget)].into())
+                    },
+                )),
+            )])
+    })
+    .await?;
+    let _fake = fixture
+        .app
+        .scope(async || {
+            db::table("users")
+                .filter(col("id").eq(fixture.alice.id))
+                .update(values! { membership: "editor" })
+                .await?;
+            Ok::<_, laravel::Error>(ai::fake().prevent_stray_prompts().script::<Advisor>([
+                Reply::call("readContext", json!({"item":"1:original:page:budget"})),
+                Reply::text("Reviewed"),
+            ]))
+        })
+        .await?;
+    let page = fixture.visit(&fixture.alice, "north/projects/11").await;
+    page.delegate(json!({"question":"Budget", "choices":[page.choice("page")["key"]]}))
+        .await
+        .assert_ok()
+        .assert_json_path("result.task.status", "completed");
+    advisor.assert_reads("Budget", &json!({"1:original:page:budget":"redacted"}));
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_task_does_not_run_an_application_tool_bound_to_a_former_role() -> laravel::Result<()> {
+    check_task_tool_access(true).await
+}
+
+#[laravel::test]
+async fn callback_task_tools_never_run_without_a_requester_check() -> laravel::Result<()> {
+    check_task_tool_access(false).await
+}
+
+async fn check_task_tool_access(profile: bool) -> laravel::Result<()> {
+    let reads = Arc::new(Mutex::new(Vec::new()));
+    let fixture = setup_with_profile(profile, |projects| {
+        let reads = Arc::clone(&reads);
+        let advisor = Advisor {
+            revoke_membership: true,
+            ..Advisor::default()
+        };
+        projects.agent(
+            Agent::new(advisor)
+                .tasks(true)
+                .tools(move |context: Context| {
+                    let reads = Arc::clone(&reads);
+                    async move {
+                        let requester = context.request().user::<User>().await?.unwrap();
+                        Ok(Tools::new().with(project_summary(requester.membership, reads)))
+                    }
+                }),
+        )
+    })
+    .await?;
+    let fake = fixture
+        .app
+        .scope(async || {
+            db::table("users")
+                .filter(col("id").eq(fixture.alice.id))
+                .update(values! { membership: "editor" })
+                .await?;
+            let replies = || {
+                [
+                    Reply::call("projectSummary", json!({})),
+                    Reply::text("Reviewed"),
+                ]
+            };
+            Ok::<_, laravel::Error>(
+                ai::fake()
+                    .prevent_stray_prompts()
+                    .script::<Advisor>(replies())
+                    .script::<Advisor>(replies()),
+            )
+        })
+        .await?;
+    let page = fixture.visit(&fixture.alice, "north/projects/11").await;
+    // Conversations still offer the tool, and the task composer leaves it out without a requester check.
+    assert_eq!(
+        page.agent["source"]["tasks"].get("excludesTools"),
+        (!profile).then_some(&json!(true))
+    );
+    let request = json!({"question":"Summarize", "choices":[page.choice("tool")["key"]]});
+    if !profile {
+        // Without `authorize_using()` or a profile, no call could recheck the requester.
+        page.delegate(request).await.assert_status(422);
+        fake.assert_not_prompted::<Advisor>();
+        assert!(reads.lock().unwrap().is_empty());
+        return Ok(());
+    }
+    page.delegate(request.clone())
+        .await
+        .assert_ok()
+        .assert_json_path("result.task.status", "failed");
+    assert!(reads.lock().unwrap().is_empty());
+    page.delegate(request)
+        .await
+        .assert_ok()
+        .assert_json_path("result.task.status", "completed");
+    assert_eq!(*reads.lock().unwrap(), ["member"]);
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_private_task_warns_the_agent_when_a_selected_value_changes_during_a_pause()
+-> laravel::Result<()> {
+    let advisor = Advisor::default();
+    let fixture =
+        setup_with(|projects| projects.agent(Agent::new(advisor.clone()).tasks(true))).await?;
+    let _fake = fixture
+        .app
+        .scope(async || {
+            ai::fake()
+                .prevent_stray_prompts()
+                .script::<Advisor>([Reply::call(
+                    "askUser",
+                    json!({"question":"Which supplier?"}),
+                )])
+                .reply::<Advisor>("Reviewed")
+        })
+        .await;
+    let page = fixture.visit(&fixture.alice, "north/projects/11").await;
+    let response = page
+        .delegate(json!({"question":"Review","choices":[page.choice("record")["key"]]}))
+        .await;
+    let task = &response.assert_ok().json()["result"];
+    let step = json!({"id":task["id"],"revision":task["revision"],"answer":"Vendor"});
+    fixture
+        .visit(&fixture.bob, "north/home")
+        .await
+        .call("open", step.clone())
+        .await
+        .assert_not_found();
+    fixture
+        .app
+        .scope(async || {
+            db::table("projects")
+                .filter(col("id").eq(11))
+                .update(values! {name: "Changed"})
+                .await
+        })
+        .await?;
+    let completed = page.call("answer", step).await;
+    assert_eq!(
+        completed.assert_ok().json()["result"]["task"]["result"],
+        "Reviewed"
+    );
+    let output = answer_output(&advisor);
+    assert_eq!(output["answer"], "Vendor");
+    assert!(output["warning"].as_str().unwrap().contains("data changed"));
+    Ok(())
+}
+
+#[laravel::test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one task follows the action from confirmation through result revocation"
+)]
+async fn a_task_runs_a_selected_registered_action_once_after_confirmation() -> laravel::Result<()> {
+    static READABLE: AtomicBool = AtomicBool::new(true);
+    let runs = Arc::new(AtomicU16::new(0));
+    let counter = Arc::clone(&runs);
+    let disabled = Arc::new(AtomicBool::new(false));
+    let hidden = Arc::clone(&disabled);
+    let disable = Arc::clone(&disabled);
+    let checks = Arc::new(AtomicU16::new(0));
+    let locked = Arc::clone(&checks);
+    let sync = Action::new("sync")
+        .label(|context: Context| async move {
+            let project = context.subject::<Project>()?;
+            Ok(project.map_or_else(
+                || "Sync".to_owned(),
+                |project| format!("Sync {}", project.name),
+            ))
+        })
+        .retryable(true)
+        .disabled(move |_: Context| ready(Ok(hidden.load(Ordering::SeqCst))))
+        .record_handler(move |user: &User, project: Project| {
+            assert_eq!(user.name, "Alice");
+            assert_eq!(project.id, 11);
+            assert!(
+                locked.load(Ordering::SeqCst) >= 2,
+                "check both confirmation and execution under lock"
+            );
+            disable.store(true, Ordering::SeqCst);
+            counter.fetch_add(1, Ordering::SeqCst);
+            ready(Ok(()))
+        })
+        .authorize_result_using(|user: &User, _: ResultContext<'_, Project>| {
+            user.name == "Alice" && READABLE.load(Ordering::SeqCst)
+        })
+        .agent_tasks(true);
+    let other = |name| {
+        Action::new(name)
+            .retryable(true)
+            .record_handler(|_: &User, _: Project| ready(Ok(())))
+            .authorize_result_using(|_: &User, _: ResultContext<'_, Project>| true)
+    };
+    let ordinary = other("ordinary");
+    let withdrawn = other("withdrawn").agent_tasks(true).agent_tasks(false);
+    let fixture = setup_with(|projects| {
+        projects.actions([&sync, &ordinary, &withdrawn]).agent(
+            Agent::new(General)
+                .tasks(true)
+                .task_actions(move |_: Context| {
+                    let checks = Arc::clone(&checks);
+                    async move {
+                        if db::in_transaction()? {
+                            checks.fetch_add(1, Ordering::SeqCst);
+                        }
+                        Ok(["sync", "ordinary", "withdrawn", "missing"]
+                            .map(str::to_owned)
+                            .to_vec())
+                    }
+                }),
+        )
+    })
+    .await?;
+    let case = &fixture.cases["task"];
+    fixture
+        .app
+        .scope(async || {
+            db::default_connection()?
+                .transaction(ActionReceipts::migrate)
+                .await
+        })
+        .await?;
+    let _fake = fixture
+        .app
+        .scope(async || {
+            ai::fake()
+                .prevent_stray_prompts()
+                .script::<General>([Reply::call("requestAction", case["sync"].clone())])
+                .script::<General>([Reply::call(
+                    "askUser",
+                    json!({"question":"Sync succeeded. Send a summary?"}),
+                )])
+                .reply::<General>("Synced")
+        })
+        .await;
+    let page = fixture.visit(&fixture.alice, "north/projects/11").await;
+    assert_eq!(
+        page.agent["source"]["tasks"]["actions"],
+        json!([{"key":"sync", "label":"Sync Atlas"}])
+    );
+    page.delegate(json!({"question":"Sync", "actions":["missing"]}))
+        .await
+        .assert_status(422);
+    let response = page
+        .delegate(json!({"question":"Sync", "actions":["sync"]}))
+        .await;
+    let task = &response.assert_ok().json()["result"];
+    assert_eq!(task["task"]["status"], "confirming", "{task}");
+    assert_eq!(task["task"]["confirmation"]["action"], "Sync Atlas");
+    assert_eq!(task["task"]["confirmation"]["input"], json!([]));
+    assert_eq!(task["task"]["confirmation"]["available"], true);
+    assert_eq!(runs.load(Ordering::SeqCst), 0);
+    let confirmation = json!({"id":task["id"],"revision":task["revision"]});
+    disabled.store(true, Ordering::SeqCst);
+    page.call("open", confirmation.clone())
+        .await
+        .assert_ok()
+        .assert_json_path("result.task.confirmation.action", "Sync Atlas");
+    page.call("list", json!({}))
+        .await
+        .assert_ok()
+        .assert_json_path("result.items.0.taskStatus", "confirming");
+    let inbox = fixture
+        .app
+        .get("/admin/north/tasks")
+        .acting_as(&fixture.alice)
+        .await;
+    let inbox = inbox.assert_ok().text();
+    assert!(inbox.contains("#filament-agent-task="));
+    assert!(inbox.contains("Confirm Sync Atlas on"), "{inbox}");
+    disabled.store(false, Ordering::SeqCst);
+    let result = page.call("confirm", confirmation.clone()).await;
+    let waiting = &result.assert_ok().json()["result"];
+    assert_eq!(waiting["task"]["status"], "waiting", "{waiting}");
+    let answer = json!({"id":task["id"], "revision":waiting["revision"], "answer":"Yes"});
+    READABLE.store(false, Ordering::SeqCst);
+    page.call("open", confirmation.clone())
+        .await
+        .assert_not_found();
+    page.call("answer", answer.clone()).await.assert_not_found();
+    page.call("list", json!({}))
+        .await
+        .assert_ok()
+        .assert_json_path("result.items", json!([]));
+    let inbox = fixture
+        .app
+        .get("/admin/north/tasks")
+        .acting_as(&fixture.alice)
+        .await;
+    assert!(!inbox.assert_ok().text().contains("Sync succeeded"));
+    READABLE.store(true, Ordering::SeqCst);
+    let response = page.call("answer", answer).await;
+    let completed = &response.assert_ok().json()["result"]["task"];
+    assert_eq!(completed["status"], case["completed"], "{completed}");
+    assert_eq!(completed["result"], "Synced");
+    assert_eq!(
+        completed["operations"],
+        json!([{"action":"Sync Atlas","outcome":"success"}])
+    );
+    page.call("confirm", confirmation.clone())
+        .await
+        .assert_status(409);
+    page.call("open", confirmation.clone())
+        .await
+        .assert_ok()
+        .assert_json_path("result.task.operations.0.outcome", "success");
+    READABLE.store(false, Ordering::SeqCst);
+    page.call("open", confirmation).await.assert_not_found();
+    page.call("list", json!({}))
+        .await
+        .assert_ok()
+        .assert_json_path("result.items", json!([]));
+    assert_eq!(runs.load(Ordering::SeqCst), 1);
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_confirmation_stays_visible_and_stoppable_after_a_record_change_hides_its_action()
+-> laravel::Result<()> {
+    static RAN: AtomicBool = AtomicBool::new(false);
+    let sync = Action::new("sync")
+        .retryable(true)
+        .hidden(|context: Context| async move {
+            Ok(context
+                .subject::<Project>()?
+                .is_some_and(|project| project.budget == Some(100)))
+        })
+        .record_handler(|_: &User, _: Project| {
+            RAN.store(true, Ordering::SeqCst);
+            ready(Ok(()))
+        })
+        .authorize_result_using(|_: &User, _: ResultContext<'_, Project>| true)
+        .agent_tasks(true);
+    let fixture = setup_with(|projects| {
+        projects
+            .actions([&sync])
+            .agent(Agent::new(General).tasks(true).task_actions(["sync"]))
+    })
+    .await?;
+    let request = || Reply::call("requestAction", fixture.cases["task"]["sync"].clone());
+    let _fake = fixture
+        .app
+        .scope(async || {
+            db::default_connection()?
+                .transaction(ActionReceipts::migrate)
+                .await?;
+            Ok::<_, laravel::Error>(
+                ai::fake()
+                    .prevent_stray_prompts()
+                    .script::<General>([request()])
+                    .script::<General>([request()])
+                    .reply::<General>("Reconsidered"),
+            )
+        })
+        .await?;
+    let page = fixture.visit(&fixture.alice, "north/projects/11").await;
+    let mut tasks = Vec::new();
+    for _ in 0..2 {
+        let response = page
+            .delegate(json!({"question":"Sync", "actions":["sync"]}))
+            .await;
+        let task = &response.assert_ok().json()["result"];
+        assert_eq!(task["task"]["status"], "confirming", "{task}");
+        tasks.push(json!({"id":task["id"], "revision":task["revision"]}));
+    }
+    fixture
+        .app
+        .scope(async || {
+            db::table("projects")
+                .filter(col("id").eq(11))
+                .update(values! {sponsor_id: 100})
+                .await
+        })
+        .await?;
+    page.call("list", json!({}))
+        .await
+        .assert_ok()
+        .assert_json_path("result.items.0.taskStatus", "confirming")
+        .assert_json_path("result.items.1.taskStatus", "confirming");
+    page.call("open", tasks[0].clone())
+        .await
+        .assert_ok()
+        .assert_json_path("result.task.confirmation.action", "Sync");
+    page.call("cancel", tasks[0].clone())
+        .await
+        .assert_ok()
+        .assert_json_path("result.task.status", "stopped");
+    let response = page.call("confirm", tasks[1].clone()).await;
+    let completed = &response.assert_ok().json()["result"]["task"];
+    assert_eq!(completed["status"], "completed", "{completed}");
+    assert_eq!(completed["result"], "Reconsidered");
+    assert_eq!(completed["operations"], json!([]));
+    assert!(!RAN.load(Ordering::SeqCst));
+    Ok(())
+}
+
+#[laravel::test]
+async fn an_action_disabled_while_claiming_its_receipt_is_recorded_as_a_failure()
+-> laravel::Result<()> {
+    static DISABLED: AtomicBool = AtomicBool::new(false);
+    let sync = Action::new("sync")
+        .retryable(true)
+        .disabled(|_: Context| ready(Ok(DISABLED.load(Ordering::SeqCst))))
+        .record_handler(
+            |_: &User, _: Project| -> std::future::Ready<laravel::Result<()>> {
+                panic!("a disabled action must not run")
+            },
+        )
+        .authorize_result_using(|_: &User, context: ResultContext<'_, Project>| {
+            if context.data.is_some() {
+                DISABLED.store(true, Ordering::SeqCst);
+            }
+            true
+        })
+        .agent_tasks(true);
+    let fixture = setup_with(|projects| {
+        projects
+            .actions([&sync])
+            .agent(Agent::new(General).tasks(true).task_actions(["sync"]))
+    })
+    .await?;
+    let _fake = fixture
+        .app
+        .scope(async || {
+            db::default_connection()?
+                .transaction(ActionReceipts::migrate)
+                .await?;
+            Ok::<_, laravel::Error>(
+                ai::fake()
+                    .prevent_stray_prompts()
+                    .script::<General>([Reply::call(
+                        "requestAction",
+                        fixture.cases["task"]["sync"].clone(),
+                    )])
+                    .reply::<General>("Reconsidered"),
+            )
+        })
+        .await?;
+    let page = fixture.visit(&fixture.alice, "north/projects/11").await;
+    let response = page
+        .delegate(json!({"question":"Sync", "actions":["sync"]}))
+        .await;
+    let task = &response.assert_ok().json()["result"];
+    let response = page
+        .call(
+            "confirm",
+            json!({"id":task["id"], "revision":task["revision"]}),
+        )
+        .await;
+    let completed = &response.assert_ok().json()["result"]["task"];
+    assert_eq!(completed["status"], "completed", "{completed}");
+    assert_eq!(
+        completed["operations"],
+        json!([{"action":"Sync","outcome":"failure"}])
+    );
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_task_awaiting_review_reaches_the_inbox_only_once_the_round_is_decided()
+-> laravel::Result<()> {
+    let approval = Approval::new()
+        .authorize_request_using(|_: &User, _: ApprovalContext<'_, Project>| true)
+        .authorize_decision_using(|_: &User, _: ApprovalContext<'_, Project>| true);
+    let sync = Action::new("sync")
+        .retryable(true)
+        .record_handler(
+            |_: &User, _: Project| -> std::future::Ready<laravel::Result<()>> {
+                panic!("an undecided request must not run")
+            },
+        )
+        .requires_approval(approval)
+        .authorize_result_using(|_: &User, _: ResultContext<'_, Project>| true)
+        .agent_tasks(true);
+    let fixture = setup_with(|projects| {
+        projects
+            .actions([&sync])
+            .agent(Agent::new(General).tasks(true).task_actions(["sync"]))
+    })
+    .await?;
+    let _fake = fixture
+        .app
+        .scope(async || {
+            let connection = db::default_connection()?;
+            connection.transaction(ApprovalRounds::migrate).await?;
+            connection.transaction(ActionReceipts::migrate).await?;
+            Ok::<_, laravel::Error>(ai::fake().prevent_stray_prompts().script::<General>([
+                Reply::call("requestAction", fixture.cases["task"]["sync"].clone()),
+            ]))
+        })
+        .await?;
+    let page = fixture.visit(&fixture.alice, "north/projects/11").await;
+    let response = page
+        .delegate(json!({"question":"Sync", "actions":["sync"]}))
+        .await;
+    let task = &response.assert_ok().json()["result"];
+    page.call(
+        "confirm",
+        json!({"id":task["id"], "revision":task["revision"]}),
+    )
+    .await
+    .assert_ok()
+    .assert_json_path("result.task.status", "review");
+    let inbox = async || {
+        let response = fixture
+            .app
+            .get("/admin/north/tasks")
+            .acting_as(&fixture.alice)
+            .await;
+        response.assert_ok().text()
+    };
+    assert!(!inbox().await.contains("#filament-agent-task="));
+    fixture
+        .app
+        .scope(async || {
+            db::table("filament_approval_rounds")
+                .update(values! {decision: "rejected"})
+                .await
+        })
+        .await?;
+    let decided = inbox().await;
+    assert!(decided.contains("Check review of Sync on"), "{decided}");
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_task_losing_direct_permission_during_the_receipt_claim_cannot_bypass_approval()
+-> laravel::Result<()> {
+    static RECHECKED: AtomicBool = AtomicBool::new(false);
+    async fn revoke(user: &User, context: ResultContext<'_, Project>) -> laravel::Result<Access> {
+        if context.data.is_some() {
+            db::table("users")
+                .filter(col("id").eq(user.id))
+                .update(values! {membership: "revoked"})
+                .await?;
+        }
+        Ok(Access::allow())
+    }
+    let approval = Approval::new()
+        .authorize_request_using(|_: &User, _: ApprovalContext<'_, Project>| true)
+        .authorize_decision_using(|_: &User, _: ApprovalContext<'_, Project>| true)
+        .authorize_direct_run_using(|user: &User, _: ApprovalContext<'_, Project>| {
+            if user.membership == "revoked" {
+                RECHECKED.store(true, Ordering::SeqCst);
+                return false;
+            }
+            true
+        });
+    let sync = Action::new("sync")
+        .retryable(true)
+        .record_handler(
+            |_: &User, _: Project| -> std::future::Ready<laravel::Result<()>> {
+                panic!("a revoked requester must not run without approval")
+            },
+        )
+        .requires_approval(approval)
+        .authorize_result_using(revoke)
+        .agent_tasks(true);
+    let fixture = setup_with(|projects| {
+        projects
+            .actions([&sync])
+            .agent(Agent::new(General).tasks(true).task_actions(["sync"]))
+    })
+    .await?;
+    let _fake = fixture
+        .app
+        .scope(async || {
+            let connection = db::default_connection()?;
+            connection.transaction(ApprovalRounds::migrate).await?;
+            connection.transaction(ActionReceipts::migrate).await?;
+            Ok::<_, laravel::Error>(ai::fake().prevent_stray_prompts().script::<General>([
+                Reply::call("requestAction", fixture.cases["task"]["sync"].clone()),
+            ]))
+        })
+        .await?;
+    let page = fixture.visit(&fixture.alice, "north/projects/11").await;
+    let response = page
+        .delegate(json!({"question":"Sync", "actions":["sync"]}))
+        .await;
+    let task = &response.assert_ok().json()["result"];
+    assert_eq!(task["task"]["status"], "confirming", "{task}");
+    page.call(
+        "confirm",
+        json!({"id":task["id"], "revision":task["revision"]}),
+    )
+    .await
+    .assert_ok()
+    .assert_json_path("result.task.status", "failed");
+    assert!(RECHECKED.load(Ordering::SeqCst));
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_worker_rechecks_result_access_before_resuming_the_sdk() -> laravel::Result<()> {
+    static RAN: AtomicBool = AtomicBool::new(false);
+    static READABLE: AtomicBool = AtomicBool::new(true);
+    let sync = Action::new("sync")
+        .retryable(true)
+        .record_handler(|_: &User, _: Project| {
+            RAN.store(true, Ordering::SeqCst);
+            ready(Ok(()))
+        })
+        .authorize_result_using(|_: &User, _: ResultContext<'_, Project>| {
+            // The attempt can return its receipt, but no subsequent read is allowed.
+            !RAN.load(Ordering::SeqCst) || READABLE.swap(false, Ordering::SeqCst)
+        })
+        .agent_tasks(true);
+    let advisor = Advisor::default();
+    let fixture = setup_with(|projects| {
+        projects.actions([&sync]).agent(
+            Agent::new(advisor.clone())
+                .tasks(true)
+                .task_actions(["sync"]),
+        )
+    })
+    .await?;
+    let _fake = fixture
+        .app
+        .scope(async || {
+            db::default_connection()?
+                .transaction(ActionReceipts::migrate)
+                .await?;
+            Ok::<_, laravel::Error>(
+                ai::fake()
+                    .prevent_stray_prompts()
+                    .script::<Advisor>([Reply::call(
+                        "requestAction",
+                        fixture.cases["task"]["sync"].clone(),
+                    )])
+                    .reply::<Advisor>("Sync succeeded"),
+            )
+        })
+        .await?;
+    let page = fixture.visit(&fixture.alice, "north/projects/11").await;
+    let response = page
+        .delegate(json!({"question":"Sync", "actions":["sync"]}))
+        .await;
+    let task = &response.assert_ok().json()["result"];
+    page.call(
+        "confirm",
+        json!({"id":task["id"], "revision":task["revision"]}),
+    )
+    .await
+    .assert_not_found();
+    assert!(RAN.load(Ordering::SeqCst));
+    assert_eq!(advisor.steps.lock().unwrap().len(), 1);
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_task_shows_exact_mapped_input_and_reconsiders_a_changed_record_without_a_write()
+-> laravel::Result<()> {
+    static OFFERED: AtomicBool = AtomicBool::new(true);
+    let update = Action::new("updatePrice")
+        .retryable(true)
+        .schema([
+            TextInput::new("code")
+                .label("Price code")
+                .required(true)
+                .submit_using(|_, value: Value| async move {
+                    Ok(json!(value.as_str().unwrap().parse::<u64>().unwrap()))
+                }),
+            TextInput::new("note"),
+        ])
+        .handler(
+            |_: &User, _: Project, _: Value| -> std::future::Ready<laravel::Result<()>> {
+                panic!("a stale confirmation must not run")
+            },
+        )
+        .agent_tasks(true)
+        .authorize_result_using(|_: &User, _: ResultContext<'_, Project>| true);
+    let fixture = setup_with(|projects| {
+        projects
+            .actions([&update])
+            .agent(
+                Agent::new(General)
+                    .tasks(true)
+                    .task_actions(|_: Context| async {
+                        let offered = OFFERED.load(Ordering::SeqCst);
+                        Ok(offered
+                            .then(|| "updatePrice".to_owned())
+                            .into_iter()
+                            .collect())
+                    }),
+            )
+    })
+    .await?;
+    let _fake = fixture
+        .app
+        .scope(async || {
+            ai::fake()
+                .prevent_stray_prompts()
+                .script::<General>([Reply::call(
+                    "requestAction",
+                    json!({"action":"updatePrice","input":r#"{"code":"9007199254740993","note":"Rush"}"#}),
+                )])
+                .reply::<General>("Reconsidered")
+        })
+        .await;
+    let page = fixture.visit(&fixture.alice, "north/projects/11").await;
+    let response = page
+        .delegate(json!({"question":"Update price", "actions":["updatePrice"]}))
+        .await;
+    let task = &response.assert_ok().json()["result"];
+    assert_eq!(
+        task["task"]["confirmation"]["input"],
+        json!([{"label":"Price code","value":"9007199254740993"}, {"label":"Note","value":"Rush"}]),
+        "{task}"
+    );
+    assert_eq!(task["task"]["confirmation"]["available"], true);
+    let step = json!({"id":task["id"],"revision":task["revision"]});
+    OFFERED.store(false, Ordering::SeqCst);
+    page.call("open", step.clone())
+        .await
+        .assert_ok()
+        .assert_json_path("result.task.confirmation.available", false);
+    OFFERED.store(true, Ordering::SeqCst);
+    fixture
+        .app
+        .scope(async || {
+            db::table("projects")
+                .filter(col("id").eq(11))
+                .update(values! {sponsor_id: 100})
+                .await
+        })
+        .await?;
+    let result = page.call("confirm", step).await;
+    let completed = &result.assert_ok().json()["result"]["task"];
+    assert_eq!(completed["result"], "Reconsidered", "{completed}");
+    assert_eq!(completed["operations"], json!([]));
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_task_does_not_invoke_a_handler_with_a_twice_transformed_input() -> laravel::Result<()> {
+    #[derive(serde::Deserialize, serde::Serialize)]
+    struct Price {
+        #[serde(deserialize_with = "suffix")]
+        code: String,
+    }
+    fn suffix<'a, D: serde::Deserializer<'a>>(value: D) -> Result<String, D::Error> {
+        let code: String = serde::Deserialize::deserialize(value)?;
+        Ok(format!("{code}-USD"))
+    }
+    let update = Action::new("updatePrice")
+        .retryable(true)
+        .schema([TextInput::new("code").required(true)])
+        .handler(
+            |_: &User, _: Project, _: Price| -> std::future::Ready<laravel::Result<()>> {
+                panic!("must not invoke a handler with a different price")
+            },
+        )
+        .agent_tasks(true)
+        .authorize_result_using(|_: &User, _: ResultContext<'_, Project>| true);
+    let fixture = setup_with(|projects| {
+        projects.actions([&update]).agent(
+            Agent::new(General)
+                .tasks(true)
+                .task_actions(["updatePrice"]),
+        )
+    })
+    .await?;
+    let _fake = fixture
+        .app
+        .scope(async || {
+            db::default_connection()?
+                .transaction(ActionReceipts::migrate)
+                .await?;
+            Ok::<_, laravel::Error>(ai::fake().prevent_stray_prompts().script::<General>([
+                Reply::call(
+                    "requestAction",
+                    json!({"action":"updatePrice","input":r#"{"code":"20"}"#}),
+                ),
+            ]))
+        })
+        .await?;
+    let page = fixture.visit(&fixture.alice, "north/projects/11").await;
+    let response = page
+        .delegate(json!({"question":"Update price", "actions":["updatePrice"]}))
+        .await;
+    let task = &response.assert_ok().json()["result"];
+    assert_eq!(
+        task["task"]["confirmation"]["input"],
+        json!([{"label":"Code","value":"20-USD"}])
+    );
+    page.call(
+        "confirm",
+        json!({"id":task["id"],"revision":task["revision"]}),
+    )
+    .await
+    .assert_ok()
+    .assert_json_path("result.task.status", "failed");
+    Ok(())
 }
 
 async fn discussion_fixture() -> laravel::Result<(Fixture, Value)> {
@@ -1608,6 +2639,8 @@ async fn invalid_application_tool_names_are_rejected() -> laravel::Result<()> {
         "suggestChange",
         "editDraft",
         "showView",
+        "askUser",
+        "requestAction",
         "projectSummary",
     ] {
         let fixture = setup_with(|projects| {

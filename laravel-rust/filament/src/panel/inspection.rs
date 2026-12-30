@@ -5,6 +5,8 @@ use laravel::OrAbort;
 use laravel::auth::Authenticatable;
 use laravel::axum::http::Extensions;
 use laravel::http::MiddlewareGroup;
+#[cfg(feature = "agents")]
+use laravel::http::Request;
 use laravel::routing::RouteTable;
 use laravel_core::context::{Context as LaravelContext, Internals};
 use laravel_http::auth::{Registry, services};
@@ -46,6 +48,19 @@ impl InspectedPanel {
         let caller = self.find_user.or_abort(403)?(id).await?.or_abort(403)?;
         self.accounts.as_ref().or_abort(403)?.authorize(&caller)?;
         Ok(caller)
+    }
+
+    #[cfg(feature = "agents")]
+    pub(crate) async fn task_request(
+        &self,
+        id: String,
+        url: &str,
+        host: &str,
+    ) -> laravel::Result<Request> {
+        let caller = self.requester(id).await?;
+        let mut request = self.settings.file_request(url, host, &caller).await?;
+        Arc::clone(self.accounts.as_ref().or_abort(403)?).restore(&caller, &mut request)?;
+        Ok(request)
     }
 
     pub(super) fn new<User: Send + Sync + 'static>(
@@ -540,11 +555,25 @@ impl Routes {
 trait AccountFacts: Send + Sync {
     fn authorize(&self, caller: &Caller) -> laravel::Result<()>;
 
+    #[cfg(feature = "agents")]
+    fn restore(self: Arc<Self>, caller: &Caller, request: &mut Request) -> laravel::Result<()>;
+
     /// The `access` fact and, with email verification, the `emailVerification` fact.
     fn facts(&self, inspector: &Inspector) -> (Value, Option<Value>);
 }
 
 impl<User: Send + Sync + 'static> AccountFacts for Accounts<User> {
+    #[cfg(feature = "agents")]
+    fn restore(self: Arc<Self>, caller: &Caller, request: &mut Request) -> laravel::Result<()> {
+        (self.restore_user)(
+            &self,
+            request,
+            caller.user.downcast_ref::<User>().or_abort(403)?,
+        )?;
+        request.extensions_mut().insert(self);
+        Ok(())
+    }
+
     fn authorize(&self, caller: &Caller) -> laravel::Result<()> {
         let user = caller.user.downcast_ref::<User>().or_abort(403)?;
         self.authorize(user)?;

@@ -60,6 +60,7 @@ type agentThread struct {
 	Choices   []string         `json:"choices"`
 	Targets   []string         `json:"targets"`
 	Messages  []agentMessage   `json:"messages"`
+	Task      *agentTask       `json:"task,omitempty"`
 }
 
 func (t *agentThread) location(key string) *agentLocation {
@@ -93,6 +94,16 @@ type agentConversations struct {
 }
 
 func (p *Panel) agentConversations(ctx context.Context, page *Page) (*agentConversations, error) {
+	conversations, err := p.agentStore(ctx, page)
+	if err != nil || conversations == nil {
+		return nil, err
+	}
+	conversations.current, err = resolveAgentSource(ctx, p, page, true)
+
+	return conversations, err
+}
+
+func (p *Panel) agentStore(ctx context.Context, page *Page) (*agentConversations, error) {
 	login, ok := p.auth.(agentLogin)
 	if !ok || auth.ID(ctx) == "" || page.simple || !slices.Contains(p.pages, page) {
 		return nil, nil
@@ -113,9 +124,6 @@ func (p *Panel) agentConversations(ctx context.Context, page *Page) (*agentConve
 		userID: auth.ID(ctx), key: encrypter.Keys()[0],
 	}
 	conversations.signature = conversations.sign(directory + conversations.owner)
-	if conversations.current, err = resolveAgentSource(ctx, p, page); err != nil {
-		return nil, err
-	}
 
 	return conversations, nil
 }
@@ -138,6 +146,7 @@ type agentSourceProps struct {
 	Choices  []agentChoice       `json:"choices"`
 	Defaults []string            `json:"defaults,omitempty"`
 	Audience *agentAudienceProps `json:"audience,omitempty"`
+	Tasks    *taskProps          `json:"tasks,omitempty"`
 }
 
 type agentProps struct {
@@ -155,17 +164,26 @@ func (c *agentConversations) props() *agentProps {
 		if props.Source.Choices == nil {
 			props.Source.Choices = []agentChoice{}
 		}
-		if current.participant(c.owner) != nil && len(current.participants) > 1 {
-			props.Source.Audience = &agentAudienceProps{Key: c.sign(strings.Join(current.participantHashes(), "")), Names: c.readerNames(current)}
+		props.Source.Audience = c.audienceProps(current.participants, "")
+		if tasks := current.tasks; tasks != nil {
+			props.Source.Tasks = &taskProps{Actions: tasks.offered, Audience: c.audienceProps(tasks.participants, "task:")}
 		}
 	}
 
 	return props
 }
 
-func (c *agentConversations) readerNames(source *agentSource) []string {
+func (c *agentConversations) audienceProps(members agentMembers, prefix string) *agentAudienceProps {
+	if len(members) < 2 || members.find(c.owner) == nil {
+		return nil
+	}
+
+	return &agentAudienceProps{Key: c.sign(prefix + strings.Join(members.hashes(), "")), Names: c.readerNames(members)}
+}
+
+func (c *agentConversations) readerNames(members agentMembers) []string {
 	names := []string{}
-	for _, participant := range source.participants {
+	for _, participant := range members {
 		if participant.hash != c.owner {
 			names = append(names, participant.name)
 		}
@@ -192,12 +210,12 @@ func (c *agentConversations) owns(id, owner string) bool {
 	return id != "" && err == nil
 }
 
-func (c *agentConversations) resolve(location *agentLocation) (*agentSource, error) {
+func (c *agentConversations) resolve(location *agentLocation, browser bool) (*agentSource, error) {
 	ctx, page, err := bindPage(c.ctx, c.panel, location.Page, location.Record, location.Query, false)
 	if err != nil || page == nil {
 		return nil, err
 	}
-	source, err := resolveAgentSource(ctx, c.panel, page)
+	source, err := resolveAgentSource(ctx, c.panel, page, browser)
 
 	return source, originError(err)
 }
@@ -216,7 +234,7 @@ func usesOnly(used []string, source *agentSource) bool {
 func (c *agentConversations) sources(thread *agentThread) ([]*agentSource, error) {
 	sources := make([]*agentSource, 0, len(thread.Locations))
 	for _, location := range thread.Locations {
-		source, err := c.resolve(location)
+		source, err := c.resolve(location, thread.Task == nil)
 		if err != nil || source == nil || source.key != location.Key || !usesOnly(location.Used, source) {
 			return nil, err
 		}
@@ -241,18 +259,25 @@ func (c *agentConversations) sources(thread *agentThread) ([]*agentSource, error
 	}
 	// Additional pages are always appended after the conversation's original page.
 	origin := sources[0]
-	if len(thread.Readers) > 0 && !slices.Equal(origin.participantHashes(), thread.Readers) {
+	participants := origin.participants
+	if task := thread.Task; task != nil {
+		if origin.tasks == nil || !origin.tasks.permits(thread) {
+			return nil, nil
+		}
+		participants = origin.tasks.participants
+	}
+	if len(thread.Readers) > 0 && !slices.Equal(participants.hashes(), thread.Readers) {
 		return nil, nil
 	}
 	owner := c.userID
 	if thread.Owner != c.owner {
-		participant := origin.participant(thread.Owner)
-		if participant == nil {
+		participant := participants.find(thread.Owner)
+		if participant == nil || !slices.Contains(thread.Readers, c.owner) {
 			return nil, nil
 		}
 		owner = participant.id
 	}
-	if !c.owns(thread.SDK, owner) {
+	if (thread.Task == nil || thread.SDK != "") && !c.owns(thread.SDK, owner) {
 		return nil, nil
 	}
 
@@ -268,7 +293,7 @@ type agentInput struct {
 	revision                       int64
 	message, view                  int
 	hasRevision, hasAudience       bool
-	choices                        []string
+	choices, actions               []string
 	draft                          map[string]any
 	tables                         map[string]map[string]string
 }
@@ -288,7 +313,7 @@ func parseAgentInput(method string, arguments map[string]any) (agentInput, bool)
 		return text, true
 	}
 	var ok bool
-	if input.id, ok = text("id", method != "send", 0); !ok {
+	if input.id, ok = text("id", method != "send" && method != "delegate", 0); !ok {
 		return input, false
 	}
 	if _, err := uuid.Parse(input.id); input.id != "" && err != nil {
@@ -314,7 +339,7 @@ func parseAgentInput(method string, arguments map[string]any) (agentInput, bool)
 		}
 		input.revision, input.hasRevision = int64(number), true
 	}
-	if input.question, ok = text("question", method == "send", 8000); !ok {
+	if input.question, ok = text("question", method == "send" || method == "delegate", 8000); !ok {
 		return input, false
 	}
 	if input.source, ok = text("source", false, 0); !ok {
@@ -324,17 +349,28 @@ func parseAgentInput(method string, arguments map[string]any) (agentInput, bool)
 	if input.audience, ok = text("audience", false, 0); !ok || (input.hasAudience && input.id != "") {
 		return input, false
 	}
-	if value, present := arguments["choices"]; present {
+	if method == "delegate" {
+		for _, name := range []string{"id", "draft", "tables"} {
+			if _, present := arguments[name]; present {
+				return input, false
+			}
+		}
+	}
+	for name, keys := range map[string]*[]string{"choices": &input.choices, "actions": &input.actions} {
+		value, present := arguments[name]
+		if !present {
+			continue
+		}
 		list, isList := value.([]any)
 		if !isList || len(list) > 50 {
 			return input, false
 		}
 		for _, item := range list {
 			key, isText := item.(string)
-			if !isText || slices.Contains(input.choices, key) {
+			if !isText || slices.Contains(*keys, key) {
 				return input, false
 			}
-			input.choices = append(input.choices, key)
+			*keys = append(*keys, key)
 		}
 	}
 	switch draft := arguments["draft"].(type) {
@@ -404,7 +440,9 @@ func (c *agentConversations) handle(method string, arguments map[string]any) (an
 
 		return c.list(page)
 	}
-	if method != "open" && method != "send" && method != "view" {
+	switch method {
+	case "open", "send", "view", "delegate", "answer", "assign", "confirm", "decline", "resume", "cancel":
+	default:
 		return nil, c.status(http.StatusNotFound)
 	}
 	input, valid := parseAgentInput(method, arguments)
@@ -416,7 +454,7 @@ func (c *agentConversations) handle(method string, arguments map[string]any) (an
 	var thread agentThread
 	var sources []*agentSource
 	if input.id != "" {
-		rows, err := c.query(method == "open").WhereEq("id", input.id).Select("id", "context", "revision").Limit(1).Get[agentRow](c.ctx)
+		rows, err := c.query(method != "send").WhereEq("id", input.id).Select("id", "context", "revision").Limit(1).Get[agentRow](c.ctx)
 		if err != nil {
 			return nil, err
 		}
@@ -429,6 +467,9 @@ func (c *agentConversations) handle(method string, arguments map[string]any) (an
 		}
 		if sources, err = c.sources(&thread); err != nil || sources == nil {
 			return nil, cmpError(err, c.status(http.StatusNotFound))
+		}
+		if thread.Task != nil {
+			return c.respond(&thread, row.Revision, sources[0], method, input, arguments)
 		}
 		if method == "open" {
 			return c.present(&thread, sources, row.Revision), nil
@@ -444,6 +485,9 @@ func (c *agentConversations) handle(method string, arguments map[string]any) (an
 
 			return map[string]bool{"available": true}, nil
 		}
+		if method != "send" {
+			return nil, c.status(http.StatusNotFound)
+		}
 		if !input.hasRevision || input.revision != row.Revision {
 			return nil, c.status(http.StatusConflict)
 		}
@@ -454,6 +498,9 @@ func (c *agentConversations) handle(method string, arguments map[string]any) (an
 		}
 		if input.source != current.key {
 			return nil, c.status(http.StatusConflict)
+		}
+		if method == "delegate" {
+			return c.delegate(input)
 		}
 		if input.hasAudience {
 			props := c.props()
@@ -468,7 +515,7 @@ func (c *agentConversations) handle(method string, arguments map[string]any) (an
 			Messages:  []agentMessage{},
 		}
 		if input.hasAudience {
-			thread.Readers = current.participantHashes()
+			thread.Readers = current.participants.hashes()
 		}
 		sources = []*agentSource{current}
 	}
@@ -602,20 +649,8 @@ func (c *agentConversations) handle(method string, arguments map[string]any) (an
 		if updated != 1 {
 			return nil, c.status(http.StatusConflict)
 		}
-	} else {
-		var readers any
-		if len(thread.Readers) > 0 {
-			list, err := json.Marshal(thread.Readers)
-			if err != nil {
-				return nil, err
-			}
-			readers = string(list)
-		}
-		data["id"], data["directory"], data["owner"], data["readers"] = thread.ID, c.directory, c.owner, readers
-		// tenantquery:allow db.Table: The row carries the authenticated owner, panel and verified tenant.
-		if err := db.Table(agentConversationsTable).Insert(c.ctx, data); err != nil {
-			return nil, err
-		}
+	} else if err := c.insert(&thread, data); err != nil {
+		return nil, err
 	}
 
 	// Reopening history must never repeat an edit. A field may still be readable after losing edit access.
@@ -630,6 +665,20 @@ func (c *agentConversations) handle(method string, arguments map[string]any) (an
 	}
 
 	return result, nil
+}
+
+func (c *agentConversations) insert(thread *agentThread, data db.Values) error {
+	var readers any
+	if len(thread.Readers) > 0 {
+		list, err := json.Marshal(thread.Readers)
+		if err != nil {
+			return err
+		}
+		readers = string(list)
+	}
+	data["id"], data["directory"], data["owner"], data["readers"] = thread.ID, c.directory, c.owner, readers
+	// tenantquery:allow db.Table: The row carries the authenticated owner, panel and verified tenant.
+	return db.Table(agentConversationsTable).Insert(c.ctx, data)
 }
 
 func cmpError(err, fallback error) error {
@@ -647,11 +696,11 @@ func (c *agentConversations) prompt(thread *agentThread, input agentInput, acces
 	if err != nil || page == nil {
 		return nil, nil, err
 	}
-	source, err := resolveAgentSource(ctx, c.panel, page)
+	source, err := resolveAgentSource(ctx, c.panel, page, true)
 	if err != nil || source == nil {
 		return nil, nil, originError(err)
 	}
-	if source.key != thread.Origin || !usesOnly(origin.Used, source) || (len(thread.Readers) > 0 && !slices.Equal(source.participantHashes(), thread.Readers)) {
+	if source.key != thread.Origin || !usesOnly(origin.Used, source) || (len(thread.Readers) > 0 && !slices.Equal(source.participants.hashes(), thread.Readers)) {
 		return nil, nil, nil
 	}
 	targets := map[string]agentTarget{}
@@ -693,7 +742,7 @@ func (c *agentConversations) prompt(thread *agentThread, input agentInput, acces
 			tools = append(tools, source.tools[choice.Key])
 		}
 	}
-	if read := c.readContext(thread.Origin, access); read != nil {
+	if read := agentReadContext(c.ctx, thread.Origin, access, c.readValue); read != nil {
 		tools = append(tools, read)
 	}
 	changes := &agentChanges{
@@ -748,7 +797,11 @@ func (c *agentConversations) prompt(thread *agentThread, input agentInput, acces
 // Apply restrictions after the advisor's hooks and again inside its middleware.
 // The innermost tool layer runs immediately before execution, after any SDK approval.
 func guardedPrompt(advisor ai.Definition[string], question string, restrict ai.StepStartHookFn, tool ai.ToolMiddleware) ai.Pending[string] {
-	return advisor.Prompt(question).OnStepStart(restrict).Use(ai.Middleware{
+	return guardAgentTurn(advisor.Prompt(question), restrict, tool)
+}
+
+func guardAgentTurn(pending ai.Pending[string], restrict ai.StepStartHookFn, tool ai.ToolMiddleware) ai.Pending[string] {
+	return pending.OnStepStart(restrict).Use(ai.Middleware{
 		Step: func(ctx context.Context, step *ai.PendingStep, next ai.NextStep) (ai.StepOutcome, error) {
 			if err := restrict(ctx, step); err != nil {
 				return ai.StepOutcome{}, err
@@ -765,9 +818,9 @@ var errAgentToolUnavailable = errors.New("tool unavailable")
 // toolOffered resolves the original page again and requires the chosen tool to still be offered there.
 func (c *agentConversations) toolOffered(thread *agentThread, name string) (bool, error) {
 	origin := thread.location(thread.Origin)
-	source, err := c.resolve(origin)
+	source, err := c.resolve(origin, true)
 	if err != nil || source == nil || source.key != thread.Origin || !usesOnly(origin.Used, source) ||
-		(len(thread.Readers) > 0 && !slices.Equal(source.participantHashes(), thread.Readers)) {
+		(len(thread.Readers) > 0 && !slices.Equal(source.participants.hashes(), thread.Readers)) {
 		return false, err
 	}
 
@@ -779,11 +832,12 @@ func (c *agentConversations) toolOffered(thread *agentThread, name string) (bool
 const agentConversationsPerPage = 25
 
 type agentListItem struct {
-	ID        string `json:"id"`
-	Title     string `json:"title"`
-	Preview   string `json:"preview"`
-	Shared    bool   `json:"shared"`
-	UpdatedAt string `json:"updatedAt"`
+	ID         string `json:"id"`
+	Title      string `json:"title"`
+	Preview    string `json:"preview"`
+	Shared     bool   `json:"shared"`
+	UpdatedAt  string `json:"updatedAt"`
+	TaskStatus string `json:"taskStatus,omitempty"`
 }
 
 // list counts only conversations the viewer can still open, and stops at the first one past the page.
@@ -808,7 +862,7 @@ func (c *agentConversations) list(page int) (any, error) {
 			if err != nil {
 				return nil, err
 			}
-			if sources == nil || len(thread.Messages) == 0 {
+			if sources == nil || (thread.Task == nil && len(thread.Messages) == 0) {
 				continue
 			}
 			if skip > 0 {
@@ -818,12 +872,16 @@ func (c *agentConversations) list(page int) (any, error) {
 			if len(items) == agentConversationsPerPage {
 				return map[string]any{"items": items, "hasMore": true}, nil
 			}
-			preview := thread.Messages[0].Question
-			if len(thread.Readers) > 0 {
+			var preview, status string
+			if thread.Task != nil {
+				preview, status = thread.Task.Request, thread.Task.Status
+			} else if len(thread.Readers) > 0 {
 				preview = thread.Messages[0].Answer
+			} else {
+				preview = thread.Messages[0].Question
 			}
 			items = append(items, agentListItem{
-				ID: row.ID, Title: sources[0].title, Preview: str.Limit(preview, 100), Shared: len(thread.Readers) > 0,
+				ID: row.ID, Title: sources[0].title, Preview: str.Limit(preview, 100), Shared: len(thread.Readers) > 0, TaskStatus: status,
 				UpdatedAt: time.UnixMicro(row.UpdatedAt).UTC().Format("2006-01-02T15:04:05.000000Z"),
 			})
 		}
@@ -869,7 +927,7 @@ func (c *agentConversations) present(thread *agentThread, sources []*agentSource
 		"title": origin.title, "attached": attached, "messages": messages,
 	}
 	if len(thread.Readers) > 0 {
-		result["audience"], result["readOnly"] = c.readerNames(origin), readOnly
+		result["audience"], result["readOnly"] = c.readerNames(origin.participants), readOnly
 	}
 
 	return result
@@ -901,7 +959,7 @@ func (s *agentSource) allowsTable(key string, snapshot map[string]string) (bool,
 	return true, nil
 }
 
-func (c *agentConversations) readContext(origin string, access []agentAccess) ai.Tool {
+func agentReadContext(ctx context.Context, origin string, access []agentAccess, read func(*agentAccess) (any, error)) ai.Tool {
 	items := map[string]*agentAccess{}
 	var names []any
 	for index := range access {
@@ -947,10 +1005,10 @@ func (c *agentConversations) readContext(origin string, access []agentAccess) ai
 		if item == nil {
 			return "Item unavailable.", nil
 		}
-		value, err := c.readValue(item)
+		value, err := read(item)
 		if err != nil {
 			if !errors.Is(err, errAgentToolUnavailable) {
-				laravel.Report(c.ctx, err)
+				laravel.Report(ctx, err)
 			}
 
 			return nil, errAgentToolUnavailable
@@ -965,7 +1023,7 @@ func (c *agentConversations) readContext(origin string, access []agentAccess) ai
 }
 
 func (c *agentConversations) readValue(item *agentAccess) (any, error) {
-	current, err := c.resolve(item.location)
+	current, err := c.resolve(item.location, item.choice.Kind == "draft" || item.choice.Kind == "table")
 	if err != nil || current == nil || current.key != item.location.Key {
 		return nil, cmpError(err, errAgentToolUnavailable)
 	}

@@ -111,6 +111,9 @@ class Action extends ActionTrigger
 
     private string | int | null $expectedGeneration = null;
 
+    /** @var Closure(Model): void | null */
+    private ?Closure $checkRecordUsing = null;
+
     protected Model | Record | null $checkedRecord = null;
 
     protected ?Model $expectedRecord = null;
@@ -709,6 +712,34 @@ class Action extends ActionTrigger
     }
 
     /**
+     * @internal
+     *
+     * @return array{class-string, ?Schema} | null
+     */
+    public function getTaskDefinition(): ?array
+    {
+        if (! $this->isRetryable() || $this->handler === null || $this->handler !== $this->registeredHandler || ! $this->hasRecordParameter()
+            || $this->approval?->isAppliedByReviewer() || $this->hasSubjectBinding() || $this->actionSchema instanceof Closure || $this->actionSchema?->hasSubjectBinding()) {
+            return null;
+        }
+
+        return [$this->handler, $this->actionSchema];
+    }
+
+    /**
+     * Recheck the confirmed change on the locked record, after claiming the receipt and before consuming an approval.
+     *
+     * @internal
+     *
+     * @param  Closure(Model): void  $check
+     */
+    public function checkRecordUsing(Closure $check): void
+    {
+        $this->requiresRecordLock = true;
+        $this->checkRecordUsing = $check;
+    }
+
+    /**
      * The JSON Schema of the input inferred from the fixed settings of the action's fields, keyed by field name,
      * or `null` unless they're a fixed, flat list. Every interface maps it to its own names and validates input separately.
      *
@@ -1234,6 +1265,8 @@ class Action extends ActionTrigger
             if ($this instanceof RecordAction && $this->apiWriteContext !== null) {
                 $this->authorizeWrite($this->apiWriteContext, $record);
             }
+
+            $this->checkRecordUsing?->__invoke($record);
 
             return $this->runWithRecord($resource, $record, $identifier, $run);
         }, $query->getConnection());

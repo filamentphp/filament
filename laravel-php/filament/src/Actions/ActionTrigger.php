@@ -248,6 +248,16 @@ abstract class ActionTrigger extends Component implements RendersDisabledState
     }
 
     /**
+     * The label for text the server renders, or `null` when only the browser can evaluate it.
+     *
+     * @internal
+     */
+    public function getServerLabel(Context $context): ?string
+    {
+        return $this->label instanceof Expression ? null : (string) $context->evaluate($this->label, $this);
+    }
+
+    /**
      * @internal
      *
      * @return array<string, mixed>

@@ -19,6 +19,10 @@ const agent = {
         key: 'project-7',
         title: 'Station entrance',
         audience: { key: 'project-team', names: ['Maya', 'Sam'] },
+        tasks: {
+            actions: [{ key: 'sync', label: 'Sync inspection' }],
+            audience: { key: 'inspectors', names: ['Amal', 'Jordan'] },
+        },
         defaults: ['project-name'],
         choices: [
             {
@@ -180,6 +184,48 @@ function tasks({
     }
 }
 
+function delegate(input: MethodRequest['arguments']) {
+    const { key, title, tasks } = agent.source
+    const shared = input.audience === tasks.audience.key
+    const sync =
+        !shared &&
+        Array.isArray(input.actions) &&
+        input.actions.includes('sync')
+    const thread: AgentConversation = {
+        id: String(conversations.size + 1),
+        revision: 1,
+        title,
+        origin: key,
+        audience: shared ? tasks.audience.names : undefined,
+        messages: [],
+        attached: [],
+        task: {
+            request: String(input.question),
+            requester: 'Alex',
+            status: sync ? 'confirming' : 'waiting',
+            questions: sync
+                ? []
+                : [{ question: 'Which entrance should I check?' }],
+            canAnswer: sync ? undefined : true,
+            assignees: shared ? [{ key: 'amal', name: 'Amal' }] : undefined,
+            confirmation: sync
+                ? {
+                      action: 'Sync inspection',
+                      target: title,
+                      input: [
+                          { label: 'Entrance', value: 'West' },
+                          { label: 'Include lighting', value: 'true' },
+                      ],
+                      available: true,
+                  }
+                : undefined,
+            operations: [],
+        },
+    }
+    conversations.set(thread.id, thread)
+    return thread
+}
+
 const server: Server = ({ method, arguments: input, state }) => {
     switch (method) {
         case 'list':
@@ -187,14 +233,17 @@ const server: Server = ({ method, arguments: input, state }) => {
                 result: {
                     items: Array.from(
                         conversations.values(),
-                        ({ id, title, messages, audience }) => ({
+                        ({ id, title, messages, audience, task }) => ({
                             id,
                             title,
                             shared: !!audience,
                             updatedAt: new Date().toISOString(),
-                            preview: audience
-                                ? messages[0].answer
-                                : messages[0].question,
+                            taskStatus: task?.status,
+                            preview:
+                                task?.request ??
+                                (audience
+                                    ? messages[0].answer
+                                    : messages[0].question),
                         }),
                     ),
                     hasMore: false,
@@ -204,6 +253,39 @@ const server: Server = ({ method, arguments: input, state }) => {
             return { result: conversations.get(String(input.id)) ?? null }
         case 'send':
             return { result: reply(input) }
+        case 'delegate':
+            return { result: delegate(input) }
+        case 'assign':
+        case 'answer':
+        case 'cancel':
+        case 'decline':
+        case 'confirm': {
+            const thread = conversations.get(String(input.id))
+            if (!thread?.task || input.revision !== thread.revision)
+                return { result: null }
+            thread.revision++
+            const { task } = thread
+            task.canAnswer = undefined
+            task.assignees = undefined
+            task.confirmation = undefined
+            if (method === 'assign') {
+                task.assignee = 'Amal'
+            } else if (method === 'answer') {
+                task.questions[0].answer = String(input.answer)
+                task.questions[0].answeredBy = 'Alex'
+                task.status = 'completed'
+                task.result = 'The emergency lighting still needs testing.'
+            } else if (method === 'confirm') {
+                task.operations.push({
+                    action: 'Sync inspection',
+                    outcome: 'accepted',
+                })
+                task.status = 'running'
+            } else {
+                task.status = 'stopped'
+            }
+            return { result: thread }
+        }
         case 'getDiscussions':
             return { result: discussions }
         case 'getRecords':
@@ -249,6 +331,41 @@ const meta = {
 } satisfies Meta
 
 export default meta
+
+export const DelegateTask: StoryObj<typeof meta> = {
+    play: async ({ canvas, canvasElement, userEvent }) => {
+        await userEvent.click(
+            canvas.getByRole('button', { name: 'Ask assistant' }),
+        )
+        const body = within(canvasElement.ownerDocument.body)
+        await userEvent.click(
+            await body.findByRole('button', { name: 'Delegate task' }),
+        )
+        await body.findByRole('textbox', { name: 'Task request' })
+    },
+}
+
+export const SharedQuestion: StoryObj<typeof meta> = {
+    beforeEach() {
+        delegate({
+            question: 'Check the outstanding inspections.',
+            audience: agent.source.tasks.audience.key,
+        })
+    },
+    play: async ({ canvas, canvasElement, userEvent }) => {
+        await userEvent.click(
+            canvas.getByRole('tab', { name: 'Conversations' }),
+        )
+        await userEvent.click(
+            await canvas.findByRole('button', {
+                name: /Check the outstanding inspections/,
+            }),
+        )
+        await within(canvasElement.ownerDocument.body).findByRole('button', {
+            name: 'Assign to Amal',
+        })
+    },
+}
 
 export const InteractiveViews: StoryObj<typeof meta> = {
     beforeEach() {

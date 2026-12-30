@@ -272,36 +272,9 @@ func (j processFile) process(ctx context.Context, identity ActionReceiptIdentity
 	if identity.Target != "" {
 		return auth.DenyAsNotFound()
 	}
-	registry, ok := optionalServices[*inspectedPanels](ctx)
-	if !ok || registry.panels[identity.Panel] == nil {
-		return auth.DenyAsNotFound()
-	}
-	panel := registry.panels[identity.Panel]
-	if panel.auth == nil || panel.HasTenancy() != (input.Tenant != "") {
-		return auth.DenyAsNotFound()
-	}
-	ctx, user, err := panel.auth.fileRequester(ctx, identity)
+	panel, current, user, err := queuedPage(ctx, identity, input.Tenant, input.Origin.Host, input.Origin.RawQuery)
 	if err != nil {
 		return err
-	}
-	ctx = context.WithValue(ctx, panelKey{}, panel)
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, panel.path, nil)
-	if err != nil {
-		return err
-	}
-	request.Host = input.Origin.Host
-	request.URL.RawQuery = input.Origin.RawQuery
-	request.SetPathValue("tenant", input.Tenant)
-	current := web.NewRequest(request).WithContext(ctx)
-	if panel.HasTenancy() {
-		tenant, err := panel.tenancy.identify(current, panel, user, input.Tenant)
-		if err != nil {
-			return err
-		}
-		if tenant == nil {
-			return auth.DenyAsNotFound()
-		}
-		current = current.WithContext(context.WithValue(ctx, tenantKey{}, tenant))
 	}
 	*download = fileDownload{Identity: identity, Origin: input.Origin, Import: input.Import}
 	here, registered, err := panel.fileAction(current, *download)
@@ -320,7 +293,43 @@ func (j processFile) process(ctx context.Context, identity ActionReceiptIdentity
 	return result.publish(here, j.ReceiptID, user, download)
 }
 
-func (a *PanelLogin[U]) fileRequester(ctx context.Context, identity ActionReceiptIdentity) (context.Context, auth.Authenticatable, error) {
+// A synchronous queue may still carry the respondent's panel, user and tenant.
+func queuedPage(ctx context.Context, identity ActionReceiptIdentity, tenantKeyValue, host, query string) (*Panel, *web.Request, auth.Authenticatable, error) {
+	registry, ok := optionalServices[*inspectedPanels](ctx)
+	if !ok || registry.panels[identity.Panel] == nil {
+		return nil, nil, nil, auth.DenyAsNotFound()
+	}
+	panel := registry.panels[identity.Panel]
+	if panel.auth == nil || panel.HasTenancy() != (tenantKeyValue != "") {
+		return nil, nil, nil, auth.DenyAsNotFound()
+	}
+	ctx = context.WithValue(ctx, memoKey{}, nil)
+	ctx = context.WithValue(ctx, tenantKey{}, nil)
+	ctx = context.WithValue(ctx, panelKey{}, panel)
+	ctx, user, err := panel.auth.queuedRequester(ctx, identity)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, panel.path, nil)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	request.Host = host
+	request.URL.RawQuery = query
+	request.SetPathValue("tenant", tenantKeyValue)
+	current := web.NewRequest(request).WithContext(ctx)
+	if panel.HasTenancy() {
+		tenant, err := panel.tenancy.identify(current, panel, user, tenantKeyValue)
+		if err != nil || tenant == nil {
+			return nil, nil, nil, cmpError(err, auth.DenyAsNotFound())
+		}
+		current = current.WithContext(context.WithValue(ctx, tenantKey{}, tenant))
+	}
+
+	return panel, current, user, nil
+}
+
+func (a *PanelLogin[U]) queuedRequester(ctx context.Context, identity ActionReceiptIdentity) (context.Context, auth.Authenticatable, error) {
 	if identity.RequesterType != receiptModelTable(new(U)) {
 		return nil, nil, auth.DenyAsNotFound()
 	}

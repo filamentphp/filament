@@ -4,7 +4,9 @@ mod conversations;
 mod prompt;
 mod source;
 mod store;
+mod task;
 mod view;
+mod worker;
 
 use std::any::type_name;
 use std::collections::{BTreeMap, HashSet};
@@ -21,10 +23,13 @@ pub(crate) use self::conversations::Conversations;
 use self::prompt::{Answer, EDIT, Prompt, READ, SHOW, SUGGEST};
 pub(crate) use self::source::{DiscussionAgent, ResolveSource, Source};
 pub use self::store::migrate_agent_conversations;
+pub use self::task::Tasks;
 pub use self::view::View;
+use self::worker::{ASK, REQUEST};
 use crate::Context;
 use crate::collaboration::audience::{Audience, Policy, display_name, identify};
 use crate::forms::CallbackFuture;
+use crate::panel::auth::RequesterCheck;
 use crate::props::Prop;
 use crate::resources::{AttributeName, IntoRequirements};
 use crate::subject::Instance;
@@ -33,10 +38,13 @@ type Check = Arc<dyn Fn(Context, String) -> CallbackFuture<Option<Member>> + Sen
 type Members = Arc<dyn Fn(Context) -> CallbackFuture<Vec<String>> + Send + Sync>;
 type SendPrompt = Box<dyn Fn(Prompt) -> CallbackFuture<Answer> + Send + Sync>;
 type Discuss = Box<dyn FnOnce(String) -> CallbackFuture<String> + Send + Sync>;
-type Bind = Arc<dyn Fn(Context) -> CallbackFuture<(Vec<String>, SendPrompt)> + Send + Sync>;
+type Bind =
+    Arc<dyn Fn(Context) -> CallbackFuture<(Vec<ai::ToolDefinition>, SendPrompt)> + Send + Sync>;
 
 pub(crate) struct Member {
     name: String,
+    id: String,
+    requester: RequesterCheck,
     pub(crate) user: Instance,
 }
 
@@ -56,6 +64,9 @@ pub struct Agent<A> {
     views: Prop<Vec<View>>,
     check: Option<Check>,
     members: Option<Members>,
+    tasks: Prop<bool>,
+    task_actions: Prop<Vec<String>>,
+    task_members: Option<Members>,
 }
 
 impl<A: ai::Agent<Output = String> + Clone> Agent<A> {
@@ -68,6 +79,9 @@ impl<A: ai::Agent<Output = String> + Clone> Agent<A> {
             views: Prop::fixed(Vec::new()),
             check: None,
             members: None,
+            tasks: false.into(),
+            task_actions: Prop::fixed(Vec::new()),
+            task_members: None,
         }
     }
 
@@ -106,6 +120,8 @@ impl<A: ai::Agent<Output = String> + Clone> Agent<A> {
                 };
                 Ok(audience.participant(&identity).await?.map(|user| Member {
                     name: display_name(&user),
+                    id: User::META.key.get(&user).to_string(),
+                    requester: RequesterCheck::model::<User>(),
                     user: Arc::new(user),
                 }))
             })
@@ -128,10 +144,7 @@ impl<A: ai::Agent<Output = String> + Clone> Agent<A> {
         F: Fn(Context) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = laravel::Result<Vec<User>>> + Send + 'static,
     {
-        self.members = Some(Arc::new(move |context| {
-            let result = members(context);
-            Box::pin(async move { result.await?.iter().map(identify).collect() })
-        }));
+        self.members = Some(identities(members));
         self
     }
 
@@ -142,15 +155,69 @@ impl<A: ai::Agent<Output = String> + Clone> Agent<A> {
         self
     }
 
+    /// Lets the user delegate a separate task, without granting any context or actions.
+    ///
+    /// # Panics
+    /// Panics for a form expression. Use a fixed flag or a context callback.
+    #[must_use]
+    pub fn tasks(mut self, enabled: impl Into<Prop<bool>>) -> Self {
+        let enabled = enabled.into();
+        assert!(
+            !enabled.is_expression(),
+            "tasks do not support form expressions"
+        );
+        self.tasks = enabled;
+        self
+    }
+
+    /// Offers registered retryable actions on the original record for explicit selection.
+    ///
+    /// # Panics
+    /// Panics for a form expression. Use fixed names or a context callback.
+    #[must_use]
+    pub fn task_actions(mut self, actions: impl Into<Prop<Vec<String>>>) -> Self {
+        let actions = actions.into();
+        assert!(
+            !actions.is_expression(),
+            "task actions do not support form expressions"
+        );
+        self.task_actions = actions;
+        self
+    }
+
+    /// Offers a shared task to this complete audience, including the requester.
+    #[must_use]
+    pub fn task_audience_using<User, F, Fut>(mut self, members: F) -> Self
+    where
+        User: Model + Authenticatable<Id = <User as Model>::Key>,
+        F: Fn(Context) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = laravel::Result<Vec<User>>> + Send + 'static,
+    {
+        self.task_members = Some(identities(members));
+        self
+    }
+
+    /// Offers only private tasks.
+    #[must_use]
+    pub fn without_task_audience_using(mut self) -> Self {
+        self.task_members = None;
+        self
+    }
+
     pub(crate) fn register(self) -> RegisteredAgent {
         let sdk = Arc::new(self.sdk);
         let settings = Arc::new(self.tools);
+        let contextual_tools = settings.value().is_none();
         let discussion = Arc::clone(&sdk);
         RegisteredAgent {
             name: type_name::<A>(),
             views: self.views,
             check: self.check,
             members: self.members,
+            tasks: self.tasks,
+            task_actions: self.task_actions,
+            task_members: self.task_members,
+            contextual_tools,
             discuss: Arc::new(move || {
                 let agent = discussion.as_ref().clone();
                 // Middleware can bypass the provider or replace its response with a cached answer.
@@ -164,25 +231,25 @@ impl<A: ai::Agent<Output = String> + Clone> Agent<A> {
                 let sdk = Arc::clone(&sdk);
                 Box::pin(async move {
                     let tools = settings.resolve(&context).await?;
-                    let mut names = Vec::new();
+                    let definitions = tools.definitions();
                     let mut seen = HashSet::new();
-                    for tool in tools.as_slice() {
+                    for tool in &definitions {
                         let name = tool.name();
                         if name.trim().is_empty()
-                            || matches!(name, READ | SUGGEST | EDIT | SHOW)
+                            || matches!(name, READ | SUGGEST | EDIT | SHOW | ASK | REQUEST)
                             || !seen.insert(name)
                         {
                             return Err(laravel::Error::msg(format!(
                                 "agent tool name [{name}] is empty, reserved or already in use"
                             )));
                         }
-                        if matches!(tool.definition(), ai::ToolDefinition::Provider(_)) {
+                        if matches!(tool, ai::ToolDefinition::Provider(_)) {
                             return Err(laravel::Error::msg(
                                 "agent tools must be application functions",
                             ));
                         }
-                        names.push(name.to_owned());
                     }
+                    let contextual_tools = settings.value().is_none();
                     let prompt: SendPrompt = Box::new(move |prompt| {
                         let mut selected = ai::Tools::new();
                         for tool in tools.as_slice() {
@@ -190,9 +257,9 @@ impl<A: ai::Agent<Output = String> + Clone> Agent<A> {
                                 selected.push(tool.clone());
                             }
                         }
-                        Box::pin(prompt.run(sdk.as_ref().clone(), selected))
+                        Box::pin(prompt.run(sdk.as_ref().clone(), selected, contextual_tools))
                     });
-                    Ok((names, prompt))
+                    Ok((definitions, prompt))
                 })
             }),
         }
@@ -228,6 +295,11 @@ pub(crate) struct RegisteredAgent {
     views: Prop<Vec<View>>,
     check: Option<Check>,
     members: Option<Members>,
+    tasks: Prop<bool>,
+    task_actions: Prop<Vec<String>>,
+    task_members: Option<Members>,
+    /// Whether a `tools()` callback builds the tools for each context.
+    contextual_tools: bool,
 }
 
 impl fmt::Debug for RegisteredAgent {
@@ -237,6 +309,18 @@ impl fmt::Debug for RegisteredAgent {
             .field("name", &self.name)
             .finish_non_exhaustive()
     }
+}
+
+fn identities<User, F, Fut>(members: F) -> Members
+where
+    User: Authenticatable,
+    F: Fn(Context) -> Fut + Send + Sync + 'static,
+    Fut: Future<Output = laravel::Result<Vec<User>>> + Send + 'static,
+{
+    Arc::new(move |context| {
+        let result = members(context);
+        Box::pin(async move { result.await?.iter().map(identify).collect() })
+    })
 }
 
 /// Server-selected record keys or a callback returning them. `Kind` is inferred.

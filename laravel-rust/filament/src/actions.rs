@@ -43,6 +43,8 @@ mod resource_action;
 mod reviewer;
 #[cfg(feature = "database")]
 mod save_record;
+#[cfg(feature = "agents")]
+mod task;
 #[cfg(feature = "database")]
 mod source;
 #[cfg(feature = "database")]
@@ -110,6 +112,8 @@ pub use resource_action::ActionRecord;
 pub(crate) use save_record::ActionForm;
 #[cfg(feature = "database")]
 pub use save_record::PreservedData;
+#[cfg(feature = "agents")]
+pub(crate) use task::Confirmation;
 #[cfg(feature = "database")]
 pub use view_action::ViewAction;
 

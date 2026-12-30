@@ -44,6 +44,11 @@ type agentCase struct {
 }
 
 type agentCases struct {
+	Task struct {
+		Request, Question, Answer, Result, Waiting, Completed string
+		Replay                                                int
+		Sync                                                  map[string]string
+	}
 	First, Resume, Compare, Detach agentCase
 	Replay                         struct{ Revision, Status int }
 	Revoked                        struct {
@@ -152,6 +157,7 @@ func newAgentClient(t *testing.T, panel *filament.Panel) *laraveltest.Client {
 		Packages: []laravel.Package{panel},
 		Migrations: []db.Migration{
 			userMigration, resourceMigration, tenancyMigration, discussionMigration, discussionOriginsMigration,
+			filament.ActionReceiptsMigration(), filament.ApprovalRoundsMigration(),
 			{Name: "2026_12_26_000000_create_ai_tables", Run: ai.CreateTables},
 			{Name: "2026_12_26_000001_create_filament_agent_conversations", Run: agents.CreateTables},
 		},
@@ -179,6 +185,15 @@ type agentPanel struct {
 			Component string `json:"component"`
 		} `json:"choices"`
 		Defaults []string `json:"defaults"`
+		Tasks    *struct {
+			Actions []struct {
+				Key   string `json:"key"`
+				Label string `json:"label"`
+			} `json:"actions"`
+			Audience *struct {
+				Key string `json:"key"`
+			} `json:"audience"`
+		} `json:"tasks"`
 		Audience *struct {
 			Key   string   `json:"key"`
 			Names []string `json:"names"`
@@ -216,8 +231,32 @@ func (v agentVisit) ask(method string, arguments map[string]any) *webtest.Respon
 
 type agentResult struct {
 	Result struct {
-		ID       string      `json:"id"`
-		Revision int         `json:"revision"`
+		ID       string `json:"id"`
+		Revision int    `json:"revision"`
+		Task     struct {
+			Status    string `json:"status"`
+			Result    string `json:"result"`
+			Requester string `json:"requester"`
+			CanAnswer bool   `json:"canAnswer"`
+			Assignees []struct {
+				Key  string `json:"key"`
+				Name string `json:"name"`
+			} `json:"assignees"`
+			Questions []struct {
+				Question   string `json:"question"`
+				AnsweredBy string `json:"answeredBy"`
+			} `json:"questions"`
+			Confirmation struct {
+				Action    string           `json:"action"`
+				Target    string           `json:"target"`
+				Input     []agentTaskInput `json:"input"`
+				Available bool             `json:"available"`
+			} `json:"confirmation"`
+			Operations []struct {
+				Action  string `json:"action"`
+				Outcome string `json:"outcome"`
+			} `json:"operations"`
+		} `json:"task"`
 		Title    string      `json:"title"`
 		ReadOnly bool        `json:"readOnly"`
 		Attached []any       `json:"attached"`
@@ -232,12 +271,18 @@ type agentResult struct {
 	} `json:"result"`
 }
 
+type agentTaskInput struct {
+	Label string `json:"label"`
+	Value string `json:"value"`
+}
+
 type agentItem struct {
-	ID        string `json:"id"`
-	Title     string `json:"title"`
-	Preview   string `json:"preview"`
-	Shared    bool   `json:"shared"`
-	UpdatedAt string `json:"updatedAt"`
+	ID         string `json:"id"`
+	Title      string `json:"title"`
+	Preview    string `json:"preview"`
+	Shared     bool   `json:"shared"`
+	UpdatedAt  string `json:"updatedAt"`
+	TaskStatus string `json:"taskStatus"`
 }
 
 type agentCoverage struct {

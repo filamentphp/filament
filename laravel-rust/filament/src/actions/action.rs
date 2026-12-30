@@ -605,6 +605,8 @@ pub struct Action {
     pub(crate) approval: Option<Arc<ApprovalConfig>>,
     #[cfg(feature = "database")]
     pub(crate) result_guard: Option<crate::subject::Instance>,
+    #[cfg(feature = "agents")]
+    pub(super) task: Option<crate::subject::Instance>,
     #[cfg(feature = "database")]
     pub(super) result_projection: Option<crate::subject::Instance>,
     #[cfg(feature = "database")]
@@ -787,6 +789,8 @@ impl Action {
             handler_kind: None,
             #[cfg(feature = "database")]
             bulk_handler: None,
+            #[cfg(feature = "agents")]
+            task: None,
             tenant_menu_page: None,
             label: default_label(&name).into(),
             #[cfg(feature = "database")]
@@ -899,6 +903,15 @@ impl Action {
     #[cfg(feature = "database")]
     pub(super) async fn resolve_label(&self, context: &Context) -> laravel::Result<String> {
         self.label.resolve(context).await
+    }
+
+    /// The label for text the server renders, or `None` when only the browser can evaluate it.
+    #[cfg(feature = "agents")]
+    pub(crate) async fn server_label(&self, context: &Context) -> laravel::Result<Option<String>> {
+        if self.label.is_expression() {
+            return Ok(None);
+        }
+        self.label.resolve(context).await.map(Some)
     }
 
     #[cfg(feature = "database")]
@@ -1039,6 +1052,10 @@ impl Action {
             self.parent_relationship = None;
             self.approval = None;
             self.result_guard = None;
+            #[cfg(feature = "agents")]
+            {
+                self.task = None;
+            }
             self.result_projection = None;
             self.record = None;
             self.requires_read_identifier = false;

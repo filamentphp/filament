@@ -139,7 +139,7 @@ trait HasActionReceipts
                 };
             } catch (Throwable $exception) {
                 // Nothing ran when the approval or the record check refused the attempt.
-                if (! $started && ($exception instanceof StaleRecord || $this->approval !== null)) {
+                if (! $started && ($exception instanceof StaleRecord || $this->approval !== null || $this->checkRecordUsing !== null)) {
                     app(ActionReceipts::class)->settle($receipt->id, 'failure');
                 }
 

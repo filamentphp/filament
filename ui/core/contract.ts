@@ -68,7 +68,56 @@ export interface AgentProps {
         choices: AgentContextChoice[]
         defaults?: string[]
         audience?: { key: string; names: string[] }
+        tasks?: {
+            actions: { key: string; label: string }[]
+            audience?: { key: string; names: string[] }
+            /** Tasks can't use the source's tools. */
+            excludesTools?: true
+        }
     }
+}
+
+export interface AgentTask {
+    request: string
+    requester: string
+    status:
+        | 'queued'
+        | 'running'
+        | 'waiting'
+        | 'confirming'
+        | 'review'
+        | 'cancelling'
+        | 'stopped'
+        | 'completed'
+        | 'failed'
+    questions: { question: string; answer?: string; answeredBy?: string }[]
+    assignee?: string
+    canAnswer?: true
+    assignees?: { key: string; name: string }[]
+    confirmation?: {
+        /** The action's label. */
+        action: string
+        target: string
+        /** Each field's label and value. Non-string values are their exact JSON so large integers keep their precision. */
+        input: { label: string; value: string }[]
+        /** Whether the action is still offered. The requester can only decline or cancel when it isn't. */
+        available: boolean
+    }
+    /** Each action's label and the outcome of its request. */
+    operations: { action: string; outcome: string }[]
+    result?: string
+}
+
+export interface AgentConversationList {
+    items: {
+        id: string
+        title: string
+        preview: string
+        shared: boolean
+        updatedAt: string
+        taskStatus?: AgentTask['status']
+    }[]
+    hasMore: boolean
 }
 
 export interface AgentView {
@@ -84,6 +133,7 @@ export interface AgentConversation {
     origin: string
     audience?: string[]
     readOnly?: boolean
+    task?: AgentTask
     edits?: string[]
     attached: (AgentContextChoice & { title: string })[]
     messages: {

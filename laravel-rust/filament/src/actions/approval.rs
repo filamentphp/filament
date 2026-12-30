@@ -2517,7 +2517,7 @@ pub(super) struct Row {
 
 pub(super) struct Rounds {
     scope: String,
-    panel: Option<String>,
+    pub(super) panel: Option<String>,
 }
 
 impl Rounds {

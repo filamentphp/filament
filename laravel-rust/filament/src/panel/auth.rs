@@ -163,6 +163,10 @@ type ProfileRoutes<User> = dyn Fn(&mut Router, PanelAuth<User>, Arc<Page>) + Sen
 
 #[derive(Clone)]
 struct Profile<User> {
+    #[cfg(feature = "agents")]
+    name: laravel::model::Column<User, String>,
+    #[cfg(feature = "agents")]
+    requester: RequesterCheck,
     #[cfg(feature = "database")]
     missing_verification_column: bool,
     page: Arc<ProfilePage<User>>,
@@ -184,6 +188,8 @@ pub(super) struct Accounts<User> {
     pub(super) requires_verification: Arc<dyn PanelAccess<User>>,
     #[cfg(feature = "database")]
     pub(super) find_user: super::inspection::FindUser,
+    #[cfg(feature = "agents")]
+    pub(super) restore_user: fn(&Self, &mut Request, &User) -> laravel::Result<()>,
     registration: Option<Arc<dyn Fn(Form) -> Form + Send + Sync>>,
     profile: Option<Profile<User>>,
     profile_action: Option<Arc<dyn Fn(Action) -> Action + Send + Sync>>,
@@ -218,6 +224,18 @@ impl<User> Accounts<User> {
             requires_verification: Arc::new(false),
             #[cfg(feature = "database")]
             find_user: |id| Box::pin(super::inspection::find_user::<User>(id)),
+            #[cfg(feature = "agents")]
+            restore_user: |accounts, request, user| {
+                request
+                    .extensions_mut()
+                    .insert(Participant(audience::identify(user)?));
+                request.extensions_mut().insert(PanelUser(user.clone()));
+                if let Some(profile) = &accounts.profile {
+                    request.extensions_mut().insert(profile.requester);
+                }
+                crate::history::identify(request, user);
+                crate::notifications::identify(request, user)
+            },
             revealable_passwords: true.into(),
             logout_action: Arc::new(|action| action),
             registration: None,
@@ -445,6 +463,32 @@ impl<User: Authenticatable> PanelAuth<User> {
 #[derive(Clone)]
 pub(crate) struct PanelUser<User>(pub(crate) User);
 
+#[cfg(feature = "agents")]
+#[derive(Clone)]
+pub(crate) struct ProfileName(pub(crate) String);
+
+#[cfg(feature = "agents")]
+#[derive(Clone, Copy)]
+pub(crate) struct RequesterCheck(pub(crate) fn(&Request, &Request) -> bool);
+
+#[cfg(feature = "agents")]
+impl RequesterCheck {
+    pub(crate) fn model<User: laravel::model::Model>() -> Self {
+        Self(|bound, current| {
+            let Some((bound, current)) = bound
+                .extension::<PanelUser<User>>()
+                .zip(current.extension::<PanelUser<User>>())
+            else {
+                return false;
+            };
+            User::META
+                .columns
+                .iter()
+                .all(|column| (column.value)(&bound.0) == (column.value)(&current.0))
+        })
+    }
+}
+
 impl<User: Authenticatable> Middleware for PanelAuth<User> {
     async fn handle(&self, mut request: Request, next: Next) -> laravel::Result<Response> {
         let Some(user) = request.user::<User>().await? else {
@@ -474,6 +518,15 @@ impl<User: Authenticatable> Middleware for PanelAuth<User> {
             .insert(Participant(audience::identify(&user)?));
         #[cfg(feature = "database")]
         crate::history::identify(&mut request, &user);
+        #[cfg(feature = "agents")]
+        if let Some(profile) = &self.accounts.profile {
+            let name = profile.name.get(&user);
+            if !name.trim().is_empty() {
+                request.extensions_mut().insert(ProfileName(name.clone()));
+            }
+            // A task offers contextual tools only when the worker can recheck the requester.
+            request.extensions_mut().insert(profile.requester);
+        }
         request.extensions_mut().insert(PanelUser(user));
         request.extensions_mut().insert(Arc::clone(&self.accounts));
         Ok(next.run(request).await)

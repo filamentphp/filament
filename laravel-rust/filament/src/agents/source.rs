@@ -6,10 +6,11 @@ use laravel::str::Str;
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
-use super::{Discuss, Member, RegisteredAgent, Registration, SendPrompt, View};
+use super::task::Options;
+use super::{Discuss, Member, Members, RegisteredAgent, Registration, SendPrompt, View};
 use crate::collaboration::audience::Participant;
 use crate::forms::{BoxFuture, Form};
-use crate::panel::auth::digest;
+use crate::panel::auth::{RequesterCheck, digest};
 use crate::panel::origin::{EditViewer, PageLocation};
 use crate::schemas::Inner;
 use crate::{Context, Page};
@@ -26,6 +27,7 @@ struct Authorized<'a> {
     context: Context,
     location: PageLocation,
     key: String,
+    viewer: Option<Member>,
 }
 
 pub(crate) struct DiscussionAgent {
@@ -59,6 +61,7 @@ pub(crate) struct Source {
     pub(super) choices: Vec<Choice>,
     pub(super) views: Arc<[View]>,
     pub(crate) participants: BTreeMap<String, Member>,
+    pub(crate) tasks: Option<Options>,
 }
 
 impl Source {
@@ -98,11 +101,14 @@ impl Source {
                 "sharing answers requires authorize_using()",
             ));
         }
-        if let Some(check) = &agent.check
-            && check(context.clone(), viewer.clone()).await?.is_none()
-        {
-            return Ok(None);
-        }
+        let viewer = if let Some(check) = &agent.check {
+            let Some(member) = check(context.clone(), viewer.clone()).await? else {
+                return Ok(None);
+            };
+            Some(member)
+        } else {
+            None
+        };
         let location = PageLocation::for_agent(&context).or_abort(404)?;
         // Falling back to the same SDK type at a broader level must not change a thread's policy.
         let level = match page.agent {
@@ -117,6 +123,7 @@ impl Source {
             context,
             location,
             key,
+            viewer,
         }))
     }
 
@@ -146,18 +153,17 @@ impl Source {
         }))
     }
 
-    pub(super) async fn resolve(context: &Context, page: &Page) -> laravel::Result<Option<Self>> {
-        let Some(Authorized {
-            agent,
-            context,
-            location,
-            key,
-        }) = Self::registration(context, page).await?
-        else {
-            return Ok(None);
-        };
+    async fn members(
+        agent: &RegisteredAgent,
+        context: &Context,
+        members: Option<&Members>,
+    ) -> laravel::Result<BTreeMap<String, Member>> {
         let mut participants = BTreeMap::new();
-        if let (Some(check), Some(members)) = (&agent.check, &agent.members) {
+        if let Some(members) = members {
+            let check = agent
+                .check
+                .as_ref()
+                .ok_or_else(|| laravel::Error::msg("sharing requires authorize_using()"))?;
             for identity in members(context.clone()).await? {
                 let Some(user) = check(context.clone(), identity.clone()).await? else {
                     participants.clear();
@@ -166,6 +172,51 @@ impl Source {
                 participants.insert(digest(&identity), user);
             }
         }
+        Ok(participants)
+    }
+
+    pub(super) async fn resolve(
+        context: &Context,
+        page: &Page,
+        task: bool,
+    ) -> laravel::Result<Option<Self>> {
+        let Some(Authorized {
+            agent,
+            context,
+            location,
+            key,
+            viewer,
+        }) = Self::registration(context, page).await?
+        else {
+            return Ok(None);
+        };
+        let participants = if task {
+            BTreeMap::new()
+        } else {
+            Self::members(agent, &context, agent.members.as_ref()).await?
+        };
+        let tasks = if !page
+            .resource
+            .as_ref()
+            .is_some_and(|resource| resource.agent_source.uses_extension)
+            && agent.tasks.resolve(&context).await?
+        {
+            Some(Options {
+                context: context.clone(),
+                // A contextual tool may capture the requester's role, which only a requester
+                // check can compare before each call.
+                allows_tools: !agent.contextual_tools
+                    || viewer.is_some()
+                    || context.request().extension::<RequesterCheck>().is_some(),
+                viewer,
+                participants: Self::members(agent, &context, agent.task_members.as_ref()).await?,
+                actions: Vec::new(),
+                record: None,
+                operations: Vec::new(),
+            })
+        } else {
+            None
+        };
         let mut title = page.title_text();
         if page.resource.is_some()
             && let Some(record) = &location.record
@@ -173,7 +224,11 @@ impl Source {
             title.push_str(" #");
             title.push_str(record);
         }
-        let views = agent.views.resolve(&context).await?;
+        let views = if task {
+            Vec::new()
+        } else {
+            agent.views.resolve(&context).await?
+        };
         let mut names = HashSet::new();
         if views.iter().any(|view| !names.insert(&view.name)) {
             return Err(laravel::Error::msg("each agent view needs a unique name"));
@@ -187,9 +242,11 @@ impl Source {
             choices: Vec::new(),
             views: views.into(),
             participants,
+            tasks,
         };
-        for name in tools {
-            source.add("tool", &name, Value::Null, None)?;
+        for tool in tools {
+            let definition = if task { json!(tool) } else { Value::Null };
+            source.add("tool", tool.name(), definition, None)?;
         }
         if let Some(settings) = &page.agent_context {
             let defaults = settings.page.defaults.resolve(&context).await?;
@@ -205,11 +262,20 @@ impl Source {
         if let Some(resource) = &page.resource {
             (resource.agent_source.populate)(&context, page, &mut source).await?;
         }
-        let viewer = context
-            .request()
-            .extension::<EditViewer>()
-            .map_or(&context, |viewer| viewer.0.as_ref());
-        source.components(viewer, page).await?;
+        if let Some(options) = &mut source.tasks
+            && options.record.is_some()
+        {
+            options
+                .offer(agent.task_actions.resolve(&context).await?)
+                .await?;
+        }
+        if !task {
+            let viewer = context
+                .request()
+                .extension::<EditViewer>()
+                .map_or(&context, |viewer| viewer.0.as_ref());
+            source.components(viewer, page).await?;
+        }
         Ok(Some(source))
     }
 

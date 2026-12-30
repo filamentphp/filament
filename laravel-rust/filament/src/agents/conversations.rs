@@ -12,7 +12,8 @@ use serde_json::{Map, Value, json};
 use super::Source;
 use super::prompt::{Coverage, Prompt, Read};
 use super::source::Choice;
-use super::store::Store;
+use super::store::{Conversation, Store};
+use super::task::Task;
 use super::view::ViewRequest;
 use crate::collaboration::audience::Participant;
 use crate::collaboration::directory::directory;
@@ -108,9 +109,9 @@ impl Input {
 
 #[derive(Clone, Serialize, Deserialize)]
 pub(super) struct Location {
-    key: String,
-    page: PageLocation,
-    used: BTreeSet<String>,
+    pub key: String,
+    pub page: PageLocation,
+    pub used: BTreeSet<String>,
 }
 
 impl Location {
@@ -122,12 +123,16 @@ impl Location {
         }
     }
 
-    pub(super) async fn resolve(&self, context: &Context) -> laravel::Result<Option<Source>> {
+    pub(super) async fn resolve(
+        &self,
+        context: &Context,
+        task: bool,
+    ) -> laravel::Result<Option<Source>> {
         let Some((page, context)) = self.page.bind(context).await? else {
             return Ok(None);
         };
         Ok(
-            accessible(Source::resolve(&context, page).await)?.filter(|source| {
+            accessible(Source::resolve(&context, page, task).await)?.filter(|source| {
                 source.key == self.key && self.used.iter().all(|key| source.choice(key).is_some())
             }),
         )
@@ -162,7 +167,7 @@ impl Thread {
     async fn sources(&self, context: &Context) -> laravel::Result<Option<Vec<Arc<Source>>>> {
         let mut sources = Vec::new();
         for location in &self.locations {
-            let Some(source) = location.resolve(context).await? else {
+            let Some(source) = location.resolve(context, false).await? else {
                 return Ok(None);
             };
             sources.push(Arc::new(source));
@@ -175,7 +180,7 @@ impl Thread {
                     .iter()
                     .any(|choice| choice.targets.contains_key(key))
             })
-            || !Store::owns(self).await?
+            || !Store::owns(self.sdk.as_deref().or_abort(404)?, &self.owner).await?
         {
             return Ok(None);
         }
@@ -276,6 +281,7 @@ impl Thread {
             ));
         }
         Ok(Prompt {
+            task: None,
             context: conversations.context.clone(),
             origin: self.locations[0].clone(),
             owner: self.owner.clone(),
@@ -292,7 +298,7 @@ impl Thread {
 
 pub(crate) struct Conversations<'a> {
     context: &'a Context,
-    store: Store,
+    pub(super) store: Store,
     scope: String,
     current: Option<Arc<Source>>,
     audience: Option<String>,
@@ -309,10 +315,7 @@ impl<'a> Conversations<'a> {
         Ok(Json(json!({ "result": result })).into_response())
     }
 
-    pub(crate) async fn current(
-        context: &'a Context,
-        page: &Page,
-    ) -> laravel::Result<Option<Self>> {
+    pub(super) fn store(context: &Context, page: &Page) -> laravel::Result<Option<Store>> {
         let request = context.request();
         let Some(user) = request.extension::<Participant>() else {
             return Ok(None);
@@ -328,13 +331,22 @@ impl<'a> Conversations<'a> {
         {
             return Ok(None);
         }
-        let store = Store {
+        Ok(Some(Store {
             directory: directory(context)?,
             viewer: digest(&user.0),
+        }))
+    }
+
+    pub(crate) async fn current(
+        context: &'a Context,
+        page: &Page,
+    ) -> laravel::Result<Option<Self>> {
+        let Some(store) = Self::store(context, page)? else {
+            return Ok(None);
         };
-        let key = request.encrypter()?.key();
+        let key = context.request().encrypter()?.key();
         let scope = hmac::sign(key, [&store.directory, &store.viewer]);
-        let current = Source::resolve(context, page).await?.map(Arc::new);
+        let current = Source::resolve(context, page, false).await?.map(Arc::new);
         let audience = current
             .as_ref()
             .filter(|source| {
@@ -368,6 +380,9 @@ impl<'a> Conversations<'a> {
                 props["source"]["audience"] =
                     json!({"key":key, "names":source.names(&self.store.viewer)});
             }
+            if let Some(options) = &source.tasks {
+                props["source"]["tasks"] = options.props(&self.store.viewer);
+            }
         }
         props
     }
@@ -385,9 +400,26 @@ impl<'a> Conversations<'a> {
         let mut rows = self.store.list(PAGE_SIZE as u64 + 1);
         while let Some(rows) = rows.try_next().await? {
             for row in rows {
-                let thread: Thread = serde_json::from_str(&row.context)?;
-                let Some(sources) = thread.sources(self.context).await? else {
-                    continue;
+                let mut summary = match row.parse()? {
+                    Conversation::Task { task } => {
+                        let Some(source) = task.source(self.context).await? else {
+                            continue;
+                        };
+                        json!({"title":source.title,"preview":task.request.limit(100),"shared":!task.readers.is_empty(),"taskStatus":task.status})
+                    }
+                    Conversation::Thread(thread) => {
+                        let Some(sources) = thread.sources(self.context).await? else {
+                            continue;
+                        };
+                        let first = &thread.messages[0];
+                        let shared = !thread.readers.is_empty();
+                        let preview = if shared {
+                            &first.answer
+                        } else {
+                            &first.question
+                        };
+                        json!({"title":sources[0].title,"preview":preview.limit(100),"shared":shared})
+                    }
                 };
                 if skip > 0 {
                     skip -= 1;
@@ -396,37 +428,22 @@ impl<'a> Conversations<'a> {
                 if items.len() == PAGE_SIZE {
                     return Ok(json!({"items":items, "hasMore":true}));
                 }
-                let first = &thread.messages[0];
-                let shared = !thread.readers.is_empty();
-                let preview = if shared {
-                    &first.answer
-                } else {
-                    &first.question
-                };
-                items.push(json!({
-                    "id":thread.id, "title":sources[0].title, "preview":preview.limit(100),
-                    "shared":shared, "updatedAt":format!("{:.6}", row.updated_at),
-                }));
+                summary["id"] = json!(row.id);
+                summary["updatedAt"] = json!(format!("{:.6}", row.updated_at));
+                items.push(summary);
             }
         }
         Ok(json!({"items":items, "hasMore":false}))
     }
 
-    async fn load(
-        &self,
-        id: Uuid,
-        include_shared: bool,
-    ) -> laravel::Result<(Thread, Vec<Arc<Source>>, i32)> {
-        let row = self.store.find(id, include_shared).await?;
-        let thread: Thread = serde_json::from_str(&row.context)?;
-        let sources = thread.sources(self.context).await?.or_abort(404)?;
-        Ok((thread, sources, row.revision))
-    }
-
     async fn view(&self, arguments: Map<String, Value>) -> laravel::Result<Value> {
         let reference: ViewReference =
             serde_json::from_value(Value::Object(arguments)).map_err(|_| laravel::abort(422))?;
-        let (thread, sources, _) = self.load(reference.id, false).await?;
+        let Conversation::Thread(thread) = self.store.find(reference.id, false).await?.parse()?
+        else {
+            return Err(laravel::abort(404));
+        };
+        let sources = thread.sources(self.context).await?.or_abort(404)?;
         let view = thread
             .messages
             .get(reference.message)
@@ -446,13 +463,35 @@ impl<'a> Conversations<'a> {
         let open = match request.method.as_str() {
             "list" => return self.list(&arguments).await,
             "view" => return self.view(arguments).await,
+            "delegate" => {
+                let source = self.current.as_ref().or_abort(404)?;
+                return Box::pin(Task::delegate(source, &self.store, arguments)).await;
+            }
+            method @ ("assign" | "answer" | "confirm" | "decline" | "resume" | "cancel") => {
+                let id = arguments
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .and_then(|id| id.parse().ok())
+                    .or_abort(404)?;
+                let mut task = self.store.find(id, true).await?.task()?;
+                return Box::pin(task.respond(self.context, &self.store, method, &arguments)).await;
+            }
             "open" => true,
             "send" => false,
             _ => return Err(laravel::abort(404)),
         };
         let input = Input::parse(arguments, open)?;
         let (mut thread, mut sources, revision) = if let Some(id) = input.id {
-            let (thread, sources, revision) = self.load(id, open).await?;
+            let row = self.store.find(id, open).await?;
+            let revision = row.revision;
+            let thread = match row.parse()? {
+                Conversation::Thread(thread) => thread,
+                Conversation::Task { task } if open => {
+                    return task.open(self.context, &self.store).await;
+                }
+                Conversation::Task { .. } => return Err(laravel::abort(409)),
+            };
+            let sources = thread.sources(self.context).await?.or_abort(404)?;
             if open {
                 return Ok(self.present(&thread, &sources, revision));
             }

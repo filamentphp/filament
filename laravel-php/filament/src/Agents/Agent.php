@@ -28,6 +28,13 @@ class Agent
 
     protected ?Closure $audienceUsing = null;
 
+    protected bool | Closure $hasTasks = false;
+
+    /** @var list<string> | Closure */
+    protected array | Closure $taskActions = [];
+
+    protected ?Closure $taskAudienceUsing = null;
+
     /** @param class-string<LaravelAgent> $agent */
     public function __construct(
         protected string $agent,
@@ -72,7 +79,7 @@ class Agent
             $tool = app($class, ['context' => $context]);
             $name = ToolNameResolver::resolve($tool);
 
-            if (blank($name) || in_array($name, ['readContext', 'suggestChange', 'editDraft', 'showView'], true) || isset($tools[$name])) {
+            if (blank($name) || in_array($name, ['readContext', 'suggestChange', 'editDraft', 'showView', 'askUser', 'requestAction'], true) || isset($tools[$name])) {
                 throw new LogicException("The agent tool name [{$name}] is empty, reserved or already in use.");
             }
 
@@ -126,14 +133,55 @@ class Agent
         return $this;
     }
 
+    public function tasks(bool | Closure $condition = true): static
+    {
+        $this->hasTasks = $condition;
+
+        return $this;
+    }
+
+    public function hasTasks(Context $context): bool
+    {
+        return (bool) $context->evaluate($this->hasTasks);
+    }
+
+    /** @param list<string> | Closure $actions */
+    public function taskActions(array | Closure $actions): static
+    {
+        $this->taskActions = $actions;
+
+        return $this;
+    }
+
+    /** @return list<string> */
+    public function getTaskActions(Context $context): array
+    {
+        $names = $context->evaluate($this->taskActions);
+
+        if (! is_array($names) || ! array_is_list($names)) {
+            throw new LogicException('Task actions must be a list of registered action names.');
+        }
+
+        return array_map(static fn (mixed $name): string => is_string($name) && filled($name) ? $name : throw new LogicException('A task action needs a nonblank name.'), $names);
+    }
+
+    public function taskAudienceUsing(?Closure $callback): static
+    {
+        $this->taskAudienceUsing = $callback;
+
+        return $this;
+    }
+
     /**
      * @return array<string, Authenticatable>
      *
      * @internal
      */
-    public function getParticipants(Audience $audience, Page $page, ?Model $record): array
+    public function getParticipants(Audience $audience, Page $page, ?Model $record, bool $task = false): array
     {
-        if (! $this->audienceUsing) {
+        $callback = $task ? $this->taskAudienceUsing : $this->audienceUsing;
+
+        if (! $callback) {
             return [];
         }
 
@@ -141,7 +189,7 @@ class Agent
             throw new LogicException('Sharing answers requires a participant check with `authorizeUsing()`.');
         }
 
-        $members = $audience->context->evaluate($this->audienceUsing);
+        $members = $audience->context->evaluate($callback);
 
         if (! is_iterable($members)) {
             throw new LogicException('The agent audience must be an iterable of users.');

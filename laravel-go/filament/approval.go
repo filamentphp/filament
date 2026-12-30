@@ -490,20 +490,26 @@ func (a *Action) approvalInputLabel(ctx *Context, name string) (string, bool, er
 		return "", false, nil
 	}
 
-	return findApprovalInputLabel(ctx, schema.value, name)
+	for _, field := range inputFields(schema.value) {
+		if field.base().name == name {
+			label, err := field.base().label.resolve(ctx, nil)
+
+			return label, err == nil, err
+		}
+	}
+
+	return "", false, nil
 }
 
-func findApprovalInputLabel(ctx *Context, schema *Schema, name string) (string, bool, error) {
+// inputFields returns the fields at the top level of a form's input, in order.
+func inputFields(schema *Schema) []Field {
 	if schema == nil {
-		return "", false, nil
+		return nil
 	}
+	var fields []Field
 	for _, component := range schema.components {
 		if field, ok := component.(Field); ok {
-			if field.base().name == name {
-				label, err := field.base().label.resolve(ctx, nil)
-
-				return label, err == nil, err
-			}
+			fields = append(fields, field)
 
 			continue
 		}
@@ -513,12 +519,10 @@ func findApprovalInputLabel(ctx *Context, schema *Schema, name string) (string, 
 			continue
 		}
 		child, _ := settings.schema.Value()
-		if label, found, err := findApprovalInputLabel(ctx, child, name); err != nil || found {
-			return label, found, err
-		}
+		fields = append(fields, inputFields(child)...)
 	}
 
-	return "", false, nil
+	return fields
 }
 
 // WithoutApproval removes the approval requirement.

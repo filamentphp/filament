@@ -110,25 +110,36 @@ func (h *contextHandler[Result]) Attempt(ctx context.Context, resource ResourceR
 }
 
 type receiptBinding[Input, Result any] struct {
-	template *Action
-	resource ResourceReader
-	mounted  *Context
-	row      *recordActionTarget
-	guard    func(context.Context, ActionRequest[Input]) (bool, error)
-	project  func(Result) map[string]any
-	mapAPI   func(context.Context, any, map[string]any) (Input, error)
-	load     func(context.Context, any, ActionRequest[Input], *string, *approvedRun) (func(context.Context) (Result, error), error)
-	approval *boundApproval
+	template    *Action
+	resource    ResourceReader
+	mounted     *Context
+	row         *recordActionTarget
+	guard       func(context.Context, ActionRequest[Input]) (bool, error)
+	project     func(Result) map[string]any
+	mapAPI      func(context.Context, any, map[string]any) (Input, error)
+	load        func(context.Context, any, ActionRequest[Input], *string, *approvedRun) (func(context.Context) (Result, error), error)
+	approval    *boundApproval
+	checkLocked bool
 }
 
 func (h *recordHandler[T, Input, Result]) binding(resource *Resource[T]) receiptBinding[Input, Result] {
+	return h.checkedBinding(resource, nil)
+}
+
+func (h *recordHandler[T, Input, Result]) checkedBinding(resource *Resource[T], check func(context.Context, *T, Input) (func(context.Context) context.Context, error)) receiptBinding[Input, Result] {
 	binding := receiptBinding[Input, Result]{
 		template: h.template, resource: resource, project: h.project, approval: bindApproval(h.template, resource),
 		mapAPI: func(ctx context.Context, record any, raw map[string]any) (Input, error) {
 			return actionInput[T, Input](ctx, record.(*T), h.template, cloneValue(raw).(map[string]any))
 		},
+		checkLocked: check != nil,
 		load: func(ctx context.Context, key any, request ActionRequest[Input], identifier *string, approved *approvedRun) (func(context.Context) (Result, error), error) {
-			record, err := resource.actionRecord(ctx, key, h.template, identifier)
+			template := h.template
+			if check != nil {
+				template = new(*template)
+				template.requiresRecordLock = true
+			}
+			record, err := resource.actionRecord(ctx, key, template, identifier)
 			if err != nil {
 				return nil, err
 			}
@@ -139,15 +150,29 @@ func (h *recordHandler[T, Input, Result]) binding(resource *Resource[T]) receipt
 				}
 				request.Input = &input
 			}
-			if approved == nil {
-				return func(ctx context.Context) (Result, error) { return h.invoke(ctx, &record, *request.Input) }, nil
+			var asRequester func(context.Context) context.Context
+			if check != nil {
+				asRequester, err = check(ctx, &record, *request.Input)
+				if err != nil {
+					return nil, err
+				}
+				ctx = asRequester(ctx)
 			}
-			if _, err := approved.authorize(ctx, &record, *request.Input); err != nil {
-				return nil, err
+			if approved != nil {
+				if _, err := approved.authorize(ctx, &record, *request.Input); err != nil {
+					return nil, err
+				}
 			}
 
 			return func(ctx context.Context) (Result, error) {
-				return h.invoke(approved.mark(ctx), &record, *request.Input)
+				// Rebind only the requester: the invocation adds receipt and acceptance metadata.
+				if asRequester != nil {
+					ctx = asRequester(ctx)
+				}
+				if approved != nil {
+					ctx = approved.mark(ctx)
+				}
+				return h.invoke(ctx, &record, *request.Input)
 			}, nil
 		},
 	}
@@ -608,7 +633,7 @@ func (b receiptBinding[Input, Result]) attempt(ctx context.Context, target any, 
 	switch {
 	case attempt.approved != nil:
 		err = attempt.approved.run(ctx, execute, func() string { return outcome })
-	case viaAPI || b.template.requiresReadIdentifier || identifier != nil:
+	case viaAPI || b.checkLocked || b.template.requiresReadIdentifier || identifier != nil:
 		err = execute(ctx)
 	default:
 		_, err = run(db.Writer(ctx))
@@ -618,7 +643,7 @@ func (b receiptBinding[Input, Result]) attempt(ctx context.Context, target any, 
 			if failure := attempt.finish(ctx, "failure"); failure != nil {
 				return ActionReceipt{}, failure
 			}
-		} else if viaAPI {
+		} else if viaAPI || b.checkLocked {
 			// Even a denial or input error can follow an external effect.
 			return ActionReceipt{}, &web.Error{Status: http.StatusInternalServerError, Err: err}
 		}

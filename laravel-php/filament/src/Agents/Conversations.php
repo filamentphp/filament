@@ -15,6 +15,7 @@ use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
+use Laravel\Ai\Approvals\Decisions;
 use Laravel\Ai\Contracts\Agent as LaravelAgent;
 use Laravel\Ai\Contracts\Conversational;
 use Laravel\Ai\Contracts\ConversationStore;
@@ -50,7 +51,7 @@ class Conversations
     }
 
     /** @param Closure(Tool): void $authorize */
-    public static function prompt(LaravelAgent $agent, string $prompt, Closure $authorize): AgentResponse
+    public static function prompt(LaravelAgent $agent, string | Decisions $prompt, Closure $authorize): AgentResponse
     {
         // SDK middleware can change a step's tools after `withTools()`.
         self::$toolChecks ??= new WeakMap;
@@ -67,21 +68,22 @@ class Conversations
 
     private readonly string $owner;
 
-    private readonly ?AgentSource $current;
+    private ?AgentSource $current = null;
 
     public function __construct(
         private readonly Context $context,
-        Page $page,
+        private readonly Page $page,
         private readonly Authenticatable $user,
     ) {
         $this->directory = MessageStore::directory($context);
         $this->owner = hash('sha256', Audience::identity($user));
-        $this->current = AgentSource::resolve($context, $page);
     }
 
-    /** @return array{scope: string, source?: array{key: string, title: string, choices: list<array<string, string|true>>, defaults?: list<string>, audience?: array{key: string, names: list<string>}}} */
+    /** @return array{scope: string, source?: array{key: string, title: string, choices: list<array<string, string|true>>, defaults?: list<string>, audience?: array{key: string, names: list<string>}, tasks?: array{actions: list<array{key: string, label: string}>, audience?: array{key: string, names: list<string>}}}} */
     public function props(): array
     {
+        // An inbox can read the store while the page's agent context is still being built.
+        $this->current ??= AgentSource::resolve($this->context, $this->page);
         $props = ['scope' => hash_hmac('sha256', $this->directory . $this->owner, Crypt::getKey())];
 
         if ($this->current) {
@@ -93,6 +95,20 @@ class Conversations
 
             if ($this->current->defaults) {
                 $props['source']['defaults'] = $this->current->defaults;
+            }
+
+            if ($this->current->taskActions !== null) {
+                $props['source']['tasks'] = ['actions' => array_map(fn (string $name): array => [
+                    'key' => $name, 'label' => TaskAction::label($this->current->audience->context, $this->current->page, $name),
+                ], $this->current->taskActions)];
+                $participants = $this->current->taskParticipants;
+
+                if (isset($participants[$this->owner]) && count($participants) > 1) {
+                    $props['source']['tasks']['audience'] = [
+                        'key' => hash_hmac('sha256', 'task:' . implode('', array_keys($participants)), Crypt::getKey()),
+                        'names' => array_values(array_map(Audience::displayName(...), array_diff_key($participants, [$this->owner => true]))),
+                    ];
+                }
             }
 
             if (isset($this->current->participants[$this->owner]) && count($this->current->participants) > 1) {
@@ -118,7 +134,20 @@ class Conversations
         });
     }
 
-    private function owns(string $id, Authenticatable $owner): bool
+    /** @return iterable<Task> */
+    public function outstandingTasks(): iterable
+    {
+        /** @var Stored $row */
+        foreach ($this->query(includeShared: true)->orderByDesc('updated_at')->orderByDesc('id')->lazy() as $row) {
+            $data = json_decode($row->context, true, flags: JSON_THROW_ON_ERROR);
+
+            if (is_array($data) && is_array($data['task'] ?? null) && in_array($data['task']['status'] ?? null, ['waiting', 'confirming', 'review'], true)) {
+                yield Task::fromRow($row);
+            }
+        }
+    }
+
+    public static function owns(string $id, Authenticatable $owner): bool
     {
         $store = app(ConversationStore::class);
 
@@ -171,7 +200,7 @@ class Conversations
 
         $owner = $thread['owner'] === $this->owner ? $this->user : ($origin->participants[$thread['owner']] ?? null);
 
-        return $owner && $this->owns($thread['sdk'], $owner) ? $sources : null;
+        return $owner && self::owns($thread['sdk'], $owner) ? $sources : null;
     }
 
     /**
@@ -180,7 +209,21 @@ class Conversations
      */
     public function handle(string $method, array $arguments): array
     {
-        abort_unless(($arguments['scope'] ?? null) === $this->props()['scope'], 404);
+        $props = $this->props();
+        abort_unless(($arguments['scope'] ?? null) === $props['scope'], 404);
+
+        if ($method === 'delegate') {
+            $source = $this->current ?? abort(404);
+            abort_unless($source->taskActions !== null && ($arguments['source'] ?? null) === $source->key, 409);
+
+            if (isset($arguments['audience'])) {
+                abort_unless($arguments['audience'] === ($props['source']['tasks']['audience']['key'] ?? null), 409);
+            }
+
+            $task = Task::delegate($this->context, $source, $this->owner, $arguments);
+
+            return $task->open($this->context, $this->user) ?? abort(404);
+        }
 
         if ($method === 'list') {
             $page = array_key_exists('page', $arguments) ? $arguments['page'] : 1;
@@ -194,10 +237,21 @@ class Conversations
 
             /** @var Stored $row */
             foreach ($this->query(includeShared: true)->orderByDesc('updated_at')->orderByDesc('id')->lazy(26) as $row) {
-                /** @var Thread $thread */
-                $thread = json_decode($row->context, true, flags: JSON_THROW_ON_ERROR);
+                $data = json_decode($row->context, true, flags: JSON_THROW_ON_ERROR);
 
-                if (! ($sources = $this->sources($thread))) {
+                if (is_array($data) && isset($data['task'])) {
+                    $summary = Task::fromRow($row)->summary($this->context, $this->user);
+                } else {
+                    /** @var Thread $data */
+                    $sources = $this->sources($data);
+                    $summary = $sources ? [
+                        'title' => $sources[$data['origin']]->title,
+                        'shared' => (bool) $data['readers'],
+                        'preview' => Str::limit($data['messages'][0][$data['readers'] ? 'answer' : 'question'], 100),
+                    ] : null;
+                }
+
+                if (! $summary) {
                     continue;
                 }
 
@@ -211,11 +265,8 @@ class Conversations
                     return ['items' => $items, 'hasMore' => true];
                 }
 
-                $items[] = [
+                $items[] = $summary + [
                     'id' => $row->id,
-                    'title' => $sources[$thread['origin']]->title,
-                    'shared' => (bool) $thread['readers'],
-                    'preview' => Str::limit($thread['messages'][0][$thread['readers'] ? 'answer' : 'question'], 100),
                     'updatedAt' => Carbon::parse($row->updated_at, 'UTC')->toISOString(),
                 ];
             }
@@ -223,7 +274,17 @@ class Conversations
             return ['items' => $items, 'hasMore' => false];
         }
 
-        abort_unless(in_array($method, ['open', 'send', 'view'], true), 404);
+        if (! in_array($method, ['open', 'send', 'view'], true)) {
+            $id = $arguments['id'] ?? null;
+            abort_unless(is_string($id) && Str::isUuid($id), 404);
+            /** @var Stored $row */
+            $row = $this->query(includeShared: true)->where('id', $id)->first() ?? abort(404);
+            $task = Task::fromRow($row);
+            $task = $task->respond($this->context, $this->user, $method, $arguments);
+
+            return $task->open($this->context, $this->user) ?? abort(404);
+        }
+
         /** @var array{id?: string, revision?: int, question: string, source?: string, audience?: string, choices?: list<string>, draft?: array<string, mixed>, tables?: array<string, array<string, string>>} $input */
         $input = Validator::make($arguments, [
             'id' => [$method === 'send' ? 'sometimes' : 'required', 'uuid'],
@@ -242,8 +303,15 @@ class Conversations
         if (isset($input['id'])) {
             /** @var Stored $row */
             $row = $this->query(includeShared: $method === 'open')->where('id', $input['id'])->first() ?? abort(404);
-            /** @var Thread $thread */
             $thread = json_decode($row->context, true, flags: JSON_THROW_ON_ERROR);
+
+            if (is_array($thread) && isset($thread['task'])) {
+                abort_unless($method === 'open', 409);
+
+                return Task::fromRow($row)->open($this->context, $this->user) ?? abort(404);
+            }
+
+            /** @var Thread $thread */
             $sources = $this->sources($thread) ?? abort(404);
 
             if ($method === 'open') {

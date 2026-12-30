@@ -373,6 +373,58 @@
                                 "names"
                             ],
                             "additionalProperties": false
+                        },
+                        "tasks": {
+                            "type": "object",
+                            "properties": {
+                                "actions": {
+                                    "type": "array",
+                                    "items": {
+                                        "type": "object",
+                                        "properties": {
+                                            "key": {
+                                                "type": "string"
+                                            },
+                                            "label": {
+                                                "type": "string"
+                                            }
+                                        },
+                                        "required": [
+                                            "key",
+                                            "label"
+                                        ],
+                                        "additionalProperties": false
+                                    }
+                                },
+                                "audience": {
+                                    "type": "object",
+                                    "properties": {
+                                        "key": {
+                                            "type": "string"
+                                        },
+                                        "names": {
+                                            "type": "array",
+                                            "items": {
+                                                "type": "string"
+                                            }
+                                        }
+                                    },
+                                    "required": [
+                                        "key",
+                                        "names"
+                                    ],
+                                    "additionalProperties": false
+                                },
+                                "excludesTools": {
+                                    "type": "boolean",
+                                    "const": true,
+                                    "description": "Tasks can't use the source's tools."
+                                }
+                            },
+                            "required": [
+                                "actions"
+                            ],
+                            "additionalProperties": false
                         }
                     },
                     "required": [
@@ -385,6 +437,210 @@
             },
             "required": [
                 "scope"
+            ],
+            "additionalProperties": false
+        },
+        "AgentTask": {
+            "type": "object",
+            "properties": {
+                "request": {
+                    "type": "string"
+                },
+                "requester": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string",
+                    "enum": [
+                        "queued",
+                        "running",
+                        "waiting",
+                        "confirming",
+                        "review",
+                        "cancelling",
+                        "stopped",
+                        "completed",
+                        "failed"
+                    ]
+                },
+                "questions": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "question": {
+                                "type": "string"
+                            },
+                            "answer": {
+                                "type": "string"
+                            },
+                            "answeredBy": {
+                                "type": "string"
+                            }
+                        },
+                        "required": [
+                            "question"
+                        ],
+                        "additionalProperties": false
+                    }
+                },
+                "assignee": {
+                    "type": "string"
+                },
+                "canAnswer": {
+                    "type": "boolean",
+                    "const": true
+                },
+                "assignees": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "key": {
+                                "type": "string"
+                            },
+                            "name": {
+                                "type": "string"
+                            }
+                        },
+                        "required": [
+                            "key",
+                            "name"
+                        ],
+                        "additionalProperties": false
+                    }
+                },
+                "confirmation": {
+                    "type": "object",
+                    "properties": {
+                        "action": {
+                            "type": "string",
+                            "description": "The action's label."
+                        },
+                        "target": {
+                            "type": "string"
+                        },
+                        "input": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "label": {
+                                        "type": "string"
+                                    },
+                                    "value": {
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "label",
+                                    "value"
+                                ],
+                                "additionalProperties": false
+                            },
+                            "description": "Each field's label and value. Non-string values are their exact JSON so large integers keep their precision."
+                        },
+                        "available": {
+                            "type": "boolean",
+                            "description": "Whether the action is still offered. The requester can only decline or cancel when it isn't."
+                        }
+                    },
+                    "required": [
+                        "action",
+                        "target",
+                        "input",
+                        "available"
+                    ],
+                    "additionalProperties": false
+                },
+                "operations": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "action": {
+                                "type": "string"
+                            },
+                            "outcome": {
+                                "type": "string"
+                            }
+                        },
+                        "required": [
+                            "action",
+                            "outcome"
+                        ],
+                        "additionalProperties": false
+                    },
+                    "description": "Each action's label and the outcome of its request."
+                },
+                "result": {
+                    "type": "string"
+                }
+            },
+            "required": [
+                "request",
+                "requester",
+                "status",
+                "questions",
+                "operations"
+            ],
+            "additionalProperties": false
+        },
+        "AgentConversationList": {
+            "type": "object",
+            "properties": {
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "id": {
+                                "type": "string"
+                            },
+                            "title": {
+                                "type": "string"
+                            },
+                            "preview": {
+                                "type": "string"
+                            },
+                            "shared": {
+                                "type": "boolean"
+                            },
+                            "updatedAt": {
+                                "type": "string"
+                            },
+                            "taskStatus": {
+                                "type": "string",
+                                "enum": [
+                                    "queued",
+                                    "running",
+                                    "waiting",
+                                    "confirming",
+                                    "review",
+                                    "cancelling",
+                                    "stopped",
+                                    "completed",
+                                    "failed"
+                                ]
+                            }
+                        },
+                        "required": [
+                            "id",
+                            "title",
+                            "preview",
+                            "shared",
+                            "updatedAt"
+                        ],
+                        "additionalProperties": false
+                    }
+                },
+                "hasMore": {
+                    "type": "boolean"
+                }
+            },
+            "required": [
+                "items",
+                "hasMore"
             ],
             "additionalProperties": false
         },
@@ -434,6 +690,9 @@
                 },
                 "readOnly": {
                     "type": "boolean"
+                },
+                "task": {
+                    "$ref": "#/definitions/AgentTask"
                 },
                 "edits": {
                     "type": "array",

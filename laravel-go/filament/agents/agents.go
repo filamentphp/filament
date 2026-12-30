@@ -8,6 +8,8 @@ import (
 	"go.laravel.com/schema"
 
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
+	"github.com/filamentphp/filament-laravel-go/schemas"
 )
 
 // Agent answers questions on panel pages with a Laravel AI SDK text agent.
@@ -24,6 +26,21 @@ func NewAgent(advisor ai.Definition[string]) *Agent { return filament.NewAgent(a
 
 // NewAgentContext starts without any choices.
 func NewAgentContext() *AgentContext { return filament.NewAgentContext() }
+
+// TasksInbox links outstanding questions, confirmations and reviews to their tasks.
+func TasksInbox() func(*filament.Context) ([]*schemas.InboxItem, error) {
+	return func(ctx *filament.Context) ([]*schemas.InboxItem, error) {
+		var items []*schemas.InboxItem
+		err := ctx.OutstandingAgentTasks(func(id, title, assignee, name string, mine bool) {
+			items = append(items, schemas.NewInboxItem("agent-task-"+id).
+				Title(title).
+				AssignedTo(assignee, name, mine).
+				Actions(filament.NewAction("open").Label(localization.Get(ctx, "filament-panels::agent.task.inbox.open")).URL("#filament-agent-task="+id)))
+		})
+
+		return items, err
+	}
+}
 
 // NewView offers a live view backed by application data.
 func NewView(name string) *View { return filament.NewAgentView(name) }

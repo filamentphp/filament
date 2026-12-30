@@ -435,7 +435,7 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 		inspected.panels = map[string]*Panel{}
 		inspected.routes = map[*Panel]*inspectedRoutes{}
 		app.Commands(&inspectCommand{})
-		app.Jobs(processFile{})
+		app.Jobs(processFile{}, runAgentTask{})
 		app.Listeners(laravel.ListenAtDispatch(observeRelatedInsert))
 	}
 	routes := &inspectedRoutes{byName: map[string]*routing.Route{}}
