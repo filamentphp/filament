@@ -78,6 +78,7 @@ updates:
   - package-ecosystem: gomod
     directories:
       - /laravel-go/demo
+      - /laravel-go/demo/packages/billing
       - /laravel-go/filament
       - /laravel-go/tools
     schedule:
@@ -91,7 +92,7 @@ updates:
       default-days: 7
     labels:
       - dependencies
-    milestone: 13
+    milestone: 12
 
   - package-ecosystem: npm
     directories:
@@ -110,7 +111,7 @@ updates:
       default-days: 7
     labels:
       - dependencies
-    milestone: 13
+    milestone: 12
 
   - package-ecosystem: composer
     directories:
@@ -127,6 +128,7 @@ updates:
       default-days: 7
     labels:
       - dependencies
+    milestone: 12
 
   - package-ecosystem: npm
     directories:
@@ -144,6 +146,28 @@ updates:
       default-days: 7
     labels:
       - dependencies
+    milestone: 12
+
+  - package-ecosystem: npm
+    directories:
+      - /conformance
+      - /ui
+      - /ui/storybook
+    # `ui/package.json` pins the UI SDK beta exactly, so it is updated by hand in every place at once.
+    ignore:
+      - dependency-name: '@ui-sdk/*'
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      all:
+        patterns:
+          - '*'
+    cooldown:
+      default-days: 7
+    labels:
+      - dependencies
+    milestone: 12
 
   - package-ecosystem: github-actions
     directory: /
