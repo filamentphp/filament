@@ -638,6 +638,10 @@ class RichContentRenderer implements Htmlable
      */
     protected function renderHtml(bool $shouldSanitize): string
     {
+        if (blank($this->content)) {
+            return '';
+        }
+
         $editor = $this->getEditor();
 
         $this->processCustomBlocks($editor);
@@ -673,6 +677,10 @@ class RichContentRenderer implements Htmlable
 
     public function toText(): string
     {
+        if (blank($this->content)) {
+            return '';
+        }
+
         $editor = $this->getEditor();
 
         $this->processMergeTags($editor);

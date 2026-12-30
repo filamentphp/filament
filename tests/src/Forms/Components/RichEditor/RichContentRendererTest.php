@@ -2488,6 +2488,17 @@ describe('`toArray()` logic', function (): void {
     });
 });
 
+describe('blank content', function (): void {
+    it('renders an empty string', function (string | array | null $content, string $method): void {
+        expect(RichContentRenderer::make($content)->{$method}())->toBe('');
+    })->with([
+        '`null`' => [null],
+        'empty string' => [''],
+        'whitespace' => [' '],
+        'empty array' => [[]],
+    ])->with(['toHtml', 'toUnsafeHtml', 'toText']);
+});
+
 describe('fluent API', function (): void {
     it('returns fluent `$this` from setters', function (): void {
         $renderer = RichContentRenderer::make('');
