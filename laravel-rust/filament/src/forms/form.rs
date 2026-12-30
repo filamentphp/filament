@@ -44,6 +44,7 @@ use crate::schemas::{
     Inner, Layout, Method, MethodMode, MethodResponse, Modal, Node, ResultSerializationError,
     Surfaces,
 };
+use crate::support::boxed;
 use crate::tree::{self, Mode, Tree};
 use crate::upload::UploadMove;
 use crate::{Context, Schema, Subject};
@@ -907,11 +908,11 @@ impl Form {
 
     /// The form as the frontend receives it, with its initial values.
     pub(crate) async fn render(&self, context: &Context, key: &str) -> laravel::Result<Node> {
-        let mut bound = self.bound(context, key).await?;
-        let (state, tree, mut displayed, proof) = self.refill(&bound, key, true, None).await?;
-        let baseline = self
-            .show_opened_draft(&bound, key, proof.is_some(), &mut displayed)
-            .await?;
+        let mut bound = boxed(|| self.bound(context, key)).await?;
+        let (state, tree, mut displayed, proof) =
+            boxed(|| self.refill(&bound, key, true, None)).await?;
+        let baseline =
+            boxed(|| self.show_opened_draft(&bound, key, proof.is_some(), &mut displayed)).await?;
 
         if let Some(paths) = context.fill_paths.get(key) {
             for path in paths {
@@ -936,7 +937,7 @@ impl Form {
 
         let context = &bound;
         let root = tree.root(context).sharing(&state);
-        let surfaces = self.surfaces.render(&root).await?;
+        let surfaces = boxed(|| self.surfaces.render(&root)).await?;
         let mut props = Map::from_iter([
             ("state".to_owned(), Value::Object(displayed)),
             (
@@ -973,7 +974,7 @@ impl Form {
         if let Some(proof) = proof {
             props.insert("editBaseline".to_owned(), proof.into());
             props.extend(baseline);
-            if let Some(subscription) = self.subscription(context, key).await? {
+            if let Some(subscription) = boxed(|| self.subscription(context, key)).await? {
                 props.insert("realtime".to_owned(), json!(subscription));
             }
         }
@@ -987,7 +988,7 @@ impl Form {
         }
         let mut inside = context.clone();
         inside.submits_directly = self.submits_directly;
-        let schema = tree.render_all(&tree.roots, &inside, &state).await?;
+        let schema = boxed(|| tree.render_all(&tree.roots, &inside, &state)).await?;
         if tree.has_collections()
             && let Some(items) = self.local_items(context, key, &schema, &root.items).await
         {
@@ -1972,7 +1973,7 @@ impl Form {
             )
         {
             dispatch.check(MethodMode::Read)?;
-            return Box::pin(self.read_edit(bound, key, request)).await;
+            return boxed(|| self.read_edit(bound, key, request)).await;
         }
         let MethodRequest {
             component,
@@ -2005,32 +2006,32 @@ impl Form {
                     &input,
                     updated.as_deref().unwrap_or_default(),
                 );
-                if edit.different_actor(&bound).await? {
+                if boxed(|| edit.different_actor(&bound)).await? {
                     return Ok(Some(
                         json!({"result":null,"conflict":conflict("unavailable")}),
                     ));
                 }
-                if !self.bind_edit_subject(&bound, &edit).await? {
+                if !boxed(|| self.bind_edit_subject(&bound, &edit)).await? {
                     return Ok(Some(json!({"result":null,"conflict":conflict("reload")})));
                 }
                 bound.edit = Some(Arc::new(edit));
             }
             bound
         };
-        let (mut bound, state, mut tree) = self.resolve_bound(bound, key, &input).await?;
+        let (mut bound, state, mut tree) = boxed(|| self.resolve_bound(bound, key, &input)).await?;
         let context = &bound;
 
         if name == "filament:load" {
             dispatch.check(MethodMode::Read)?;
             return Ok(Some(
-                json!({ "result": tree.load(&component, context, &state, &arguments).await? }),
+                json!({ "result": boxed(|| tree.load(&component, context, &state, &arguments)).await? }),
             ));
         }
 
         if name == "filament:refresh" {
             dispatch.check(MethodMode::Read)?;
             return Ok(Some(
-                json!({ "result": tree.poll(&component, context, &state, &arguments).await? }),
+                json!({ "result": boxed(|| tree.poll(&component, context, &state, &arguments)).await? }),
             ));
         }
 
@@ -2070,8 +2071,7 @@ impl Form {
             // A hidden component can't be used. Its changes still reach the server through the
             // form, whose `run_hooks()` skips its hook, as it does a disabled one's.
             if let Some(index) = index
-                && !tree
-                    .usable(index, context, &state, method.mode != MethodMode::Read)
+                && !boxed(|| tree.usable(index, context, &state, method.mode != MethodMode::Read))
                     .await?
             {
                 return Ok(None);
@@ -2083,14 +2083,17 @@ impl Form {
 
             if !method.mode.writes() {
                 let at = match index {
-                    Some(index) => tree.method_context(context, &state, index, table).await?,
+                    Some(index) => {
+                        boxed(|| tree.method_context(context, &state, index, table)).await?
+                    }
                     None => tree.root(context),
                 };
-                let mut response = method
-                    .call(at.with_state(state.snapshot()), arguments)
-                    .await?;
-                tree.render_method_schema(index, &name, &mut response.result, context, &state)
-                    .await?;
+                let mut response =
+                    boxed(|| method.call(at.with_state(state.snapshot()), arguments)).await?;
+                boxed(|| {
+                    tree.render_method_schema(index, &name, &mut response.result, context, &state)
+                })
+                .await?;
                 return Ok(Some(response.into()));
             }
 
@@ -2119,20 +2122,21 @@ impl Form {
                 written: HashSet::new(),
             });
         if let Some(manual) = &mut manual {
-            (tree, _) = self
-                .restore_manual(context, key, (tree, state), manual, None)
-                .await?;
+            (tree, _) =
+                boxed(|| self.restore_manual(context, key, (tree, state), manual, None)).await?;
         }
 
         let old = old.unwrap_or_default();
-        let ran = Box::pin(self.run_changes(
-            context,
-            key,
-            &mut tree,
-            (&updated, &old),
-            write,
-            manual.as_mut(),
-        ))
+        let ran = boxed(|| {
+            self.run_changes(
+                context,
+                key,
+                &mut tree,
+                (&updated, &old),
+                write,
+                manual.as_mut(),
+            )
+        })
         .await?;
         let Some(Changes {
             mut response,
@@ -2150,11 +2154,11 @@ impl Form {
         }
         #[cfg(feature = "database")]
         if !saved.is_empty() && bound.form_columns.is_some() {
-            self.resolve_action_columns(&mut bound).await?;
+            boxed(|| self.resolve_action_columns(&mut bound)).await?;
         }
         let context = &bound;
-        let after = self
-            .state_after_changes(
+        let after = boxed(|| {
+            self.state_after_changes(
                 context,
                 (key, &input),
                 &tree,
@@ -2162,12 +2166,12 @@ impl Form {
                 manual.as_mut(),
                 None,
             )
-            .await?;
+        })
+        .await?;
         if !saved.is_empty() {
             if self.persistence.is_some() || self.fill_using.is_some() {
-                let (fresh, _, _, proof) = self
-                    .refill(context, key, false, Some((&after, &saved)))
-                    .await?;
+                let (fresh, _, _, proof) =
+                    boxed(|| self.refill(context, key, false, Some((&after, &saved)))).await?;
                 let fresh = fresh.snapshot();
                 for path in &saved {
                     if let Some(value) = get_path(&fresh, path) {
@@ -2180,14 +2184,14 @@ impl Form {
             }
             response["savedPaths"] = saved.into();
         }
-        let changes = self.changed_state(context, key, &input, &after).await?;
+        let changes = boxed(|| self.changed_state(context, key, &input, &after)).await?;
 
         if !changes.is_empty() {
             response["state"] = Value::Object(changes.clone());
         }
 
         if let Some(submit) = submit
-            && Box::pin(self.submit_into(&mut response, context, key, &after, &input, submit))
+            && boxed(|| self.submit_into(&mut response, context, key, &after, &input, submit))
                 .await?
         {
             return Ok(Some(response));
@@ -2198,14 +2202,14 @@ impl Form {
             && response.get("editBaseline").is_none()
             && let Some(snapshot) = &context.edit
             && let Some(extended) =
-                Box::pin(self.extend_edit(context, key, &after, snapshot)).await?
+                boxed(|| self.extend_edit(context, key, &after, snapshot)).await?
         {
             response["editBaseline"] = extended.into();
         }
 
         // A hook can reveal rows the browser retained. They aren't in the old
         // tree or the response delta, which includes only changed values.
-        let settled = self.tree(context, key, &after).await?;
+        let settled = boxed(|| self.tree(context, key, &after)).await?;
         // A dynamic schema can remove or introduce a preview, so check both trees.
         if render_form
             || (collection_write && (tree.has_display_items() || settled.has_display_items()))
@@ -2213,21 +2217,22 @@ impl Form {
             render = Render::Form;
         }
         let mut held = Self::flat(&settled, &after);
-        self.render_surfaces(&mut response, &settled, context, &after)
-            .await?;
+        boxed(|| self.render_surfaces(&mut response, &settled, context, &after)).await?;
         held.extend(changes);
-        self.render_into(
-            &mut response,
-            render,
-            &mut bound,
-            key,
-            &held,
-            (
-                &updated,
-                &component,
-                loaded_schemas.as_deref().unwrap_or_default(),
-            ),
-        )
+        boxed(|| {
+            self.render_into(
+                &mut response,
+                render,
+                &mut bound,
+                key,
+                &held,
+                (
+                    &updated,
+                    &component,
+                    loaded_schemas.as_deref().unwrap_or_default(),
+                ),
+            )
+        })
         .await?;
 
         Ok(Some(response))

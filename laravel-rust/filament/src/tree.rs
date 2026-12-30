@@ -34,6 +34,7 @@ use crate::schemas::{
     Surface, Surfaces, polling_milliseconds,
 };
 use crate::subject::{Scope, Subjects};
+use crate::support::boxed;
 use crate::support::state::{LazyLoadedStateGroup, sha256_hex};
 use crate::tables::TableRequest;
 use crate::upload::UploadTarget;
@@ -2315,9 +2316,10 @@ impl Tree {
 
                 let mut loaded_state = loaded_state;
                 if !loaded {
-                    if self
-                        .render_placeholder(node, index, &at, context, state, &mut result)
-                        .await?
+                    if boxed(|| {
+                        self.render_placeholder(node, index, &at, context, state, &mut result)
+                    })
+                    .await?
                     {
                         result.grid = node.placement.resolve(&at, state).await?;
                         return Ok(result);
@@ -2342,16 +2344,11 @@ impl Tree {
                 }
                 at.lazy_loaded_state = loaded_state;
                 let entry_state = at.entry_state.clone();
-                let (mut props, schema, schema_layout, items_from) = self
-                    .render_content(
-                        node,
-                        index,
-                        &mut at,
-                        context,
-                        state,
-                        result.lazy_loaded.is_some(),
-                    )
-                    .await?;
+                let lazy_loaded = result.lazy_loaded.is_some();
+                let (mut props, schema, schema_layout, items_from) = boxed(|| {
+                    self.render_content(node, index, &mut at, context, state, lazy_loaded)
+                })
+                .await?;
                 result.grid = node.placement.resolve(&at, state).await?;
                 at.entry_state = entry_state;
                 let attributes =
@@ -2378,8 +2375,9 @@ impl Tree {
                     }
                 }
 
+                let shared = at.sharing(state);
                 Ok(Node {
-                    surfaces: node.surfaces.render(&at.sharing(state)).await?,
+                    surfaces: boxed(|| node.surfaces.render(&shared)).await?,
                     items_from,
                     props: props.values,
                     expressions: props.expressions,
@@ -2406,12 +2404,9 @@ impl Tree {
         if inherited.renders_hidden || own.hidden && own.hidden_when.is_none() {
             return Ok(entry.hidden_node());
         }
-        let mut node = form
-            .render(
-                &context.disabled_around(inherited.disabled || own.disabled),
-                entry.key.as_deref().unwrap_or_default(),
-            )
-            .await?;
+        let around = context.disabled_around(inherited.disabled || own.disabled);
+        let mut node =
+            boxed(|| form.render(&around, entry.key.as_deref().unwrap_or_default())).await?;
         node.hidden_when = own.hidden_when;
         node.with_growth(form.grow.as_ref(), &self.at(context, index), state)
             .await
@@ -2442,8 +2437,9 @@ impl Tree {
                     }
                 }
             }
-            node.surfaces = field.base().surfaces.render(&at.sharing(state)).await?;
-            node.schema = self.render_all(&entry.children, context, state).await?;
+            let shared = at.sharing(state);
+            node.surfaces = boxed(|| field.base().surfaces.render(&shared)).await?;
+            node.schema = boxed(|| self.render_all(&entry.children, context, state)).await?;
         }
 
         Ok(node)
@@ -2467,10 +2463,10 @@ impl Tree {
         } else {
             &entry.children
         };
-        let schema = self.render_all(children, context, state).await?;
+        let schema = boxed(|| self.render_all(children, context, state)).await?;
         if let Some(items) = &node.display_items {
             let inside = self.display_items_context(index, context, state);
-            let rendered = items.render(node, entry, &inside, schema).await?;
+            let rendered = boxed(|| items.render(node, entry, &inside, schema)).await?;
             at.entry_state.clone_from(&rendered.0.entry_state);
             return Ok(rendered);
         }
