@@ -14,23 +14,18 @@ use Filament\Actions\Imports\ImportColumn;
 use Filament\Actions\Imports\Importer;
 use Filament\Actions\Imports\ImportFile;
 use Filament\Actions\Imports\ImportRows;
-use Filament\Auth\ModelAuthorization;
 use Filament\Context;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Get;
 use Filament\Forms\Set;
 use Filament\Heroicon;
 use Filament\Localization;
-use Filament\Resources\Record;
-use Filament\Resources\Resource;
 use Filament\Schemas\ComponentOrigin;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Fieldset;
 use Filament\Schemas\Components\Modal;
 use Filament\Upload;
 use Filament\Width;
-use Illuminate\Auth\Access\Response;
-use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Arr;
@@ -64,6 +59,7 @@ class ImportAction extends FileAction
     public static function make(?string $key = null): static
     {
         return parent::make($key ?? static::getDefaultName())
+            ->model(static fn (ImportAction $action): string => $action->getImporter()::getModel())
             ->label(static fn (): string => Localization::get('filament-actions::import.label'))
             ->color('gray')
             ->icon(Heroicon::ArrowUpTray)
@@ -166,16 +162,6 @@ class ImportAction extends FileAction
         return $modal->withDefaultWidth(static fn (): Width => Width::Large)
             ->withDefaultSubmitActionLabel(Localization::get('filament-actions::import.modal.actions.import.label'))
             ->withDefaultHeading(Localization::get('filament-actions::import.modal.heading', ['label' => $this->resource?->getPluralModelLabel() ?? Localization::get('filament-tables::table.default_plural_model_label')]));
-    }
-
-    protected function resourceAuthorizationResponse(Resource $resource, Model | Record | null $record): Response
-    {
-        return $resource->getViewAnyAuthorizationResponse();
-    }
-
-    public function isAuthorized(Context $context): bool
-    {
-        return parent::isAuthorized($context) && ($this->resource !== null || ModelAuthorization::inspect('viewAny', $this->getImporter()::getModel(), null)->allowed());
     }
 
     /** @return list<Component> */

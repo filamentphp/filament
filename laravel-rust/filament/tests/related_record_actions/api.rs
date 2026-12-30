@@ -1,0 +1,128 @@
+use filament::Panel;
+use filament::actions::{ActionReceipts, CreateAction, DeleteAction, EditAction, ResultContext};
+use filament::resources::{Api, Attribute, Resource};
+use laravel::db;
+use laravel::model::Users;
+use laravel::testing::prelude::*;
+
+use super::{Editor, Member, Team, app, common, editor, fixture, members, migrations, seed};
+
+const MEDIA_TYPE: &str = "application/vnd.api+json";
+
+#[laravel::test]
+async fn only_nested_writes_run_the_registered_child_actions() {
+    let case = fixture();
+    for relationship in case["relationships"].as_array().unwrap() {
+        let teams = Resource::<_, Editor>::new(Team::query)
+            .authorize_record_using(|user: &Editor, _: &Team| user.id != 5);
+        let members = match relationship.as_str().unwrap() {
+            "reports" => members().parent_resource(teams.as_parent().relationship(Team::reports)),
+            "members" => members().parent_resource(teams.as_parent().relationship(Team::members)),
+            _ => panic!("unknown relationship"),
+        };
+        let create = CreateAction::new().mutate_data_using(|context, mut data| async move {
+            assert_eq!(context.parent_subject::<Team>()?.unwrap().id, 7);
+            data["name"] = data["name"].as_str().unwrap().to_uppercase().into();
+            Ok(data)
+        });
+        let members = members
+            .attributes([Attribute::new(Member::name)])
+            .actions([&create, &EditAction::new(), &DeleteAction::new()])
+            .api(Api::new().create(true).update(true).delete(true));
+        let app = app(Panel::new("staff").resources([members]).resources([teams]));
+        app.scope(async || {
+            seed().await?;
+            let post = async |path: &str, user| {
+                app.post(format!("/api/staff/{path}"))
+                    .acting_as(&editor(user))
+                    .header("Content-Type", MEDIA_TYPE)
+                    .body(json!({"data":{"type":"members","attributes":case["create"]}}).to_string())
+                    .await
+            };
+            assert!(matches!(post("members", 1).await.status().as_u16(), 404 | 405));
+            post("teams/7/members", 5).await.assert_forbidden();
+            post("teams/7/members", 2).await.assert_forbidden();
+            post("teams/7/members", 1).await.assert_status(201);
+            let team = Team::find_or_fail(7).await?;
+            let member = if relationship == "reports" {
+                team.reports().first_or_fail().await?
+            } else {
+                team.members().query().first_or_fail().await?
+            };
+            assert_eq!(member.name, "ADA");
+            let patch = async |base: &str, stale: bool| {
+                let meta = if stale { json!({"readIdentifier":"stale"}) } else { json!({}) };
+                app.patch(format!("/api/staff/{base}/{}", member.id))
+                    .acting_as(&editor(1))
+                    .header("Content-Type", MEDIA_TYPE)
+                    .body(json!({"data":{"type":"members","id":member.id.to_string(),"attributes":case["edit"]},"meta":meta}).to_string())
+                    .await
+            };
+            assert!(matches!(patch("members", false).await.status().as_u16(), 404 | 405));
+            patch("teams/12/members", false).await.assert_not_found();
+            patch("teams/12/members", true).await.assert_not_found();
+            patch("teams/7/members", true).await.assert_status(409);
+            patch("teams/7/members", false).await.assert_ok();
+            assert_eq!(Member::find_or_fail(member.id).await?.name, "Bea");
+            let delete = async |base: &str| app.delete(format!("/api/staff/{base}/{}", member.id)).acting_as(&editor(1)).await;
+            assert!(matches!(delete("members").await.status().as_u16(), 404 | 405));
+            delete("teams/12/members").await.assert_not_found();
+            delete("teams/7/members").await.assert_ok();
+            assert_eq!(Member::query().count().await?, 0);
+            Ok::<_, laravel::Error>(())
+        }).await.unwrap();
+    }
+}
+
+#[laravel::test]
+async fn tenant_and_parent_both_scope_the_retry_and_its_result() {
+    let teams = Resource::<_, Editor>::new(Team::query).scope_to_tenant(false);
+    let create = CreateAction::new()
+        .retryable(true)
+        .authorize_result_using(|_: &Editor, _: ResultContext<'_, ()>| true);
+    let members = members()
+        .parent_resource(teams.as_parent().relationship(Team::members))
+        .attributes([Attribute::new(Member::name)])
+        .actions([&create])
+        .api(Api::new().create(true));
+    let panel = Panel::new("staff")
+        .can_access_panel::<Editor>(true)
+        .tenant::<Team>()
+        .scope_model_to_tenant::<Member>()
+        .resources([teams])
+        .resources([members]);
+    let app = common::without_test_transaction([])
+        .with_env("DATABASE_URL", "sqlite::memory:")
+        .with_auth(|auth, _| {
+            auth.session::<Users<Editor>>();
+        })
+        .with_providers(|providers| {
+            providers.add(panel.clone());
+        })
+        .with_migrations(migrations())
+        .create();
+    app.scope(async || {
+        db::migrate().await?;
+        db::default_connection()?.transaction(ActionReceipts::migrate).await?;
+        seed().await?;
+        let inspection = panel.inspect().await?;
+        let api = &inspection.facts()["resources"]["members"]["actions"]["create"]["api"];
+        assert_eq!(api["route"], "POST /api/staff/{tenant}/teams/{parent}/members");
+        assert_eq!(api["results"]["route"], "GET /api/staff/{tenant}/teams/{parent}/members/actions/create/results/{requestId}");
+        let post = async |tenant, team| app.post(format!("/api/staff/{tenant}/teams/{team}/members"))
+            .acting_as(&editor(1)).header("Content-Type", MEDIA_TYPE)
+            .body(json!({"data":{"type":"members","attributes":fixture()["create"]},"meta":{"requestId":"new-member"}}).to_string()).await;
+        post(12, 7).await.assert_status(201);
+        post(12, 7).await.assert_ok().assert_json_path("meta.outcome", "success");
+        assert_eq!(Member::query().count().await?, 1);
+        assert_eq!(Team::find_or_fail(7).await?.members().query().first_or_fail().await?.team_id, Some(12));
+        let read = async |base: &str| app.get(format!("/api/staff/{base}/members/actions/create/results/new-member")).acting_as(&editor(1)).await;
+        read("12").await.assert_not_found();
+        read("12/teams/12").await.assert_not_found();
+        read("7/teams/7").await.assert_not_found();
+        read("12/teams/7").await.assert_ok().assert_json_path("meta.outcome", "success");
+        post(12, 12).await.assert_status(201);
+        assert_eq!(Member::query().count().await?, 2);
+        Ok::<_, laravel::Error>(())
+    }).await.unwrap();
+}

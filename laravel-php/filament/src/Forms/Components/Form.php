@@ -130,11 +130,6 @@ class Form extends Component
         return $this;
     }
 
-    public function relationship(string $name, bool | Expression | Closure $condition = true, ModelPersistence | Closure | null $persistence = null, string | Closure | null $relatedModel = null): static
-    {
-        throw new LogicException('A form starts a fresh state boundary. Put the relationship on a layout inside the form.');
-    }
-
     public function persistence(?ModelPersistence $mapping): static
     {
         $this->persistence = $mapping;

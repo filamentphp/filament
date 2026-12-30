@@ -84,7 +84,7 @@ func (b receiptBinding[Input, Result]) accept(ctx context.Context, target any, c
 
 func (b receiptBinding[Input, Result]) invoke(ctx context.Context, target any, claim string, call func(context.Context) (Result, error)) (result Result, err error) {
 	current := &actionAcceptance{}
-	if b.guard != nil && (b.resource != nil || b.template.standaloneImport()) {
+	if b.guard != nil && (b.resource != nil || b.mounted != nil && b.template.resourceAction != nil && b.template.resourceAction.file != nil) {
 		current.accept = func() (string, error) { return b.accept(ctx, target, claim) }
 	}
 	defer func() {

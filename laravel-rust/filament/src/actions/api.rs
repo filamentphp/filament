@@ -469,6 +469,9 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Exposed<M, A> {
                         async |parent| {
                             resource.authorize_view(&user, &parent).await?;
                             let bound = context.for_record(Some(parent));
+                            if !action.is_authorized(&bound).await? {
+                                return Err(laravel::abort(403));
+                            }
                             let input = api
                                 .validate(bound.clone(), form.as_ref(), request.input)
                                 .await?;

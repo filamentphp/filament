@@ -110,6 +110,16 @@ impl<M: Model + Serialize, A: Authenticatable + Model> Approvals<M, A> {
             .filter_map(|(_, action)| Some((action, action.approval::<A, M>().ok()??)))
     }
 
+    fn scoped_actions<'a>(
+        &'a self,
+        context: &Context,
+    ) -> impl Iterator<Item = (&'a Arc<Action>, Arc<Required<A, M>>)> {
+        self.actions().filter_map(move |(action, required)| {
+            let parent = action.parent(&self.resource, context, None).ok()?;
+            Some((action, required.for_parent(parent)))
+        })
+    }
+
     async fn page(
         &self,
         context: &Context,
@@ -127,7 +137,7 @@ impl<M: Model + Serialize, A: Authenticatable + Model> Approvals<M, A> {
             recovery: None,
         };
         let mut page = timeline
-            .page(self.actions(), &target, cursor, focus)
+            .page(self.scoped_actions(context), &target, cursor, focus)
             .await?;
         let scope = digest((
             &context.panel.id,
@@ -246,18 +256,7 @@ impl<M: Model, A: Sync + 'static> ApprovalTimeline<'_, M, A> {
             && row.outcome.is_none()
             && is_requester
             && row.origin.as_ref() == Some(&context.panel.id)
-            && match self.recovery {
-                Some(fields) => {
-                    fields.writable
-                        && fields
-                            .can_request(&review, user, record, &snapshot.input, false)
-                            .await?
-                }
-                None => {
-                    review.can_request(user, Some(record), &snapshot).await?
-                        && action.allows_review(context, record).await?
-                }
-            };
+            && self.can_request(action, &review, &snapshot).await?;
         let action_label = action.resolve_label(context).await?;
         let Value::Object(mut data) = json!({
             "action": action_label,
@@ -311,6 +310,36 @@ impl<M: Model, A: Sync + 'static> ApprovalTimeline<'_, M, A> {
             occurred_at: timestamp(row.requested_at),
             data,
         })
+    }
+
+    async fn can_request(
+        &self,
+        action: &Action,
+        review: &Review<'_, A, M>,
+        snapshot: &Snapshot,
+    ) -> laravel::Result<bool> {
+        let (context, user, record) = (self.context, self.user, self.record);
+        if let Some(fields) = self.recovery {
+            Ok(fields.writable
+                && fields
+                    .can_request(review, user, record, &snapshot.input, false)
+                    .await?)
+        } else {
+            let bound;
+            let context = if let Some(owner) = action
+                .page_parent(Some(self.resource), context, user, Some(record))
+                .await?
+            {
+                bound = context
+                    .for_action_parent(owner)
+                    .for_record(Some(record.clone()));
+                &bound
+            } else {
+                context
+            };
+            Ok(review.can_request(user, Some(record), snapshot).await?
+                && action.allows_review(context, record).await?)
+        }
     }
 }
 
@@ -367,7 +396,7 @@ impl<M: Model + Serialize, A: Authenticatable + Model> Approvals<M, A> {
             _ => return Err(laravel::abort(422)),
         };
         let (user, _, _, target) = self.subject(context).await?.or_abort(404)?;
-        for (action, required) in self.actions() {
+        for (action, required) in self.scoped_actions(context) {
             let rounds = required.review(&*self.resource).rounds()?;
             if let Some(row) = rounds.row(id, false).await?
                 && row.target.as_deref() == Some(target.as_str())

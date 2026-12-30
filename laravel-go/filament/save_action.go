@@ -9,6 +9,7 @@ import (
 
 	"go.laravel.com/auth"
 	"go.laravel.com/db"
+	"go.laravel.com/model"
 )
 
 type saveSettings struct {
@@ -62,8 +63,15 @@ func (a *Action) AfterFormValidated(hook func(*Context) error) *Action {
 	return a
 }
 
-// GetForm builds a standalone form from a registered create or edit action placement.
+// GetForm builds an inline form from a create or edit action.
 func (a *Action) GetForm() *Form {
+	if a.isRegistered == nil && a.save != nil {
+		bound, err := a.bindLocal(a.resourceAction.model)
+		if err != nil {
+			panic(err)
+		}
+		a = bound.placement()
+	}
 	if a.create == nil {
 		button, _ := a.saveFill()
 
@@ -91,18 +99,26 @@ func (a *Action) RunEditWithReadIdentifier[T any](ctx context.Context, resource 
 
 func (a *Action) runSave[T any](ctx context.Context, resource *Resource[T], ability resourceAbility, key any, data map[string]any, identifier *string) (*T, error) {
 	template := resource.action(a.GetKey()).template
-	if template == nil || template.resourceAction == nil || template.resourceAction.ability != ability || a.resourceAction == nil ||
-		(a != template.resourceAction.definition && (a.lookup == nil || a.lookup.template != template)) {
+	if !a.matchesResourceAction(template) || template.resourceAction.ability != ability {
 		return nil, errors.New("filament: expected a registered record form action")
 	}
+	if template.parentRelationship() != nil && template.approval != nil {
+		return nil, errApprovalRequired(ctx)
+	}
+	ctx = a.runContext(ctx, template)
 	button := a
-	if a == template.resourceAction.definition {
+	if a.runSource() == template.resourceAction.definition {
 		var err error
 		if button, err = LookupAction(resource, a.GetKey()); err != nil {
 			return nil, err
 		}
 	}
-	button, _ = button.saveFill()
+
+	return button.submitRecord[T](ctx, key, data, identifier)
+}
+
+func (a *Action) submitRecord[T any](ctx context.Context, key any, data map[string]any, identifier *string) (*T, error) {
+	button, _ := a.saveFill()
 	submit := func(here *Context) (*T, error) {
 		form := button.saveForm("form", here, button.getActionSchema()).SubmitDirectly(true)
 		var record *T
@@ -113,8 +129,8 @@ func (a *Action) runSave[T any](ctx context.Context, resource *Resource[T], abil
 
 		return record, nil
 	}
-	if ability == abilityCreate {
-		here := newContext(withMemo(ctx), nil)
+	if button.create != nil {
+		here := newContext(withActionMemo(ctx), nil)
 		if err := button.authorizer()(here); err != nil {
 			return nil, err
 		}
@@ -123,7 +139,7 @@ func (a *Action) runSave[T any](ctx context.Context, resource *Resource[T], abil
 	}
 
 	return button.resourceAction.run(ctx, func(transaction context.Context) (*T, error) {
-		here := newContext(withMemo(transaction), nil)
+		here := newContext(withActionMemo(transaction), nil)
 		if err := button.resourceAction.prepare(here, key, identifier); err != nil {
 			return nil, err
 		}
@@ -137,6 +153,18 @@ func (a *Action) runSave[T any](ctx context.Context, resource *Resource[T], abil
 	})
 }
 
+// A caller may already have a form with the same key in this request.
+func withActionMemo(ctx context.Context) context.Context {
+	previous := memoOf(ctx)
+	ctx = withMemo(ctx)
+	if previous != nil {
+		memo := memoOf(ctx)
+		memo.request, memo.panel, memo.page = previous.request, previous.panel, previous.page
+	}
+
+	return ctx
+}
+
 func (a *Action) saveSettings() *saveSettings {
 	if a.save == nil {
 		panic("filament: this setting requires a create or edit action")
@@ -147,7 +175,7 @@ func (a *Action) saveSettings() *saveSettings {
 	return a.save
 }
 
-func (r *Resource[T]) bindSave(template *Action) registeredAction {
+func (r *modelRecords[T]) bindSave(template *Action) registeredAction {
 	action := template.resourceAction
 	action.defaults = func(_ *Context, props map[string]any) error {
 		// Resolve these only after the record has been saved.
@@ -161,8 +189,43 @@ func (r *Resource[T]) bindSave(template *Action) registeredAction {
 	if !ok && action.using != nil {
 		panic("filament: Using must match the resource's model type")
 	}
+	if action.parent != nil && using != nil {
+		custom := using
+		using = func(ctx *Context, record *T) error {
+			parent, err := action.parent.resolve(ctx, true)
+			if err != nil {
+				return err
+			}
+			action.parent.bindScope(ctx, parent)
+			if template.create == nil {
+				return custom(ctx, record)
+			}
+			// A callback returning an existing model must never turn create into attach.
+			created := map[string]bool{}
+			here := *ctx
+			here.Context = context.WithValue(ctx.Context, relatedInserts{}, func(event any) {
+				if insert, ok := event.(model.Created[T]); ok {
+					created[persistenceKey(&insert.Model)] = true
+				}
+			})
+			if err := custom(&here, record); err != nil {
+				return err
+			}
+			if !created[persistenceKey(record)] {
+				return ErrActionFailed
+			}
+
+			return nil
+		}
+	}
 	settings := template.saveSettings()
-	settings.schema = r.GetForm
+	settings.schema = func() *Schema {
+		if r.host == nil {
+			return NewSchema()
+		}
+
+		return r.host.GetForm()
+	}
 	settings.persistence = func(form *formSettings, extra map[string]any) *persistentForm {
 		mapping := NewModelPersistence[T]().AuthorizeUsing(func(ctx *Context, operation PersistenceOperation) error {
 			if (operation == PersistenceOperationCreate) != (template.create != nil) {
@@ -182,6 +245,19 @@ func (r *Resource[T]) bindSave(template *Action) registeredAction {
 		})
 		for column, value := range extra {
 			mapping.Value(column, value)
+		}
+		if parent := action.parent; parent != nil {
+			if !parent.read.linked {
+				mapping.Value(parent.read.remote.Column, func(ctx *Context) (any, error) {
+					owner, err := parent.resolve(ctx, true)
+					if err != nil {
+						return nil, err
+					}
+
+					return parent.local(owner), nil
+				})
+			}
+			mapping.GenerationUsing(func(ctx *Context, _ *T) (string, error) { return parent.identity(ctx) })
 		}
 		if template.create == nil {
 			mapping.editResource = r
@@ -211,17 +287,30 @@ func (r *Resource[T]) bindSave(template *Action) registeredAction {
 	}
 
 	return r.bindResourceAction(template, func(ctx context.Context, record *T) error {
-		if template.create != nil {
-			return r.AuthorizeCreate(ctx)
+		if r.host == nil {
+			return nil
 		}
-		if err := r.AuthorizeView(ctx, record); err != nil {
+		if template.create != nil {
+			return r.host.AuthorizeCreate(ctx)
+		}
+		if err := r.host.AuthorizeView(ctx, record); err != nil {
 			return err
 		}
 
-		return r.AuthorizeEdit(ctx, record)
+		return r.host.AuthorizeEdit(ctx, record)
 	}, Method{writes: true, call: func(*Context, map[string]any) (any, error) {
 		return nil, errors.New("filament: saving a record requires a validated form")
 	}})
+}
+
+type relatedInserts struct{}
+
+func observeRelatedInsert(ctx context.Context, event any) error {
+	if observe, ok := ctx.Value(relatedInserts{}).(func(any)); ok {
+		observe(event)
+	}
+
+	return nil
 }
 
 func (a *ActionBase[Self]) saveModal(modal *modalSettings) error {
@@ -384,6 +473,23 @@ func (a *Action) prepareSave(ctx *Context, form *formSettings, declared []Compon
 		instance.instance = writing.subjectInstance()
 		writing.subject = &instance
 		saved(writing)
+
+		if parent := a.resourceAction.parent; parent != nil {
+			key := parent.childKey(instance.instance)
+			if a.create != nil && parent.read.linked {
+				if err := parent.attach(writing, instance.parent.instance, key); err != nil {
+					return nil, err
+				}
+			}
+			return checkRelationshipOwnership(func() error {
+				owner, err := parent.resolve(writing, true)
+				if err != nil {
+					return err
+				}
+
+				return parent.member(writing, parent.local(owner), key, true)
+			}), nil
+		}
 
 		return nil, nil
 	}

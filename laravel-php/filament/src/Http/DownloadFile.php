@@ -32,6 +32,7 @@ class DownloadFile
             'resource' => $identity->resource,
             'action' => $identity->action,
             'import' => $import,
+            'mount' => $identity->mount,
             'disk' => $disk,
             'path' => $path,
         ], JSON_THROW_ON_ERROR));
@@ -67,17 +68,18 @@ class DownloadFile
         }
 
         $resource = $data['resource'] ?? null;
+        $mount = $data['mount'] ?? null;
 
-        if ($resource !== null && ! is_string($resource)) {
+        if (($resource !== null && ! is_string($resource)) || ($mount !== null && ! is_string($mount))) {
             abort(404);
         }
 
         $tenant = $request->attributes->get('filament.tenant');
         /** @var ?string $key */
         $key = $request->route()?->originalParameter('tenant');
-        FileAccess::onPage(Panel::fromRequest($request)->getId(), array_filter($data, is_string(...), ARRAY_FILTER_USE_KEY), $key, static function (Request $origin) use ($request, $tenant, $resource, $data): void {
+        FileAccess::onPage(Panel::fromRequest($request)->getId(), array_filter($data, is_string(...), ARRAY_FILTER_USE_KEY), $key, static function (Request $origin) use ($request, $tenant, $data, $resource, $mount): void {
             $origin->setUserResolver($request->getUserResolver());
-            FileAccess::resolve(app(Context::class, ['request' => $origin]), $tenant instanceof Model ? $tenant : null, $resource, $data['action'], $data['component'], ($data['import'] ?? false) === true);
+            FileAccess::resolve(app(Context::class, ['request' => $origin]), $tenant instanceof Model ? $tenant : null, $resource, $data['action'], $data['component'], $mount, ($data['import'] ?? false) === true);
         });
 
         try {

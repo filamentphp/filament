@@ -7,7 +7,6 @@ use Closure;
 use Filament\Color;
 use Filament\Context;
 use Filament\Expression;
-use Filament\Persistence\ModelPersistence;
 use Filament\Schemas\Components\Badge;
 use Filament\Schemas\Components\Button;
 use Filament\Schemas\Components\Component;
@@ -65,11 +64,6 @@ abstract class ActionTrigger extends Component implements RendersDisabledState
     {
         // Actions keep their natural width in a flex layout unless they opt in to growth.
         return $this->canGrow === null ? ['grow' => false] : parent::getGrowthProps($context);
-    }
-
-    public function relationship(string $name, bool | Expression | Closure $condition = true, ModelPersistence | Closure | null $persistence = null, string | Closure | null $relatedModel = null): static
-    {
-        throw new LogicException('Actions and action groups cannot configure a relationship.');
     }
 
     public function parentForm(string | bool $form = true): static
@@ -271,6 +265,11 @@ abstract class ActionTrigger extends Component implements RendersDisabledState
 
         foreach ($this->options as $name => $option) {
             $value = $context->prop($name, $option, $this);
+
+            if ($name === 'successRedirectUrl' && $value === null) {
+                continue;
+            }
+
             $props[$name] = $name === 'arguments' ? (object) $value : $value;
         }
 

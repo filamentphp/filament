@@ -20,19 +20,18 @@ use Filament\Forms\Components\TextInput;
 use Filament\Forms\Set;
 use Filament\Heroicon;
 use Filament\Localization;
-use Filament\Resources\Record;
 use Filament\Resources\RecordSelection;
-use Filament\Resources\Resource;
+use Filament\Schemas\ComponentOrigin;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Fieldset;
 use Filament\Schemas\Components\Flex;
 use Filament\Schemas\Components\Modal;
+use Filament\Schemas\ResolvedComponent;
 use Filament\Tables\Table;
 use Filament\Tables\TableQuery;
 use Filament\Tables\TableSelection;
 use Filament\VerticalAlignment;
 use Filament\Width;
-use Illuminate\Auth\Access\Response;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Arr;
@@ -78,6 +77,7 @@ class ExportAction extends FileAction
     public static function make(?string $key = null): static
     {
         return parent::make($key ?? static::getDefaultName())
+            ->model(static fn (ExportAction $action): string => $action->getExporter()::getModel())
             ->label(static fn (): string => Localization::get('filament-actions::export.label'))
             ->color('gray')
             ->icon(Heroicon::ArrowDownTray)
@@ -105,11 +105,6 @@ class ExportAction extends FileAction
             default => Width::SevenExtraLarge,
         })->withDefaultSubmitActionLabel(Localization::get('filament-actions::export.modal.actions.export.label'))
             ->withDefaultHeading(Localization::get('filament-actions::export.modal.heading', ['label' => $this->resource?->getPluralModelLabel() ?? Localization::get('filament-tables::table.default_plural_model_label')]));
-    }
-
-    protected function resourceAuthorizationResponse(Resource $resource, Model | Record | null $record): Response
-    {
-        return $resource->getViewAnyAuthorizationResponse();
     }
 
     /** @param class-string<Exporter> $exporter */
@@ -198,10 +193,26 @@ class ExportAction extends FileAction
         return $this;
     }
 
+    private function exportTable(Context $context): ?Table
+    {
+        // A missing table payload must never broaden a mounted action to the entire model.
+        if (array_any($context->getResolvedComponent()->ancestors ?? [], static fn (ResolvedComponent $entry): bool => $entry->component instanceof Table)) {
+            return $context->getTable();
+        }
+
+        abort_if(isset($context->wireRequest->table) || $this instanceof ExportBulkAction, 404);
+
+        return null;
+    }
+
     /** @return array<string, mixed> */
     private function tableState(Context $context): array
     {
-        $state = json_decode(json_encode($context->wireRequest->table ?? null, JSON_THROW_ON_ERROR), true, flags: JSON_THROW_ON_ERROR);
+        if (! isset($context->wireRequest->table)) {
+            return [];
+        }
+
+        $state = json_decode(json_encode($context->wireRequest->table, JSON_THROW_ON_ERROR), true, flags: JSON_THROW_ON_ERROR);
 
         if (! is_array($state) || array_key_exists('key', $state) || ($this instanceof ExportBulkAction) !== isset($state['selection'])) {
             abort(404);
@@ -213,13 +224,25 @@ class ExportAction extends FileAction
     /**
      * @param  array<string, mixed>  $state
      * @param  array<string, mixed>  $options
-     * @return array{Exporter, array<string, ExportColumn>, TableQuery, array<string, string>, ?array<string, mixed>}
+     * @return array{Exporter, array<string, ExportColumn>, Builder<Model>, ?TableQuery, array<string, string>}
      */
-    private function resolveExport(Context $context, Table $table, array $state, array $options = [], ?RecordSelection $records = null): array
+    private function resolveExport(Context $context, ?Table $table, array $state, array $options = [], ?RecordSelection $records = null): array
     {
-        $source = $table->filteredQuery($context, $this->resource(), $state, $this instanceof ExportBulkAction, $records, $this->evaluateBoolean($this->enableVisibleTableColumnsByDefault, $context));
+        $visibleOnly = $this->evaluateBoolean($this->enableVisibleTableColumnsByDefault, $context);
+
+        if ($table === null && $visibleOnly) {
+            throw new LogicException('`enableVisibleTableColumnsByDefault()` requires a table.');
+        }
+
+        $source = $table?->filteredQuery($context, $this->resource, $state, $this instanceof ExportBulkAction, $records, $visibleOnly);
         $exporter = app($this->getExporter(), ['options' => $options]);
-        $columns = $exporter->resolveColumns($context, $this->resource(), $source);
+        $query = $source->query ?? $this->records($context)->scopedQuery();
+
+        if ($source !== null && $query->getModel()::class !== $this->records($context)->getModel()) {
+            throw new LogicException('The table query must use the exporter model.');
+        }
+
+        $columns = $exporter->resolveColumns($context, $this->resource, $query, $source);
         $formats = [];
 
         foreach ($this->evaluate($this->formats, $context) ?? $exporter->getFormats() as $format) {
@@ -230,13 +253,14 @@ class ExportAction extends FileAction
             throw new LogicException('Configure at least one export format.');
         }
 
-        return [$exporter, $columns, $source, $formats, $source->manager?->visible];
+        return [$exporter, $columns, $query, $source, $formats];
     }
 
     /** @return list<Component> */
     protected function getExportForm(Context $context): array
     {
-        [$exporter, $columns, , $formats, $visible] = $this->resolveExport($context, $context->getTable(), $this->tableState($context));
+        [$exporter, $columns, , $source, $formats] = $this->resolveExport($context, $this->exportTable($context), $this->tableState($context));
+        $visible = $source?->manager?->visible;
         $fields = [Radio::make('format')->label(Localization::get('filament-actions::export.modal.form.format.label'))->options($formats)->default(array_key_first($formats))->inline()->required()];
 
         if ($this->evaluateBoolean($this->hasColumnMapping, $context)) {
@@ -281,7 +305,7 @@ class ExportAction extends FileAction
     protected function process(Context $context, array $parameters, bool &$started = false, ?ActionReceipt $receipt = null): mixed
     {
         $state = $this->tableState($context);
-        $table = $context->getTable();
+        $table = $this->exportTable($context);
         $data = $parameters['data'];
 
         if (! is_array($data)) {
@@ -290,10 +314,10 @@ class ExportAction extends FileAction
 
         $options = array_filter(Arr::except($data, ['format', 'columnMap']), is_string(...), ARRAY_FILTER_USE_KEY);
         $options = array_replace($options, $this->evaluate($this->exportOptions, $context));
-        [, $records, $snapshot] = $this instanceof ExportBulkAction ? $table->resolveSelection($context) : [null, null, null];
-        [$exporter, $columns, $source, $formats, $visible] = $this->resolveExport($context, $table, $state, $options, $records);
-        $query = $source->query;
-        $targets = $records?->targets($this->resource());
+        [, $records, $snapshot] = $this instanceof ExportBulkAction ? ($table ?? abort(404))->resolveSelection($context) : [null, null, null];
+        [$exporter, $columns, $query, $source, $formats] = $this->resolveExport($context, $table, $state, $options, $records);
+        $visible = $source?->manager?->visible;
+        $targets = $records?->targets($this->resource);
 
         if ($targets !== null) {
             $query->whereKey(array_keys($targets));
@@ -337,11 +361,12 @@ class ExportAction extends FileAction
 
         $parameters['data'] = [
             ...FileAccess::capture($context),
-            'component' => $context->wireRequest->component ?? abort(404),
+            'component' => ComponentOrigin::key($context) ?? abort(404),
             'tenant' => $context->request->route()?->originalParameter('tenant'),
-            'table' => json_encode([...Arr::except($state, ['columnState', 'search', 'columnSearches']), ...$source->selection->appliedSearch(), 'tab' => $source->tab, 'filters' => $source->selection->appliedFilters], JSON_THROW_ON_ERROR),
-            'list' => $source->listName,
-            'searchTargets' => $snapshot->searchTargets ?? TableSelection::searchTargets($source->selection),
+            'model' => self::fileModelIdentity($query->getModel()),
+            'table' => $source === null ? null : json_encode([...Arr::except($state, ['columnState', 'search', 'columnSearches']), ...$source->selection->appliedSearch(), 'tab' => $source->tab, 'filters' => $source->selection->appliedFilters], JSON_THROW_ON_ERROR),
+            'list' => $source?->listName,
+            'searchTargets' => $source === null ? [] : ($snapshot->searchTargets ?? TableSelection::searchTargets($source->selection)),
             'targets' => $targets,
             'format' => $format,
             'headers' => $headers,
@@ -390,35 +415,47 @@ class ExportAction extends FileAction
         $maximum = $payload['maximum'];
         $chunkSize = $payload['chunkSize'];
 
-        if (! is_string($payload['table']) || ($list !== null && ! is_string($list)) || ! is_string($format)
+        if (($payload['table'] !== null && ! is_string($payload['table'])) || ($list !== null && ! is_string($list)) || ! is_string($format)
             || ! is_array($headers) || ! is_array($options) || ! is_int($chunkSize) || $chunkSize < 1 || ($maximum !== null && ! is_int($maximum))
             || ($targets !== null && ! is_array($targets)) || ($this instanceof ExportBulkAction ? ! $targets : $targets !== null)) {
             abort(404);
         }
-        $context->wireRequest = (object) ['table' => json_decode($payload['table'], flags: JSON_THROW_ON_ERROR)];
-        $state = json_decode($payload['table'], true, flags: JSON_THROW_ON_ERROR);
 
-        if (! is_array($state)) {
-            abort(404);
+        $state = [];
+
+        if ($payload['table'] !== null) {
+            $context->wireRequest = (object) ['table' => json_decode($payload['table'], flags: JSON_THROW_ON_ERROR)];
+            $state = json_decode($payload['table'], true, flags: JSON_THROW_ON_ERROR);
+
+            if (! is_array($state)) {
+                abort(404);
+            }
         }
+
         $options = array_filter($options, is_string(...), ARRAY_FILTER_USE_KEY);
-        [$exporter, $columns, $source, $formats] = $this->resolveExport($context, $context->getTable(), array_filter($state, is_string(...), ARRAY_FILTER_USE_KEY), $options);
+        [$exporter, $columns, $query, $source, $formats] = $this->resolveExport($context, $this->exportTable($context), array_filter($state, is_string(...), ARRAY_FILTER_USE_KEY), $options);
         $headers = array_filter(array_replace($columns, array_intersect_key($headers, $columns)), is_string(...));
-        abort_unless($headers && isset($formats[$format]) && $source->listName === $list && $source->tab === $state['tab'], 403);
-        abort_unless(is_array($payload['searchTargets']) && TableSelection::allowsSearch($source->selection, $payload['searchTargets']), 403);
-        $query = $source->query;
+        abort_unless($headers && isset($formats[$format]) && $source?->listName === $list && $source?->tab === ($state['tab'] ?? null), 403);
+
+        if ($source !== null) {
+            abort_unless(is_array($payload['searchTargets']) && TableSelection::allowsSearch($source->selection, $payload['searchTargets']), 403);
+        }
 
         if (is_array($targets)) {
             $query->whereKey(array_keys($targets));
         }
         $this->modifyQuery($context, $query, $exporter, $options);
+
+        // Restoring the table filters can resolve a different query than the one used to mount the action.
+        abort_unless(($payload['model'] ?? null) === self::fileModelIdentity($query->getModel()) && $query->getConnection() === $query->getModel()->getConnection(), 403);
+
         $parameters = ['exporter' => $exporter, 'options' => $options];
         $disk = $this->evaluate($this->fileDisk, $context, $parameters) ?? $exporter->getFileDiskName();
         $name = ($this->evaluate($this->fileName, $context, $parameters) ?? $exporter->getFileName() ?? str_replace('_', '-', Str::afterLast($query->getModel()->getTable(), '.'))) . '.' . $format;
         FileDisk::validate($disk);
         FileDisk::validateName($name);
         $count = 0;
-        $rows = $exporter->rows($context, $this->resource(), $source, $headers, $chunkSize, $targets);
+        $rows = $exporter->rows($context, $this->records($context), $query, $source, $headers, $chunkSize, $targets);
         $checked = $this->checkedRows(array_values($headers), $rows, $maximum, 'format', $count);
         $selected = array_values(array_intersect_key($columns, $headers));
         $path = Spreadsheet::write(

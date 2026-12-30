@@ -112,6 +112,7 @@ func (h *contextHandler[Result]) Attempt(ctx context.Context, resource ResourceR
 type receiptBinding[Input, Result any] struct {
 	template *Action
 	resource ResourceReader
+	mounted  *Context
 	row      *recordActionTarget
 	guard    func(context.Context, ActionRequest[Input]) (bool, error)
 	project  func(Result) map[string]any
@@ -198,6 +199,7 @@ type receiptScope struct {
 	Requester, Panel, Tenant string
 	RequesterType            string `json:",omitempty"`
 	TenantType               string `json:",omitempty"`
+	Parent                   string `json:",omitempty"`
 }
 
 type receiptIdentity struct {
@@ -206,6 +208,7 @@ type receiptIdentity struct {
 	Page             string `json:",omitempty"`
 	Target           *string
 	Approval         string `json:",omitempty"`
+	Mount            string `json:",omitempty"`
 }
 
 func receiptModelTable(record any) string {
@@ -233,24 +236,40 @@ func (b receiptBinding[Input, Result]) identity(ctx context.Context) (receiptIde
 	if b.guard == nil {
 		return receiptIdentity{}, errors.New("filament: action receipts require explicit result authorization")
 	}
+	if b.mounted != nil && b.template.resourceAction != nil && b.template.resourceAction.file != nil {
+		return b.template.resourceAction.file.identity(b.mounted)
+	}
 
 	return registeredReceiptIdentity(ctx, b.resource, b.template)
 }
 
 func registeredReceiptIdentity(ctx context.Context, resource ResourceReader, template *Action) (receiptIdentity, error) {
+	if resource == nil {
+		return receiptIdentity{}, auth.DenyAsNotFound()
+	}
+	if err := checkAction(ctx, resource, template); err != nil {
+		return receiptIdentity{}, err
+	}
+
+	return actionReceiptIdentity(ctx, resource, template)
+}
+
+func actionReceiptIdentity(ctx context.Context, resource ResourceReader, template *Action) (receiptIdentity, error) {
 	var identity receiptIdentity
 	if resource != nil {
-		if err := checkAction(ctx, resource, template); err != nil {
-			return identity, err
-		}
 		if _, err := resource.verifiedTenant(ctx); err != nil {
 			return identity, err
 		}
 		identity.Resource = resource.resourceSlug()
-	} else if !template.standaloneImport() {
-		return identity, auth.DenyAsNotFound()
 	}
 	scope := receiptScope{Requester: auth.ID(ctx)}
+	if parent := template.parentRelationship(); parent != nil {
+		var err error
+		scope.Parent, err = parent.identity(ctx)
+		if err != nil {
+			return identity, err
+		}
+	}
 	if strings.TrimSpace(scope.Requester) == "" {
 		return identity, auth.ErrUnauthenticated
 	}
@@ -281,8 +300,10 @@ func registeredReceiptIdentity(ctx context.Context, resource ResourceReader, tem
 		identity.Page = memo.page.slug
 	}
 	if panel != nil {
-		if resource != nil && len(resource.resourcePanels()) > 0 && !slices.Contains(resource.resourcePanels(), panel) {
-			return identity, auth.DenyAsNotFound()
+		if resource != nil {
+			if panels := resource.resourcePanels(); len(panels) > 0 && !slices.Contains(panels, panel) {
+				return identity, auth.DenyAsNotFound()
+			}
 		}
 		if panel.HasTenancy() && scope.Tenant == "" {
 			return identity, auth.DenyAsNotFound()
@@ -339,7 +360,7 @@ func (b receiptBinding[Input, Result]) visibleReceipt(ctx context.Context, ident
 	if err := json.Unmarshal([]byte(row.Identity), &stored); err != nil {
 		return ActionReceipt{}, err
 	}
-	if stored.Scope != identity.Scope || stored.Action != identity.Action || stored.Resource != identity.Resource || stored.Page != identity.Page {
+	if stored.Scope != identity.Scope || stored.Action != identity.Action || stored.Resource != identity.Resource || stored.Page != identity.Page || stored.Mount != identity.Mount {
 		return ActionReceipt{}, web.Errorf(http.StatusNotFound, "%s", localization.Get(ctx, "filament::errors.not_found"))
 	}
 	if b.row != nil && (stored.Target == nil || *stored.Target != b.row.key) {
@@ -655,6 +676,7 @@ func (b receiptBinding[Input, Result]) methods(target func(*Context) (any, error
 		) (ActionReceipt, error) {
 			binding := b
 			binding.row = ctx.recordAction
+			binding.mounted = ctx
 
 			return binding.result(ctx.Context, args.RequestID)
 		}),

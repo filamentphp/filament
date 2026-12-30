@@ -27,16 +27,6 @@ func NewEditAction() *Action {
 		failure: "filament-actions::edit.single.notifications.failed.title",
 		builtIn: "actions.NewEditAction",
 		ability: abilityEdit,
-		bind: func(source ActionSource, template *Action) registeredAction {
-			resource, ok := source.(interface {
-				bindEdit(*Action) registeredAction
-			})
-			if !ok {
-				panic("filament: register an edit action on a resource")
-			}
-
-			return resource.bindEdit(template)
-		},
 	}
 
 	return action
@@ -57,22 +47,17 @@ func (a *Action) WithoutMutateRecordDataUsing() *Action {
 	return a.MutateRecordDataUsing(nil)
 }
 
-// GetEditFormContentComponent builds the registered edit form for a custom edit page layout.
+// GetEditFormContentComponent builds the edit form for a custom edit page layout.
 func (r *Resource[T]) GetEditFormContentComponent() (*Form, error) {
-	return r.editFormContentComponent(nil)
-}
-
-// A page's fields replace the action's, so saving writes only those.
-func (r *Resource[T]) editFormContentComponent(fields *Schema) (*Form, error) {
 	action, err := r.editPageAction()
 	if err != nil {
 		return nil, err
 	}
-	action, _ = action.saveFill()
-	schema := action.getActionSchema()
-	if fields != nil {
-		schema = new(fixed(fields))
-	}
+
+	return r.editForm(action), nil
+}
+
+func (r *Resource[T]) editForm(action *Action) *Form {
 	subject := NewSubject[T]().ResolveUsing(func(ctx *Context) (*T, error) {
 		page := memoOf(ctx).page
 		if page == nil || page.resource != r || !page.editRecord {
@@ -81,14 +66,14 @@ func (r *Resource[T]) editFormContentComponent(fields *Schema) (*Form, error) {
 
 		return page.recordContext(ctx).Subject[T]()
 	})
-	form := action.saveForm(action.GetKey(), nil, schema).Subject(subject).
+	form := action.GetForm().Subject(subject).
 		SubmitActionLabel(translated("filament-panels::resources/pages/edit-record.form.actions.save.label")).
 		SubmitAction(func(button *Action) *Action { return button.KeyBindings("mod+s") })
 	form.refreshPage = r.refreshEditPage
 	cancel := NewAction("cancel").Label(translated("filament-panels::resources/pages/edit-record.form.actions.cancel.label")).Color(ColorGray).
 		Visible(canAccessIndex).URL(func(ctx *Context) (string, error) { return r.URL().Build(ctx) })
 
-	return form.Footer(Start(NewSchema(cancel))), nil
+	return form.Footer(Start(NewSchema(cancel)))
 }
 
 func canAccessIndex(ctx *Context) (bool, error) {
@@ -177,15 +162,23 @@ func (r *Resource[T]) refreshEditPage(ctx *Context, response *methodResponse) er
 }
 
 func (r *Resource[T]) editPageAction() (*Action, error) {
+	if r.action("edit").template == nil {
+		bound, err := NewEditAction().bindLocal(r)
+		if err != nil {
+			return nil, err
+		}
+
+		return bound.placement(), nil
+	}
 	action, err := LookupAction(r, "edit")
-	if err != nil || action.resourceAction == nil || action.resourceAction.ability != abilityEdit {
-		return nil, fmt.Errorf("filament: register actions.NewEditAction() on resource %q to use its edit page", r.slug)
+	if err != nil || action.resourceAction == nil || action.resourceAction.ability != abilityEdit || action.resourceAction.definition == nil {
+		return nil, fmt.Errorf("filament: the registered edit action on resource %q must use actions.NewEditAction()", r.slug)
 	}
 
 	return action, nil
 }
 
-func (r *Resource[T]) bindEdit(template *Action) registeredAction {
+func (r *modelRecords[T]) bindEdit(template *Action) registeredAction {
 	if template.approval != nil {
 		panic("filament: edit actions cannot use RequiresApproval")
 	}
@@ -203,26 +196,30 @@ func (r *Resource[T]) bindEdit(template *Action) registeredAction {
 }
 
 func (r *Resource[T]) recordTitle(ctx *Context) (string, error) {
+	return r.recordsForActions().recordTitle(ctx)
+}
+
+func (r *modelRecords[T]) recordTitle(ctx *Context) (string, error) {
 	label := r.titleCaseSingularLabel()
 	record, _ := ctx.subjectInstance().(*T)
-	if record == nil || r.titleAttribute == "" {
+	if record == nil || r.host == nil || r.host.titleAttribute == "" {
 		return label, nil
 	}
-	if r.source != nil {
-		row, err := r.projectSourceRecord(ctx, any(record).(*Record), []string{r.titleAttribute})
+	if r.host.source != nil {
+		row, err := r.host.projectSourceRecord(ctx, any(record).(*Record), []string{r.host.titleAttribute})
 		if err != nil {
 			return "", err
 		}
-		if value := row.Attributes[r.titleAttribute]; value != nil && strings.TrimSpace(fmt.Sprint(value)) != "" {
+		if value := row.Attributes[r.host.titleAttribute]; value != nil && strings.TrimSpace(fmt.Sprint(value)) != "" {
 			label = fmt.Sprint(value)
 		}
 
 		return label, nil
 	}
-	if allowed, err := r.canReadFormAttribute(ctx, r.titleAttribute); err != nil || !allowed {
+	if allowed, err := r.canReadFormAttribute(ctx, r.host.titleAttribute); err != nil || !allowed {
 		return label, err
 	}
-	field, err := persistenceColumn[T](r.titleAttribute)
+	field, err := persistenceColumn[T](r.host.titleAttribute)
 	if err != nil {
 		return "", err
 	}
@@ -235,15 +232,15 @@ func (r *Resource[T]) recordTitle(ctx *Context) (string, error) {
 }
 
 // A table's inferred columns don't restrict a form's own field mappings.
-func (r *Resource[T]) canReadFormAttribute(ctx *Context, column string) (bool, error) {
+func (r *modelRecords[T]) canReadFormAttribute(ctx *Context, column string) (bool, error) {
 	field, err := persistenceColumn[T](column)
 	if err != nil || visibleColumnType(reflect.TypeFor[T](), field) == nil {
 		return false, nil
 	}
-	if r.attributes == nil {
+	if r.host == nil || r.host.attributes == nil {
 		return true, nil
 	}
-	attributes, err := r.readableAttributes(ctx, []string{column})
+	attributes, err := r.host.readableAttributes(ctx, []string{column})
 	if err != nil || len(attributes) == 0 {
 		return false, err
 	}
@@ -252,7 +249,8 @@ func (r *Resource[T]) canReadFormAttribute(ctx *Context, column string) (bool, e
 }
 
 func (a *ActionBase[Self]) bindActionSubject(ctx *Context, address string) (*Context, error) {
-	refresh := a.resourceAction != nil && (a.resourceAction.ability == abilityEdit || a.resourceAction.ability == abilityRelationship || a.isView() || a.resourceAction.source != nil && a.requiresRecordLock)
+	action := a.resourceAction
+	refresh := action != nil && (action.local || action.parent != nil || action.ability == abilityEdit || action.ability == abilityRelationship || a.isView() || action.source != nil && a.requiresRecordLock)
 	if ctx.subject == nil && a.subject.set || ctx.subject != nil && (!refresh || ctx.subject.explicitConnection) {
 		return ctx, nil
 	}

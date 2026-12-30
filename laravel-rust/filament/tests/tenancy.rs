@@ -1864,22 +1864,24 @@ async fn record_pages_bind_the_scoped_record_and_another_edit_page_saves_only_it
                 TextInput::new(Project::name).required(true),
                 TextInput::new(Project::owner),
             ])
-            .actions([&EditAction::new()])
             .pages([
                 (
                     "index",
                     ListRecords::route("/").content([Text::new("Projects")]),
                 ),
                 ("edit", EditRecord::route("/{record}/edit")),
+                ("view", ViewRecord::route("/{record}")),
                 (
                     "contact",
                     EditRecord::route("/{record}/edit/contact")
                         .form([TextInput::new(Project::owner)])
+                        .header_actions([EditAction::<Project>::new()])
                         .authorize_access(unlocked.clone()),
                 ),
                 (
                     "details",
                     ViewRecord::route("/{record}/details")
+                        .header_actions([ViewAction::new()])
                         .authorize_access(unlocked)
                         .content([TextEntry::new(Project::owner)]),
                 ),
@@ -1953,6 +1955,7 @@ async fn record_pages_bind_the_scoped_record_and_another_edit_page_saves_only_it
         .assert_inertia();
     details
         .equals("page.title", &case["detailsTitle"])
+        .equals("page.headerActions.0.props.surface", "modal")
         .equals("page.schema.0.props.state", owner);
     assert_eq!(
         details
@@ -1980,6 +1983,7 @@ async fn record_pages_bind_the_scoped_record_and_another_edit_page_saves_only_it
         .assert_inertia();
     contact
         .equals("page.title", &case["contactTitle"])
+        .equals("page.headerActions.0.props.surface", "modal")
         .equals("page.schema.0.props.state", json!({"owner": owner}));
     let contact_url = contact
         .prop("page.methodsUrl")
@@ -6119,6 +6123,59 @@ async fn serves_the_resource_api_and_its_open_api_document_under_the_tenant_rout
 }
 
 #[laravel::test]
+async fn query_table_tabs_related_columns_and_bulk_actions_share_the_tenant_scope()
+-> laravel::Result<()> {
+    let table = Table::new()
+        .query(Project::query())
+        .relationships([Project::organization])
+        .columns([TextColumn::new("organization.slug").searchable(true)])
+        .list(RecordList::new().default_group("organization.slug"))
+        .list_tabs(
+            [
+                ("all", ListTab::new().badge()),
+                ("recent", ListTab::new().filter(Project::id.gt(11)).badge()),
+            ],
+            "all",
+        )
+        .toolbar_actions([BulkAction::inline(
+            "mark",
+            |_, records: Vec<Project>, _: Value| async move {
+                assert_eq!(records.len(), 1);
+                let mut project = records.into_iter().next().unwrap();
+                assert_eq!(project.id, 13);
+                update!(project {
+                    name: "Marked".to_owned()
+                })
+                .await
+            },
+        )]);
+    let projects = Page::new("projects").content([table]);
+    let app = app([panel().scope_model_to_tenant::<Project>().pages([projects])]);
+    app.scope(async || {
+        seed_projects().await?;
+        let north = methods_url(&app, "/app/north/projects").await;
+        let south = methods_url(&app, "/app/south/projects").await;
+        for (url, count) in [(&north, "2"), (&south, "1")] {
+            app.post(url).acting_as(&member()).json(common::call("table", "getTabBadges", json!({}), json!({})))
+                .await.assert_ok().assert_json_path("result", json!({"all":count,"recent":"1"}));
+        }
+        let response = app.post(&north).acting_as(&member()).json(common::call("table", "getRecords", json!({"tab":"recent", "search":"north", "selectAll":true}), json!({})))
+            .await.assert_ok().assert_json_path("result.recordSelection.count", 1)
+            .assert_json_path("result.records.0.cells.0.props.state", "north")
+            .assert_json_path("result.records.0.group.key", "north").json();
+        let run = |url: &str, tab| app.post(url).acting_as(&member()).json(json!({
+            "component":"table.toolbarActions.mark", "method":"action",
+            "table":{"component":"table", "tab":tab, "search":"north", "selection":response["result"]["recordSelection"]["token"]}
+        }));
+        run(&south, "recent").await.assert_status(409);
+        run(&north, "all").await.assert_status(409);
+        run(&north, "recent").await.assert_ok().assert_json_path("result.bulkResults", json!([{"key":"13","status":"completed"}]));
+        assert_eq!(Project::find_or_fail(13).await?.name, "Marked");
+        Ok(())
+    }).await
+}
+
+#[laravel::test]
 async fn table_selection_freezes_only_tenant_matches_and_rejects_replay_even_on_shared_tables()
 -> laravel::Result<()> {
     async fn mark(_: &User, mut project: Project) -> laravel::Result<()> {
@@ -6440,8 +6497,7 @@ async fn shared_record_actions_use_the_registered_resources_ownership_even_when_
     app.scope(async || {
         seed_projects().await?;
         assert_eq!(
-            publish
-                .run(&projects, &member(), 11)
+            Box::pin(publish.run(&projects, &member(), 11))
                 .await
                 .unwrap_err()
                 .status(),

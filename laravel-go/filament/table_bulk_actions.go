@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"reflect"
+	"slices"
 
 	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
@@ -19,15 +21,68 @@ type BulkActionHandler interface {
 	bulkAction() *BulkAction
 }
 
-// BulkAction places a registered record handler on a resource table.
+// BulkAction runs an inline callback or a registered record handler on a selection.
 type BulkAction struct {
 	ActionBase[*BulkAction]
 	template                *Action
 	deselectAfterCompletion Prop[bool]
 }
 
-// NewBulkAction places a registered record handler on a resource table.
-func NewBulkAction(handler BulkActionHandler) *BulkAction { return handler.bulkAction() }
+// NewBulkAction takes a key for an inline callback or a registered BulkActionHandler.
+func NewBulkAction(handler any) *BulkAction {
+	switch value := handler.(type) {
+	case BulkActionHandler:
+		return value.bulkAction()
+	case string:
+		return newBulkAction(value)
+	default:
+		panic("filament: pass an action key or a registered record handler to NewBulkAction")
+	}
+}
+
+// Action receives the remaining models once, along with the validated form input.
+func (a *BulkAction) Action[T, Input any](handle func(*Context, []T, Input) error) *BulkAction {
+	if a.template != nil || handle == nil {
+		panic("filament: provide a callback on a named bulk action, not a registered handler")
+	}
+	a.handler = NewWriteMethod(func(ctx *Context, input Input) (any, error) {
+		resource, selection, err := resolveTableSelection[T](ctx)
+		if err != nil {
+			return nil, err
+		}
+		if resource != nil && resource.action(a.GetKey()).template != nil {
+			return nil, errors.New("filament: a bulk callback cannot replace a registered action")
+		}
+		records, err := selection.selectedModels(ctx)
+		if err != nil {
+			return nil, err
+		}
+		results := make([]BulkActionResult, 0, len(selection.targets))
+		models := make([]T, 0, len(records))
+		for _, key := range slices.Sorted(maps.Keys(selection.targets)) {
+			status := "rejected"
+			if record, ok := records[key]; ok {
+				models = append(models, record)
+				status = "completed"
+			}
+			results = append(results, BulkActionResult{Key: key, Status: status})
+		}
+		if len(models) > 0 {
+			if err := handle(ctx, models, input); err != nil {
+				return nil, err
+			}
+		}
+
+		return a.completed(ctx, results), nil
+	})
+	a.isRegistered = func(ctx *Context) bool {
+		table, _ := owningTable(ctx)
+		return table != nil && table.query != nil
+	}
+	a.options.set("bulk", true)
+
+	return a
+}
 
 // Modal replaces the dialog or customizes a copy of the current or default dialog.
 func (a *BulkAction) Modal[V *Modal | func(*Modal) *Modal | func(*Modal)](modal V) *BulkAction {
@@ -48,31 +103,39 @@ func newBulkAction(key string) *BulkAction {
 	action := &BulkAction{}
 	action.ActionBase = NewActionBase(action, key, newBulkAction)
 
-	return action
+	return action.DeselectRecordsAfterCompletion(true)
+}
+
+func (a *BulkAction) completed(ctx *Context, results []BulkActionResult) map[string]any {
+	markActionUncertain(ctx)
+	clear, err := a.deselectAfterCompletion.Resolve(ctx)
+	if err != nil {
+		// The writes have already committed. Preserve the known per-key outcomes.
+		laravel.Report(ctx, err)
+		clear = true
+	}
+
+	return map[string]any{"bulkResults": results, "deselectRecordsAfterCompletion": clear}
 }
 
 func (h *recordHandler[T, Input, Result]) bulkAction() *BulkAction {
 	// The registered action's presentation and hooks may expect a single record.
 	action := newBulkAction(h.template.GetKey())
 	action.template = h.template
-	action.Action(NewWriteMethod(func(ctx *Context, input Input) (any, error) {
+	action.ActionBase.Action(NewWriteMethod(func(ctx *Context, input Input) (any, error) {
 		resource, selection, err := resolveTableSelection[T](ctx)
 		if err != nil {
 			return nil, err
+		}
+		if resource == nil {
+			return nil, InvalidSelection("scope")
 		}
 		results, err := h.RunBulk(ctx.Context, resource, selection, input)
 		if err != nil {
 			return nil, err
 		}
-		markActionUncertain(ctx)
-		clear, err := action.deselectAfterCompletion.Resolve(ctx)
-		if err != nil {
-			// The writes have already committed. Preserve the known per-key outcomes.
-			laravel.Report(ctx, err)
-			clear = true
-		}
 
-		return map[string]any{"bulkResults": results, "deselectRecordsAfterCompletion": clear}, nil
+		return action.completed(ctx, results), nil
 	}))
 	action.isRegistered = func(ctx *Context) bool {
 		table, _ := owningTable(ctx)
@@ -85,7 +148,7 @@ func (h *recordHandler[T, Input, Result]) bulkAction() *BulkAction {
 	}
 	action.options.set("bulk", true)
 
-	return action.DeselectRecordsAfterCompletion(true)
+	return action
 }
 
 type selectionSettings struct {
@@ -146,20 +209,25 @@ type tableRecords interface {
 }
 
 type tableSource[T any] struct {
-	*Resource[T]
+	*modelRecords[T]
 	filtered   *model.Builder[T]
 	selectable func(context.Context, T) (bool, error)
 	visible    map[string]T
 }
 
 func newTableSource[T any](ctx *Context, table *Table, resource *Resource[T], list *resolvedList, filtered *model.Builder[T]) *tableSource[T] {
-	source := &tableSource[T]{Resource: resource, filtered: filtered}
-	if list.actionSubjects != nil {
+	source := &tableSource[T]{filtered: filtered}
+	if resource != nil {
+		source.modelRecords = resource.recordsForActions()
+	} else {
+		source.modelRecords = table.actionSource(ctx).(*modelRecords[T])
+	}
+	if list.actionSubjects != nil && !list.standaloneQuery {
 		source.visible = make(map[string]T)
 	}
 	if check := table.selectable; check != nil {
 		source.selectable = func(transaction context.Context, record T) (bool, error) {
-			projected, err := projectModel(transaction, record, resource.key, list.fields)
+			projected, err := projectModel(transaction, record, source.key, list.fields)
 			if err != nil {
 				return false, err
 			}
@@ -174,14 +242,18 @@ func newTableSource[T any](ctx *Context, table *Table, resource *Resource[T], li
 }
 
 func (s *tableSource[T]) collectKeys(ctx context.Context, keys []string) (map[string]string, error) {
-	selection := RecordSelection[T]{resource: s.Resource, selectable: s.selectable, targets: map[string]string{}}
+	selection := RecordSelection[T]{records: s.modelRecords, selectable: s.selectable, targets: map[string]string{}}
 	err := selection.collect(ctx, s.filtered, keys, false, 0)
 
 	return selection.targets, err
 }
 
+func (s *tableSource[T]) matches(records *modelRecords[T]) bool {
+	return s.host == records.host && s.scope == records.scope
+}
+
 func (s *tableSource[T]) collectTargets(ctx context.Context, page *selectedTablePage, all bool, maximum int) (map[string]string, error) {
-	selection := RecordSelection[T]{resource: s.Resource, selectable: s.selectable, targets: map[string]string{}}
+	selection := RecordSelection[T]{records: s.modelRecords, selectable: s.selectable, targets: map[string]string{}}
 	if !all && s.visible != nil {
 		// Row actions already loaded and authorized the models on this page.
 		for _, key := range page.identities {
@@ -317,7 +389,7 @@ func resolveTableSelection[T any](ctx *Context) (*Resource[T], *RecordSelection[
 	list := selected.selection
 	source, ok := list.tableRecords.(*tableSource[T])
 	if !ok {
-		return nil, nil, errors.New("filament: the bulk action needs a matching resource table")
+		return nil, nil, errors.New("filament: the bulk action must use the table model")
 	}
 	settings, snapshot, err := table.restoreSelection(here, list, arguments)
 	if err != nil {
@@ -332,7 +404,7 @@ func resolveTableSelection[T any](ctx *Context) (*Resource[T], *RecordSelection[
 	name := table.listName(list.tab)
 	// Earlier writes may have changed the list, filter choices or permission to search.
 	filters := func(ctx context.Context) (*resolvedList, error) {
-		current := &resolvedList{definition: source.listDefinition(name), tab: list.tab}
+		current := &resolvedList{definition: source.host.listDefinition(name), tab: list.tab}
 		if current.definition == nil {
 			return nil, InvalidSelection("list")
 		}
@@ -341,7 +413,7 @@ func resolveTableSelection[T any](ctx *Context) (*Resource[T], *RecordSelection[
 		if len(snapshot.SearchTargets) > 0 {
 			transaction := here.Clone()
 			transaction.Context = ctx
-			projection, err := source.tableFields(transaction, &read, source.tableOnly(name, current.definition))
+			projection, err := source.host.tableFields(transaction, &read, source.host.tableOnly(name, current.definition))
 			if err != nil {
 				return nil, err
 			}
@@ -374,10 +446,26 @@ func resolveTableSelection[T any](ctx *Context) (*Resource[T], *RecordSelection[
 		return current, nil
 	}
 	selection := &RecordSelection[T]{
-		resource: source.Resource, owner: settings.owner, targets: snapshot.Targets,
+		records: source.modelRecords, owner: settings.owner, targets: snapshot.Targets,
 		searchTargets: snapshot.SearchTargets,
 		request:       ListOptions{List: name, Filters: list.options.Filters}, tableFilters: filters, selectable: source.selectable,
 	}
+	selection.tableQuery = func() (*model.Builder[T], error) {
+		if settings.clear || settings.pageOnly {
+			return source.filtered, nil
+		}
+		// Retained keys can span filters, but never the host query, list or tab.
+		_, current, err := table.load(here, ListOptions{Filters: map[string]any{}}, listRead{tab: list.tab, controls: true, unpaginated: true})
+		if err != nil {
+			return nil, err
+		}
+		fresh, ok := current.tableRecords.(*tableSource[T])
+		if !ok || !fresh.matches(source.modelRecords) {
+			return nil, web.Errorf(http.StatusConflict, "%s", localization.Get(ctx, "filament-tables::validation.select_again"))
+		}
 
-	return source.Resource, selection, nil
+		return fresh.filtered.Reorder(), nil
+	}
+
+	return source.host, selection, nil
 }

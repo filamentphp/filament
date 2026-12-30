@@ -1135,6 +1135,9 @@ fn register_resources<User>(
     accounts: Option<&Arc<Accounts<User>>>,
 ) {
     for resource in &panel.resources {
+        if let Some(observe) = resource.observe_creates {
+            observe(app.events());
+        }
         resource.panels.lock().expect("resource panels").insert(
             panel.id.clone(),
             (Arc::downgrade(&panel), app.config().app.url.clone()),
@@ -1292,6 +1295,8 @@ impl Context {
                     .any(|registered| std::ptr::eq(registered.as_ref(), page)))
         {
             origin::remember(&mut request, page);
+        } else if panel.has_action_pages() {
+            origin::remember_viewer(&mut request);
         }
         #[cfg(feature = "database")]
         request

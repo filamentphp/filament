@@ -152,6 +152,46 @@ impl<M: Model + Serialize, A: Sync> ListQuery<M, A> {
             connection: None,
             keys: BTreeMap::new(),
         };
+        self.matching_models(
+            resource,
+            access,
+            keys,
+            all,
+            selectable,
+            |model, identifier| {
+                if targets.connection.is_none() {
+                    targets.connection = model.__connection().name().map(str::to_owned);
+                }
+                let key = M::META.key.get(&model);
+                targets
+                    .keys
+                    .insert(key.to_string(), (key.clone(), identifier));
+                if let Some(limit) = maximum
+                    && targets.keys.len() > limit
+                {
+                    return Err(selection_limit(limit));
+                }
+                Ok(())
+            },
+        )
+        .await?;
+        if targets.keys.is_empty()
+            && let Some(model) = self.visibility_sample().await?
+        {
+            self.checked(&model)?;
+        }
+        Ok(targets)
+    }
+
+    pub(crate) async fn matching_models(
+        &self,
+        resource: Option<&Resource<M, A>>,
+        access: &A,
+        keys: &HashSet<M::Key>,
+        all: bool,
+        selectable: Option<(&Context, &Selectable)>,
+        mut include: impl FnMut(M, Option<String>) -> laravel::Result<()> + Send,
+    ) -> laravel::Result<()> {
         let query = self.query.clone().unordered();
         let included: Vec<_> = keys.iter().filter(|_| !all).cloned().collect();
         let batches = included.chunks(250).map(Some).chain(all.then_some(None));
@@ -179,29 +219,14 @@ impl<M: Model + Serialize, A: Sync> ListQuery<M, A> {
                 } else {
                     self.checked(&model)?;
                 }
-                if targets.connection.is_none() {
-                    targets.connection = model.__connection().name().map(str::to_owned);
-                }
-                let identifier = match resource {
-                    Some(resource) => resource.read_identifier(access, &model)?,
-                    None => None,
-                };
-                targets
-                    .keys
-                    .insert(key.to_string(), (key.clone(), identifier));
-                if let Some(limit) = maximum
-                    && targets.keys.len() > limit
-                {
-                    return Err(selection_limit(limit));
-                }
+                let identifier = resource
+                    .map(|resource| resource.read_identifier(access, &model))
+                    .transpose()?
+                    .flatten();
+                include(model, identifier)?;
             }
         }
-        if targets.keys.is_empty()
-            && let Some(model) = self.visibility_sample().await?
-        {
-            self.checked(&model)?;
-        }
-        Ok(targets)
+        Ok(())
     }
 }
 

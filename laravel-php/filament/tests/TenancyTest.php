@@ -638,6 +638,41 @@ it('serves the registered resource pages and rechecks access on every request', 
         ->and($projects->getUrl(panel: 'app', tenant: Organization::findOrFail(2)))->toBe('http://localhost/app/south/projects');
 });
 
+it('keeps query table tabs, related columns and bulk selections within the current tenant', function (): void {
+    DB::statement('create table projects (id integer primary key, organization_id integer, sponsor_id integer)');
+    DB::table('projects')->insert($this->tenancy['projects']);
+    $seen = [];
+    $table = Table::make()->query(Project::query())->columns([TextColumn::make('organization.slug')->searchable()])
+        ->paginated([1])->list(RecordList::make()->groups(['organization.slug']))
+        ->listTabs([
+            'all' => ListTab::make()->badge(),
+            'early' => ListTab::make()->modifyQueryUsing(static fn (Builder $query) => $query->where('id', 11)->orWhere('id', 12))->badge(),
+        ], default: 'all')
+        ->toolbarActions([BulkAction::make('review')->action(static function (Collection $records) use (&$seen): void {
+            $seen[] = $records->modelKeys();
+        })]);
+    Panel::make('app')->tenant(Organization::class, 'slug')->scopeModelToTenant(Project::class)
+        ->pages([Page::make('overview')->content([$table])])->register();
+    $north = $this->get('/app/north/overview', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.props.perPage', 1)->json('props.page.methodsUrl');
+    $south = $this->get('/app/south/overview', ['X-Inertia' => 'true'])->assertOk()->json('props.page.methodsUrl');
+    $badges = ['component' => 'table', 'method' => 'getTabBadges'];
+    $this->postJson($north, $badges)->assertOk()->assertJsonPath('result', ['all' => '2', 'early' => '1']);
+    $this->postJson($south, $badges)->assertOk()->assertJsonPath('result', ['all' => '1', 'early' => '1']);
+    $token = $this->postJson($north, ['component' => 'table', 'method' => 'getRecords', 'arguments' => [
+        'tab' => 'early', 'selectAll' => true, 'grouping' => 'organization.slug', 'search' => 'north',
+    ]])->assertOk()->assertJsonPath('result.records.0.group.key', 'north')
+        ->assertJsonPath('result.recordSelection.count', 1)->json('result.recordSelection.token');
+    $run = static fn (string $tab): array => [
+        'component' => 'table.toolbarActions.review', 'method' => 'action',
+        'table' => ['component' => 'table', 'selection' => $token, 'search' => 'north', 'tab' => $tab],
+    ];
+    $this->postJson($south, $run('early'))->assertConflict();
+    $this->postJson($north, $run('all'))->assertConflict();
+    $this->postJson($north, $run('early'))->assertOk();
+    expect($seen)->toBe([[11]]);
+});
+
 it('scopes list tabs and their deferred counts to the registered resource', function (): void {
     $cases = json_decode(file_get_contents(__DIR__ . '/../../../conformance/resource-pages.json'), true, flags: JSON_THROW_ON_ERROR);
     DB::statement('create table projects (id integer primary key, organization_id integer, sponsor_id integer)');
@@ -832,13 +867,15 @@ it('scopes custom record pages and saves only a second edit page’s own fields'
         ->modifyQueryUsing(static fn (Builder $query): Builder => $query->whereKeyNot(13))
         ->recordTitleAttribute('name')
         ->form(Schema::make()->components([TextInput::make('name')->required(), TextInput::make('owner')]))
-        ->actions([EditAction::make()])
         ->pages([
             'index' => ListRecords::route('/')->content([Text::make('Projects')]),
             'edit' => EditRecord::route('/{record}/edit'),
+            'view' => ViewRecord::route('/{record}'),
             'contact' => EditRecord::route('/{record}/edit/contact')->form([TextInput::make('owner')])
+                ->headerActions([EditAction::make()])
                 ->authorizeAccess(static fn (Project $record): Response => $record->name === $case['locked'] ? Response::deny() : Response::allow()),
             'details' => ViewRecord::route('/{record}/details')->content([TextEntry::make('owner')])
+                ->headerActions([ViewAction::make()])
                 ->authorizeAccess(static fn (Project $record): Response => $record->name === $case['locked'] ? Response::deny() : Response::allow()),
             'statement' => RecordPage::route('/{record}/statement')
                 ->authorizeAccess(static fn (Project $record): Response => $record->name === $case['locked'] ? Response::deny() : Response::allow())
@@ -862,6 +899,7 @@ it('scopes custom record pages and saves only a second edit page’s own fields'
         ->assertJsonPath('props.page.schema.0.props.content', $case['statementText'])->json('props.page');
     $this->get($case['details'], ['X-Inertia' => 'true'])->assertOk()
         ->assertJsonPath('props.page.title', $case['detailsTitle'])
+        ->assertJsonPath('props.page.headerActions.0.props.surface', 'modal')
         ->assertJsonCount(1, 'props.page.schema')
         ->assertJsonPath('props.page.schema.0.props.state', $case['original']['owner']);
     $inspect = ['component' => 'headerActions.inspect', 'method' => 'action'];
@@ -869,6 +907,7 @@ it('scopes custom record pages and saves only a second edit page’s own fields'
 
     $contact = $this->get($case['contact'], ['X-Inertia' => 'true'])->assertOk()
         ->assertJsonPath('props.page.title', $case['contactTitle'])
+        ->assertJsonPath('props.page.headerActions.0.props.surface', 'modal')
         ->assertJsonPath('props.page.schema.0.props.state', ['owner' => $case['original']['owner']])->json('props.page');
     $save = ['component' => 'edit', 'method' => 'submit', 'state' => $case['draft'], 'editBaseline' => $contact['schema'][0]['props']['editBaseline']];
 

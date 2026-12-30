@@ -69,7 +69,7 @@ fn panel(projects: Resource<Project, User>) -> Panel<User> {
 
 The resource fills the table's `query()` with the list's records from the resource registered on the current panel, so that panel's restrictions and tenancy apply. If the panel has no resource with the same slug, model and caller types, the read fails.
 
-If middleware provides a [verified membership](../resources/overview#reading-records-with-a-verified-membership), use `get_table_from_extension()` or `get_table_for_list_from_extension()` instead. Filament reads the signed-in user or membership again on each request.
+If middleware provides a [verified membership](../resources/overview#reading-records-with-a-verified-membership), use `get_table_from_extension()` or `get_table_for_list_from_extension()` instead. Filament reads the signed-in user or membership again on each request. These extension-backed tables support [custom actions](actions), but not inline actions for the resource's model, such as `EditAction::<Project>::new()`.
 
 Naming a list doesn't add a page or tab. The default list's table uses the resource slug as its key, and a named list's table adds a colon and the list name, such as `projects:active`. Use `key("active-projects")` to set another key, such as to show the same list twice on one page.
 
@@ -117,7 +117,24 @@ Only direct relationships are supported. For tenant-scoped related models, use a
 
 You may pass a callback receiving the caller to `relationships()` or clear the selection with `without_relationships()`.
 
-Standalone queries and relationships the resource doesn't allow leave related columns blank. If you set `attributes()` explicitly, include `organization.slug`, `tasks.title` and `tasks_count` in the allowed attributes.
+On a [query table](#displaying-records-from-a-query), declare the relationships on the table instead:
+
+```rust
+use filament::tables::{Table, TextColumn};
+use crate::models::Project;
+
+Table::new()
+    .query(Project::query())
+    .relationships((Project::organization, Project::tasks))
+    .columns([
+        TextColumn::new("organization.slug"),
+        TextColumn::new("tasks.title"),
+        TextColumn::new("tasks_count")
+            .counts(Project::tasks),
+    ])
+```
+
+On a resource table, only the resource's `relationships()` applies. Undeclared relationships leave their columns blank. If you set `attributes()` explicitly, include `organization.slug`, `tasks.title` and `tasks_count` in the allowed attributes.
 
 To display related fields, the relationship and its fields must serialize under their original names. `find()` and `paginate()` omit related columns and aggregates.
 
@@ -992,6 +1009,28 @@ Table::new()
 Use `default_sort()` instead of ordering the query. Leave limits and offsets to the table and use `records()` for unions or custom pagination.
 
 Calling `query()` again replaces the previous query. Use `without_query()` before switching to `records()`.
+
+### Adding tabs to a query table
+
+Use `list_tabs()` to split the table's query into tabs. Pass the default tab key as the second argument. Use `badge()` to show a count before the user applies filters or searches:
+
+```rust
+use filament::resources::pages::ListTab;
+use filament::tables::{Table, TextColumn};
+use crate::models::Project;
+
+Table::new()
+    .query(Project::query())
+    .columns([TextColumn::new(Project::name)])
+    .list_tabs([
+        ("all", ListTab::new().badge()),
+        ("open", ListTab::new()
+            .filter(Project::status.eq("open"))
+            .badge()),
+    ], "all")
+```
+
+Each `filter()` narrows the table query. To use named lists, [define tabs on a resource's list page](../resources/listing-records) instead.
 
 ## Supplying your own records
 

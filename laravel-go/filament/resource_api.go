@@ -44,6 +44,11 @@ func (a resourceAPI) check(panel string) []error {
 		template := route.action.template
 		if template == nil || template.resourceAction == nil || template.resourceAction.ability != route.ability {
 			problems = append(problems, at.and("action", route.name).problem("API writes require the corresponding registered built-in action"))
+		} else if parent := template.parentRelationship(); parent != nil {
+			slug := parent.resource.resourceSlug()
+			if !apiSegment.MatchString(slug) || !isJSONAPIMember(slug) || a.panel.resources[slug] != parent.resource {
+				problems = append(problems, at.and("action", route.name).problem("related writes require a registered parent resource with a valid API slug"))
+			}
 		}
 	}
 	for name, action := range a.actions {
@@ -94,6 +99,11 @@ func (a API) writeRoutes(resource ResourceReader) []apiWriteRoute {
 	if a.delete {
 		routes = append(routes, apiWriteRoute{http.MethodDelete, path + "/{key}", "delete", abilityDelete, resource.action("delete")})
 	}
+	for i, route := range routes {
+		if template := route.action.template; template != nil && template.parentRelationship() != nil {
+			routes[i].path = "/" + template.parentRelationship().resource.resourceSlug() + "/{parent}" + route.path
+		}
+	}
 
 	return routes
 }
@@ -140,22 +150,22 @@ func (p *Panel) registerAPIRoutes(route *routing.Router, routes *inspectedRoutes
 	reads := protected(jsonAPIResponse)
 	for _, api := range p.apis {
 		slug := api.resource.resourceSlug()
-		registerResult := func(router *routing.Router, name string, action registeredAction) {
+		registerResult := func(router *routing.Router, base, name string, action registeredAction) {
 			if action.receipts != nil {
-				path := actionResultsPath("/"+slug, name)
+				path := actionResultsPath(base, name)
 				routes.add(slug+".results."+name, path, router.Get(path, api.result(action)))
 			}
 		}
 		for _, endpoint := range api.writes {
 			router := protected(writeAPIResponse)
 			routes.add(slug+".actions."+endpoint.name, endpoint.path, router.Match([]string{endpoint.method}, endpoint.path, api.run(endpoint.action)))
-			registerResult(router, endpoint.name, endpoint.action)
+			registerResult(router, strings.TrimSuffix(endpoint.path, "/{key}"), endpoint.name, endpoint.action)
 		}
 		for name, action := range api.actions {
 			router := protected(action.template.api.response)
 			path := actionPath("/"+slug, name)
 			routes.add(slug+".actions."+name, path, router.Post(path, api.run(action)))
-			registerResult(router, name, action)
+			registerResult(router, "/"+slug, name, action)
 		}
 		for _, endpoint := range api.routes() {
 			handler := api.list(endpoint.list)

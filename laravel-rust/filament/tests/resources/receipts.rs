@@ -686,7 +686,7 @@ async fn a_guarded_action_without_retry_opt_in_can_read_accepted_and_settled_wor
         ]);
         let id = ActionReceipts::accept(&user, &identity).await?;
         let accepted = ActionReceipts::accepted_identity(&id).await?.unwrap();
-        assert_eq!(accepted.resource, "orders");
+        assert_eq!(accepted.resource.as_deref(), Some("orders"));
         assert_eq!(accepted.action, "refund");
         assert_eq!(accepted.target.as_deref(), Some("42"));
         assert_eq!(accepted.requester_type, "users");

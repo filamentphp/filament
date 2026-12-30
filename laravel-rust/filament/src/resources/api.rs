@@ -23,7 +23,7 @@ use super::{
     AttributeName, Attributes, IntoAttributeNames, InvalidSelection, Paginate, Record, Resource,
     ResourceRecord, SelectedField, request_extension, request_user,
 };
-use crate::actions::Exposed;
+use crate::actions::{Action, Exposed};
 use crate::forms::BoxFuture;
 use crate::inspection::Inspector;
 use crate::models::TenantOwnership;
@@ -262,6 +262,17 @@ pub(super) struct Exposure<M: ResourceRecord, A> {
 }
 
 impl<M: Model, A> Resource<M, A> {
+    pub(super) fn api_write_path(&self, action: &Action) -> String {
+        let Some(parent) = action.parent_slug(self) else {
+            return format!("/{}", self.slug);
+        };
+        assert!(
+            valid_segment(&parent),
+            "invalid parent API resource slug [{parent}]"
+        );
+        format!("/{parent}/{{parent}}/{}", self.slug)
+    }
+
     pub(super) async fn api_record_fields(
         &self,
         access: &A,
@@ -421,7 +432,38 @@ where
 }
 
 impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
-    pub(crate) async fn validate_api_attributes(
+    pub(crate) async fn save_api_attributes(
+        &self,
+        access: &A,
+        context: &Context,
+        action: &Action,
+        record: Option<M>,
+        input: Map<String, Value>,
+    ) -> laravel::Result<M> {
+        let mut mapping = self
+            .validate_api_attributes(access, context, record.as_ref(), &input)
+            .await?;
+        if let Some(parent) = action.parent(self, context, context.request().route("parent"))? {
+            let owner = context.resource_by_identity::<M, A>(&self.identity)?;
+            let resolve = self.api.as_ref().or_abort(404)?.access;
+            mapping.parent = Some(Arc::new(move |context, record, operation| {
+                let owner = Arc::clone(&owner);
+                let parent = parent.clone();
+                Box::pin(async move {
+                    let access = resolve(&context).await?;
+                    let records = crate::actions::ActionRecords {
+                        resource: Some(owner.as_ref()),
+                        access: &access,
+                        context: &context,
+                    };
+                    parent.lock_for_save(&records, record, operation).await
+                })
+            }));
+        }
+        mapping.save_attributes(context, record, input).await
+    }
+
+    async fn validate_api_attributes(
         &self,
         access: &A,
         context: &Context,
@@ -625,6 +667,7 @@ pub(crate) trait Definition: Any + fmt::Debug + Send + Sync {
 
 trait ApiResource {
     fn validate_source(&self) {}
+    fn write_path(&self, action: &Action) -> String;
     fn facts<'a>(
         &'a self,
         inspector: &'a Inspector,
@@ -633,6 +676,10 @@ trait ApiResource {
 }
 
 impl<M: Model, A: 'static> ApiResource for Resource<M, A> {
+    fn write_path(&self, action: &Action) -> String {
+        self.api_write_path(action)
+    }
+
     fn facts<'a>(
         &'a self,
         inspector: &'a Inspector,
@@ -726,8 +773,11 @@ where
         };
         let read = api.read;
         let base = format!("{prefix}/{}", self.slug);
-        let record = format!("{base}/{{key}}");
         for operation in api.settings.writes(self.attributes.is_some()) {
+            let name = operation.action();
+            let action = self.actions.definition(name).expect("registered action");
+            let base = &format!("{prefix}{}", self.write_path(action));
+            let record = format!("{base}/{{key}}");
             let resource = Arc::clone(&self);
             let panel = Arc::clone(panel);
             let write = api.write;
@@ -735,18 +785,11 @@ where
             let handle = move |request: Request| async move {
                 write(&resource, &Context::new(request, panel), access, operation).await
             };
-            let name = operation.action();
-            if self
-                .actions
-                .definition(name)
-                .expect("registered action")
-                .result_guard
-                .is_some()
-            {
-                route.get(&action_results_path(&base, name), handle.clone());
+            if action.result_guard.is_some() {
+                route.get(&action_results_path(base, name), handle.clone());
             }
             match operation {
-                Write::Create => route.post(&base, handle),
+                Write::Create => route.post(base, handle),
                 Write::Update => route.patch(&record, handle),
                 Write::Delete => route.delete(&record, handle),
             };

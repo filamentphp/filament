@@ -10,6 +10,7 @@ use Filament\Actions\Concerns\HasWizard;
 use Filament\Actions\Concerns\RequiresApproval;
 use Filament\Actions\Concerns\RunsActions;
 use Filament\Actions\Concerns\RunsBulkActions;
+use Filament\Actions\Files\FileAction;
 use Filament\Context;
 use Filament\Expression;
 use Filament\Forms\Components\Field;
@@ -33,6 +34,7 @@ use Illuminate\Contracts\Container\ContextualAttribute;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Reflector;
 use LogicException;
 use ReflectionAttribute;
@@ -97,6 +99,8 @@ class Action extends ActionTrigger
 
     protected ?Resource $resource = null;
 
+    protected ?ParentRelationship $parentRelationship = null;
+
     protected ?ActionApi $api = null;
 
     protected bool $requiresReadIdentifier = false;
@@ -108,6 +112,8 @@ class Action extends ActionTrigger
     private string | int | null $expectedGeneration = null;
 
     protected Model | Record | null $checkedRecord = null;
+
+    protected ?Model $expectedRecord = null;
 
     protected ?string $repeaterOperation = null;
 
@@ -231,11 +237,6 @@ class Action extends ActionTrigger
     public function successRedirectUrl(string | Expression | Closure | null $url): static
     {
         return $this->option('successRedirectUrl', $url);
-    }
-
-    protected function getDefaultSuccessRedirectUrl(Context $context): ?string
-    {
-        return null;
     }
 
     public function failureRedirectUrl(string | Expression | Closure | null $url): static
@@ -620,12 +621,12 @@ class Action extends ActionTrigger
     /** @internal */
     public function bindRegistration(Closure $ensureRegistered, ?Resource $resource): static
     {
-        if ($this->ensureRegistered === null && $this->resource !== null) {
-            throw new LogicException('Set the source on the resource instead of its registered action.');
-        }
-
         if ($resource?->getSource() !== null && ($this->approval !== null || $this->isRetryable())) {
             throw new LogicException('Approvals and retryable actions require a model-backed resource.');
+        }
+
+        if ($this->parentRelationship !== null && $this->api !== null) {
+            throw new LogicException('Enable the write on the related resource API instead of calling `api()` on the action.');
         }
 
         $this->ensureRegistered = $ensureRegistered;
@@ -684,6 +685,12 @@ class Action extends ActionTrigger
     public function getApi(): ?ActionApi
     {
         return $this->api === null ? null : clone $this->api;
+    }
+
+    /** @internal */
+    public function getParentRelationship(): ?ParentRelationship
+    {
+        return $this->parentRelationship;
     }
 
     /** @internal */
@@ -810,7 +817,7 @@ class Action extends ActionTrigger
         $this->ensureRegistered?->__invoke($context);
         $api = $write ?? $this->api ?? abort(404);
 
-        if ($this instanceof ResourceAction) {
+        if ($this instanceof RecordAction) {
             $this->apiWriteContext = $write === null ? null : $context;
         }
 
@@ -824,14 +831,14 @@ class Action extends ActionTrigger
         $expected = null;
         $map = static function (Action $action, Model | Record | null $record) use ($api, $context, $input, $requestId, &$expected): mixed {
             // Input validation can disclose the record's relationships.
-            if ($api instanceof Api && $action instanceof ResourceAction) {
+            if ($api instanceof Api && $action instanceof RecordAction) {
                 if ($record === null) {
                     $action->authorizeWrite($context, null);
                 }
 
                 $data = $action->validateWrite($context, $api, $record, $input);
             } else {
-                if ($action instanceof ResourceAction) {
+                if ($action instanceof RecordAction) {
                     $action->authorizeRun($record);
                 }
 
@@ -858,7 +865,7 @@ class Action extends ActionTrigger
 
         try {
             $run = static function (Action $action, mixed $data) use ($key, $receipt, $write, &$started): mixed {
-                if ($write !== null && $action instanceof ResourceAction) {
+                if ($write !== null && $action instanceof RecordAction) {
                     return $action->invokeHandler($key, $data, null, $receipt, $started);
                 }
 
@@ -1162,6 +1169,11 @@ class Action extends ActionTrigger
     public function run(int | string | null $key = null, mixed $data = [], ?string $readIdentifier = null, ?ApprovalRequest $approval = null): mixed
     {
         $this->ensureRegistered?->__invoke(null);
+        $action = clone $this;
+
+        if ($action instanceof RecordAction) {
+            $key = $action->prepareRun($key);
+        }
 
         if ($this->bulkHandler !== null && $this->handler === null) {
             throw new LogicException('Use `runBulk()` with a record selection for this action.');
@@ -1172,27 +1184,26 @@ class Action extends ActionTrigger
                 abort(422);
             }
 
-            return $this->runApproved($key, $data, $readIdentifier, $approval?->id, static fn (Action $action): mixed => $action->invokeApprovedHandler($key, $data));
+            return $action->runApproved($key, $data, $readIdentifier, $approval?->id, static fn (Action $action): mixed => $action->invokeApprovedHandler($key, $data));
         }
 
         abort_if($approval !== null, 409);
 
         if (! $this->requiresRecordLock && ! $this->requiresReadIdentifier && $readIdentifier === null) {
-            $action = clone $this;
             $action->checkedRecord = null;
 
             return $action->invokeHandler($key, $data, null);
         }
 
-        return $this->withCurrentRecord($key, null, $readIdentifier, static fn (Action $action): mixed => $action->invokeHandler($key, $data, null));
+        return $action->withCurrentRecord($key, null, $readIdentifier, static fn (Action $action): mixed => $action->invokeHandler($key, $data, null));
     }
 
     private function withCurrentRecord(int | string | null $key, ?Context $context, ?string $identifier, Closure $run, ?RecordSelection $selection = null): mixed
     {
         Context::currentUser() ?? throw new AuthenticationException;
-        $resource = $this->resource ?? throw new LogicException('Read identifiers require a resource action.');
+        $resource = $this->resource;
 
-        if ($this instanceof ResourceAction && ($source = $resource->getSource()) !== null) {
+        if ($this instanceof RecordAction && ($source = $resource?->getSource()) !== null) {
             $resource = $this->resource();
             $subject = $context?->getSubject();
             $key = $subject instanceof Record ? $subject->key : $key;
@@ -1205,7 +1216,13 @@ class Action extends ActionTrigger
             return $this->runWithRecord($resource, $record, $identifier, $run);
         }
 
-        $query = $selection?->query($resource) ?? $resource->scopedQuery(withTrashed: $this->requiresTrashedRecord);
+        $records = $this instanceof RecordAction ? $this->records($context) : $resource;
+
+        if ($records === null || ($resource === null && ($selection !== null || $identifier !== null || $this->requiresReadIdentifier))) {
+            throw new LogicException('Read identifiers require a resource action.');
+        }
+
+        $query = $selection !== null && $resource !== null ? $selection->query($resource) : $records->scopedQuery(withTrashed: $this->requiresTrashedRecord);
 
         $result = $this->runInTransaction(function () use ($resource, $query, $key, $context, $identifier, $run, $selection): mixed {
             $check = $this->requiresReadIdentifier || $identifier !== null;
@@ -1214,7 +1231,7 @@ class Action extends ActionTrigger
             abort_if($this->approval !== null && Resource::isRecordTrashed($record) !== $this->requiresTrashedRecord, 404);
 
             // A stale response would confirm that an inaccessible record exists.
-            if ($this instanceof ResourceAction && $this->apiWriteContext !== null) {
+            if ($this instanceof RecordAction && $this->apiWriteContext !== null) {
                 $this->authorizeWrite($this->apiWriteContext, $record);
             }
 
@@ -1228,11 +1245,11 @@ class Action extends ActionTrigger
         return $result;
     }
 
-    private function runWithRecord(Resource $resource, Model | Record $record, ?string $identifier, Closure $run): mixed
+    private function runWithRecord(?Resource $resource, Model | Record $record, ?string $identifier, Closure $run): mixed
     {
         if (
-            ($this->expectedGeneration !== null && $resource->getGeneration($record) !== $this->expectedGeneration) ||
-            (($this->requiresReadIdentifier || $identifier !== null) && ($identifier === null || ($current = $resource->getReadIdentifier($record)) === null || ! hash_equals($current, $identifier)))
+            ($this->expectedGeneration !== null && $resource?->getGeneration($record) !== $this->expectedGeneration) ||
+            (($this->requiresReadIdentifier || $identifier !== null) && ($identifier === null || ($current = $resource?->getReadIdentifier($record)) === null || ! hash_equals($current, $identifier)))
         ) {
             throw new StaleRecord(Localization::get('filament-actions::action.errors.stale_record'));
         }
@@ -1245,7 +1262,7 @@ class Action extends ActionTrigger
 
     private function hasRecordParameter(): bool
     {
-        if ($this instanceof ResourceAction) {
+        if ($this instanceof RecordAction) {
             return $this->requiresExistingRecord();
         }
 
@@ -1358,7 +1375,7 @@ class Action extends ActionTrigger
                 throw new LogicException('Use `attempt()` to accept retryable work.');
             }
 
-            $identity = $this->receiptIdentity($this->isStandaloneImport() ? null : $this->receiptResource(), $context);
+            $identity = $this->acceptedReceiptIdentity($context);
 
             if ($this->approvalId !== null) {
                 $identity['approval'] = $this->approvalId;
@@ -1395,7 +1412,7 @@ class Action extends ActionTrigger
     /** @param Builder<Model> | null $query */
     private function resolveHandlerRecord(int | string | null $key, ?Context $context, ?Builder $query = null, bool $lock = false): Model
     {
-        $resource = $this->resource ?? throw new LogicException("Action [{$this->key}] needs a resource.");
+        $resource = $this instanceof RecordAction ? $this->records($context) : ($this->resource ?? throw new LogicException("Action [{$this->key}] needs a resource."));
 
         if ($context !== null) {
             $model = $resource->getModel();
@@ -1417,6 +1434,15 @@ class Action extends ActionTrigger
         }
 
         $record = $resource->resolveActionRecord($key, $query, $lock);
+
+        if ($this->expectedRecord !== null && ! $record->is($this->expectedRecord)) {
+            throw new ModelNotFoundException;
+        }
+
+        if ($this->parentRelationship !== null) {
+            $relation = $this->parentRelationship->resolve($resource, $lock);
+            ParentRelationship::requireMember($context ?? app(Context::class, ['request' => request()]), $relation, $record, $lock);
+        }
 
         if (isset($subject) && ! $record->is($subject)) {
             abort(404);
@@ -1511,15 +1537,13 @@ class Action extends ActionTrigger
                     abort(422);
                 }
 
-                if ($this->isStandaloneImport()) {
-                    return $this->standaloneImportResult($context, $arguments['requestId']);
-                }
-
                 if ($context->getResolvedComponent()?->isRecordAction()) {
                     return $this->resolveResult($arguments['requestId'], null, $context);
                 }
 
-                return $this->result($arguments['requestId']);
+                return $this instanceof FileAction
+                    ? $this->resolveResult($arguments['requestId'], null, page: $context)
+                    : $this->result($arguments['requestId']);
             })] : []),
             ...($this->actionSchema === null && ($method = $this->actionMethod()) !== null ? ['action' => $method] : []),
             ...($this->shouldValidateParentForm() && $this->hasModal() ? ['validateParentForm' => Method::write(static fn (): null => null)] : []),

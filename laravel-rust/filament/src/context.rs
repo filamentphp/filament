@@ -223,6 +223,8 @@ pub struct Context {
     pub(crate) columns_layout: Option<bool>,
     #[cfg(feature = "database")]
     pub(crate) table_has_bulk_actions: bool,
+    #[cfg(feature = "database")]
+    pub(crate) file_component: Option<(Arc<str>, bool)>,
     pub(crate) table: Option<Arc<TableRequest>>,
     pub(crate) table_filters: Option<Arc<Map<String, Value>>>,
     pub(crate) record_action: Option<Arc<RecordActionRequest>>,
@@ -367,6 +369,8 @@ impl Context {
             columns_layout: None,
             #[cfg(feature = "database")]
             table_has_bulk_actions: false,
+            #[cfg(feature = "database")]
+            file_component: None,
             table: None,
             table_filters: None,
             record_action: None,

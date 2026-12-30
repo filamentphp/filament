@@ -2,8 +2,8 @@ package actions
 
 import "github.com/filamentphp/filament-laravel-go"
 
-// NewExportAction exports the filtered records from a resource table.
+// NewExportAction exports a model or the filtered records from a table.
 func NewExportAction() *Action { return filament.NewExportAction() }
 
-// NewExportBulkAction exports the selected records from a resource table.
+// NewExportBulkAction exports the selected records from a table.
 func NewExportBulkAction() *Action { return filament.NewExportBulkAction() }

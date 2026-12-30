@@ -1,3 +1,4 @@
+use std::any::type_name;
 use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::Arc;
@@ -6,6 +7,7 @@ use laravel::OrAbort;
 use laravel::auth::{Access, Authenticatable};
 use laravel::db::Builder;
 use laravel::model::Model;
+use laravel::str::Str;
 use laravel::stream::TryStreamExt;
 use laravel::validation::InvalidInput;
 use serde::{Deserialize, Serialize};
@@ -15,13 +17,15 @@ use tempfile::NamedTempFile;
 use super::exports::{ExportColumn, ExportFormat, Exporter, Spreadsheet};
 use super::files::{self, Delivery, FileAction, FileLimits, FileResult};
 use super::receipts::BoundReceipts;
-use super::resource_action::Prebuilt;
+use super::resource_action::{ActionAccess, Prebuilt};
 use super::{Action, ActionGroup, Placement, RegisteredAction};
 use crate::expression::state;
 use crate::forms::{Checkbox, Radio, SelectOption, TextInput, get_path};
 use crate::localization;
 use crate::props::Prop;
-use crate::resources::{Destinations, DisplayPlan, ListQuery, Resource, Targets, matches_keys};
+use crate::resources::{
+    Destinations, DisplayPlan, ListQuery, Relationships, Resource, Targets, matches_keys,
+};
 use crate::schemas::{
     Breakpoint, Component, Fieldset, Flex, Method, Modal, ModalConfiguration, Responsive,
 };
@@ -31,16 +35,17 @@ use crate::{Color, Context, Heroicon, Schema, VerticalAlignment, Width};
 type Data = Map<String, Value>;
 type Modify<M> = dyn Fn(&Context, Builder<M>) -> Builder<M> + Send + Sync;
 
-/// Exports the filtered and sorted resource list, across all pages.
+/// Exports a model query or the filtered and sorted table across all pages.
 pub type ExportAction<M> = Export<M, false>;
-/// Exports the verified selection from a resource table's toolbar.
+/// Exports the verified selection from a table's toolbar.
 pub type ExportBulkAction<M> = Export<M, true>;
 
-/// A registered resource export.
+/// An export action for the exporter's model.
 #[derive(Clone)]
 pub struct Export<M: Model, const BULK: bool> {
     action: Arc<Action>,
     exporter: Option<Arc<dyn Exporter<M>>>,
+    exporter_type: Option<&'static str>,
     mapping: Prop<bool>,
     columns: Prop<usize>,
     visible: Prop<bool>,
@@ -122,6 +127,7 @@ impl<M: Model, const BULK: bool> Export<M, BULK> {
         Self {
             action: Arc::new(action),
             exporter: None,
+            exporter_type: None,
             mapping: true.into(),
             columns: 1usize.into(),
             visible: false.into(),
@@ -157,11 +163,12 @@ impl<M: Model, const BULK: bool> Export<M, BULK> {
         self
     }
 
-    /// Sets the exporter for this resource model.
+    /// Sets the exporter and its model.
     #[must_use]
-    pub fn exporter(mut self, exporter: impl Exporter<M>) -> Self {
+    pub fn exporter<E: Exporter<M>>(mut self, exporter: E) -> Self {
         Arc::make_mut(&mut self.action);
         self.exporter = Some(Arc::new(exporter));
+        self.exporter_type = Some(type_name::<E>());
         self
     }
 
@@ -283,16 +290,43 @@ impl<M: Model + Serialize, A: Authenticatable + Model, const BULK: bool>
 
     fn placement(&self) -> Option<Placement<Resource<M, A>>> {
         let export = self.clone();
-        Some(Arc::new(move |resource| export.place(resource)))
+        Some(Arc::new(move |resource| {
+            export.place::<A, A>(Some(resource))
+        }))
     }
 }
 
 struct Resolved<M: Model, A> {
-    query: ListQuery<M, A>,
-    table: Data,
+    list: Option<ListQuery<M, A>>,
+    table: Option<Data>,
     columns: Vec<ExportColumn>,
+    relationships: Relationships<M>,
     visible: Option<Vec<&'static str>>,
     formats: Vec<ExportFormat>,
+}
+
+impl<M: Model, A> Resolved<M, A> {
+    fn validate_input<const BULK: bool>(
+        &mut self,
+        context: &Context,
+        input: &Input<M::Key>,
+    ) -> laravel::Result<()> {
+        self.columns
+            .retain(|column| input.headers.contains_key(column.name()));
+        if self.columns.is_empty()
+            || !self.formats.contains(&input.format)
+            || BULK != input.targets.is_some()
+            || self.table.as_ref() != context.table.as_ref().map(|request| &request.input)
+            || self
+                .list
+                .as_ref()
+                .is_some_and(|query| !query.list.keeps_destinations(&input.destinations))
+            || input.limits.size == 0
+        {
+            return Err(laravel::abort(403));
+        }
+        Ok(())
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -306,24 +340,47 @@ struct Input<K> {
 }
 
 impl<M: Model + Serialize, const BULK: bool> Export<M, BULK> {
-    fn place<A: Authenticatable + Model>(
-        &self,
-        resource: &Resource<M, A>,
-    ) -> laravel::Result<Action> {
+    /// Places the action on a page or table, inheriting a matching resource's access rules.
+    ///
+    /// # Errors
+    /// Returns an error if the exporter is missing.
+    pub fn for_user<User: Authenticatable + Model>(self) -> laravel::Result<Action> {
+        self.ensure_exporter()?;
+        Ok((*self.action)
+            .clone()
+            .inline_file::<M, User>(move |action, resource| {
+                let mut export = self.clone();
+                export.action = Arc::new(action);
+                let Some(resource) = resource else {
+                    return export.place::<User, Context>(None);
+                };
+                export.place::<User, User>(Some(resource))
+            }))
+    }
+
+    fn ensure_exporter(&self) -> laravel::Result<()> {
         if self.exporter.is_none() {
             return Err(laravel::Error::msg(
                 "configure an exporter before using the export action",
             ));
         }
-        let resolve = Prebuilt::resolver(&self.action, resource);
+        Ok(())
+    }
+
+    fn place<User: Authenticatable + Model, A: ActionAccess>(
+        &self,
+        resource: Option<&Resource<M, A>>,
+    ) -> laravel::Result<Action> {
+        self.ensure_exporter()?;
+        let resolve = Prebuilt::form_resolver(&self.action, resource);
         let submit = self.clone();
         let owner = resolve.clone();
         let method = Method::write(move |context, data: Data| {
             let resource = owner(&context);
             let submit = submit.clone();
-            async move { submit.submit(&context, &*resource?, data).await }
+            async move { submit.submit(&context, resource?.as_deref(), data).await }
         });
-        let (mut action, mut defaults) = Prebuilt::bind(
+        let (mut action, mut defaults) = Prebuilt::bind_form(
             &self.action,
             resource,
             method,
@@ -332,27 +389,39 @@ impl<M: Model + Serialize, const BULK: bool> Export<M, BULK> {
         )?;
         defaults.heading = Some(Prop::translated_with(
             "filament-actions::export.modal.heading",
-            vec![("label", resource.plural_label())],
+            vec![(
+                "label",
+                resource.map_or_else(
+                    || M::META.name.kebab().replace('-', " ").plural(),
+                    Resource::plural_label,
+                ),
+            )],
         ));
         defaults.primary_submit_for_gray_trigger = true;
         action.prebuilt = Some(Box::new(defaults));
         let name = self.action.name().to_owned();
-        let receipts = BoundReceipts::file(resolve.clone(), name.clone(), false);
         let worker = self.clone();
         let owner = resolve.clone();
         let file = FileAction {
             bulk: BULK,
-            resource: resource.slug.clone(),
+            resource: resource.map(|resource| resource.slug.clone()),
+            definition: super::receipts::digest((
+                type_name::<User>(),
+                type_name::<M>(),
+                M::META.table,
+                M::META.connection,
+                self.exporter_type,
+            ))?,
             name,
-            owner: files::owner::<A>,
+            owner: files::owner::<User>,
             process: Arc::new(move |context, payload, delivery| {
                 let resource = owner(&context);
                 let worker = worker.clone();
                 Box::pin(async move {
                     worker
-                        .process(
+                        .process::<User, A>(
                             &context,
-                            &*resource?,
+                            resource?.as_deref(),
                             serde_json::from_value(payload)?,
                             delivery,
                         )
@@ -360,6 +429,7 @@ impl<M: Model + Serialize, const BULK: bool> Export<M, BULK> {
                 })
             }),
         };
+        let receipts = BoundReceipts::file::<User, M, A>(resolve.clone(), file.clone());
         let form = self.clone();
         let columns = self.columns.clone();
         Ok(action
@@ -386,7 +456,7 @@ impl<M: Model + Serialize, const BULK: bool> Export<M, BULK> {
             .schema(move |context: Context| {
                 let resource = resolve(&context);
                 let form = form.clone();
-                async move { form.form(&context, &*resource?).await }
+                async move { form.form(&context, resource?.as_deref()).await }
             }))
     }
 
@@ -394,18 +464,40 @@ impl<M: Model + Serialize, const BULK: bool> Export<M, BULK> {
         self.exporter.as_deref().expect("registered exporter")
     }
 
-    async fn resolve<A: Authenticatable>(
+    async fn resolve<A: ActionAccess>(
         &self,
         context: &Context,
-        resource: &Resource<M, A>,
+        resource: Option<&Resource<M, A>>,
         user: &A,
     ) -> laravel::Result<Resolved<M, A>> {
-        let request = context.table.as_ref().or_abort(404)?;
-        let visible_only = self.visible.resolve(context).await?;
-        let (query, table, visible, layers, only) = request
-            .export_query(resource, user, BULK, visible_only)
-            .await?;
-        let columns = DisplayPlan::export_columns(
+        let (_, on_table) = context.file_component.as_ref().or_abort(404)?;
+        let read;
+        let (list, table, visible, layers, only) = if *on_table {
+            let request = context.table.as_ref().or_abort(404)?;
+            let visible_only = self.visible.resolve(context).await?;
+            let (query, table, visible, layers, only) = request
+                .export_query(resource, user, BULK, visible_only)
+                .await?;
+            (
+                Some(query),
+                Some(table),
+                visible_only.then_some(visible),
+                Some(layers),
+                only,
+            )
+        } else if BULK || context.table.is_some() {
+            return Err(laravel::abort(404));
+        } else if let Some(resource) = resource.filter(|resource| resource.list.is_some()) {
+            read = resource.paginate(user).with_context(context);
+            let query = read.prepare(None).await?.order(user)?;
+            (Some(query), None, None, Some(read.layers()?), None)
+        } else {
+            if let Some(resource) = resource {
+                resource.authorize_view_any(user).await?;
+            }
+            (None, None, None, None, None)
+        };
+        let (columns, relationships) = DisplayPlan::export_columns(
             context,
             resource,
             user,
@@ -421,22 +513,22 @@ impl<M: Model + Serialize, const BULK: bool> Export<M, BULK> {
         if formats.is_empty() {
             return Err(laravel::Error::msg("configure at least one export format"));
         }
-        let visible = visible_only.then_some(visible);
         Ok(Resolved {
-            query,
+            list,
             table,
             columns,
+            relationships,
             visible,
             formats,
         })
     }
 
-    async fn form<A: Authenticatable>(
+    async fn form<A: ActionAccess>(
         &self,
         context: &Context,
-        resource: &Resource<M, A>,
+        resource: Option<&Resource<M, A>>,
     ) -> laravel::Result<Schema> {
-        let user = context.request().user::<A>().await?.or_abort(401)?;
+        let user = A::caller(context).await?.or_abort(401)?;
         let resolved = self.resolve(context, resource, &user).await?;
         let options: Vec<_> = resolved
             .formats
@@ -557,12 +649,21 @@ impl<M: Model + Serialize, const BULK: bool> Export<M, BULK> {
             ])
     }
 
-    fn query(
+    fn query<A>(
         &self,
         context: &Context,
-        mut query: Builder<M>,
+        resource: Option<&Resource<M, A>>,
+        user: &A,
+        list: Option<&ListQuery<M, A>>,
         targets: Option<&Targets<M::Key>>,
     ) -> laravel::Result<Builder<M>> {
+        let mut query = match (list, resource) {
+            (Some(list), _) => list.query.clone(),
+            (None, Some(resource)) => resource
+                .scoped(user, None)?
+                .order_by(M::META.key.expr().asc()),
+            (None, None) => context.new_query::<M>()?.order_by(M::META.key.expr().asc()),
+        };
         if let Some(targets) = targets {
             query = query.filter(
                 M::META
@@ -578,25 +679,24 @@ impl<M: Model + Serialize, const BULK: bool> Export<M, BULK> {
         Ok(query.filter(matches_keys(scope, PaginationMode::Default, None)?))
     }
 
-    async fn submit<A: Authenticatable>(
+    async fn submit<A: ActionAccess>(
         &self,
         context: &Context,
-        resource: &Resource<M, A>,
+        resource: Option<&Resource<M, A>>,
         mut data: Data,
     ) -> laravel::Result<()> {
-        let user = context.request().user::<A>().await?.or_abort(401)?;
+        let user = A::caller(context).await?.or_abort(401)?;
         let resolved = self.resolve(context, resource, &user).await?;
         let (targets, destinations) = if BULK {
-            let (_, _, selection) = Table::<A>::resolve_selection::<M>(context).await?;
-            let targets = Targets {
-                connection: selection.connection,
-                keys: selection.targets,
-            };
-            (Some(targets), selection.destinations)
+            let (targets, destinations) =
+                Table::<A>::export_targets(context.table.as_ref().or_abort(404)?, resource, &user)
+                    .await?;
+            (Some(targets), destinations)
         } else {
             let mut destinations = Destinations::default();
-            let list = &resolved.query.list;
-            destinations.include(list, &list.selection_values());
+            if let Some(query) = &resolved.list {
+                destinations.include(&query.list, &query.list.selection_values());
+            }
             (None, destinations)
         };
         let format = serde_json::from_value(data.remove("format").unwrap_or_default())
@@ -643,7 +743,9 @@ impl<M: Model + Serialize, const BULK: bool> Export<M, BULK> {
         data.extend(self.options.resolve(context).await?);
         let query = self.query(
             &context.with_arguments(data.clone()),
-            resolved.query.query,
+            resource,
+            &user,
+            resolved.list.as_ref(),
             targets.as_ref(),
         )?;
         let limits = FileLimits::new(
@@ -685,35 +787,32 @@ impl<M: Model + Serialize, const BULK: bool> Export<M, BULK> {
         Ok((disk, name))
     }
 
-    async fn process<A: Authenticatable>(
+    async fn process<User: Authenticatable, A: ActionAccess>(
         &self,
         context: &Context,
-        resource: &Resource<M, A>,
+        resource: Option<&Resource<M, A>>,
         input: Input<M::Key>,
         delivery: Delivery,
     ) -> laravel::Result<()> {
-        let user = context.request().user::<A>().await?.or_abort(401)?;
+        let user = A::caller(context).await?.or_abort(401)?;
         let mut resolved = self.resolve(context, resource, &user).await?;
-        let request = context.table.as_ref().or_abort(404)?;
-        resolved
-            .columns
-            .retain(|column| input.headers.contains_key(column.name()));
-        if resolved.columns.is_empty()
-            || !resolved.formats.contains(&input.format)
-            || BULK != input.targets.is_some()
-            || resolved.table != request.input
-            || !resolved.query.list.keeps_destinations(&input.destinations)
-            || input.limits.size == 0
-        {
-            return Err(laravel::abort(403));
-        }
+        let request = context.table.as_ref();
+        resolved.validate_input::<BULK>(context, &input)?;
         let context = context.with_arguments(input.options);
         let query = self.query(
             &context,
-            resolved.query.query.clone(),
+            resource,
+            &user,
+            resolved.list.as_ref(),
             input.targets.as_ref(),
         )?;
-        let plan = DisplayPlan::export(&context, resource, &user, &resolved.columns)?;
+        let plan = DisplayPlan::export(
+            &context,
+            resource,
+            &user,
+            &resolved.columns,
+            resolved.relationships,
+        )?;
         let (disk, name) = self.file_destination(&context, input.format).await?;
         let exporter = self.definition();
         let delimiter = match &self.delimiter {
@@ -733,7 +832,9 @@ impl<M: Model + Serialize, const BULK: bool> Export<M, BULK> {
         while let Some(chunk) = chunks.try_next().await? {
             let mut allowed = Vec::new();
             for model in chunk {
-                if !resource.can_view(&user, &model).await? {
+                if let Some(resource) = resource
+                    && !resource.can_view(&user, &model).await?
+                {
                     continue;
                 }
                 if let Some(targets) = &input.targets {
@@ -743,8 +844,15 @@ impl<M: Model + Serialize, const BULK: bool> Export<M, BULK> {
                     };
                     if key != original
                         || model.__connection().name() != targets.connection.as_deref()
-                        || resource.read_identifier(&user, &model)? != *identifier
-                        || !request.selectable(&resolved.query, &model).await?
+                        || resource
+                            .map(|resource| resource.read_identifier(&user, &model))
+                            .transpose()?
+                            .flatten()
+                            != *identifier
+                        || !request
+                            .or_abort(404)?
+                            .selectable(resolved.list.as_ref().or_abort(404)?, &model)
+                            .await?
                     {
                         continue;
                     }
@@ -765,10 +873,11 @@ impl<M: Model + Serialize, const BULK: bool> Export<M, BULK> {
             }
         }
         writer.finish(&file)?;
+        let recipient = context.request().user::<User>().await?.or_abort(401)?;
         delivery
             .publish(
                 &context,
-                &user,
+                &recipient,
                 FileResult {
                     file,
                     disk,

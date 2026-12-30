@@ -2,13 +2,53 @@ use std::any::TypeId;
 
 use laravel::OrAbort;
 use laravel::db::{self, Builder, Condition, Connection, IntoExpr, col, exists};
-use laravel::model::{self, AnyRelation, Column, CreateBuilder, Draft, ForeignKey, Model, Parent};
+use laravel::model::{
+    self, AnyRelation, Column, CreateBuilder, Draft, ForeignKey, IntoKeys, JoinRows, Model, Parent,
+};
+use laravel_database::db::{BuilderInternals, ConditionInternals, Operator, Test};
 use laravel_http::db::callbacks;
 use serde_json::Value;
 
 use crate::Context;
 use crate::panel::tenancy::Verified;
 use crate::resources::attribute_value;
+
+// Laravel implements `IntoKeys` for each concrete model key, not for `Model::Key`.
+pub(crate) struct PivotKeys<'a, N: Model>(pub(crate) &'a [N::Key]);
+
+impl<N: Model> IntoKeys<N> for PivotKeys<'_, N> {
+    fn __push_keys(self, rows: &mut JoinRows<N>) {
+        for key in self.0 {
+            rows.push(key.clone());
+        }
+    }
+}
+
+// Laravel appends the foreign-key equality after the relationship filter.
+pub(crate) fn foreign_key<N: Model>(
+    membership: &Builder<N>,
+) -> laravel::Result<(&str, &db::Value<'static>)> {
+    membership
+        .filters()
+        .last()
+        .and_then(ConditionInternals::column_test)
+        .and_then(|test| {
+            if let Test::Compare(Operator::Eq, value) = test.test
+                && test.qualifiers.join(".") == N::META.table
+                && test.column != N::META.key.name()
+                && N::META
+                    .columns
+                    .iter()
+                    .any(|field| field.name == test.column)
+            {
+                return Some((test.column, value));
+            }
+            None
+        })
+        .ok_or_else(|| {
+            laravel::Error::msg("expected a has_many relationship with a non-null owner key")
+        })
+}
 
 pub(crate) fn connection<M: Model>(record: &M) -> laravel::Result<Connection> {
     record

@@ -508,9 +508,9 @@ trait ReadsModels
             }
 
             [$name, $field] = explode('.', $path, 2);
-            $relationships ??= $resource?->getRelationships() ?? [];
+            $relationships ??= $resource?->getRelationships();
 
-            if (! in_array($name, $relationships, true) || str_contains($field, '.')) {
+            if (($relationships !== null && ! in_array($name, $relationships, true)) || str_contains($field, '.')) {
                 unset($attributes[$path]);
 
                 continue;

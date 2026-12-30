@@ -67,7 +67,9 @@ func Orders(importer imports.Importer[models.Order]) *filament.Page {
 }
 ```
 
-Register `Orders(OrderImporter{})` on your panel. To apply a [resource](../resources/overview)'s query and authorization rules too, register the action in `Actions()` and use `actions.Lookup()` to place it on the page:
+Register `Orders(OrderImporter{})` on your panel. On a [resource](../resources/overview) page or table for the importer's model, the action inherits the resource's query and authorization rules.
+
+To apply those rules on another page, register the action in `Actions()` and use `actions.Lookup()` to place it on the page:
 
 ```go
 import (

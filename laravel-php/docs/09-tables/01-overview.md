@@ -82,7 +82,25 @@ On a resource instance, `table()` supplies the table that `configureTable()` rec
 
 ### Displaying data from relationships
 
-Use dot notation to display a single value from a `BelongsTo` or `HasOne` relationship, or a list of values from a `HasMany` or `BelongsToMany` relationship. On the registered resource, list the direct relationships the caller may read using `relationships()`:
+Use dot notation to display a single value from a `BelongsTo` or `HasOne` relationship, or a list of values from a `HasMany` or `BelongsToMany` relationship. On a [query table](#displaying-records-from-a-query), define the columns directly:
+
+```php
+use App\Models\Project;
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Table;
+
+Table::make()
+    ->query(Project::query())
+    ->columns([
+        TextColumn::make('owner.name')->searchable(),
+        TextColumn::make('tasks.title'),
+        TextColumn::make('tasks_count')->counts('tasks'),
+    ]);
+```
+
+Declare each relationship's return type and scope it to the records the caller may see.
+
+On a resource table, also list the direct relationships the caller may read using `relationships()`. Other related columns stay blank:
 
 ```php
 use App\Models\Project;
@@ -101,8 +119,6 @@ Resource::make(Project::class)
                 ->counts('tasks'),
         ]));
 ```
-
-Declare each relationship's return type and scope it to the records the caller may see. Standalone queries and relationships the resource doesn't allow leave related columns blank.
 
 For example, if `editors()` uses `wherePivot('role', 'editor')`, both `editors.name` and `counts('editors')` include only editors of the current project.
 
@@ -817,6 +833,30 @@ Table::make()
 Use `defaultSort()` instead of ordering the query. Leave limits and offsets to the table and use `records()` for unions or custom pagination.
 
 Calling `query()` again replaces the previous query. Use `query(null)` or `records(null)` to clear an existing source before switching to another.
+
+### Adding tabs to a query table
+
+Use `listTabs()` to split a query into tabs. Each `modifyQueryUsing()` callback narrows the table's query. Use `badge()` to show the number of records in a tab before filters and searches:
+
+```php
+use App\Models\Task;
+use Filament\Resources\Pages\ListTab;
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
+
+Table::make()
+    ->query(Task::query()->where('is_public', true))
+    ->columns([TextColumn::make('name')])
+    ->listTabs([
+        'all' => ListTab::make(),
+        'open' => ListTab::make()
+            ->modifyQueryUsing(static fn (Builder $query) => $query->where('status', 'open'))
+            ->badge(),
+    ], default: 'all');
+```
+
+Only [resource tables](#displaying-a-resource-table) can use `ListTab::list()` to select a named list.
 
 ## Supplying your own records
 

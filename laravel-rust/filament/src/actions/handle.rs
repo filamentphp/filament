@@ -27,13 +27,19 @@ use super::approval::{
     page_outcome, run_approved,
 };
 #[cfg(feature = "database")]
+use super::parent_relationship::VerifiedParent;
+#[cfg(feature = "database")]
 use super::receipts::{BoundReceipts, Guard, Pending, Target};
+#[cfg(feature = "database")]
+use super::resource_action::ActionAccess;
 use crate::Panel;
 #[cfg(feature = "database")]
 use crate::props::Prop;
 #[cfg(feature = "database")]
 use crate::resources::{ActionRecord, Resource};
 use crate::schemas::Method;
+#[cfg(feature = "database")]
+use crate::subject::Instance;
 #[cfg(feature = "database")]
 use crate::{Context, actions::StaleRecord, context::ActionStop, forms::BoxFuture, tree::lock};
 
@@ -490,7 +496,7 @@ impl<F, A: Authenticatable, M: Model + Serialize, Input: 'static, R: 'static>
         }
         action.record = Some(RecordBinding::new(
             Arc::clone(&self.action),
-            move |_| Ok(Arc::clone(&resource)),
+            move |_| Ok(Some(Arc::clone(&resource))),
             None,
         ));
         Ok(match receipts {
@@ -506,14 +512,14 @@ impl RecordBinding {
         clippy::too_many_lines,
         reason = "the page write keeps its lock, approval and outcome handling together"
     )]
-    pub(super) fn new<M: Model, A: Authenticatable>(
+    pub(super) fn new<M: Model, A: ActionAccess>(
         definition: Arc<Action>,
-        resolve: impl Fn(&Context) -> laravel::Result<Arc<Resource<M, A>>>
+        resolve: impl Fn(&Context) -> laravel::Result<Option<Arc<Resource<M, A>>>>
         + Clone
         + Send
         + Sync
         + 'static,
-        authorized: Option<Prop<Access>>,
+        authorized: Option<Prop<(Access, Option<Instance>)>>,
     ) -> Self {
         let source = resolve.clone();
         Self {
@@ -523,8 +529,8 @@ impl RecordBinding {
                     let Some(subject) = context.subject::<M>()? else {
                         return Ok(None);
                     };
-                    let user = context.request().user::<A>().await?.or_abort(401)?;
-                    resource?.read_identifier(&user, &subject)
+                    let user = A::caller(context).await?.or_abort(401)?;
+                    resource?.or_abort(404)?.read_identifier(&user, &subject)
                 })
             }),
             wrap: Arc::new(move |method, validated| {
@@ -542,7 +548,7 @@ impl RecordBinding {
                         let authorized = authorized.clone();
                         Box::pin(async move {
                             let resource = resource?;
-                            let user = context.request().user::<A>().await?.or_abort(401)?;
+                            let user = A::caller(&context).await?.or_abort(401)?;
                             let subject = if definition.requires_record_lock {
                                 context.subject::<M>()?.ok_or_else(missing_record)?
                             } else {
@@ -557,7 +563,15 @@ impl RecordBinding {
                             let identifier = mount
                                 .get("readIdentifier")
                                 .map(|value| value.as_str().unwrap_or_default().to_owned());
-                            let approval = definition.approval::<A, M>()?;
+                            let records = super::ActionRecords {
+                                resource: resource.as_deref(),
+                                context: &context,
+                                access: &user,
+                            };
+                            let parent = records.parent(&definition, None)?;
+                            let approval = definition
+                                .approval::<A, M>()?
+                                .map(|required| required.for_parent(parent.clone()));
                             let approval_id = mount
                                 .get("approvalId")
                                 .and_then(Value::as_str)
@@ -571,16 +585,24 @@ impl RecordBinding {
                             let receipt = context.receipt.clone();
                             // A placement's mandatory policy refuses before the run starts.
                             let policy = authorized.map(|authorized| (authorized, context.clone()));
+                            let connection = subject.__connection().name().map(str::to_owned);
                             let check_connection = |model: &M| {
-                                if model.__connection().name() != subject.__connection().name() {
+                                if model.__connection().name() != connection.as_deref() {
                                     return Err(laravel::abort(404));
                                 }
                                 Ok(())
                             };
-                            let run = async |model| {
-                                let result = method
-                                    .call(context.with_fresh_record(model), arguments)
-                                    .await;
+                            let run = async |model: M, owner: Option<VerifiedParent>| {
+                                let fresh = match owner {
+                                    Some(VerifiedParent(owner)) => {
+                                        context.for_action_parent(owner).for_record(Some(model))
+                                    }
+                                    None => context.clone().with_fresh_record(model),
+                                };
+                                if !definition.is_authorized(&fresh).await? {
+                                    return Err(laravel::abort(403));
+                                }
+                                let result = method.call(fresh, arguments).await;
                                 // Feedback is a normal return. A halt or cancellation
                                 // interrupts the lifecycle and rolls back the write.
                                 match result {
@@ -600,13 +622,14 @@ impl RecordBinding {
                             };
                             let result = match (approval, approval_id) {
                                 (Some(required), Some(id)) => {
+                                    let resource = resource.as_ref().or_abort(404)?;
                                     let review = required.review(resource.as_ref());
                                     let snapshot =
                                         Snapshot::single(key.to_string(), data.clone(), identifier);
                                     Box::pin(run_approved(
                                         &definition,
                                         &review,
-                                        &resource,
+                                        resource,
                                         &user,
                                         key,
                                         &id,
@@ -616,48 +639,53 @@ impl RecordBinding {
                                             if let Some((authorized, context)) = policy {
                                                 let context =
                                                     context.with_fresh_record(model.clone());
-                                                authorized.resolve(&context).await?.authorize()?;
+                                                let (access, owner) =
+                                                    authorized.resolve(&context).await?;
+                                                access.authorize()?;
+                                                return Ok((data, owner.map(VerifiedParent)));
                                             }
-                                            Ok((data, ()))
+                                            Ok((data, None))
                                         },
-                                        async |model, ()| run(model).await,
+                                        run,
                                         page_outcome,
                                     ))
                                     .await
                                 }
                                 (Some(required), None) => {
+                                    let resource = resource.as_ref().or_abort(404)?;
                                     resource
-                                        .with_action_record(
+                                        .with_bound_record(
                                             &user,
                                             key,
                                             &definition,
+                                            parent,
                                             identifier.as_deref(),
-                                            async |model| {
+                                            async |model, owner| {
                                                 check_connection(&model)?;
                                                 required
                                                     .direct_record(
                                                         &definition,
-                                                        &resource,
+                                                        resource,
                                                         &user,
                                                         &model,
                                                         Some(&data),
                                                     )
                                                     .await?;
-                                                approved(&definition, run(model)).await
+                                                approved(&definition, run(model, owner)).await
                                             },
                                         )
                                         .await
                                 }
                                 (None, _) => {
-                                    resource
-                                        .with_action_record(
-                                            &user,
+                                    records
+                                        .with_record(
                                             key,
                                             &definition,
+                                            parent,
                                             identifier.as_deref(),
-                                            async |model| {
+                                            async |model, owner| {
                                                 check_connection(&model)?;
-                                                run(model).await
+                                                run(model, owner).await
                                             },
                                         )
                                         .await

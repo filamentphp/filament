@@ -19,6 +19,7 @@ use Filament\Forms\Set;
 use Filament\Persistence\EditSnapshot;
 use Filament\Persistence\ModelPersistence;
 use Filament\Resources\Pages\ListTab;
+use Filament\Resources\Pages\Page as ResourcePage;
 use Filament\Resources\Record;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\EmptyState;
@@ -407,6 +408,15 @@ class Context
     public function getContainer(): string
     {
         return $this->container;
+    }
+
+    /** @internal */
+    public function getResourcePage(): ?ResourcePage
+    {
+        $slug = $this->request->route('filamentPage');
+        $page = is_string($slug) ? Panel::fromRequest($this->request)->getRegisteredPage($slug) : null;
+
+        return $page instanceof ResourcePage ? $page : null;
     }
 
     /** @internal */

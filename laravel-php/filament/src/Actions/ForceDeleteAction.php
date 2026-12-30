@@ -4,9 +4,6 @@ namespace Filament\Actions;
 
 use Filament\Inspection;
 use Filament\Localization;
-use Filament\Resources\Resource;
-use Illuminate\Auth\Access\Response;
-use Illuminate\Database\Eloquent\Model;
 
 class ForceDeleteAction extends DeleteOrRestoreAction
 {
@@ -30,10 +27,5 @@ class ForceDeleteAction extends DeleteOrRestoreAction
     protected function inspectPolicy(Inspection $inspection): ?array
     {
         return $this->resource?->inspectAuthorization($inspection, 'forceDelete');
-    }
-
-    protected function recordAuthorizationResponse(Resource $resource, Model $record): Response
-    {
-        return $resource->getForceDeleteAuthorizationResponse($record);
     }
 }

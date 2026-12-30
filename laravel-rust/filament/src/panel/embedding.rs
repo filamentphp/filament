@@ -161,6 +161,12 @@ impl Definition {
     fn register(self, route: &mut Router, url: &str, panel: &Arc<Settings>) {
         let panel = Arc::clone(panel);
         let handler = move |request: Request| async move {
+            #[cfg(feature = "database")]
+            let mut request = request;
+            #[cfg(feature = "database")]
+            if panel.has_action_pages() {
+                super::origin::remember_viewer(&mut request);
+            }
             self.respond(&Context::new(request, panel)).await
         };
         route.get(url, handler.clone());

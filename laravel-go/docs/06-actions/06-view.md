@@ -4,7 +4,7 @@ title: View action
 
 ## Viewing a record
 
-Register `actions.NewViewAction()` on a [resource](../resources/overview) and add it to a record page. When the user clicks **View**, Filament loads the record through the resource query, checks view access again and opens a modal.
+Add `actions.NewViewAction()` to a record page. Filament checks view access and links to the [resource's](../resources/overview) `view` page. If you're already on a view page or haven't registered one, it opens a modal instead.
 
 ```go
 import (
@@ -14,28 +14,23 @@ import (
 	"github.com/filamentphp/filament-laravel-go/forms"
 )
 
-func Projects() (*filament.Resource[models.Project], error) {
-	projects := filament.NewResource[models.Project]().
+func Projects() *filament.Resource[models.Project] {
+	return filament.NewResource[models.Project]().
 		RecordTitleAttribute("name").
 		Form(filament.NewSchema(
 			forms.NewTextInput("name"),
 			forms.NewTextInput("status"),
 		)).
-		Actions(actions.NewViewAction())
-
-	view, err := actions.Lookup(projects, "view")
-	if err != nil {
-		return nil, err
-	}
-
-	return projects.Pages(map[string]*filament.Page{
-		"details": filament.NewResourcePage("/{record}").
-			HeaderActions(view),
-	}), nil
+		Pages(map[string]*filament.Page{
+			"details": filament.NewResourcePage("/{record}").
+				HeaderActions(actions.NewViewAction()),
+		})
 }
 ```
 
 You may also use a [table row](../tables/actions) or a saved [subject](../forms/subjects) instead of the page's `{record}`.
+
+Without a resource, use `Record[models.Project](project)` and `AuthorizeUsing()` to select and authorize the record. Call `RunRecord[models.Project](ctx)` to return the fresh model without opening a modal.
 
 The modal displays the resource's infolist without form state. Actions in the infolist keep their own authorization.
 
@@ -132,6 +127,8 @@ filament.NewResource[models.Project]().
 	Actions(actions.NewViewAction(), actions.NewEditAction())
 ```
 
-Saving closes both dialogs. Cancelling **Edit** returns to **View**.
+On the resource list, **Edit** links to the [edit page](../resources/editing-records) if you registered one. Filament hides the link if the user can't access the page.
+
+Without an edit page, **Edit** opens a second modal. Saving closes both dialogs. Cancelling **Edit** returns to **View**.
 
 For a custom link, [customize the modal footer](modals#customizing-the-footer) and authorize the update at the destination too.

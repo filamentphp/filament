@@ -218,9 +218,8 @@ it('rejects nonempty `statePath()` on fields and forms while allowing an empty p
     }
 });
 
-it('rejects `relationship()` on a form, which starts a fresh state boundary', function (): void {
-    expect(static fn () => Form::make('profile')->relationship('profile'))
-        ->toThrow(LogicException::class, 'Put the relationship on a layout inside the form.');
+it('does not expose `relationship()` on a form, which starts a fresh state boundary', function (): void {
+    expect([Form::make('profile'), 'relationship'])->not->toBeCallable();
 });
 
 it('rejects children and schema callbacks on text inputs without evaluating them', function (): void {

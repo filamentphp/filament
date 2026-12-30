@@ -4,13 +4,29 @@ title: Export action
 
 ## Exporting records
 
-Use `ExportAction` to export all pages of a filtered [resource table](../tables/overview#displaying-a-resource-table) in the current sort order. Users choose CSV or XLSX, select columns and edit the headings before starting the export.
+Use `ExportAction` to export Eloquent records to CSV or XLSX. Users choose the format, select columns and edit the headings before starting the export.
 
 Set up [action receipts](overview#retrying-an-action-safely) and [database notifications](../notifications/database-notifications) on an authenticated panel. Configure an asynchronous [queue](https://laravel.com/docs/queues) and run a worker.
 
 The worker restores the requesting user and runs only Filament's [panel authentication](../panels/authentication) middleware and Laravel's `can` middleware from the page route. Use `canAccessPanel()` or `can` for panel access checks, not custom HTTP middleware.
 
 The first response confirms that Filament accepted the request. When the file is ready, the user can download it from the notification bell.
+
+You may add the action directly to a page without a table or resource:
+
+```php
+use App\Filament\Exports\OrderExporter;
+use Filament\Actions\ExportAction;
+use Filament\Page;
+
+$page = Page::make('reports')
+    ->content([
+        ExportAction::make()
+            ->exporter(OrderExporter::class),
+    ]);
+```
+
+Without a table or resource, Filament starts from the exporter's model query and checks the model's `viewAny` and `view` policies. On a tenant panel, [scope the model to the tenant](../panels/tenancy#scoping-models-to-the-current-tenant) with `scopeModelToTenant()`.
 
 ## Defining export columns
 
@@ -38,6 +54,8 @@ class OrderExporter extends Exporter
 }
 ```
 
+Filament infers `App\Models\Order` from `OrderExporter`. To use a different model, set `protected static ?string $model` on the exporter or override `public static function getModel(): string`.
+
 `fromAttribute()` inherits the [attribute](../resources/attributes)'s label, option or enum labels and view rules. `make('status')` uses the stored value without looking up an attribute case.
 
 <DynamicSetting language="php" methods="label()" expressions="server" />
@@ -46,7 +64,7 @@ Filament omits inaccessible columns and rechecks panel, tenant, page, resource a
 
 ## Adding the actions to a table
 
-Register `ExportAction` on the resource with `actions()` and place it in `toolbarActions()` using `getAction()`. Add `ExportBulkAction` to offer **Export selected** when the user [selects records](../tables/actions):
+On a table, `ExportAction` exports all pages of the filtered query in the current sort order. Add `ExportBulkAction` to offer **Export selected** when the user [selects records](../tables/actions):
 
 ```php
 use App\Enums\OrderAttribute;
@@ -60,12 +78,6 @@ use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 
 $orders = Resource::make(Order::class)
-    ->actions([
-        ExportAction::make()
-            ->exporter(OrderExporter::class),
-        ExportBulkAction::make()
-            ->exporter(OrderExporter::class),
-    ])
     ->table(Table::make()
         ->columns([
             TextColumn::make('id')
@@ -75,15 +87,17 @@ $orders = Resource::make(Order::class)
 
 $table = $orders->getTable()
     ->toolbarActions([
-        $orders->getAction('export'),
-        $orders->getAction('exportSelected'),
+        ExportAction::make()
+            ->exporter(OrderExporter::class),
+        ExportBulkAction::make()
+            ->exporter(OrderExporter::class),
     ]);
 
 $page = Page::make('orders')
     ->content([$table]);
 ```
 
-Register `$orders` and `$page` on the same panel. Set `exporter()` and any other options, such as [`modal()`](modals), before registering each action on the resource.
+Register `$orders` and `$page` on the same panel. A [resource table](../tables/overview#displaying-a-resource-table) also applies the resource's query, record permissions and readable attributes.
 
 ## Exporting selected records
 
@@ -184,7 +198,7 @@ ExportColumn::make('tags')
 
 ## Exporting related data
 
-Allow the [relationships](../tables/overview#displaying-data-from-relationships) on the resource with `relationships(['customer', 'orderProducts'])`. Scope each relationship to records the user may read, since Filament doesn't apply another resource's view policy.
+On a [query table](../tables/overview#displaying-data-from-relationships), declare the return type of each relationship on the model. On a resource, also allow the relationships with `relationships(['customer', 'orderProducts'])`. Scope each relationship to records the user may read, since Filament doesn't apply another resource's view policy.
 
 Use dot notation for a field on a single related record, such as `ExportColumn::make('customer.name')`, or a list of values, such as `ExportColumn::make('orderProducts.quantity')`.
 
@@ -257,7 +271,9 @@ ExportAction::make()
 
 <DynamicSetting language="php" methods="fileDisk() fileName() csvDelimiter()" expressions="none" />
 
-Only the user who requested the file may download it through Filament. Keep the disk private and set a retention policy for completed files.
+Only the requesting user may download the file, in the original tenant and while they still have access to the page and export action. Moving the action or changing its exporter or model invalidates existing links.
+
+Keep the disk private and set a retention policy for completed files.
 
 ## Preserving exact values in CSV files
 
@@ -311,6 +327,7 @@ Override `getFormats()` to offer only CSV by default for every action using this
 ```php
 namespace App\Filament\Exports;
 
+use App\Models\Order;
 use Filament\Actions\Exports\Enums\ExportFormat;
 use Filament\Actions\Exports\ExportColumn;
 use Filament\Actions\Exports\Exporter;
@@ -318,6 +335,8 @@ use Illuminate\Database\Eloquent\Builder;
 
 class PaidOrderExporter extends Exporter
 {
+    protected static ?string $model = Order::class;
+
     public static function getColumns(): array
     {
         return [ExportColumn::make('id'), ExportColumn::make('total')];

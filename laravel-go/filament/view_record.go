@@ -10,7 +10,6 @@ type viewRecord struct {
 	beforeFill, afterFill func(*Context) error
 	mutate                func(*Context, map[string]any) (map[string]any, error)
 	bind                  func(*Context) error
-	pageKey               func(*Context, string) (string, error)
 	useForm               bool
 	form                  func(*Context) *Schema
 }
@@ -59,7 +58,6 @@ func (r *Resource[T]) configureViewPage(page *Page) {
 	view := new(*page.viewRecord)
 	page.viewRecord = view
 	view.bind = r.bindViewRecord
-	view.pageKey = r.recordPageKey
 	schema := page.content.snapshot()
 	if page.content == nil {
 		schema = r.GetInfolist()
@@ -74,13 +72,14 @@ func (r *Resource[T]) configureViewPage(page *Page) {
 	if view.useForm {
 		page.content = viewFormSchema(schema, nil)
 	}
+	records := r.recordsForActions()
 	view.form = func(ctx *Context) *Schema {
 		// Keep header entries independent of the form's transformed values.
-		form := newViewForm(schema).Subject(r.viewSubject(ctx.subjectInstance().(*T)))
+		form := newViewForm(schema).Subject(records.viewSubject(ctx.subjectInstance().(*T)))
 		form.beforeFill, form.afterFill = view.beforeFill, view.afterFill
 		if view.mutate != nil {
 			form.prepareView = func(ctx *Context) error {
-				return r.mutateViewData(ctx, ctx.subject.view, view.mutate, false)
+				return records.mutateViewData(ctx, ctx.subject.view, view.mutate, false)
 			}
 		}
 
@@ -88,18 +87,7 @@ func (r *Resource[T]) configureViewPage(page *Page) {
 	}
 
 	if page.headerActions == nil && r.pages["edit"] != nil {
-		page.HeaderActions(NewAction("edit").Label(translated("filament-actions::edit.single.label")).
-			AuthorizeUsing(func(ctx *Context) error {
-				key, err := r.recordPageKey(ctx, "edit")
-				if err != nil {
-					return err
-				}
-
-				return auth.Allow(key != "")
-			}).
-			URL(func(ctx *Context) (string, error) {
-				return r.URL().Page("edit").Record(ctx.subjectInstance()).Build(ctx)
-			}))
+		page.HeaderActions(NewAction("edit").Label(translated("filament-actions::edit.single.label")).linkToResourcePage(r, "edit"))
 	}
 }
 
@@ -110,7 +98,7 @@ func (r *Resource[T]) bindViewRecord(ctx *Context) error {
 	} else if !allowed {
 		return auth.DenyAsNotFound()
 	}
-	ctx.subject.view = r.viewSubject(record).view
+	ctx.subject.view = r.recordsForActions().viewSubject(record).view
 
 	return nil
 }
@@ -120,7 +108,7 @@ func (r *Resource[T]) recordPageKey(ctx *Context, name string) (string, error) {
 	// A route key can be an attribute that the table doesn't display, or that
 	// a visitor already supplied in the URL. Neither grants access to it.
 	if attribute := r.routeKeyAttribute(record); attribute != "" {
-		if allowed, err := r.canReadFormAttribute(ctx, attribute); err != nil || !allowed {
+		if allowed, err := r.recordsForActions().canReadFormAttribute(ctx, attribute); err != nil || !allowed {
 			return "", err
 		}
 	}

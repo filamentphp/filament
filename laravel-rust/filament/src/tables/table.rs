@@ -17,6 +17,8 @@ use std::sync::Arc;
 
 use laravel::OrAbort;
 #[cfg(feature = "database")]
+use laravel::auth::Authenticatable;
+#[cfg(feature = "database")]
 use laravel::db::Builder;
 #[cfg(feature = "database")]
 use laravel::model::Model;
@@ -39,6 +41,8 @@ use super::record_actions::{RecordActionSchema, RecordActions};
 use super::search::TableSearch;
 use super::{Column, Direction, FiltersLayout, IntoColumns, PaginationMode};
 use crate::actions::Action;
+#[cfg(feature = "database")]
+use crate::actions::ActionHost;
 use crate::forms::{BoxFuture, CallbackFuture, Form};
 #[cfg(feature = "database")]
 use crate::inspection;
@@ -51,8 +55,8 @@ use crate::resources::pages::{Kind, ListTab, ListTabs};
 use crate::resources::search::{ListSearch, column_searches};
 #[cfg(feature = "database")]
 use crate::resources::{
-    Attribute, Attributes, DisplayPlan, DisplaySource, ListQuery, ListSource, Paginate, RecordPage,
-    Resource,
+    Attribute, Attributes, DisplayPlan, DisplaySource, IntoRelationships, ListQuery, ListSource,
+    Paginate, RecordPage, Relationships, Resource,
 };
 use crate::resources::{
     AttributeName, CursorScope, IntoDefaultSort, IntoItems, InvalidSelection, ListLayers,
@@ -70,7 +74,7 @@ pub(crate) use picker::{Picker, PickerSource};
 pub(crate) use reordering::Reordering;
 use reordering::{Movement, ReorderingSettings};
 #[cfg(feature = "database")]
-use selection::{Changes, Controls, SelectionSettings};
+use selection::{Changes, Controls, InlineSelection, SelectionSettings};
 
 /// The effective filters, searches, ordering and page to load from a standalone source.
 #[derive(Clone, Debug)]
@@ -238,6 +242,28 @@ impl From<CursorPaginator<Record<String>>> for Records {
 
 type Load = Box<dyn Fn(Context, ListOptions) -> CallbackFuture<Records> + Send + Sync>;
 #[cfg(feature = "database")]
+type Related<A> = Box<dyn Fn(&A) -> Box<dyn Any> + Send + Sync>;
+#[cfg(feature = "database")]
+type SelectModels = for<'a> fn(&'a TableRequest, &'a str) -> BoxFuture<'a, InlineSelection>;
+#[cfg(feature = "database")]
+type ResolveActionHost = Box<dyn Fn(Option<&Context>) -> ActionHost + Send + Sync>;
+#[cfg(feature = "database")]
+type TabBadges<A> = for<'a> fn(&'a Table<A>, &'a Context) -> BoxFuture<'a, Map<String, Value>>;
+#[cfg(feature = "database")]
+struct Query<A> {
+    load: LoadQuery<A>,
+    action_host: ResolveActionHost,
+    model: Option<ModelQuery<A>>,
+}
+
+#[cfg(feature = "database")]
+struct ModelQuery<A> {
+    source: Option<Box<dyn Any + Send + Sync>>,
+    selected: SelectModels,
+    badges: TabBadges<A>,
+}
+
+#[cfg(feature = "database")]
 type LoadQuery<A> = Box<
     dyn for<'a> Fn(
             &'a Table<A>,
@@ -355,7 +381,9 @@ pub struct Table<A = Context> {
     // Names a resource's records in the default empty state heading.
     pub(crate) plural_model_label: Option<String>,
     #[cfg(feature = "database")]
-    query: Option<LoadQuery<A>>,
+    query: Option<Query<A>>,
+    #[cfg(feature = "database")]
+    relationships: Option<Related<A>>,
     #[cfg(feature = "database")]
     model_connection: Option<&'static str>,
     reordering: ReorderingSettings<A>,
@@ -408,6 +436,8 @@ impl<A> Table<A> {
             plural_model_label: None,
             #[cfg(feature = "database")]
             query: None,
+            #[cfg(feature = "database")]
+            relationships: None,
             #[cfg(feature = "database")]
             model_connection: None,
             reordering: ReorderingSettings::default(),
@@ -845,21 +875,135 @@ impl<A> Table<A> {
     #[must_use]
     pub fn query<M: Model + Serialize>(mut self, query: impl Into<Prop<Builder<M>>>) -> Self
     where
-        A: Sync + 'static,
+        A: Send + Sync + 'static,
     {
-        let query = Arc::new(query.into());
         self.component.resource_reads = Arc::default();
         self.model_connection = M::META.connection;
-        self.query = Some(Box::new(move |table, context, access, arguments| {
-            let query = Arc::clone(&query);
-            Box::pin(async move {
-                let source = context.scope_query(query.resolve(context).await?)?;
-                let mode = table.layers(table.named.as_deref()).pagination_mode(access);
-                table
-                    .load(context, source, arguments, access, None, mode)
-                    .await
-            })
-        }));
+        let query = query.into();
+        self.query = Some(Query {
+            model: Some(ModelQuery {
+                source: Some(Box::new(query.clone())),
+                selected: Self::inline_selection::<M>,
+                badges: Self::tab_badges::<M>,
+            }),
+            action_host: Box::new(move |owner| ActionHost::query(query.clone(), owner)),
+            load: Box::new(|table, context, access, arguments| {
+                Box::pin(async move {
+                    let (source, mode) =
+                        table.query_source::<M>(context, access, arguments).await?;
+                    table
+                        .load(context, source, arguments, access, None, mode)
+                        .await
+                })
+            }),
+        });
+        self
+    }
+
+    /// Declares the direct relationships a standalone query table can read.
+    #[cfg(feature = "database")]
+    #[must_use]
+    pub fn relationships<M: Model, Kind>(
+        mut self,
+        relationships: impl IntoRelationships<M, A, Kind>,
+    ) -> Self
+    where
+        A: 'static,
+    {
+        let relationships = relationships.into_relationships();
+        self.relationships = Some(Box::new(move |access| Box::new((relationships.0)(access))));
+        self
+    }
+
+    /// Removes the standalone query table's relationships.
+    #[cfg(feature = "database")]
+    #[must_use]
+    pub fn without_relationships(mut self) -> Self {
+        self.relationships = None;
+        self
+    }
+
+    #[cfg(feature = "database")]
+    pub(crate) fn query_relationships<M: Model>(
+        &self,
+        access: &A,
+    ) -> laravel::Result<Relationships<M>> {
+        let Some(resolve) = &self.relationships else {
+            return Ok(Relationships::default());
+        };
+        resolve(access)
+            .downcast::<Relationships<M>>()
+            .map(|links| *links)
+            .map_err(|_| laravel::Error::msg("table relationships must belong to the query model"))
+    }
+
+    /// Adds tabs to a standalone query and selects the default when the URL omits `tab`.
+    ///
+    /// # Panics
+    /// Panics for blank, duplicate or missing default keys, or a named resource list.
+    #[cfg(feature = "database")]
+    #[must_use]
+    pub fn list_tabs(
+        mut self,
+        tabs: impl IntoIterator<Item = (impl Into<String>, ListTab)>,
+        default: impl Into<String>,
+    ) -> Self {
+        let tabs = ListTabs::new(tabs, Some(default.into()));
+        assert!(
+            tabs.items
+                .iter()
+                .any(|(key, _)| Some(key.as_str()) == tabs.default_key()),
+            "the default tab must be one of the table tabs"
+        );
+        assert!(
+            tabs.items.iter().all(|(_, tab)| tab.list.is_none()),
+            "named lists require a resource table"
+        );
+        self.tabs = Some(tabs);
+        self
+    }
+
+    #[cfg(feature = "database")]
+    async fn query_source<M: Model>(
+        &self,
+        context: &Context,
+        access: &A,
+        arguments: &mut Arguments,
+    ) -> laravel::Result<(Builder<M>, PaginationMode)> {
+        let source = self
+            .query
+            .as_ref()
+            .and_then(|query| query.model.as_ref())
+            .and_then(|query| query.source.as_deref())
+            .and_then(|query| query.downcast_ref::<Prop<Builder<M>>>())
+            .or_abort(404)?;
+        let mut query = context.scope_query(source.resolve(context).await?)?;
+        if let Some(tabs) = &self.tabs {
+            let (key, tab) = arguments.active_tab(context, tabs)?;
+            if tab.list.is_some() {
+                return Err(laravel::abort(404));
+            }
+            if let Some(condition) = &tab.condition {
+                query = query.filter(condition.resolve(context).await?);
+            }
+            arguments.tab = Some(key.clone().into());
+        }
+        Ok((
+            query,
+            self.layers(self.named.as_deref()).pagination_mode(access),
+        ))
+    }
+
+    #[cfg(feature = "database")]
+    pub(crate) fn bind_resource_actions<M: Model + Serialize>(
+        mut self,
+        resource: &Resource<M, A>,
+    ) -> Self
+    where
+        A: Authenticatable,
+    {
+        let host = ActionHost::resource(resource, None, None);
+        self.query.as_mut().expect("resource query").action_host = Box::new(move |_| host.clone());
         self
     }
 
@@ -876,27 +1020,36 @@ impl<A> Table<A> {
     {
         self.component.resource_reads = Arc::new([(slug.clone(), list.clone())]);
         self.model_connection = M::META.connection;
-        self.query = Some(Box::new(move |table, context, access, arguments| {
-            let (slug, list) = (slug.clone(), list.clone());
-            Box::pin(async move {
-                let resource = context.panel.resource::<M, A>(&slug)?;
-                resource.authorize_view_any(access).await?;
-                if arguments.reorder.is_some() {
-                    arguments.check_reorder_access(
-                        resource.reorder_authorization_response(access).await?,
-                    )?;
-                }
-                let (query, source, mode) = table
-                    .resource_source(resource, context, access, arguments, list.as_deref())
-                    .await?;
-                if let Some((key, _)) = source.tab {
-                    arguments.tab = Some(Value::String(key.to_owned()));
-                }
-                table
-                    .load(context, query, arguments, access, Some(source), mode)
-                    .await
-            })
-        }));
+        self.query = Some(Query {
+            // Only authenticated tables replace this with a typed resource host.
+            action_host: Box::new(|_| ActionHost::from_extension::<M>()),
+            model: Some(ModelQuery {
+                source: None,
+                selected: Self::inline_selection::<M>,
+                badges: Self::tab_badges::<M>,
+            }),
+            load: Box::new(move |table, context, access, arguments| {
+                let (slug, list) = (slug.clone(), list.clone());
+                Box::pin(async move {
+                    let resource = context.panel.resource::<M, A>(&slug)?;
+                    resource.authorize_view_any(access).await?;
+                    if arguments.reorder.is_some() {
+                        arguments.check_reorder_access(
+                            resource.reorder_authorization_response(access).await?,
+                        )?;
+                    }
+                    let (query, source, mode) = table
+                        .resource_source(resource, context, access, arguments, list.as_deref())
+                        .await?;
+                    if let Some((key, _)) = source.tab {
+                        arguments.tab = Some(Value::String(key.to_owned()));
+                    }
+                    table
+                        .load(context, query, arguments, access, Some(source), mode)
+                        .await
+                })
+            }),
+        });
         self
     }
 
@@ -934,56 +1087,67 @@ impl<A> Table<A> {
     }
 
     #[cfg(feature = "database")]
-    pub(crate) fn list_tabs<M: Model>(
-        mut self,
-        slug: String,
-        tabs: ListTabs,
-        access: ResolveAccess<A>,
-    ) -> Self
+    pub(crate) fn resource_tabs(mut self, slug: &str, tabs: ListTabs) -> Self {
+        self.component.resource_reads = tabs
+            .items
+            .iter()
+            .map(|(_, tab)| (slug.to_owned(), tab.list.clone()))
+            .collect();
+        self.tabs = Some(tabs);
+        self
+    }
+
+    #[cfg(feature = "database")]
+    fn tab_badges<'a, M: Model + Serialize>(
+        &'a self,
+        context: &'a Context,
+    ) -> BoxFuture<'a, Map<String, Value>>
     where
         A: Send + Sync + 'static,
     {
-        let items = Arc::clone(&tabs.items);
-        self.component.resource_reads = items
-            .iter()
-            .map(|(_, tab)| (slug.clone(), tab.list.clone()))
-            .collect();
-        self.tabs = Some(tabs);
-        self.component =
-            self.component
-                .method("getTabBadges", move |context: Context, _: Value| {
-                    let slug = slug.clone();
-                    let items = Arc::clone(&items);
-                    async move {
-                        let caller = access(&context).await?;
-                        let resource = context.resource::<M, A>(&slug)?;
-                        resource.authorize_view_any(&caller).await?;
-                        let mut badges = Map::new();
-                        for item @ (key, tab) in items.iter() {
-                            if !tab.has_badge(&context).await? {
-                                continue;
-                            }
-                            let (query, _) = resource
-                                .list_query(
-                                    &caller,
-                                    resource.list_layers(tab.list.as_deref())?,
-                                    PaginationMode::Default,
-                                    &context,
-                                    Some(item),
-                                )
-                                .await?;
-                            let count = query
-                                .unordered()
-                                .select_column(M::META.key.expr())
-                                .distinct()
-                                .count()
-                                .await?;
-                            badges.insert(key.clone(), Value::String(count.to_string()));
-                        }
-                        Ok(badges)
-                    }
-                });
-        self
+        Box::pin(async move {
+            let caller = self.caller(context).await?;
+            let resource = self.resource::<M>(context)?;
+            if let Some(resource) = resource {
+                resource.authorize_view_any(&caller).await?;
+            }
+            let mut badges = Map::new();
+            for item @ (key, tab) in self.tabs.as_ref().or_abort(404)?.items.iter() {
+                if !tab.has_badge(context).await? {
+                    continue;
+                }
+                let query = if let Some(resource) = resource {
+                    resource
+                        .list_query(
+                            &caller,
+                            resource.list_layers(tab.list.as_deref())?,
+                            PaginationMode::Default,
+                            context,
+                            Some(item),
+                        )
+                        .await?
+                        .0
+                } else {
+                    let mut arguments = Arguments {
+                        tab: Some(key.clone().into()),
+                        ..Arguments::default()
+                    };
+                    let (query, _) = self
+                        .query_source::<M>(context, &caller, &mut arguments)
+                        .await?;
+                    let layers = self.layers(self.named.as_deref());
+                    layers.table_query(&caller, query)
+                };
+                let count = query
+                    .unordered()
+                    .select_column(M::META.key.expr())
+                    .distinct()
+                    .count()
+                    .await?;
+                badges.insert(key.clone(), Value::String(count.to_string()));
+            }
+            Ok(badges)
+        })
     }
 
     /// Removes the query without changing the columns or list settings.
@@ -1308,10 +1472,24 @@ impl<A> Table<A> {
         self.columns.iter().any(|column| column.cell.is_editable())
     }
 
-    fn register_writes(self: &Arc<Self>, component: &mut CustomComponent)
+    fn register_methods(self: &Arc<Self>, component: &mut CustomComponent)
     where
         A: Send + Sync + 'static,
     {
+        #[cfg(feature = "database")]
+        if self.tabs.is_some()
+            && let Some(model) = self.query.as_ref().and_then(|query| query.model.as_ref())
+        {
+            let badges = model.badges;
+            let source = Arc::clone(self);
+            component.methods.insert(
+                "getTabBadges".to_owned(),
+                Method::new(move |context: Context, _: Value| {
+                    let table = Arc::clone(&source);
+                    async move { badges(&table, &context).await }
+                }),
+            );
+        }
         if self.reordering.column.is_some() {
             let source = Arc::clone(self);
             let mut reorder = Method::new(move |context, arguments| {
@@ -1512,7 +1690,7 @@ impl<A> Table<A> {
         self.reordering.resolve(context, access, arguments).await?;
         #[cfg(feature = "database")]
         if let Some(query) = &self.query {
-            return query(self, context, access, arguments).await;
+            return (query.load)(self, context, access, arguments).await;
         }
         let load = self
             .records
@@ -1635,7 +1813,7 @@ impl<A> Table<A> {
     where
         A: Sync + 'static,
     {
-        let tab = resource.as_ref().and_then(|source| source.tab);
+        let tab = self.tab(arguments, context)?;
         let named = if tab.is_some() {
             resource.as_ref().and_then(|source| source.named)
         } else {
@@ -1725,7 +1903,7 @@ impl<A> Table<A> {
     where
         A: Sync + 'static,
     {
-        let tab = resource.as_ref().and_then(|source| source.tab);
+        let tab = self.tab(arguments, context)?;
         let registered = resource.as_ref().map(|source| source.resource);
         let source = match arguments
             .picker
@@ -1881,12 +2059,28 @@ impl<A> fmt::Debug for Table<A> {
 }
 
 pub(crate) trait ActionTable: Any + Send + Sync + fmt::Debug {
+    #[cfg(feature = "database")]
+    fn action_host(&self, owner: Option<&Context>) -> Option<ActionHost>;
+
+    #[cfg(feature = "database")]
+    fn selection(&self) -> Option<SelectModels>;
+
     fn filter_trigger(&self) -> Action;
 
     fn filters<'a>(&'a self, request: &'a TableRequest) -> BoxFuture<'a, Map<String, Value>>;
 }
 
 impl<A: Send + Sync + 'static> ActionTable for Table<A> {
+    #[cfg(feature = "database")]
+    fn action_host(&self, owner: Option<&Context>) -> Option<ActionHost> {
+        Some((self.query.as_ref()?.action_host)(owner))
+    }
+
+    #[cfg(feature = "database")]
+    fn selection(&self) -> Option<SelectModels> {
+        Some(self.query.as_ref()?.model.as_ref()?.selected)
+    }
+
     fn filter_trigger(&self) -> Action {
         let action = Action::new("openFilters")
             .label(Prop::translated(
@@ -1927,8 +2121,6 @@ impl<A: Send + Sync + 'static> ActionTable for Table<A> {
 pub(crate) struct TableRequest {
     pub(crate) table: Arc<dyn ActionTable>,
     pub(crate) context: Context,
-    #[cfg(feature = "database")]
-    pub(crate) action: Option<Arc<str>>,
     pub(crate) input: Map<String, Value>,
 }
 
@@ -1982,7 +2174,7 @@ impl<A: Send + Sync + 'static> From<Table<A>> for Component {
         });
         let table = Arc::new(table);
         component.table = Some(table.clone());
-        table.register_writes(&mut component);
+        table.register_methods(&mut component);
         component.record_actions = table.record_action_schema();
         component = if let Some(content) = table.fixed_empty_state() {
             component.slot("emptyState", [content])

@@ -82,11 +82,13 @@ class TableSelection
     public static function scope(Context $context, ?Resource $resource, ?string $name, ?string $activeTab, ?Model $model): string
     {
         $user = Context::currentUser() ?? throw new AuthenticationException;
+        $host = $context->getSubject();
 
         return 'filament:table-selection:v2:' . hash('sha256', serialize([
             $user::class, $user->getAuthIdentifier() ?? throw new AuthenticationException,
-            $context->request->route('filamentPanel'), $context->getTenantIdentity(), $context->request->path(),
-            $activeTab, $context->getComponentDefinitionPath(), $context->getContainer(),
+            $context->request->route('filamentPanel'), $context->getTenantIdentity(), $context->request->getHttpHost(), $context->request->path(),
+            $activeTab, $context->getComponentDefinitionPath(), $context->getResolvedComponent()?->key, $context->getContainer(),
+            $host instanceof Model ? [$host::class, $host->getConnection()->getName(), $host->getTable(), $host->getKey()] : null,
             $resource?->getSlug(), $model ? $model::class : null, $model?->getConnection()->getName(), $model?->getTable(), $name,
         ])) . ':';
     }

@@ -4,7 +4,20 @@ title: Actions
 
 ## Introduction
 
-Use `RecordActions()` to add [actions](../actions/overview) to each row. On a resource or query table, use `ctx.Subject[Project]()` to access the row's model in the action's callbacks:
+Use `RecordActions()` to add [actions](../actions/overview) to each row. A resource table supplies the record, form and access checks. The [edit action](../actions/edit) links to the resource's `edit` page if it has one, or opens a modal:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/tables"
+)
+
+tables.NewTable().
+	Columns(tables.NewTextColumn("name")).
+	RecordActions(actions.NewEditAction())
+```
+
+Use `URL()` to provide a different destination or `Modal()` to open a dialog instead. For a table with its own query, supply the form and authorization on the action:
 
 ```go
 import (
@@ -13,7 +26,6 @@ import (
 	"github.com/filamentphp/filament-laravel-go/forms"
 	"github.com/filamentphp/filament-laravel-go/tables"
 	"go.laravel.com/auth"
-	"go.laravel.com/db"
 	"go.laravel.com/model"
 )
 
@@ -35,7 +47,7 @@ tables.NewTable().
 	}).
 	Columns(tables.NewTextColumn("name")).
 	RecordActions(
-		actions.NewAction("edit").
+		actions.NewEditAction().
 			AuthorizeUsing(func(ctx *filament.Context) error {
 				project, err := ctx.Subject[Project]()
 				if err != nil {
@@ -48,33 +60,19 @@ tables.NewTable().
 				project, err := ctx.Subject[Project]()
 				return err == nil && project.Status == "archived", err
 			}).
-			FillForm(func(ctx *filament.Context) (map[string]any, error) {
-				project, err := ctx.Subject[Project]()
-				if err != nil {
-					return nil, err
-				}
-
-				return map[string]any{"name": project.Name}, nil
-			}).
 			Schema([]filament.Component{
 				forms.NewTextInput("name").
 					Required(true),
 			}).
-			Action(filament.NewWriteMethod(func(ctx *filament.Context, data map[string]string) (any, error) {
-				project, err := ctx.Subject[Project]()
-				if err != nil {
-					return nil, err
-				}
-
-				return nil, model.Update(ctx, project, db.Values{"name": data["name"]})
-			})).
 			SuccessNotificationTitle("Project updated"),
 	)
 ```
 
 Scope the table's source to records the user may see. On a resource table, actions also require permission to view the individual record.
 
-The row's record takes precedence over any `Subject()` set on the action or its group.
+The row's record takes precedence over `Record()` or `Subject()` on the action and `Subject()` on its group.
+
+The `Query()` callback still receives the table's subject when Filament rechecks the row before saving. For example, on a project's task table, use `ctx.Subject[Project]()` in the query and `ctx.Subject[Task]()` in the row action.
 
 When loading a [modal](../actions/modals) from the server or running an action, Filament looks up the record by key on the current page after applying the searches and filters. It checks access and the action's rules again.
 
@@ -311,7 +309,49 @@ Calling `HeaderActions()` or `ToolbarActions()` again replaces that list. Call e
 
 ## Running bulk actions
 
-Use `ToolbarActions()` or `HeaderActions()` to place a bulk action on a [resource table](overview#displaying-a-resource-table). Pass the [record action](../actions/overview#running-an-action-on-selected-records) registered on the resource to `actions.NewBulkAction()`:
+Use `ToolbarActions()` or `HeaderActions()` to place a bulk action on a [query](overview#displaying-records-from-a-query) or [resource table](overview#displaying-a-resource-table). `Action()` receives the selected models once, along with the validated form input. Use `struct{}` for an action without a form:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/tables"
+	"go.laravel.com/auth"
+	"go.laravel.com/db"
+	"go.laravel.com/model"
+)
+
+type Project struct {
+	ID int64
+	Name, Owner, Status string
+}
+
+tables.NewTable().
+	Query[Project](func(ctx *filament.Context) (*model.Builder[Project], error) {
+		return model.Query[Project]().WhereEq("owner", auth.ID(ctx)), nil
+	}).
+	Columns(tables.NewTextColumn("name")).
+	ToolbarActions(
+		actions.NewBulkAction("archive").
+			Action(func(ctx *filament.Context, projects []Project, _ struct{}) error {
+				for index := range projects {
+					if err := model.Update(ctx, &projects[index], db.Values{"status": "archived"}); err != nil {
+						return err
+					}
+				}
+
+				return nil
+			}),
+	)
+```
+
+Restrict the query to records the user may act on. Filament rechecks the query, selection rules and any resource permissions before calling `Action()`. If no records remain, it skips the callback.
+
+On a resource table, give the inline bulk action a key that isn't already registered on the resource.
+
+### Running a registered action for each record
+
+On a resource table, you may pass a registered [record action](../actions/overview#running-an-action-on-selected-records) to `actions.NewBulkAction()` instead:
 
 ```go
 import (

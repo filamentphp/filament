@@ -21,7 +21,9 @@ type Action struct {
 	sort                  Prop[int]
 	tenantPage            func(*Panel) *tenantScreen
 	lookup                *actionLookup
+	parentRun             *parentRun
 	mutateRecordDataUsing func(*Context, map[string]any) (map[string]any, error)
+	linkViewEditToPage    bool
 	export                *exportSettings
 	imports               *importSettings
 }
@@ -427,7 +429,9 @@ func (a *ActionBase[Self]) WithoutAction() Self {
 
 // URL replaces the operation with navigation to a trusted destination.
 func (a *ActionBase[Self]) URL[V string | func(ctx *Context) (string, error) | Expression[string]](url V) Self {
-	a.Action(Method{})
+	if a.resourceAction == nil {
+		a.Action(Method{})
+	}
 	a.url = NewProp[string](url)
 
 	return a.self
@@ -658,6 +662,9 @@ func (a *ActionBase[Self]) Node() Node { return Node{Type: "button"} }
 // Methods never exposes a direct route around validation of a required form.
 func (a *ActionBase[Self]) Methods() map[string]Method {
 	methods := map[string]Method{}
+	if a.resourceAction != nil && (a.url.dynamic() || a.url.value != "") {
+		return methods
+	}
 	if a.receipts != nil {
 		methods["actionResult"] = a.receipts.result
 	}
@@ -711,8 +718,7 @@ func (a *ActionBase[Self]) Render(ctx *Context) (Node, error) {
 	maps.Copy(props, presentation)
 	if a.url.dynamic() || a.url.value != "" {
 		props["url"] = MapProp(a.url, wire.TextOrNull)
-	}
-	if a.actionSchema == nil && a.handler.call != nil {
+	} else if a.actionSchema == nil && a.handler.call != nil {
 		operation := map[string]any{"method": "action", "writing": a.handler.writes}
 		if a.handler.formComponentToSave != "" {
 			operation["savesFormComponent"] = true
@@ -825,7 +831,7 @@ func (a *ActionBase[Self]) formToRefresh() any { return a.refreshForm }
 func (a *ActionBase[Self]) formComponentToSave() string { return a.handler.formComponentToSave }
 
 func (a *ActionBase[Self]) opensModal() bool {
-	if a.create != nil && (a.url.dynamic() || a.url.value != "") {
+	if a.resourceAction != nil && (a.url.dynamic() || a.url.value != "") {
 		return false
 	}
 
@@ -897,8 +903,8 @@ func (a *ActionBase[Self]) configuredSurfaces() (surfaceSet, error) {
 	if a.save != nil && a.resourceAction == nil {
 		return nil, errors.New("filament: use Using to customize how the action saves the record")
 	}
-	if a.resourceAction != nil && a.isRegistered == nil && !a.resourceAction.standalone {
-		return nil, errors.New("filament: register the resource action and place it with actions.Lookup")
+	if a.resourceAction != nil && a.resourceAction.authorize == nil {
+		return nil, errors.New("filament: provide a model, record or host for the action")
 	}
 	if a.key == "" {
 		return nil, errors.New("filament: an action needs a key")
@@ -933,6 +939,9 @@ func (a *ActionBase[Self]) configuredSurfaces() (surfaceSet, error) {
 		return nil, errors.New("filament: FillFormFromArgument requires an argument name, an action schema and a writing action")
 	}
 	if !a.opensModal() {
+		if a.resourceAction != nil && (a.url.dynamic() || a.url.value != "") {
+			return nil, nil
+		}
 		return a.surfaces, nil
 	}
 	if slices.Contains(browserOperations, a.handler.repeaterOperation) {

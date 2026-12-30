@@ -37,7 +37,7 @@ This example lists every project in the model's query for users who can access t
 
 To share an operation such as renaming a project between a modal and an import, define it in [`getActions()`](../actions/overview#sharing-an-action-across-interfaces).
 
-To let users [create](../actions/create) and [edit](../actions/edit) records, define the resource form in `configureForm()` and register `CreateAction` and `EditAction` in `getActions()`.
+Define the resource form in `configureForm()` to use it on [create](creating-records) and [edit](editing-records) pages. These pages don't require you to register shared actions in `getActions()`.
 
 ## Registering a resource on a panel
 

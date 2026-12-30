@@ -4,7 +4,7 @@ title: Edit action
 
 ## Editing a record
 
-Register `EditAction` on a [resource](../resources/overview) and add it to a record page. The **Edit** button opens the resource form in a modal. **Save changes** updates the record, closes the modal and shows a **Saved** notification.
+Add `EditAction` directly to a record page. The [resource](../resources/overview) supplies the query, form and authorization checks. **Edit** links to the [edit page](../resources/editing-records). If you're already on an `EditRecord` page or haven't registered one, it opens a modal instead.
 
 ```rust
 use filament::actions::EditAction;
@@ -15,17 +15,15 @@ use filament::resources::pages::Page;
 use crate::models::{Project, User};
 
 fn projects() -> laravel::Result<Resource<Project, User>> {
-    let edit = EditAction::new();
     let projects = Resource::new(Project::query)
         .record_title_attribute(Project::name)
         .form([
             TextInput::new(Project::name)
                 .required(true),
-        ])
-        .actions([&edit]);
+        ]);
 
     let view = Page::route("/{record}")
-        .header_actions([projects.action("edit")?]);
+        .header_actions([EditAction::<Project>::new()]);
 
     Ok(projects.pages([("view", view)]))
 }
@@ -33,7 +31,9 @@ fn projects() -> laravel::Result<Resource<Project, User>> {
 
 You may also place the action in a schema with a saved model as its [subject](../forms/subjects). The subject takes precedence over the page's `{record}`.
 
-Filament loads the record through the resource query and checks [edit access](../resources/overview#checking-edit-access) when the modal opens and again on submit. A deleted record or one the user can no longer view or edit returns a 404.
+Outside a resource, pass a saved model or a callback returning it to `record()`, and use `schema()` to choose the fields. For example, `EditAction::new().record(project).schema([TextInput::new(Project::name)])` can open a modal or run directly with `run_standalone(&context, data).await?`. Use `authorize()` to restrict access. A resource's policies apply only when you use that resource.
+
+On a resource, Filament loads the record through the resource query and checks [edit access](../resources/overview#checking-edit-access) when the modal opens and again on submit. A deleted record or one the user can no longer view or edit returns a 404.
 
 Use `schema()` on the action to supply a different fixed schema. Put dynamic fields in a section. Use `without_schema()` to restore the resource's form.
 
@@ -100,7 +100,9 @@ EditAction::<Project>::new()
 
 ## Redirecting after saving
 
-The user stays on the current page by default. Use `success_redirect_url()` to redirect after saving:
+When a user saves changes in a modal from the `ListRecords` page header, Filament reloads the current URL, including its query string, to refresh the list. Use `without_success_redirect_url()` to skip the reload. Actions in the table header or rows refresh the table without redirecting.
+
+Use `success_redirect_url()` to redirect after saving:
 
 ```rust
 use filament::actions::EditAction;
@@ -191,6 +193,12 @@ EditAction::<Project>::new()
 
 ## Displaying the form on a page
 
-Register an [edit page](../resources/editing-records) to use the same action on a dedicated page. To display just the form on a custom record page, add `edit.get_form(&projects)?` to the page's content.
+The [edit page](../resources/editing-records) supplies its own `EditAction` unless you register one as `edit` on the resource. To display the registered action's form on a custom record page, add `edit.get_form(&projects)?` to the page's content.
 
-You may also use `edit.run(&projects, &context, project.id, data).await?` to validate a `serde_json::Map` and update the record without rendering a form. To reject stale direct updates, configure [`read_identifier_using()`](../resources/api#rejecting-stale-records) on the resource and call `edit.run_with_read_identifier(&projects, &context, project.id, data, &identifier).await?`.
+Without a resource, supply `record()` and `schema()` on the action and add `edit.get_standalone_form()?` to the page's content. Filament reloads the record before filling the form and checks for conflicting changes when you save.
+
+## Running the action without a page
+
+With `record()` and `schema()` set on a standalone action, call `edit.run_standalone(&context, data).await?`.
+
+Call `edit.run(&projects, &context, project.id, data).await?` on the registered definition to validate a `serde_json::Map` and update the record without rendering a form. To reject stale direct updates, configure [`read_identifier_using()`](../resources/api#rejecting-stale-records) on the resource and call `edit.run_with_read_identifier(&projects, &context, project.id, data, &identifier).await?`.

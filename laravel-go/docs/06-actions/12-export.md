@@ -4,13 +4,36 @@ title: Export action
 
 ## Exporting records
 
-Use `actions.NewExportAction()` to export all pages of a filtered [resource table](../tables/overview#displaying-a-resource-table) in the current sort order. Users choose CSV or XLSX, select columns and edit the headings before starting the export.
+Use `actions.NewExportAction()` to export model records to CSV or XLSX. Users choose the format, select columns and edit the headings before starting the export.
 
 Set up [action receipts](overview#retrying-an-action-safely) and [database notifications](../notifications/database-notifications) on an authenticated panel. Configure an asynchronous queue and run `go run . queue:work`.
 
 Configure [panel authentication](../panels/authentication) with `CanAccessPanel()`. The worker reloads the requesting user and checks panel access and any required email verification, but doesn't run HTTP middleware, including panel and tenant middleware.
 
 The first response confirms that Filament accepted the request. When the file is ready, the user can download it from the notification bell.
+
+You may add the action directly to a page without a table or resource. Set `Model()` to choose the records to export:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/actions/exports"
+
+	"app/models"
+)
+
+func Reports(exporter exports.Exporter) *filament.Page {
+	return filament.NewPage("reports").
+		Content(filament.NewSchema(
+			actions.NewExportAction().
+				Model[models.Order]().
+				Exporter(exporter),
+		))
+}
+```
+
+Without a table or resource, Filament starts with all records of that model. Use `AuthorizeUsing()` to restrict the action, `ModifyQueryUsing()` to limit the records, and [`ScopeModelToTenant()`](../panels/tenancy#scoping-models-to-the-current-tenant) for tenant-owned models.
 
 ## Defining export columns
 
@@ -51,7 +74,34 @@ Filament omits inaccessible columns and rechecks panel, tenant, page, resource a
 
 ## Adding the actions to a table
 
-Register `actions.NewExportAction()` on the resource with `Actions()` and place it in `ToolbarActions()` using `actions.Lookup()`. Add `actions.NewExportBulkAction()` to offer **Export selected** when the user [selects records](../tables/actions):
+On a [query table](../tables/overview#displaying-records-from-a-query) or [resource table](../tables/overview#displaying-a-resource-table), Filament uses the table's model and exports all pages of its filtered query in the current sort order. Add `actions.NewExportBulkAction()` to offer **Export selected** when the user [selects records](../tables/actions):
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/actions/exports"
+	"github.com/filamentphp/filament-laravel-go/tables"
+	"go.laravel.com/model"
+
+	"app/models"
+)
+
+func OrdersTable(exporter exports.Exporter) *tables.Table {
+	return tables.NewTable().
+		Query[models.Order](model.Query[models.Order]()).
+		Columns(tables.NewTextColumn("id")).
+		ToolbarActions(
+			actions.NewExportAction().
+				Exporter(exporter),
+			actions.NewExportBulkAction().
+				Exporter(exporter),
+		)
+}
+```
+
+### Reusing registered export actions
+
+To reuse the actions across resource tables, register them on the resource with `Actions()` and place them in `ToolbarActions()` using `actions.Lookup()`:
 
 ```go
 import (
@@ -206,7 +256,7 @@ exports.NewExportColumn("tags").
 
 ## Exporting related data
 
-Allow the [relationships](../tables/overview#displaying-data-from-relationships) on the resource with `Relationships()`, for example `Relationships(filament.NewRelationship[models.OrderProduct]("order_products"))`. Scope each relationship to records the user may read, since Filament doesn't apply another resource's view policy.
+Allow the [relationships](../tables/overview#displaying-data-from-relationships) on the query table or resource with `Relationships()`, for example `Relationships(filament.NewRelationship[models.OrderProduct]("order_products"))`. Scope each relationship to records the user may read, since Filament doesn't apply another resource's view policy.
 
 Use dot notation for a single value such as `exports.NewExportColumn("customer.name")`, or for a [list](#exporting-lists) such as `exports.NewExportColumn("order_products.quantity")`.
 

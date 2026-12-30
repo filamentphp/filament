@@ -3,11 +3,13 @@
 namespace Filament\Resources\Pages;
 
 use Filament\Actions\CreateAction;
+use Filament\Context;
 use Filament\Forms\Components\Form;
 use Filament\Localization;
 use Filament\Panel;
+use Filament\Resources\Record;
 use Filament\Schema;
-use LogicException;
+use Illuminate\Database\Eloquent\Model;
 
 class CreateRecord extends Page
 {
@@ -28,13 +30,25 @@ class CreateRecord extends Page
 
     public function getFormContentComponent(): Form
     {
-        $action = $this->getResource()->getAction('create');
+        return $this->getFormAction(CreateAction::class)->getPageForm(
+            $this->getRedirectUrl(...),
+            $this->getCancelFormAction('filament-panels::resources/pages/create-record.form.actions.cancel.label'),
+        );
+    }
 
-        if (! $action instanceof CreateAction) {
-            throw new LogicException('Register `CreateAction::make()` on the resource to use a create page.');
+    protected function getRedirectUrl(Context $context, Model | Record $record): ?string
+    {
+        $resource = $this->getResource();
+
+        if ($record instanceof Model && $resource->hasPage('edit')) {
+            $page = Panel::fromRequest($context->request)->getResourcePage($resource, 'edit');
+
+            if ($page instanceof EditRecord && ($fresh = $page->resolveAccessibleRecord($context, $record)) !== null) {
+                return $resource->getUrl('edit', ['record' => $fresh]);
+            }
         }
 
-        return $action->getPageForm();
+        return $resource->getAccessibleIndexUrl($context);
     }
 
     public function configureContent(Schema $schema): Schema

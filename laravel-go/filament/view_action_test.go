@@ -415,6 +415,37 @@ func TestViewActionRendersAnInfolistWithTheRecordAndNoForm(t *testing.T) {
 		AssertOK().AssertJSONPath("result.result", "Atlas")
 }
 
+func TestViewActionFooterLinksToTheAuthorizedEditPageFromATableRow(t *testing.T) {
+	allowed := true
+	projects := filament.NewResource[project]().Actions(actions.NewViewAction(), actions.NewEditAction().CancelParentActions(true)).
+		Form(filament.NewSchema(forms.NewTextInput("name")))
+	view, err := actions.Lookup(projects, "view")
+	if err != nil {
+		t.Fatal(err)
+	}
+	edit, err := actions.Lookup(projects, "edit")
+	if err != nil {
+		t.Fatal(err)
+	}
+	projects.Table(tables.NewTable().Columns(tables.NewTextColumn("name")).RecordActions(view, edit)).
+		Pages(map[string]*filament.Page{
+			"index": filament.NewListRecords("/"),
+			"edit":  filament.NewEditRecord("/{record}/change").AuthorizeAccess(func(*filament.Context) error { return auth.Allow(allowed) }),
+		})
+	client := newClient(t, filament.NewPanel("app").Resources(projects)).ActingAs(&projectUser{ID: 1})
+	if err := model.Create(client.Context(), &project{ID: 1, Name: "Atlas"}); err != nil {
+		t.Fatal(err)
+	}
+	const index = "/app/projects"
+	open := call("projects.recordActions-31.view", "prepareSurface", map[string]any{"surface": "modal"}, nil)
+	open["table"] = map[string]any{"component": "projects", "key": "1"}
+	root := client.Get(index).AssertOK().Request.Root()
+	client.PostJSON(index, open).AssertOK().AssertJSONPath("result.schema.1.schema.0.props.url", root+index+"/1/change").
+		AssertJSONMissingPath("result.schema.1.schema.0.props.cancelParentActions")
+	allowed = false
+	client.PostJSON(index, open).AssertOK().AssertJSONPath("result.schema.1.schema.0.hidden", true)
+}
+
 func TestViewActionOpensTheRegisteredEditorOnlyWithResourceAndActionAccess(t *testing.T) {
 	edit := actions.NewEditAction().Label("Edit project").AuthorizeUsing(func(ctx *filament.Context) error {
 		record, err := ctx.Subject[project]()

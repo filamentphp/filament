@@ -18,8 +18,11 @@ use super::approval::{
     ApprovalRequest, Guarded, Snapshot, approved, direct_outcome, ensure_approved, run_approved,
     run_approved_recordless,
 };
+use super::files::FileAction;
 use super::handle::{HasActions, Signature};
-use super::{Action, ActionHandle, Actions, StaleRecord};
+use super::parent_relationship::Parent;
+use super::resource_action::ActionAccess;
+use super::{Action, ActionHandle, ActionRecords, Actions, StaleRecord};
 use crate::Context;
 use crate::context::ActionStop;
 use crate::forms::BoxFuture;
@@ -56,11 +59,15 @@ impl Pending {
         scope: Scope,
     ) -> Arc<Self> {
         let identity = Identity {
-            resource: resource.to_owned(),
+            resource: Some(resource.to_owned()),
             action: action.to_owned(),
             target: target.clone(),
             approval: approval.map(str::to_owned),
         };
+        Self::with_freshness(identity, scope)
+    }
+
+    fn with_freshness(identity: Identity, scope: Scope) -> Arc<Self> {
         Arc::new(Self {
             request_id: None,
             freshness: Some((identity, scope)),
@@ -218,9 +225,10 @@ pub struct ActionReceiptIdentity {
     pub tenant_type: Option<String>,
     /// The verified tenant's key.
     pub tenant_id: Option<String>,
-    /// The resource slug.
-    pub resource: String,
-    /// The registered action name.
+    /// The resource slug, or `None` for a standalone file action.
+    pub resource: Option<String>,
+    pub(super) mount: Option<String>,
+    /// The action name.
     pub action: String,
     /// The record key, or `None` for a recordless action.
     pub target: Option<String>,
@@ -256,6 +264,7 @@ struct StoredScope {
     requester: (String, Value),
     panel: Option<String>,
     tenant: Option<String>,
+    mount: Option<String>,
 }
 
 /// Server-side maintenance of the permanent action receipt table.
@@ -357,6 +366,7 @@ impl ActionReceipts {
             tenant_type,
             tenant_id,
             resource: identity.resource,
+            mount: scope.mount,
             action: identity.action,
             target: key_string(identity.target),
         }))
@@ -508,6 +518,15 @@ fn request_scope<A: Authenticatable>(user: &A, requester_table: &str) -> laravel
 }
 
 fn request_key(scope: &Value, request_id: &str) -> laravel::Result<String> {
+    if let Some(mount) = scope.get("mount") {
+        return digest((
+            &scope["requester"],
+            &scope["panel"],
+            &scope["tenant"],
+            mount,
+            request_id,
+        ));
+    }
     digest((
         &scope["requester"][0],
         &scope["requester"][1],
@@ -527,7 +546,7 @@ struct Stored {
 
 #[derive(Serialize, Deserialize)]
 struct Identity {
-    resource: String,
+    resource: Option<String>,
     action: String,
     target: Value,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -824,6 +843,7 @@ pub(super) struct Attempt<'a, A, M: Model> {
     request_id: &'a str,
     request_key: String,
     scope: Value,
+    parent: Option<Parent<M>>,
     row: Option<Row<M>>,
     identifier: Option<&'a str>,
     pub(super) api: bool,
@@ -847,6 +867,7 @@ pub(super) fn valid_id(request_id: &str) -> bool {
 impl<'a, A: Sync + 'static, M: Model + Serialize> Attempt<'a, A, M> {
     pub(super) async fn create(
         context: &Context,
+        identity: Arc<()>,
         request_id: &str,
         data: Value,
     ) -> laravel::Result<Claim>
@@ -854,16 +875,22 @@ impl<'a, A: Sync + 'static, M: Model + Serialize> Attempt<'a, A, M> {
         A: Authenticatable,
     {
         let user = context.request().user::<A>().await?.or_abort(401)?;
-        let resource = context.resource::<M, A>(context.resource_slug().or_abort(404)?)?;
-        Attempt::new(
-            resource,
+        let resource = context.resource_by_identity::<M, A>(&identity)?;
+        let attempt = Attempt::new(
+            &resource,
             &user,
             Target::Create(request_scope),
             "create",
             request_id,
-        )?
-        .claim(None, data)
-        .await
+        )?;
+        let parent = resource
+            .action_parent()
+            .map(|relationship| relationship.bind(context, None))
+            .transpose()?;
+        if let Some(parent) = &parent {
+            (parent.resolve)(&user, false).await?;
+        }
+        attempt.with_parent(parent)?.claim(None, data).await
     }
 
     pub(super) fn new(
@@ -885,6 +912,7 @@ impl<'a, A: Sync + 'static, M: Model + Serialize> Attempt<'a, A, M> {
             request_id,
             request_key: request_key(&scope, request_id)?,
             scope,
+            parent: None,
             row: None,
             identifier: None,
             api: false,
@@ -892,6 +920,15 @@ impl<'a, A: Sync + 'static, M: Model + Serialize> Attempt<'a, A, M> {
             approval_id: None,
             approved_input: None,
         })
+    }
+
+    pub(super) fn with_parent(mut self, parent: Option<Parent<M>>) -> laravel::Result<Self> {
+        if let Some(parent) = parent {
+            self.request_key = digest((&self.request_key, &parent.identity))?;
+            self.scope["parent"] = Value::String(parent.identity.clone());
+            self.parent = Some(parent);
+        }
+        Ok(self)
     }
 
     fn with_row(mut self, context: &Context) -> laravel::Result<Self> {
@@ -970,6 +1007,12 @@ impl<'a, A: Sync + 'static, M: Model + Serialize> Attempt<'a, A, M> {
             _ => return Err(laravel::abort(404)),
         }
         if let Some(record) = &record {
+            if let Some(parent) = &self.parent {
+                (parent.resolve)(self.user, false)
+                    .await?
+                    .check(record)
+                    .await?;
+            }
             self.resource.authorize_view(self.user, record).await?;
         }
         (guard.authorize)(
@@ -997,7 +1040,7 @@ impl<'a, A: Sync + 'static, M: Model + Serialize> Attempt<'a, A, M> {
         map: impl AsyncFnOnce(Option<M>) -> laravel::Result<Option<Data>>,
     ) -> laravel::Result<Claim> {
         let mut identity = Identity {
-            resource: self.resource.slug.clone(),
+            resource: Some(self.resource.slug.clone()),
             action: self.action.to_owned(),
             target: serde_json::to_value(&key)?,
             approval: None,
@@ -1119,7 +1162,8 @@ impl<'a, A: Sync + 'static, M: Model + Serialize> Attempt<'a, A, M> {
             return Err(laravel::abort(409));
         }
         let identity: Identity = serde_json::from_str(&stored.identity)?;
-        if identity.action != self.action || identity.resource != self.resource.slug {
+        if identity.action != self.action || identity.resource.as_ref() != Some(&self.resource.slug)
+        {
             return Err(laravel::abort(404));
         }
         let record = self.authorize(&identity.target, None).await?;
@@ -1635,61 +1679,85 @@ pub(super) struct BoundReceipts {
 }
 
 impl BoundReceipts {
-    pub(super) fn file<A: Authenticatable + Model, M: Model + Serialize>(
-        resolve: impl Fn(&Context) -> laravel::Result<Arc<Resource<M, A>>> + Send + Sync + 'static,
-        name: String,
-        import: bool,
+    async fn authorize_file<M: Model, A: ActionAccess>(
+        context: &Context,
+        resource: Option<&Resource<M, A>>,
+    ) -> laravel::Result<()> {
+        let access = A::caller(context).await?.or_abort(401)?;
+        ActionRecords {
+            resource,
+            access: &access,
+            context,
+        }
+        .ownership()?;
+        if let Some(resource) = resource {
+            resource.authorize_view_any(&access).await?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn file<User: Authenticatable + Model, M: Model, A: ActionAccess>(
+        resolve: impl Fn(&Context) -> laravel::Result<Option<Arc<Resource<M, A>>>>
+        + Send
+        + Sync
+        + 'static,
+        file: FileAction,
     ) -> Self {
         let resolve = Arc::new(resolve);
         let reader = Arc::clone(&resolve);
-        let action = name.clone();
+        let mounted = file.clone();
         let result = Method::new(move |context, arguments: Data| {
             let resource = reader(&context);
-            let action = action.clone();
+            let file = mounted.clone();
             async move {
-                let action = if import {
-                    super::files::import_identity(&context, &action)?
-                } else {
-                    action
-                };
                 let resource = resource?;
-                let user = context.request().user::<A>().await?.or_abort(401)?;
+                let user = context.request().user::<User>().await?.or_abort(401)?;
+                Self::authorize_file(&context, resource.as_deref()).await?;
                 let id = arguments
                     .get("requestId")
                     .and_then(Value::as_str)
                     .or_abort(422)?;
-                let guard = Target::Resource(Arc::new(ResultGuard {
-                    requester_table: A::META.table,
-                    request_scope,
-                    deferred_scope: |user: &A| {
-                        let user = user.clone();
-                        Box::new(move || request_scope(&user, A::META.table))
-                    },
-                    authorize: Box::new(|_, _| Box::pin(async { Ok(Access::from(true)) })),
-                }));
-                Attempt::new(&resource, &user, guard, &action, id)?
-                    .read(None)
-                    .await
+                let mut scope = request_scope(&user, User::META.table)?;
+                scope["mount"] = file.mount(&context)?.into();
+                let stored = table()
+                    .filter(col("request_key").eq(request_key(&scope, id)?))
+                    .first::<Stored>()
+                    .await?
+                    .or_abort(404)?;
+                let identity: Identity = serde_json::from_str(&stored.identity)?;
+                if identity.action != file.name
+                    || identity.resource != file.resource
+                    || !identity.target.is_null()
+                {
+                    return Err(laravel::abort(404));
+                }
+                Ok(ActionReceipt {
+                    id: id.to_owned(),
+                    outcome: stored.outcome,
+                    data: serde_json::from_str(stored.data.as_deref().unwrap_or("{}"))?,
+                })
             }
         });
         let begin: Begin = Arc::new(move |context, _, _| {
             let resource = resolve(context);
-            let name = name.clone();
+            let file = file.clone();
             Box::pin(async move {
-                let name = if import {
-                    super::files::import_identity(context, &name)?
-                } else {
-                    name
-                };
                 let resource = resource?;
-                let user = context.request().user::<A>().await?.or_abort(401)?;
-                resource.tenant_ownership()?;
-                Ok(Claim::New(Pending::checking_freshness(
-                    &resource.slug,
-                    &name,
-                    &Value::Null,
-                    None,
-                    Box::new(move || request_scope(&user, A::META.table)),
+                let user = context.request().user::<User>().await?.or_abort(401)?;
+                Self::authorize_file(context, resource.as_deref()).await?;
+                let mount = file.mount(context)?;
+                Ok(Claim::New(Pending::with_freshness(
+                    Identity {
+                        resource: file.resource,
+                        action: file.name,
+                        target: Value::Null,
+                        approval: None,
+                    },
+                    Box::new(move || {
+                        let mut scope = request_scope(&user, User::META.table)?;
+                        scope["mount"] = mount.clone().into();
+                        Ok(scope)
+                    }),
                 )))
             })
         });

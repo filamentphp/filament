@@ -10,7 +10,7 @@ use filament::query_builder::TextConstraint;
 use filament::resources::filters::{BaseFilter, Filter, QueryBuilder, SelectFilter, TextFilter};
 use filament::resources::{Attribute, Record, RecordList, Resource};
 use filament::schemas::{Method, Modal, Trigger};
-use filament::tables::{PaginationMode, TextColumn, Toolbar, ToolbarActions};
+use filament::tables::{PaginationMode, Table, TextColumn, Toolbar, ToolbarActions};
 use filament::testing::{TestAction, acting_as, page};
 use filament::{Context, Page, Panel};
 use laravel::cache::{self, MemoryStore, Store};
@@ -293,6 +293,101 @@ async fn a_bulk_handler_limits_records_and_never_reports_a_failed_commit_as_a_ro
         assert_eq!(results.len(), 250);
         assert!(results.iter().all(|result| result.status == BulkStatus::Unknown));
         assert_eq!(Project::query().filter(Project::status.eq("published")).count().await?, 250);
+        Ok(())
+    }).await
+}
+
+#[laravel::test]
+async fn inline_bulk_callbacks_get_only_current_matches_and_validated_form_data()
+-> laravel::Result<()> {
+    let called = Arc::new(AtomicBool::new(false));
+    let seen = called.clone();
+    let review = BulkAction::inline("review", move |_, records: Vec<Project>, data: Value| {
+        let seen = seen.clone();
+        async move {
+            assert!(!seen.swap(true, Ordering::Relaxed));
+            assert_eq!(data, json!({"status":"reviewed"}));
+            assert_eq!(
+                records.iter().map(|project| project.id).collect::<Vec<_>>(),
+                [1, 5]
+            );
+            Ok(())
+        }
+    })
+    .schema([TextInput::new("status").required(true)]);
+    let table = Table::new()
+        .query(|context: Context| async move {
+            let limit = if context.request().header("limit").is_some() {
+                5
+            } else {
+                9
+            };
+            Ok(Project::query().filter(Project::id.le(limit)))
+        })
+        .columns([TextColumn::new(Project::status).searchable(true)])
+        .paginated([2])
+        .check_if_record_is_selectable_using(|context, record| async move {
+            Ok(context.request().header("lock") != Some(record.key.as_str()))
+        })
+        .toolbar_actions([ActionGroup::new("tools").actions([review])]);
+    let app = table_app(Panel::new("admin").pages([Page::new("settings").content([table])]));
+    app.scope(async || {
+        seed().await?;
+        let user = editor();
+        let selected = app.post(common::PAGE).acting_as(&user).header("lock", "2")
+            .json(common::call("table", "getRecords", json!({"search":"open","selectAll":true}), json!({})))
+            .await.assert_ok().assert_json_path("result.recordSelection.count", 7).json();
+        Project::find_or_fail(3).await?.update().status("closed").await?;
+        Project::find_or_fail(9).await?.update().status("open").await?;
+        let run = |search, status| app.post(common::PAGE).acting_as(&user).header("limit", "5").header("lock", "4").json(json!({
+            "component":"table.toolbarActions.tools.review", "method":"applySurface",
+            "table":{"component":"table", "selection":selected["result"]["recordSelection"]["token"], "search":search},
+            "arguments":{"surface":"modal", "key":"modal", "request":common::call("form", "submit", json!({}), json!({"status":status, "records":[2,9]}))}
+        }));
+        let invalid = run("open", "").await.assert_ok().json();
+        assert!(invalid["result"]["errors"].get("status").is_some());
+        run("closed", "reviewed").await.assert_status(409);
+        run("open", "reviewed").await.assert_ok().assert_json_path("result.bulkResults", json!([
+            {"key":"1","status":"completed"}, {"key":"3","status":"rejected"}, {"key":"4","status":"rejected"},
+            {"key":"5","status":"completed"}, {"key":"6","status":"rejected"}, {"key":"7","status":"rejected"}, {"key":"8","status":"rejected"}
+        ]));
+        assert!(called.load(Ordering::Relaxed));
+        Ok(())
+    }).await
+}
+
+#[laravel::test]
+async fn inline_bulk_callbacks_keep_resource_policy_and_read_identifiers() -> laravel::Result<()> {
+    let projects = scoped_projects()
+        .authorize_record_using(|_: &User, project: &Project| project.id != 1)
+        .read_identifier_using(|project| project.budget)
+        .table(|table| table.columns([TextColumn::new(Project::status)]));
+    let table = projects.get_table().toolbar_actions([BulkAction::inline(
+        "review",
+        |_, records: Vec<Project>, _: Value| async move {
+            assert_eq!(
+                records.iter().map(|project| project.id).collect::<Vec<_>>(),
+                [3]
+            );
+            Ok(())
+        },
+    )]);
+    let app = table_app(
+        Panel::new("admin")
+            .resources([projects])
+            .pages([Page::new("settings").content([table])]),
+    );
+    app.scope(async || {
+        seed().await?;
+        let user = editor();
+        let response = app.post(common::PAGE).acting_as(&user)
+            .json(common::call("projects", "getRecords", json!({"select":["2","3"]}), json!({})))
+            .await.assert_ok().assert_json_path("result.records.0.selectable", false).json();
+        Project::find_or_fail(2).await?.update().budget(2).await?;
+        app.post(common::PAGE).acting_as(&user).json(json!({
+            "component":"projects.toolbarActions.review", "method":"action",
+            "table":{"component":"projects", "selection":response["result"]["recordSelection"]["token"]}
+        })).await.assert_ok().assert_json_path("result.bulkResults", json!([{"key":"2","status":"rejected"}, {"key":"3","status":"completed"}]));
         Ok(())
     }).await
 }

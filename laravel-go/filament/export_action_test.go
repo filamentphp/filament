@@ -124,14 +124,6 @@ func exportOrders() *filament.Resource[exportOrder] {
 
 func newOrderExportFixture(t *testing.T, orders *filament.Resource[exportOrder], action *actions.Action) *exportFixture {
 	t.Helper()
-	raw, err := os.ReadFile("../../conformance/exports.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	fixture := &exportFixture{}
-	if err := json.Unmarshal(raw, fixture); err != nil {
-		t.Fatal(err)
-	}
 	orders.Slug("orders").Relationships(filament.NewRelationship[exportItem]("items")).
 		ReadIdentifierUsing(func(_ context.Context, record *exportOrder) (string, error) { return record.Number, nil }).
 		AuthorizeRecordUsing(func(_ context.Context, record *exportOrder) error { return auth.Allow(record.ID != 3) }).
@@ -145,7 +137,21 @@ func newOrderExportFixture(t *testing.T, orders *filament.Resource[exportOrder],
 		t.Fatal(err)
 	}
 	page := filament.NewPage("edit").Content(filament.NewSchema(orders.GetTable().ToolbarActions(export, selected)))
-	panel := filament.NewPanel("admin").CanAccessPanel[projectUser](func(user *projectUser) bool { return user.Editor }).DatabaseNotifications(true).Resources(orders).Pages(page)
+
+	return seedExportFixture(t, filament.NewPanel("admin").Resources(orders).Pages(page))
+}
+
+func seedExportFixture(t *testing.T, panel *filament.Panel) *exportFixture {
+	t.Helper()
+	raw, err := os.ReadFile("../../conformance/exports.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fixture := &exportFixture{}
+	if err := json.Unmarshal(raw, fixture); err != nil {
+		t.Fatal(err)
+	}
+	panel.CanAccessPanel[projectUser](func(user *projectUser) bool { return user.Editor }).DatabaseNotifications(true)
 	client := newClient(t, panel)
 	fixture.client = client.ActingAs(&projectUser{ID: 7, Editor: true})
 	fixture.jobs = queuetest.New(client)
@@ -168,19 +174,25 @@ func newOrderExportFixture(t *testing.T, orders *filament.Resource[exportOrder],
 }
 
 func (f *exportFixture) request(name string) map[string]any {
-	request := call(f.Table["component"].(string)+".toolbarActions."+name, "applySurface", map[string]any{"surface": "modal", "key": "modal", "request": call("form", "submit", map[string]any{}, f.State)}, nil)
-	request["table"] = f.Table
+	if f.Table != nil {
+		name = f.Table["component"].(string) + ".toolbarActions." + name
+	}
+	request := call(name, "applySurface", map[string]any{"surface": "modal", "key": "modal", "request": call("form", "submit", map[string]any{}, f.State)}, nil)
+	if f.Table != nil {
+		request["table"] = f.Table
+	}
 
 	return request
 }
 
 func (f *exportFixture) start(t *testing.T, name string) map[string]any {
 	t.Helper()
-	response := f.client.PostJSON(editPage, f.request(name)).AssertOK().AssertJSONPath("result.outcome", "accepted")
+	request := f.request(name)
+	response := f.client.PostJSON(editPage, request).AssertOK().AssertJSONPath("result.outcome", "accepted")
 	result := response.JSON[map[string]any]()["result"].(map[string]any)
 	f.client.AssertDatabaseCount("filament_notifications", 0)
 
-	return call("orders.toolbarActions."+name, "actionResult", map[string]any{"requestId": result["requestId"]}, nil)
+	return call(request["component"].(string), "actionResult", map[string]any{"requestId": result["requestId"]}, nil)
 }
 
 func (f *exportFixture) process(t *testing.T) {
@@ -220,6 +232,114 @@ func (f *exportFixture) download(t *testing.T, format string) string {
 	f.client.ActingAs(&projectUser{ID: 8, Editor: true}).Get(link).AssertNotFound()
 
 	return f.client.Get(link).AssertOK().AssertDownload("export-orders." + format).Body
+}
+
+func TestExportActionScopesPageReceiptsAndDownloadsToTheOriginalMountAndRequester(t *testing.T) {
+	allowed := true
+	export := actions.NewExportAction().Model[exportOrder]().Exporter(exportColumns{exports.NewExportColumn("id")}).ColumnMapping(false).
+		AuthorizeUsing(func(*filament.Context) error { return auth.Allow(allowed) })
+	fixture := seedExportFixture(t, filament.NewPanel("admin").Pages(
+		filament.NewPage("edit").Content(filament.NewSchema(export, actions.NewActionGroup("more").Actions([]filament.Component{export}))),
+		filament.NewPage("other").Content(filament.NewSchema(export)),
+	))
+	fixture.Table, fixture.State = nil, map[string]any{"format": "csv"}
+	client := fixture.client
+	result := fixture.start(t, "export")
+	client.PostJSON(editPage, result).AssertOK().AssertJSONPath("result.outcome", "accepted")
+	client.PostJSON("/admin/other", result).AssertNotFound()
+	client.PostJSON(editPage+"?region=south", result).AssertNotFound()
+	result["component"] = "more.export"
+	client.PostJSON(editPage, result).AssertNotFound()
+	result["component"] = "export"
+	fixture.process(t)
+	client.PostJSON(editPage, result).AssertOK().AssertJSONPath("result.data.rows", 4)
+	link := fixture.downloadLink(t, editPage)
+	other := client.ActingAs(&projectUser{ID: 8, Editor: true})
+	other.PostJSON(editPage, result).AssertNotFound()
+	other.Get(link).AssertNotFound()
+	client.Get(link).AssertOK().AssertDownload("export-orders.csv")
+	allowed = false
+	client.Get(link).AssertNotFound()
+	allowed = true
+	export.Model[exportItem]()
+	client.PostJSON(editPage, result).AssertNotFound()
+	client.Get(link).AssertNotFound()
+}
+
+func TestProcessFileRejectsAChangedStandaloneModelOrAuthorization(t *testing.T) {
+	for _, change := range []string{"model", "authorization"} {
+		t.Run(change, func(t *testing.T) {
+			allowed := true
+			export := actions.NewExportAction().Model[exportOrder]().Exporter(exportColumns{exports.NewExportColumn("id")}).ColumnMapping(false).
+				AuthorizeUsing(func(*filament.Context) error { return auth.Allow(allowed) })
+			fixture := seedExportFixture(t, filament.NewPanel("admin").Pages(filament.NewPage("edit").Content(filament.NewSchema(export))))
+			fixture.Table, fixture.State = nil, map[string]any{"format": "csv"}
+			fixture.start(t, "export")
+			if change == "model" {
+				export.Model[exportItem]()
+			} else {
+				allowed = false
+			}
+			fixture.process(t)
+			fixture.client.AssertDatabaseHas("filament_action_receipts", db.Values{"outcome": "failure"}).AssertDatabaseCount("filament_notifications", 0)
+			assertUploadFiles(t, fixture.client, "local")
+		})
+	}
+}
+
+func TestExportBulkActionUsesTheFilteredQueryTableWithoutAResource(t *testing.T) {
+	columns := exportColumns{exports.NewExportColumn("number"), exports.NewExportColumn("items_count").Counts("items")}
+	table := tables.NewTable().Key("orders").Query[exportOrder](model.Query[exportOrder]().WhereGt("id", 1)).
+		Relationships(filament.NewRelationship[exportItem]("items")).Columns(tables.NewTextColumn("status").Searchable(true)).
+		ToolbarActions(actions.NewExportAction().Exporter(columns), actions.NewExportBulkAction().Exporter(columns).ColumnMapping(false))
+	fixture := seedExportFixture(t, filament.NewPanel("admin").Pages(filament.NewPage("edit").Content(filament.NewSchema(table))))
+	client := fixture.client
+	request := fixture.request("export")
+	delete(request, "table")
+	client.PostJSON(editPage, request).AssertNotFound()
+	fixture.jobs.AssertNothingPushed()
+	selection := client.PostJSON(editPage, call("orders", "getRecords", map[string]any{"search": "sent", "selectAll": true}, nil)).
+		AssertOK().AssertJSONPath("result.recordSelection.count", 2).JSON[selectionResponse]().Result.RecordSelection
+	selection = client.PostJSON(editPage, call("orders", "getRecords", map[string]any{"search": "sent", "selection": selection.Token, "deselect": []string{"3"}}, nil)).
+		AssertOK().JSON[selectionResponse]().Result.RecordSelection
+	fixture.Table = map[string]any{"component": "orders", "selection": selection.Token, "search": "sent"}
+	fixture.State = map[string]any{"format": "csv"}
+	result := fixture.start(t, "exportSelected")
+	if err := model.Create(client.Context(), &exportOrder{ID: 5, Number: "New", Status: "sent"}); err != nil {
+		t.Fatal(err)
+	}
+	fixture.process(t)
+	client.PostJSON(editPage, result).AssertOK().AssertJSONPath("result.data.rows", 1)
+	rows, err := csv.NewReader(strings.NewReader(strings.TrimPrefix(fixture.download(t, "csv"), "\ufeff"))).ReadAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertJSONEqual(t, rows, [][]string{{"Number", "Items count"}, {"A-01", "2"}})
+}
+
+func TestExportActionInheritsTheResourceTableWithoutActionRegistration(t *testing.T) {
+	allowed := true
+	orders := filament.NewResource[exportOrder]().Slug("orders").
+		AuthorizeResourceUsing(func(context.Context) error { return auth.Allow(allowed) }).
+		AuthorizeRecordUsing(func(_ context.Context, order *exportOrder) error { return auth.Allow(order.ID != 3) }).
+		Attributes([]filament.ResourceAttribute{filament.NewAttribute("number"), filament.NewAttribute("status"), filament.NewAttribute("notes").Readable(false)}).
+		Table(tables.NewTable().Columns(tables.NewTextColumn("number"), tables.NewTextColumn("status").Searchable(true)))
+	export := actions.NewExportAction().Exporter(exportColumns{exports.NewExportColumn("number"), exports.NewExportColumn("notes")}).ColumnMapping(false)
+	page := filament.NewPage("edit").Content(filament.NewSchema(orders.GetTable().ToolbarActions(export)))
+	fixture := seedExportFixture(t, filament.NewPanel("admin").Resources(orders).Pages(page))
+	fixture.Table = map[string]any{"component": "orders", "search": "sent"}
+	fixture.State = map[string]any{"format": "csv"}
+	fixture.start(t, "export")
+	fixture.process(t)
+	link := fixture.downloadLink(t, editPage)
+	body := fixture.client.Get(link).AssertOK().Body
+	rows, err := csv.NewReader(strings.NewReader(strings.TrimPrefix(body, "\ufeff"))).ReadAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertJSONEqual(t, rows, [][]string{{"Number"}, {"B-03"}, {"A-01"}})
+	allowed = false
+	fixture.client.Get(link).AssertNotFound()
 }
 
 func TestExportActionKeepsModalDefaultsUnlessOverridden(t *testing.T) {
@@ -722,6 +842,43 @@ func TestExportActionKeepsNumericOverridesExactForTheQueryAndFormatting(t *testi
 		t.Fatal(err)
 	}
 	assertJSONEqual(t, rows, [][]string{{"Number"}, {"E-05 (#9007199254740993)"}})
+}
+
+func TestProcessFileScopesStandaloneExportsToTheRequestingTenant(t *testing.T) {
+	export := actions.NewExportAction().Model[tenantProject]().Exporter(exportColumns{exports.NewExportColumn("id")}).ColumnMapping(false).
+		ModifyQueryUsing(func(ctx *filament.Context, records *model.Builder[tenantProject]) *model.Builder[tenantProject] {
+			if count, err := records.Count(ctx); err != nil || count != 2 {
+				t.Fatalf("expected the two northern projects before the modifier, got %v, %v", count, err)
+			}
+
+			return records.OrWhereEq("id", 12)
+		})
+	panel := filament.NewPanel("admin").CanAccessPanel[panelUser](true).Tenant[organization]().TenantSlugAttribute("slug").
+		ScopeModelToTenant[tenantProject]().DatabaseNotifications(true).Pages(filament.NewPage("projects").Content(filament.NewSchema(export)))
+	client := newClient(t, panel).ActingAs(&panelUser{ID: 1})
+	cases := seedTenants(t, client)
+	if err := db.Table("tenant_projects").Insert(client.Context(), cases.Projects...); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Table("panel_users").Insert(client.Context(), db.Values{"id": 1, "name": "Alex", "email": "alex@example.com", "password": "unused"}); err != nil {
+		t.Fatal(err)
+	}
+	fixture := &exportFixture{client: client, jobs: queuetest.New(client), State: map[string]any{"format": "csv"}}
+	north := client.Get("/admin/north/projects").AssertOK().Prop[string]("page.methodsUrl")
+	south := client.Get("/admin/south/projects").AssertOK().Prop[string]("page.methodsUrl")
+	response := client.PostJSON(north, fixture.request("export")).AssertOK().AssertJSONPath("result.outcome", "accepted")
+	result := call("export", "actionResult", map[string]any{"requestId": response.JSON[map[string]any]()["result"].(map[string]any)["requestId"]}, nil)
+	fixture.process(t)
+	client.PostJSON(north, result).AssertOK().AssertJSONPath("result.data.rows", 2)
+	client.PostJSON(south, result).AssertNotFound()
+	link := fixture.downloadLink(t, "/admin/north/projects")
+	client.Get(strings.Replace(link, "/north/", "/south/", 1)).AssertNotFound()
+	body := client.Get(link).AssertOK().AssertDownload("tenant-projects.csv").Body
+	rows, err := csv.NewReader(strings.NewReader(strings.TrimPrefix(body, "\ufeff"))).ReadAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertJSONEqual(t, rows, [][]string{{"Id"}, {"11"}, {"13"}})
 }
 
 func TestProcessFileRestoresTheOriginalTenantPageQueryForTheWorkerAndDownload(t *testing.T) {

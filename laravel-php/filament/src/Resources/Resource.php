@@ -3,7 +3,9 @@
 namespace Filament\Resources;
 
 use Closure;
+use Filament\Actions\ActionRecords;
 use Filament\Actions\Concerns\HasActions;
+use Filament\Actions\ParentRelationship;
 use Filament\Agents\Concerns\HasAgent;
 use Filament\Auth\ModelAuthorization;
 use Filament\Context;
@@ -21,7 +23,6 @@ use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletingScope;
-use Illuminate\Database\Query\Grammars\SQLiteGrammar;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\CursorPaginator;
 use Illuminate\Pagination\LengthAwarePaginator;
@@ -34,6 +35,7 @@ use ReflectionMethod;
 
 class Resource
 {
+    use Concerns\BelongsToParent;
     use Concerns\BelongsToTenant;
     use Concerns\CanBeInspected;
     use Concerns\EvaluatesResourceCallbacks;
@@ -129,6 +131,18 @@ class Resource
     {
         $this->model = $model ?? $this->model;
         $this->list = RecordList::make();
+    }
+
+    /** @internal */
+    public function getActionRecords(): ActionRecords
+    {
+        $parent = $this->resolveParentRegistration();
+
+        return app(ActionRecords::class, [
+            'model' => $this->getSource() === null ? $this->getModel() : null,
+            'resource' => $this,
+            'parent' => $parent === null ? null : app(ParentRelationship::class, ['registration' => $parent]),
+        ]);
     }
 
     /** @param class-string<Model> | null $model */
@@ -1123,16 +1137,7 @@ class Resource
             return $this->resolveRecord($key) ?? throw (new ModelNotFoundException)->setModel($this->getModel(), [$key]);
         }
 
-        if ($lock) {
-            // SQLite ignores `FOR UPDATE`. Reserve the writer before reading, even in a deferred transaction.
-            if ($query->getQuery()->getGrammar() instanceof SQLiteGrammar) {
-                (clone $query)->toBase()->whereRaw('0 = 1')->update([$query->getModel()->getKeyName() => null]);
-            }
-
-            $query->lockForUpdate();
-        }
-
-        return $query->whereKey($key)->firstOrFail([$query->qualifyColumn('*')]);
+        return ActionRecords::find($query, $key, $lock);
     }
 
     /**

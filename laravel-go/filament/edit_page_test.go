@@ -166,14 +166,16 @@ func TestRecordPagesScopeTheRecordAndASecondEditPageSavesOnlyItsOwnFields(t *tes
 			return query.Where("id", "!=", 13)
 		}).
 		Form(filament.NewSchema(forms.NewTextInput("name").Required(true), forms.NewTextInput("owner"))).
-		Actions(actions.NewEditAction()).
 		Pages(map[string]*filament.Page{
 			"index": filament.NewListRecords("/").Content([]string{"Projects"}),
 			"edit":  filament.NewEditRecord("/{record}/edit"),
+			"view":  filament.NewViewRecord("/{record}"),
 			"contact": filament.NewEditRecord("/{record}/edit/contact").
 				Form(filament.NewSchema(forms.NewTextInput("owner"))).
+				HeaderActions(actions.NewEditAction()).
 				AuthorizeAccess(unlocked),
 			"details": filament.NewViewRecord("/{record}/details").AuthorizeAccess(unlocked).
+				HeaderActions(actions.NewViewAction()).
 				Content(filament.NewSchema(infolists.NewTextEntry("owner"))),
 			"statement": filament.NewRecordPage("/{record}/statement").
 				AuthorizeAccess(unlocked).
@@ -231,12 +233,14 @@ func TestRecordPagesScopeTheRecordAndASecondEditPageSavesOnlyItsOwnFields(t *tes
 		AssertProp("page.breadcrumbs.0.url", example.List).AssertProp("page.breadcrumbs.1.label", example.Original.Name).
 		AssertProp("page.breadcrumbs.2.label", example.StatementTitle).AssertProp("page.schema.0.props.content", example.StatementText)
 	member.Get(example.Details).AssertOK().AssertProp("page.title", example.DetailsTitle).
+		AssertProp("page.headerActions.0.props.surface", "modal").
 		AssertPropCount("page.schema", 1).AssertProp("page.schema.0.props.state", example.Original.Owner)
 	statementMethods := statement.Prop[string]("page.methodsUrl")
 	inspect := call("headerActions.inspect", "action", nil, nil)
 	member.PostJSON(statementMethods, inspect).AssertOK().AssertJSONPath("result", example.Original.Name)
 
 	contact := member.Get(example.Contact).AssertOK().AssertProp("page.title", example.ContactTitle).
+		AssertProp("page.headerActions.0.props.surface", "modal").
 		AssertProp("page.schema.0.props.state", map[string]any{"owner": example.Original.Owner})
 	contactMethods := contact.Prop[string]("page.methodsUrl")
 	save := call("edit", "submit", nil, map[string]any{"name": example.Draft.Name, "owner": example.Draft.Owner})
@@ -485,9 +489,9 @@ func TestEditPageUsesThePersistedRouteKeyAndViewerHeadersAfterCreateAndEditHooks
 	client.Get("/app/projects/beacon/edit").AssertOK().AssertProp("page.schema.0.props.state.name", "beacon")
 }
 
-func TestEditPageRequiresARecordPathAndARegisteredEditActionEvenWithCustomContent(t *testing.T) {
+func TestEditPageRequiresARecordPathAndRejectsAnIncompatibleRegisteredActionEvenWithCustomContent(t *testing.T) {
 	for _, test := range []struct{ path, want string }{{"/edit", "{record}"}, {"/{record}/edit", "NewEditAction"}} {
-		projects := filament.NewResource[project]().Pages(map[string]*filament.Page{
+		projects := filament.NewResource[project]().Actions(actions.NewAction("edit")).Pages(map[string]*filament.Page{
 			"edit": filament.NewEditRecord(test.path).Content([]string{"Custom editor"}),
 		})
 		if err := startupError(filament.NewPanel("app").Resources(projects)); err == nil || !strings.Contains(err.Error(), test.want) {

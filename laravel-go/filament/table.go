@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"reflect"
 	"slices"
+	"strconv"
 
 	"github.com/filamentphp/filament-laravel-go/internal/fields"
 	"github.com/filamentphp/filament-laravel-go/internal/keys"
@@ -40,7 +41,10 @@ type Table struct {
 	stackedOnMobile  Prop[bool]
 	defaults         RecordList
 	standaloneList   *RecordList
+	relationships    []Relationship
+	queryBadges      func(*Context, *Table) (map[string]string, error)
 	resource         func(*Context) (ResourceReader, error)
+	actionSource     func(*Context) actionRecordSource
 	query            func(*Context, listRead, ListOptions) (*RecordPage, *resolvedList, error)
 	checkFilters     func([]ListFilter) error
 	records          func(*Context, ListOptions) ([]Record, RecordPaginator, error)
@@ -129,7 +133,47 @@ func (t *Table) Query[T any, V *model.Builder[T] | func(*Context) (*model.Builde
 		panic("filament: use WithoutQuery to remove the table query")
 	}
 	source := NewProp[*model.Builder[T]](query)
+	records := actionRecords[T]()
+	records.scope = &source
+	t.actionSource = func(ctx *Context) actionRecordSource {
+		bound := *records
+		bound.tableOwner = ctx
+
+		return &bound
+	}
 	t.checkFilters = checkFilterModels[T]
+	t.queryBadges = func(ctx *Context, table *Table) (map[string]string, error) {
+		scope, err := source.Resolve(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if scope == nil {
+			return nil, errors.New("filament: expected a table query, not nil")
+		}
+		key, _ := modelKey[T]()
+		badges := map[string]string{}
+		for _, tab := range table.tabs {
+			enabled, err := tab.hasBadge.Resolve(ctx)
+			if err != nil {
+				return nil, err
+			}
+			if !enabled {
+				continue
+			}
+			list := resolvedList{standaloneQuery: true, definition: &table.defaults, tab: tab, mode: PaginationModeDefault}
+			filtered, err := list.pageQuery(ctx, scope, key.Column)
+			if err != nil {
+				return nil, err
+			}
+			count, err := filtered.Reorder().Count(ctx)
+			if err != nil {
+				return nil, err
+			}
+			badges[tab.key] = strconv.Itoa(count)
+		}
+
+		return badges, nil
+	}
 	t.query = func(ctx *Context, read listRead, request ListOptions) (*RecordPage, *resolvedList, error) {
 		scope, err := source.Resolve(ctx)
 		if err != nil {
@@ -147,7 +191,35 @@ func (t *Table) Query[T any, V *model.Builder[T] | func(*Context) (*model.Builde
 
 // WithoutQuery removes the model query so another source can supply records.
 func (t *Table) WithoutQuery() *Table {
-	t.query, t.checkFilters = nil, nil
+	t.query, t.checkFilters, t.actionSource = nil, nil, nil
+	t.queryBadges = nil
+
+	return t
+}
+
+// Relationships supplies the related model types for columns on a query table.
+func (t *Table) Relationships(relationships ...Relationship) *Table {
+	t.relationships = slices.Clone(relationships)
+
+	return t
+}
+
+// ListTabs replaces the tabs and selects the default by key.
+func (t *Table) ListTabs(defaultKey string, tabs ...*ListTab) *Table {
+	seen := map[string]bool{}
+	for _, tab := range tabs {
+		if tab == nil || blank(tab.key) || seen[tab.key] {
+			panic("filament: list tabs need unique, non-empty keys")
+		}
+		seen[tab.key] = true
+	}
+	if !seen[defaultKey] {
+		panic("filament: choose a default tab from the list")
+	}
+	t.listTabs = listTabs{tabs: slices.Clone(tabs), defaultActiveTab: defaultKey}
+	if t.resource != nil {
+		t.defaults = RecordList{}
+	}
 
 	return t
 }
@@ -437,8 +509,11 @@ func (t *Table) Validate() error {
 	if (t.query == nil) == (t.records == nil) || len(t.columns) == 0 {
 		return errors.New("filament: a table needs columns and either a query or custom records")
 	}
-	if t.resource == nil && t.hasBulkActions(nil) {
-		return errors.New("filament: bulk actions require a resource table")
+	if t.query == nil && (len(t.tabs) > 0 || t.hasBulkActions(nil)) {
+		return errors.New("filament: bulk actions and list tabs require a table query")
+	}
+	if t.queryBadges != nil && slices.ContainsFunc(t.tabs, func(tab *ListTab) bool { return tab.list != "" }) {
+		return errors.New("filament: named lists require a resource table")
 	}
 	t = t.withStandaloneList()
 	if t.records != nil && t.paginatedRecords != (t.defaults.sizes != nil) {
@@ -540,6 +615,9 @@ func (t *Table) Methods() map[string]Method {
 	}
 	if len(t.tabs) > 0 {
 		methods["getTabBadges"] = NewMethod(func(ctx *Context, _ struct{}) (map[string]string, error) {
+			if t.queryBadges != nil {
+				return t.queryBadges(ctx, t.withStandaloneList())
+			}
 			resource, err := t.resource(ctx)
 			if err != nil {
 				return nil, err
@@ -692,6 +770,9 @@ func (t *Table) listName(tab *ListTab) string {
 	if tab != nil {
 		return tab.list
 	}
+	if t.list == nil {
+		return ""
+	}
 
 	return t.list.name
 }
@@ -709,7 +790,7 @@ func (p *selectedTablePage) viewKey(ctx *Context) (string, error) {
 		return "", nil
 	}
 
-	return p.view.viewRecord.pageKey(ctx, "view")
+	return p.view.resource.recordPageKey(ctx, "view")
 }
 
 func (t *Table) viewPage(ctx *Context) *Page {
@@ -767,8 +848,8 @@ func (t *Table) selectedRecords(ctx *Context, arguments tableArguments, operatio
 		read.withSubjects = operation == refreshRecord || operation == saveOrder
 	}
 	if read.controls && t.picker == nil && t.hasBulkActions(ctx) {
-		if t.resource == nil {
-			return nil, errors.New("filament: bulk actions require a resource table")
+		if t.query == nil {
+			return nil, errors.New("filament: bulk actions and list tabs require a table query")
 		}
 		read.bulkActions = true
 	}

@@ -18,6 +18,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use super::handle::{HasActions, UiHandler};
+use super::parent_relationship::Parent;
 use super::receipts::Pending;
 use super::receipts::digest;
 use super::reviewer::{self, Apply};
@@ -43,6 +44,7 @@ type Data = Map<String, Value>;
 type Authorize<A, M> =
     dyn for<'a> Fn(&'a A, ApprovalContext<'a, M>) -> BoxFuture<'a, Access> + Send + Sync;
 type Condition<A, M> = dyn Fn(&A, ApprovalContext<'_, M>) -> bool + Send + Sync;
+type CheckParent<A, M> = dyn for<'a> Fn(&'a A, &'a M, bool) -> BoxFuture<'a, ()> + Send + Sync;
 type Serializer<I> = dyn Fn(&I) -> laravel::Result<Data> + Send + Sync;
 // The stored participant identity, and the actor record history attributes the user's writes to.
 type Participant<A> = fn(&A) -> laravel::Result<(String, Option<Actor>)>;
@@ -90,6 +92,7 @@ pub(super) fn approved<F: Future>(action: &Action, run: F) -> impl Future<Output
 pub struct Approval<A, M = ()> {
     name: Option<String>,
     action: Option<Arc<str>>,
+    parent: Option<(String, Arc<CheckParent<A, M>>)>,
     shared_panels: BTreeSet<String>,
     authorize_request: Option<Arc<Authorize<A, M>>>,
     authorize_decision: Option<Arc<Authorize<A, M>>>,
@@ -108,6 +111,7 @@ impl<A, M> Approval<A, M> {
         Self {
             name: None,
             action: None,
+            parent: None,
             shared_panels: BTreeSet::new(),
             authorize_request: None,
             authorize_decision: None,
@@ -317,6 +321,7 @@ impl<A, M> Clone for Approval<A, M> {
         Self {
             name: self.name.clone(),
             action: self.action.clone(),
+            parent: self.parent.clone(),
             shared_panels: self.shared_panels.clone(),
             authorize_request: self.authorize_request.clone(),
             authorize_decision: self.authorize_decision.clone(),
@@ -604,6 +609,27 @@ pub(super) struct Required<A, M> {
 }
 
 impl<A: 'static, M: Model> Required<A, M> {
+    pub(super) fn for_parent(self: Arc<Self>, parent: Option<Parent<M>>) -> Arc<Self> {
+        if let Some(parent) = parent {
+            let mut approval = self.approval.clone();
+            approval.parent = Some((
+                parent.identity,
+                Arc::new(move |access, model, lock| {
+                    let membership = (parent.resolve)(access, lock);
+                    Box::pin(async move { membership.await?.check(model).await })
+                }),
+            ));
+            return Arc::new(Self {
+                approval,
+                participant: self.participant,
+                participant_name: self.participant_name,
+                serialize: self.serialize.clone(),
+                runner: self.runner.clone(),
+            });
+        }
+        self
+    }
+
     pub(super) async fn direct_record(
         &self,
         action: &Action,
@@ -919,7 +945,7 @@ impl<F, A: Authenticatable, M: Model, Input, R> ActionHandle<F, ((A, M), Input, 
         resource: &'a Resource<M, A>,
         id: impl Into<String>,
     ) -> laravel::Result<ApprovalRequest<'a, A, M>> {
-        find_on_record(&self.action, resource, id.into())
+        find_on_record(&self.action, resource, id.into(), None)
     }
 
     pub(super) fn required(&self) -> laravel::Result<Arc<Required<A, M>>> {
@@ -995,12 +1021,14 @@ pub(super) fn find_on_record<'r, A: Authenticatable, M: Model>(
     action: &Arc<Action>,
     resource: &'r Resource<M, A>,
     id: String,
+    parent_key: Option<&str>,
 ) -> laravel::Result<ApprovalRequest<'r, A, M>> {
     resource.actions.require(action)?;
     let required = action
         .approval::<A, M>()?
         .ok_or_else(|| laravel::Error::msg("this action does not require approval"))?;
-    Ok(required.review(resource).find(id))
+    let parent = action.direct_parent(resource, parent_key)?;
+    Ok(required.for_parent(parent).review(resource).find(id))
 }
 
 pub(super) fn request_on_record<'a, 'r: 'a, A: Authenticatable, M: Model>(
@@ -1009,14 +1037,16 @@ pub(super) fn request_on_record<'a, 'r: 'a, A: Authenticatable, M: Model>(
     user: &'a A,
     key: M::Key,
     input: laravel::Result<Data>,
+    parent_key: Option<&str>,
 ) -> RequestApproval<'a, 'r, A, M> {
     let registered = resource
         .actions
         .require(action)
-        .and_then(|()| action.required_approval());
+        .and_then(|()| action.required_approval::<A, M>());
+    let parent = action.direct_parent(resource, parent_key);
     RequestApproval::new(move |previous, identifier| {
         Box::pin(async move {
-            let review = registered?.review(resource);
+            let review = registered?.for_parent(parent?).review(resource);
             let id = request_record(
                 action,
                 &review,
@@ -1045,11 +1075,14 @@ pub(super) async fn run_on_record<A: Authenticatable, M: Model, T: 'static>(
     key: M::Key,
     input: Data,
     approval: &ApprovalRequest<'_, A, M>,
+    parent: Option<Parent<M>>,
     authorize: impl AsyncFnOnce(&M) -> laravel::Result<()>,
     run: impl AsyncFnOnce(M) -> laravel::Result<T>,
 ) -> laravel::Result<T> {
     resource.actions.require(action)?;
-    let required = action.required_approval()?;
+    let required = action
+        .required_approval::<A, M>()?
+        .for_parent(parent.clone());
     let review = required.review(resource);
     // A different read identifier would never match the round, so check freshness against the original.
     let identifier = review
@@ -1067,7 +1100,23 @@ pub(super) async fn run_on_record<A: Authenticatable, M: Model, T: 'static>(
         &approval.id,
         snapshot,
         async move |model: &M| {
-            if let Some(context) = approval.timeline
+            if let Some(parent) = parent {
+                let owner = (parent.resolve)(user, true).await?.owner;
+                let context = approval
+                    .timeline
+                    .cloned()
+                    .unwrap_or_else(Context::current)
+                    .for_action_parent(owner)
+                    .for_record(Some(model.clone()));
+                let allowed = if approval.timeline.is_some() {
+                    action.allows_review(&context, model).await?
+                } else {
+                    action.is_authorized(&context).await?
+                };
+                if !allowed {
+                    return Err(laravel::abort(403));
+                }
+            } else if let Some(context) = approval.timeline
                 && !action.allows_review(context, model).await?
             {
                 return Err(laravel::abort(403));
@@ -1110,6 +1159,7 @@ impl<F, A: Authenticatable, M: Model, Input, R: 'static> ActionHandle<F, ((A, M)
             key,
             input,
             approval,
+            None,
             authorize,
             run,
         );
@@ -1171,7 +1221,7 @@ where
         key: M::Key,
         input: I,
     ) -> RequestApproval<'a, 'r, A, M> {
-        request_on_record(&self.action, resource, user, key, to_object(&input))
+        request_on_record(&self.action, resource, user, key, to_object(&input), None)
     }
 
     /// Runs the handler once with an approved request for exactly this record and input.
@@ -1204,7 +1254,7 @@ where
         user: &'a A,
         key: M::Key,
     ) -> RequestApproval<'a, 'r, A, M> {
-        request_on_record(&self.action, resource, user, key, Ok(Data::new()))
+        request_on_record(&self.action, resource, user, key, Ok(Data::new()), None)
     }
 
     /// Runs the handler once with an approved request for exactly this record.
@@ -1551,6 +1601,9 @@ async fn request_record<A: Sync, M: Model>(
         let record = resource
             .resolve(user, snapshot.target().or_abort(404)?)
             .await?;
+        if let Some((_, check)) = &review.approval.parent {
+            check(user, &record, false).await?;
+        }
         snapshot.capture_changes(fields, review.values(user, &record).await?)?;
         review
             .authorize_request(user, Some(&record), snapshot.target(), &snapshot.input)
@@ -1569,17 +1622,13 @@ async fn request_record<A: Sync, M: Model>(
         return review.request(user, snapshot, previous).await;
     }
     resource
-        .action_transaction(
-            user,
-            key,
-            RecordCheck {
-                required: action.requires_read_identifier,
-                identifier,
-                lock: false,
-            },
-            None,
-            async |_| review.request(user, snapshot, previous).await,
-        )
+        .action_transaction(user, key, RecordCheck::LOCK_ONLY, None, async |model| {
+            if let Some((_, check)) = &review.approval.parent {
+                check(user, &model, true).await?;
+            }
+            resource.check_read_identifier(user, &model, identifier)?;
+            review.request(user, snapshot, previous).await
+        })
         .await
 }
 
@@ -1621,7 +1670,7 @@ pub(super) async fn run_approved<A: Sync, M: Model, T, R: 'static>(
     // An external effect can survive a rollback. Reserve the round before the write starts.
     rounds.reserve(&requester, id).await?;
     let identifier = snapshot.read_identifier.clone();
-    let deferred = review.prepare_before_read_check
+    let deferred = (review.prepare_before_read_check || review.approval.parent.is_some())
         && (action.requires_read_identifier || identifier.is_some());
     let mut started = false;
     let result = resource
@@ -1643,6 +1692,9 @@ pub(super) async fn run_approved<A: Sync, M: Model, T, R: 'static>(
                     return Err(laravel::Error::msg(
                         "approved actions must write on the default database connection",
                     ));
+                }
+                if let Some((_, check)) = &review.approval.parent {
+                    check(user, &model, true).await?;
                 }
                 resource.authorize_view(user, &model).await?;
                 let (input, value) = prepare(&model).await?;
@@ -1972,6 +2024,10 @@ impl<'r, A, M> Review<'r, A, M> {
         let panel = current.as_ref().map(|panel| panel.id.clone());
         let panels = &self.approval.shared_panels;
         let resource = self.owner.map(|owner| (owner.slug(), owner.model()));
+        let name = match &self.approval.parent {
+            Some((identity, _)) => serde_json::to_string(&(name, identity))?,
+            None => name,
+        };
         let binding = (type_name::<A>(), resource, self.records.is_some(), name);
         let scope = if panel.as_ref().is_some_and(|id| panels.contains(id)) {
             digest((panels, tenant, binding))?
@@ -2295,6 +2351,9 @@ impl<A: Sync, M: Send + Sync> Review<'_, A, M> {
             let record = match (self.records, &key) {
                 (Some(records), Some(key)) => {
                     let record = records.resolve(user, key).await?;
+                    if let Some((_, check)) = &self.approval.parent {
+                        check(user, &record, false).await?;
+                    }
                     if snapshot.targets.is_some()
                         && Some(records.database(&record)?) != snapshot.database
                     {
@@ -2791,6 +2850,7 @@ impl ApprovalBinding {
                     .arguments()
                     .get("readIdentifier")
                     .map(|value| value.as_str().unwrap_or_default());
+                let required = required.for_parent(definition.parent(&resource, context, None)?);
                 let review = required.review(resource.as_ref());
                 if required.reviewer_applies() && identifier.is_some() {
                     return Err(laravel::abort(422));

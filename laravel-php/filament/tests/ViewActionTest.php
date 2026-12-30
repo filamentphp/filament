@@ -369,6 +369,41 @@ it('honors row overrides and page access when linking to view and edit pages', f
         ->assertJsonPath('props.page.schema.0.props.records.0.recordAction', 'projects.recordActions-31.view');
 });
 
+it('links the view dialog footer to the authorized edit page from a resource table', function (): void {
+    $projects = $this->projects->actions([ViewAction::make(), EditAction::make()])->pages([
+        'index' => ListRecords::route('/'),
+        'edit' => EditRecord::route('/{record}/change')->authorizeAccess(static fn (): Response => request()->hasHeader('Editor') ? Response::allow() : Response::deny()),
+    ]);
+    $projects->table(Table::make()->columns([TextColumn::make('name')])
+        ->headerActions([$projects->getAction('view')->record(Project::findOrFail(1))])
+        ->recordActions([$projects->getAction('view')]));
+    Panel::make('app')->resources([$projects])->pages([Page::make('overview')->content([$projects->getTable()])])->register();
+    $index = $projects->getUrl();
+    $row = $this->postJson($index, ['component' => 'projects', 'method' => 'getRecords'])->assertOk()->json('result.records.0');
+    $open = [...$this->open, 'component' => $row['recordActions'][0]['key'], 'table' => ['component' => 'projects', 'key' => $row['key']]];
+
+    foreach ([$index, '/app/overview'] as $url) {
+        $this->postJson($url, $open, ['Editor' => 'true'])->assertOk()
+            ->assertJsonPath('result.schema.1.schema.0.props.url', $projects->getUrl('edit', ['record' => 1]))
+            ->assertJsonMissingPath('result.schema.1.schema.0.props.surface')
+            ->assertJsonMissingPath('result.schema.1.schema.0.props.cancelParentActions');
+        $this->postJson($url, $open)->assertOk()->assertJsonPath('result.schema.1.schema.0.hidden', true);
+    }
+
+    $this->postJson('/app/overview', [...$this->open, 'component' => 'projects.headerActions.view'], ['Editor' => 'true'])->assertOk()
+        ->assertJsonPath('result.schema.1.schema.0.props.url', $projects->getUrl('edit', ['record' => 1]));
+});
+
+it('keeps an explicit edit link in the view dialog footer', function (): void {
+    $projects = $this->projects->actions([ViewAction::make(), EditAction::make()->url('/custom')]);
+    $view = $projects->getAction('view')->subject(Project::findOrFail(1));
+    Panel::make('app')->resources([$projects])->pages([Page::make('details')->content([$view])])->register();
+
+    $this->postJson('/app/details', $this->open)->assertOk()
+        ->assertJsonPath('result.schema.1.schema.0.props.url', '/custom')
+        ->assertJsonMissingPath('result.schema.1.schema.0.props.cancelParentActions');
+});
+
 it('checks the resource scope before showing a query table row', function (): void {
     $this->projects->modifyQueryUsing(static fn (Builder $query) => $query->where('name', 'Atlas'))
         ->infolist(Schema::make()->components([TextEntry::make('notes')]));

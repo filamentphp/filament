@@ -48,33 +48,106 @@ type resolvedExportColumn struct {
 	parent  *Attribute
 }
 
-func (r *Resource[T]) resolveExport(ctx *Context, settings *exportSettings, stored *exportInput) (*resolvedExport[T], error) {
+func (r *modelRecords[T]) resolveExport(ctx *Context, settings *exportSettings, stored *exportInput) (*resolvedExport[T], error) {
 	tree := ctx.where.tree
-	table, index := tree.actionTable(tree.indexOf(ctx.where.key))
-	if table == nil || table.list == nil || table.list.slug != r.slug {
+	action := tree.indexOf(ctx.where.key)
+	if action < 0 || stored != nil && stored.Limits.ChunkSize < 1 {
 		return nil, auth.DenyAsNotFound()
+	}
+	table, index := tree.actionTable(action)
+	export := &resolvedExport[T]{settings: settings}
+	if table != nil {
+		if err := export.resolveTable(ctx, table, index, r, stored); err != nil {
+			return nil, err
+		}
+	} else {
+		if r.scope != nil || settings.bulk || stored != nil && (stored.Component != "" || stored.Targets != nil) {
+			return nil, auth.DenyAsNotFound()
+		}
+		// An unsupported table slot must not fall back to the entire model.
+		for _, ancestor := range tree.ancestors(action) {
+			if _, inside := tree.entries[ancestor].component.(*Table); inside {
+				return nil, auth.DenyAsNotFound()
+			}
+		}
+		if method := memoOf(ctx).method; stored == nil && (method == nil || method.Table != nil) {
+			return nil, auth.DenyAsNotFound()
+		}
+		query, err := r.query(ctx, nil)
+		if err != nil {
+			return nil, err
+		}
+		export.source = &tableSource[T]{modelRecords: r, filtered: query.OrderBy(r.key.Column)}
+		if stored != nil {
+			export.input = *stored
+		}
+	}
+	var only []string
+	if table != nil && r.host == nil {
+		only = table.withStandaloneList().defaults.only
+	} else if r.host != nil {
+		// Only an explicit list projection limits the exporter, not the displayed columns.
+		only = r.host.tableOnly(export.input.List, r.host.listDefinition(export.input.List))
+	}
+	if err := export.resolveColumns(ctx, table, only); err != nil {
+		return nil, err
+	}
+	formats, err := settings.availableFormats(ctx)
+	if err != nil {
+		return nil, err
+	}
+	export.formats = formats
+	if stored != nil {
+		if len(export.columns) == 0 || !slices.Contains(formats, stored.Format) {
+			return nil, auth.DenyAsNotFound()
+		}
+
+		return export, nil
+	}
+	export.mapping, err = settings.mapping.Resolve(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if table == nil {
+		visibleOnly, err := settings.visibleOnly.Resolve(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if visibleOnly {
+			return nil, errors.New("filament: visible export columns require a table")
+		}
+	}
+
+	return export, nil
+}
+
+func (e *resolvedExport[T]) resolveTable(ctx *Context, table *Table, index int, records *modelRecords[T], stored *exportInput) error {
+	tree := ctx.where.tree
+	settings := e.settings
+	if table.query == nil {
+		return auth.DenyAsNotFound()
 	}
 	component := tree.entries[index].key
 	var arguments tableArguments
 	if stored == nil {
 		method := memoOf(ctx).method
 		if method == nil || method.Table["component"] != component || settings.bulk != (method.Table["selection"] != nil) {
-			return nil, auth.DenyAsNotFound()
+			return auth.DenyAsNotFound()
 		}
 		if _, row := method.Table["key"]; row {
-			return nil, auth.DenyAsNotFound()
+			return auth.DenyAsNotFound()
 		}
 		raw, err := json.Marshal(method.Table)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if err := json.Unmarshal(raw, &arguments); err != nil {
-			return nil, wire.InvalidArguments("table", localization.Get(ctx, "filament-tables::validation.invalid_selection"))
+			return wire.InvalidArguments("table", localization.Get(ctx, "filament-tables::validation.invalid_selection"))
 		}
 		arguments.Page, arguments.PerPage, arguments.Cursor = nil, nil, nil
 	} else {
-		if stored.Component != component || settings.bulk != (stored.Targets != nil) || settings.bulk && len(stored.Targets) == 0 || stored.Limits.ChunkSize < 1 {
-			return nil, auth.DenyAsNotFound()
+		if stored.Component != component || settings.bulk != (stored.Targets != nil) || settings.bulk && len(stored.Targets) == 0 {
+			return auth.DenyAsNotFound()
 		}
 		arguments.Filters, arguments.Sort, arguments.Direction = stored.Filters, stored.Sort, stored.Direction
 		if stored.Tab != "" {
@@ -85,11 +158,11 @@ func (r *Resource[T]) resolveExport(ctx *Context, settings *exportSettings, stor
 	if settings.bulk && stored == nil {
 		clear, err := table.clearWhenFiltered.Resolve(here)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		pageOnly, err := table.pageOnly.Resolve(here)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if !clear && !pageOnly {
 			// Retained keys may span several searches and filters.
@@ -99,23 +172,24 @@ func (r *Resource[T]) resolveExport(ctx *Context, settings *exportSettings, stor
 	}
 	tab, err := table.activeTab(here, arguments.Tab)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	options, err := arguments.options()
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if stored != nil {
 		options.Search, options.ColumnSearches = stored.Search, stored.ColumnSearches
 	}
 	_, list, err := table.load(here, options, listRead{table: table, tab: tab, controls: true, sortColumns: table.columns, unpaginated: true})
 	if err != nil {
-		return nil, err
+		return err
 	}
 	source, ok := list.tableRecords.(*tableSource[T])
-	if !ok || source.Resource != r {
-		return nil, auth.DenyAsNotFound()
+	if !ok || !source.matches(records) {
+		return auth.DenyAsNotFound()
 	}
+	e.source = source
 	input := exportInput{
 		Component: component, List: table.listName(tab), Filters: list.appliedFilters,
 		Search: list.options.Search, ColumnSearches: list.options.ColumnSearches,
@@ -126,54 +200,35 @@ func (r *Resource[T]) resolveExport(ctx *Context, settings *exportSettings, stor
 	}
 	if stored != nil {
 		if input.List != stored.List || input.Tab != stored.Tab || !list.matchesSearchTargets(stored.SearchTargets) {
-			return nil, auth.DenyAsNotFound()
+			return auth.DenyAsNotFound()
 		}
-		input = *stored
-	} else if !settings.bulk {
+		e.input = *stored
+
+		return nil
+	}
+	if !settings.bulk {
 		input.SearchTargets = list.selectionSearchTargets()
 	}
-	export := &resolvedExport[T]{settings: settings, input: input, source: source}
-	var only []string
-	if r.list != nil && r.list.only != nil || r.lists[input.List] != nil && r.lists[input.List].only != nil {
-		only = r.listDefinition(input.List).only
-	}
-	if err := export.resolveColumns(ctx, only); err != nil {
-		return nil, err
-	}
-	export.formats, err = settings.availableFormats(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if stored != nil {
-		if len(export.columns) == 0 || !slices.Contains(export.formats, input.Format) {
-			return nil, auth.DenyAsNotFound()
-		}
-
-		return export, nil
-	}
-	export.mapping, err = settings.mapping.Resolve(ctx)
-	if err != nil {
-		return nil, err
-	}
+	e.input = input
 	visibleOnly, err := settings.visibleOnly.Resolve(ctx)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if visibleOnly {
 		manager, err := table.resolveColumns(here, list, &tableArguments{ColumnState: arguments.ColumnState}, false)
 		if err != nil {
-			return nil, err
+			return err
 		}
-		export.visible = map[string]bool{}
+		e.visible = map[string]bool{}
 		for _, column := range manager.visible {
-			export.visible[column.columnBase().name] = true
+			e.visible[column.columnBase().name] = true
 		}
 	}
 
-	return export, nil
+	return nil
 }
 
-func (e *resolvedExport[T]) resolveColumns(ctx *Context, only []string) error {
+func (e *resolvedExport[T]) resolveColumns(ctx *Context, table *Table, only []string) error {
 	columns := e.settings.exporter.Columns()
 	names := make([]string, 0, len(columns))
 	for _, column := range columns {
@@ -183,7 +238,8 @@ func (e *resolvedExport[T]) resolveColumns(ctx *Context, only []string) error {
 		names = append(names, column.name)
 	}
 	declared := map[string]bool{}
-	definitions, err := e.source.attributeDefinitions(ctx, declared)
+	resource := e.source.host
+	definitions, err := resource.attributeDefinitions(ctx, declared)
 	if err != nil {
 		return err
 	}
@@ -195,16 +251,16 @@ func (e *resolvedExport[T]) resolveColumns(ctx *Context, only []string) error {
 	for _, attribute := range attributes {
 		readable[attribute.name] = attribute
 	}
-	projection := relatedProjection{declared: declared, definitions: definitions}
+	projection := relatedProjection{table: table, declared: declared, definitions: definitions}
 	for _, column := range columns {
 		name := column.name
 		if only != nil && !slices.Contains(only, name) || e.input.Headers != nil && e.input.Headers[name] == "" {
 			continue
 		}
-		if readable[name] == nil && (declared[name] || e.source.attributes != nil && !column.hasState()) {
+		if readable[name] == nil && (declared[name] || resource != nil && resource.attributes != nil && !column.hasState()) {
 			continue
 		}
-		if column.aggregate == nil && !column.hasState() && e.source.hasTableAggregate(name) {
+		if column.aggregate == nil && !column.hasState() && resource.hasTableAggregate(name) {
 			continue
 		}
 		resolved := resolvedExportColumn{ExportColumn: column}
@@ -233,7 +289,7 @@ func (e *resolvedExport[T]) resolveColumns(ctx *Context, only []string) error {
 				}
 				resolved.parent = parent
 			}
-			value, err := projection.target(ctx, e.source.Resource, name, column.aggregate, nil)
+			value, err := projection.target(ctx, resource, name, column.aggregate, nil)
 			if err != nil {
 				return err
 			}
@@ -268,11 +324,11 @@ func (e *resolvedExport[T]) enabled(ctx *Context, column resolvedExportColumn) (
 func (e *resolvedExport[T]) prepare(ctx *Context, data map[string]any) error {
 	input := &e.input
 	if e.settings.bulk {
-		resource, selection, err := resolveTableSelection[T](ctx)
+		_, selection, err := resolveTableSelection[T](ctx)
 		if err != nil {
 			return err
 		}
-		if resource != e.source.Resource {
+		if !e.source.matches(selection.records) {
 			return auth.DenyAsNotFound()
 		}
 		input.Targets = selection.targets
@@ -559,7 +615,7 @@ func (e *resolvedExport[T]) rows(ctx *Context, query *model.Builder[T], write fu
 }
 
 func (e *resolvedExport[T]) canExport(ctx *Context, record *T) (bool, error) {
-	allowed, err := e.source.CanView(ctx, record)
+	allowed, err := resourceAllowed(e.source.authorizeView(ctx, record))
 	if err != nil || !allowed || !e.settings.bulk {
 		return allowed, err
 	}
@@ -571,7 +627,7 @@ func (e *resolvedExport[T]) canExport(ctx *Context, record *T) (bool, error) {
 	if !selected {
 		return false, nil
 	}
-	identifier, err := e.source.readIdentifier(ctx, record)
+	identifier, err := e.source.host.readIdentifier(ctx, record)
 	if err != nil || identifier != expected {
 		return false, err
 	}

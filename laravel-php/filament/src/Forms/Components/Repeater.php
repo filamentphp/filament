@@ -37,13 +37,12 @@ class Repeater extends RepeatingField
     /** @var bool | Expression<bool> | Closure(mixed ...): bool */
     protected bool | Expression | Closure $isCompact = false;
 
-    /**
-     * @param  bool | Expression<bool> | Closure  $condition
-     * @param  ModelPersistence | Closure(ModelPersistence): (ModelPersistence | null) | null  $persistence
-     */
-    public function relationship(?string $name = null, bool | Expression | Closure $condition = true, ModelPersistence | Closure | null $persistence = null, string | Closure | null $relatedModel = null): static
+    /** @param ModelPersistence | Closure(ModelPersistence): (ModelPersistence | null) | null $persistence */
+    public function relationship(?string $name = null, ModelPersistence | Closure | null $persistence = null): static
     {
-        return parent::relationship($name ?? $this->getName(), $condition, $persistence, $relatedModel);
+        $this->configureRelationship($name ?? $this->getName(), $persistence);
+
+        return $this;
     }
 
     /** Saves each item's position to `$column` of its related record, and lets a relationship repeater be reordered. */

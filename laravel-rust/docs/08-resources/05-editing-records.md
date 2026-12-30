@@ -4,10 +4,9 @@ title: Editing records
 
 ## Registering an edit page
 
-Define your fields in `form()`, register the [edit action](../actions/edit) and add `EditRecord` to `pages()`. The `{record}` route parameter identifies the project to edit:
+Define your fields in `form()` and add `EditRecord` to `pages()`. The `{record}` route parameter identifies the project to edit:
 
 ```rust
-use filament::actions::EditAction;
 use filament::forms::TextInput;
 use filament::resources::Resource;
 use filament::resources::pages::{EditRecord, ListRecords};
@@ -22,12 +21,13 @@ Resource::<_, User>::new(Project::query)
             .required(true),
     ])
     .table(|table| table.columns([TextColumn::new(Project::name)]))
-    .actions([&EditAction::new()])
     .pages([
         ("index", ListRecords::route("/")),
         ("edit", EditRecord::route("/{record}/edit")),
     ])
 ```
+
+`EditRecord` uses the resource form without a separate action registration. If you register an [edit action](../actions/edit) named `edit`, the page reuses its schema, hooks and settings.
 
 Use `projects.url().context(&context).page("edit").record(&project).build()?` to link to the page. Filament uses the model's route key, which defaults to its primary key. For example, with `#[model(route_key = "slug")]`, pass the project or its slug.
 
@@ -43,7 +43,7 @@ Use `pages()` rather than `pages_from_extension()` because the edit form require
 
 ## Customizing the saving process
 
-The page and the modal use the same `EditAction`. Configure it in `actions()` to [change data before filling](../actions/edit#customizing-data-before-filling-the-form) or [saving](../actions/edit#customizing-data-before-saving), [replace the write](../actions/edit#customizing-the-saving-process), [run code after saving](../actions/edit#lifecycle-hooks) or [halt the save](../actions/edit#halting-the-saving-process).
+Configure the `EditAction` registered in `actions()`, not the button that opens the page, to [change data before filling](../actions/edit#customizing-data-before-filling-the-form) or [saving](../actions/edit#customizing-data-before-saving), [replace the write](../actions/edit#customizing-the-saving-process), [run code after saving](../actions/edit#lifecycle-hooks) or [halt the save](../actions/edit#halting-the-saving-process).
 
 **Save changes** (Ctrl+S or ⌘S) checks for [concurrent edits](../forms/persistence#resolving-concurrent-edits) before writing. If another user changed the same field, you can review both values before saving again.
 

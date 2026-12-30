@@ -4,9 +4,9 @@ title: Edit action
 
 ## Editing a record
 
-For records without a model, configure [a data source with `UpdateUsing()`](../resources/data-sources#writing-through-a-source). You can also bind it directly with `actions.NewEditAction().Source(source)`.
+For records without a model, configure [a data source with `UpdateUsing()`](../resources/data-sources#writing-through-a-source). You can also bind it directly with `actions.NewEditAction().Source(source)`. Source records open in a modal even if the resource has a page named `edit`.
 
-Register `actions.NewEditAction()` on a [resource](../resources/overview) and add it to a record page. The **Edit** button opens the resource form in a modal. **Save changes** updates the record, closes the modal and shows a **Saved** notification.
+Add `actions.NewEditAction()` to a record page or [table row](../tables/actions). For model records, **Edit** links to the [resource's edit page](../resources/editing-records). If you're already on an edit page or haven't registered one, it opens a modal instead.
 
 ```go
 import (
@@ -16,23 +16,16 @@ import (
 	"github.com/filamentphp/filament-laravel-go/forms"
 )
 
-func Projects() (*filament.Resource[models.Project], error) {
-	projects := filament.NewResource[models.Project]().
+func Projects() *filament.Resource[models.Project] {
+	return filament.NewResource[models.Project]().
 		RecordTitleAttribute("name").
 		Form(filament.NewSchema(
 			forms.NewTextInput("name").Required(true),
 		)).
-		Actions(actions.NewEditAction())
-
-	button, err := actions.Lookup(projects, "edit")
-	if err != nil {
-		return nil, err
-	}
-
-	return projects.Pages(map[string]*filament.Page{
-		"view": filament.NewResourcePage("/{record}").
-			HeaderActions(button),
-	}), nil
+		Pages(map[string]*filament.Page{
+			"view": filament.NewResourcePage("/{record}").
+				HeaderActions(actions.NewEditAction()),
+		})
 }
 ```
 
@@ -111,7 +104,9 @@ actions.NewEditAction().
 
 ## Redirecting after saving
 
-The user stays on the current page by default. Use `SuccessRedirectURL()` to redirect after saving:
+When an edit modal opens from a list page's header, saving reloads the current URL, including the query string. Use `WithoutSuccessRedirectURL()` to skip the reload. Table actions refresh the table without redirecting.
+
+Use `SuccessRedirectURL()` to redirect to another page after saving:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go/actions"
@@ -211,6 +206,32 @@ actions.NewEditAction().
 
 ## Displaying the form on a page
 
-Register an [edit page](../resources/editing-records) to use the same action on a dedicated page. To display just the form on a custom record page, add `button.GetForm()` to the page's content after looking up the action.
+The [edit page](../resources/editing-records) supplies its own edit action unless you register one as `edit` on the resource.
 
-To edit a record without a page, call `button.RunEdit(ctx, projects, id, map[string]any{"name": "Atlas"})`. To reject a stale read, configure [`ReadIdentifierUsing()`](../resources/api#rejecting-stale-records) on the resource and call `button.RunEditWithReadIdentifier(ctx, projects, id, data, identifier)`.
+To display just the form on a custom page, add `button.GetForm()` to the page's content. Supply `Record()` and `Schema()` on the action or use a shared action from `actions.Lookup()`.
+
+## Running the action without a page
+
+Without a resource, pass the saved record or a resolver to `Record()`. Filament reloads the record before writing. Use `AuthorizeUsing()` to check access, since the action doesn't inherit a resource's policies.
+
+```go
+import (
+	"context"
+	"app/models"
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/forms"
+)
+
+func Rename(ctx context.Context, project *models.Project, name string, authorize func(*filament.Context) error) (*models.Project, error) {
+	return actions.NewEditAction().
+		Record[models.Project](project).
+		AuthorizeUsing(authorize).
+		Schema(filament.NewSchema(forms.NewTextInput("name").Required(true))).
+		RunRecord[models.Project](ctx, map[string]any{"name": name})
+}
+```
+
+<DynamicSetting language="go" methods="Record()" expressions="none" />
+
+For a shared action, call `button.RunEdit(ctx, projects, id, data)`. To reject a stale read, configure [`ReadIdentifierUsing()`](../resources/api#rejecting-stale-records) on the resource and call `button.RunEditWithReadIdentifier(ctx, projects, id, data, identifier)`.

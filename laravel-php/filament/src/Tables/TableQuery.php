@@ -8,7 +8,7 @@ use Filament\Resources\RecordList;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 
-/** @internal The authorized resource query before pagination. */
+/** @internal The authorized table query before pagination. */
 class TableQuery
 {
     /**

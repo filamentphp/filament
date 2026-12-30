@@ -590,6 +590,7 @@ type resolvedList struct {
 	actionSubjects     map[string]func(*Context) (*Context, error)
 	editor             *tableEditor
 	standaloneQuery    bool
+	scopeQueryKeys     bool
 	explicitConnection bool
 	filters            []ListFilter
 	options            ListOptions
@@ -1180,7 +1181,8 @@ func (s *resolvedList) listQuery[T any](ctx context.Context, query *model.Builde
 		if err != nil {
 			return nil, nil, err
 		}
-		if ownership != nil || len(s.definition.modifiers) > 0 || s.reordering != nil {
+		modifiers := s.definition.modifiersForTab(s.tab)
+		if ownership != nil || len(modifiers) > 0 || s.reordering != nil || s.tab != nil || s.scopeQueryKeys {
 			// WhereGroup starts a clean builder retaining On and With. Keep the
 			// source joins available to filters but all union branches inside the tenant scope.
 			query.WhereGroup(func(group *model.Builder[T]) *model.Builder[T] {
@@ -1193,11 +1195,11 @@ func (s *resolvedList) listQuery[T any](ctx context.Context, query *model.Builde
 			})
 			// Scope groups the source's WHERE clauses under the tenant condition, keeping its joins.
 			query = outer.Scope(func(*model.Builder[T]) *model.Builder[T] { return query })
-			if len(s.definition.modifiers) > 0 {
+			if len(modifiers) > 0 {
 				// A modifier can replace its builder or add an OR. Intersect its
 				// keys with the original source, including every union branch.
 				allowed := restrictQuery(outer, query.Reorder().Select(key), key, s.mode)
-				for _, modifier := range s.definition.modifiers {
+				for _, modifier := range modifiers {
 					modify, ok := modifier.(func(context.Context, *model.Builder[T]) *model.Builder[T])
 					if !ok {
 						return nil, nil, errors.New("filament: list query must use the table model")

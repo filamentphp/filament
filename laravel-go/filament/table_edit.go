@@ -55,7 +55,9 @@ func newTableEditor[T any](resource *Resource[T], key string) *tableEditor {
 
 			return resource.AuthorizeEdit(ctx, record)
 		})
-		mapping.editResource = resource
+		if resource != nil {
+			mapping.editResource = resource.recordsForActions()
+		}
 
 		return mapping.form().save(ctx, []Component{field}, true)
 	}

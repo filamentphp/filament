@@ -137,32 +137,18 @@ impl Subject {
         let mut scope = None;
         let kept = lock(&context.memo().subjects).get(address).cloned();
 
-        if let Some(kept) = kept {
-            let same = Arc::ptr_eq(&kept.configuration.0, &self.0)
-                || kept.configuration.0.subject_type == self.0.subject_type
-                    && kept.configuration.0.resolve.is_none()
-                    && self.0.resolve.is_none();
-            let parent_same = match (&kept.parent, &context.subject) {
-                (Some(kept), Some(parent)) => Arc::ptr_eq(kept, parent),
-                (None, None) => true,
-                _ => false,
-            };
-            if same
-                && parent_same
-                && kept.container == context.container()
-                && (self.0.resolve.is_none() || kept.parent_version == parent_version)
+        if let Some(kept) = kept
+            && kept.matches(self, context, parent_version)
+        {
+            // Explicit replacements survive state changes. Resolvers can depend on item order.
+            if self.0.resolve.is_none()
+                || lock(&kept.scope.instance).revision > 0
+                || kept.parent_resolution == parent_resolution && context.state().holds(&kept.state)
             {
-                // Explicit replacements survive state changes. Resolvers can depend on item order.
-                if self.0.resolve.is_none()
-                    || lock(&kept.scope.instance).revision > 0
-                    || kept.parent_resolution == parent_resolution
-                        && context.state().holds(&kept.state)
-                {
-                    return Ok(context.with_subject(Some(kept.scope)));
-                }
-
-                scope = Some(kept.scope);
+                return Ok(context.with_subject(Some(kept.scope)));
             }
+
+            scope = Some(kept.scope);
         }
 
         let instance = match &self.0.resolve {
@@ -201,6 +187,8 @@ impl Subject {
                     resource: self.0.resource.clone(),
                     instance: Mutex::default(),
                     parent: context.subject.clone(),
+                    #[cfg(feature = "database")]
+                    is_action_parent: false,
                 })
             });
 
@@ -274,6 +262,8 @@ pub(crate) struct Scope {
     pub(crate) resource: Option<Arc<()>>,
     instance: Mutex<InstanceState>,
     parent: Option<Arc<Scope>>,
+    #[cfg(feature = "database")]
+    is_action_parent: bool,
 }
 
 impl fmt::Debug for Scope {
@@ -306,6 +296,23 @@ pub(crate) struct Resolved {
     scope: Arc<Scope>,
     container: String,
     state: Arc<Map<String, Value>>,
+}
+
+impl Resolved {
+    fn matches(&self, subject: &Subject, context: &Context, parent_version: u64) -> bool {
+        let same = Arc::ptr_eq(&self.configuration.0, &subject.0)
+            || self.configuration.0.subject_type == subject.0.subject_type
+                && self.configuration.0.resolve.is_none()
+                && subject.0.resolve.is_none();
+        let parent_same = match (&self.parent, &context.subject) {
+            (Some(kept), Some(parent)) => Arc::ptr_eq(kept, parent),
+            (None, None) => true,
+            _ => false,
+        };
+        same && parent_same
+            && self.container == context.container()
+            && (subject.0.resolve.is_none() || self.parent_version == parent_version)
+    }
 }
 
 pub(crate) type Subjects = Mutex<HashMap<String, Resolved>>;
@@ -342,6 +349,7 @@ impl Context {
                 ..InstanceState::default()
             }),
             parent: self.subject.clone(),
+            is_action_parent: false,
         })
     }
 
@@ -365,8 +373,33 @@ impl Context {
                 ..InstanceState::default()
             }),
             parent: self.subject.as_ref().and_then(|scope| scope.parent.clone()),
+            is_action_parent: false,
         }));
         self
+    }
+
+    #[cfg(feature = "database")]
+    pub(crate) fn for_action_parent(&self, owner: Instance) -> Self {
+        self.with_subject(Some(Arc::new(Scope {
+            subject_type: owner.as_ref().type_id(),
+            resource: None,
+            instance: Mutex::new(InstanceState {
+                value: Some(owner),
+                ..InstanceState::default()
+            }),
+            parent: None,
+            is_action_parent: true,
+        })))
+    }
+
+    #[cfg(feature = "database")]
+    pub(crate) fn form_parent(&self) -> Self {
+        self.with_subject(self.subject.as_ref().and_then(|scope| {
+            scope
+                .parent
+                .clone()
+                .filter(|parent| parent.is_action_parent)
+        }))
     }
 
     pub(crate) fn for_instance(&self, subject_type: TypeId, value: Option<Instance>) -> Self {
@@ -378,6 +411,8 @@ impl Context {
                 ..InstanceState::default()
             }),
             parent: self.subject.clone(),
+            #[cfg(feature = "database")]
+            is_action_parent: false,
         })))
     }
 
@@ -410,14 +445,15 @@ impl Context {
 
     #[cfg(feature = "database")]
     pub(crate) fn allows_form_column(&self, column: &str) -> bool {
-        // The resource's attributes govern its root, not a related record.
+        // A relationship action's child is still the form root. Only its descendants are exempt.
         self.form_columns
             .as_ref()
             .is_none_or(|columns| columns.contains(column))
             || self
                 .subject
                 .as_ref()
-                .is_some_and(|scope| scope.parent.is_some())
+                .and_then(|scope| scope.parent.as_ref())
+                .is_some_and(|parent| !parent.is_action_parent)
     }
 
     /// The nearest resolved instance, or `None` when none is bound. Asking

@@ -76,6 +76,7 @@ func (r *Resource[T]) tableFields(ctx *Context, read *listRead, only []string) (
 	table := read.table
 	requested := map[string]*Attribute{}
 	projection := &tableProjection{bound: map[string]bool{}, columns: map[string]*columnSettings{}, related: map[string]*relatedValue{}, only: only}
+	projection.table = table
 	for attribute := range table.bindings {
 		projection.bound[attribute.name] = true
 		if table.defaults.only == nil || slices.Contains(table.defaults.only, attribute.name) {
@@ -218,7 +219,7 @@ func (p *tableProjection) resolveFields[T any](ctx *Context, resource *Resource[
 		return true
 	})
 	fields, err := resource.modelFields(ctx, attributes)
-	if err != nil || len(related) == 0 || resource == nil {
+	if err != nil || len(related) == 0 {
 		return fields, denied, err
 	}
 	for _, attribute := range related {
@@ -344,6 +345,10 @@ func tablePage[T any](ctx *Context, query *model.Builder[T], resource *Resource[
 	}
 	selection.source = selection.tableCursorSource(ctx, read)
 	selection.standaloneQuery = resource == nil
+	selection.scopeQueryKeys = resource == nil && (read.bulkActions || read.unpaginated || len(table.relationships) > 0)
+	if selection.scopeQueryKeys && !reflect.DeepEqual(query, query.On(nil)) {
+		return nil, nil, errors.New("filament: selection, exports and related columns require a query on the request connection")
+	}
 	if selection.columns != nil && selection.columns.hasEditable || read.reordering != nil && read.reordering.operation == saveOrder {
 		read.withSubjects = true
 		selection.editor = newTableEditor(resource, key.Column)
@@ -356,7 +361,7 @@ func tablePage[T any](ctx *Context, query *model.Builder[T], resource *Resource[
 	// Select leaves the model builder, losing With and On. Only project an
 	// untouched standalone builder: Laravel doesn't expose those settings.
 	// tenantquery:allow model.Query: Compare with a fresh builder without executing it.
-	if resource == nil && read.reordering == nil && !reflect.DeepEqual(query, model.Query[T]()) {
+	if resource == nil && read.reordering == nil && !selection.scopeQueryKeys && !reflect.DeepEqual(query, model.Query[T]()) {
 		// Deduplicate joined models without comparing JSON. Match the cursor's
 		// index order so SQLite can stop grouping as soon as the page is full.
 		group := []string{key.Column}
@@ -379,11 +384,7 @@ func tablePage[T any](ctx *Context, query *model.Builder[T], resource *Resource[
 		if outer != nil {
 			fixed = restrictQuery(outer, fixed.Select(key.Column), key.Column, selection.mode)
 		}
-		source := resource
-		if source == nil {
-			source = &Resource[T]{key: key}
-		}
-		selection.tableRecords = newTableSource(ctx, table, source, selection, fixed)
+		selection.tableRecords = newTableSource(ctx, table, resource, selection, fixed)
 		if read.controlsOnly {
 			return nil, selection, nil
 		}
@@ -397,7 +398,7 @@ func tablePage[T any](ctx *Context, query *model.Builder[T], resource *Resource[
 			return nil, nil, err
 		}
 	}
-	if resource != nil && (read.bulkActions || read.unpaginated) {
+	if read.bulkActions || read.unpaginated {
 		// Capture the mounted table's actual predicates, before the cursor or page bounds.
 		if read.unpaginated {
 			selection.tableRecords = newTableSource(ctx, table, resource, selection, query)

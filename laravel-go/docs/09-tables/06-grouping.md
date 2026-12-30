@@ -82,7 +82,7 @@ When calling `Paginate()` on a resource, pass `filament.ListOptions{Grouping: ne
 
 ## Grouping by a relationship attribute
 
-Use dot notation for a direct `belongs_to` or `has_one` relationship. Allow the relationship on the resource and include its attribute if you declare attributes:
+Use dot notation for a direct `belongs_to` or `has_one` relationship. On a [query table](overview#displaying-data-from-relationships), call `Relationships()` on the table. On a resource table, allow the relationship on the resource and include its attribute if you declare attributes:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"

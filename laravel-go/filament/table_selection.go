@@ -7,14 +7,17 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"reflect"
 	"regexp"
 	"slices"
 	"time"
 
+	"github.com/filamentphp/filament-laravel-go/internal/keys"
 	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"github.com/filamentphp/filament-laravel-go/internal/subjects"
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
 	"go.laravel.com/cache"
+	"go.laravel.com/model"
 	"go.laravel.com/str"
 )
 
@@ -127,7 +130,7 @@ func (s *tableSelection) matchesColumns(list *resolvedList) bool {
 
 func (t *Table) restoreSelection(ctx *Context, list *resolvedList, arguments tableArguments) (rules selectionRules, snapshot tableSelection, err error) {
 	if t.picker == nil && list.tableRecords == nil {
-		return rules, snapshot, errors.New("filament: bulk actions require a resource table")
+		return rules, snapshot, errors.New("filament: bulk actions require a table query")
 	}
 	if t.maximum != nil {
 		rules.maximum, err = t.maximum.Resolve(ctx)
@@ -151,26 +154,43 @@ func (t *Table) restoreSelection(ctx *Context, list *resolvedList, arguments tab
 	if err != nil {
 		return rules, snapshot, err
 	}
-	kind, model, name := "table-selection", "", ""
+	kind := "table-selection"
 	if t.picker != nil {
 		kind = "table-picker"
 	}
-	if list.tableRecords != nil {
-		var slug string
-		if t.list != nil {
-			name, slug = t.listName(list.tab), t.list.slug
-		}
-		model, err = subjects.ModelDigest(ctx, list.tableRecords.resourceModel(), slug)
+	var slug, host string
+	if t.list != nil && !list.standaloneQuery {
+		slug = t.list.slug
 	}
-	if err != nil {
-		return rules, snapshot, err
+	if record := reflect.Indirect(reflect.ValueOf(ctx.subjectInstance())); record.IsValid() && record.Kind() == reflect.Struct {
+		if field, err := model.KeyField(record.Type()); err == nil {
+			value, err := record.FieldByIndexErr(field.Index)
+			if err != nil {
+				return rules, snapshot, err
+			}
+			key, err := keys.Identity(value.Interface())
+			if err != nil {
+				return rules, snapshot, err
+			}
+			host, err = subjects.ModelDigest(ctx, record.Type(), key)
+			if err != nil {
+				return rules, snapshot, err
+			}
+		}
+	}
+	var identity string
+	if list.tableRecords != nil {
+		identity, err = subjects.ModelDigest(ctx, list.tableRecords.resourceModel(), slug)
+		if err != nil {
+			return rules, snapshot, err
+		}
 	}
 	var tab string
 	if list.tab != nil {
 		tab = list.tab.key
 	}
 	scope, err := subjects.Digest(ctx, kind, rules.owner.actor, rules.owner.panel, rules.owner.tenant,
-		model, name, ctx.Request().URL.Path, tab, ctx.where.key, fmt.Sprintf("%q", ctx.where.container), fmt.Sprintf("%q", memoOf(ctx).surfacePath))
+		identity, host, t.listName(list.tab), ctx.Request().Host, ctx.Request().URL.Path, tab, ctx.where.key, fmt.Sprintf("%q", ctx.where.container), fmt.Sprintf("%q", memoOf(ctx).surfacePath))
 	if err != nil {
 		return rules, snapshot, err
 	}

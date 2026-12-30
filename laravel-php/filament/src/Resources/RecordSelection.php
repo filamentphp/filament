@@ -3,8 +3,10 @@
 namespace Filament\Resources;
 
 use Closure;
+use Filament\Auth\ModelAuthorization;
 use Filament\Context;
 use Filament\Tables\TableSelection;
+use Generator;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Database\Eloquent\Builder;
@@ -22,7 +24,7 @@ class RecordSelection
      * @param  (Closure(Model): bool)|null  $selectable
      */
     private function __construct(
-        private readonly Resource $resource,
+        private readonly ?Resource $resource,
         private readonly ConnectionInterface $connection,
         private readonly array $owner,
         public readonly bool $all,
@@ -72,11 +74,38 @@ class RecordSelection
      *
      * @internal
      */
-    public static function collectTargets(?Resource $resource, Builder $query, array $keys, bool $all, ?Closure $selectable = null, ?int $maximum = null): array
+    public static function collectTargets(?Resource $resource, Builder $query, array $keys, bool $all, ?Closure $selectable = null, ?int $maximum = null, bool $isPicker = false): array
+    {
+        $targets = [];
+
+        foreach (self::matchingRecords($resource, $query, $keys, $all, $selectable, $isPicker) as $key => $record) {
+            $targets[$key] = [$resource?->getReadIdentifier($record), $resource?->getGeneration($record)];
+
+            if ($maximum !== null && count($targets) > $maximum) {
+                break;
+            }
+        }
+
+        ksort($targets, SORT_STRING);
+
+        return $targets;
+    }
+
+    /**
+     * @param  Builder<Model>  $query
+     * @param  list<int|string>  $keys
+     * @param  (Closure(Model): bool)|null  $selectable
+     * @return Generator<int|string, Model>
+     */
+    private static function matchingRecords(?Resource $resource, Builder $query, array $keys, bool $all, ?Closure $selectable, bool $isPicker = false): Generator
     {
         $requested = array_fill_keys($keys, true);
-        $targets = [];
         $model = $query->getModel();
+
+        // A dedicated picker supplies only keys already authorized by the select field.
+        if ($resource === null && ! $isPicker) {
+            ModelAuthorization::inspect('viewAny', $model::class, null)->authorize();
+        }
 
         foreach ($all ? [null] : array_chunk(array_keys($requested), 250) as $batch) {
             $matches = $batch === null ? $query : (clone $query)->whereKey($batch);
@@ -88,21 +117,32 @@ class RecordSelection
                     throw new InvalidSelection('key');
                 }
 
-                if (isset($requested[$key]) === $all || ($resource && ! $resource->canView($record)) || ($selectable && ! $selectable($record))) {
+                if (isset($requested[$key]) === $all || ! ($resource?->canView($record) ?? ($isPicker || ModelAuthorization::inspect('view', $record, null)->allowed())) || ($selectable && ! $selectable($record))) {
                     continue;
                 }
 
-                $targets[$key] = [$resource?->getReadIdentifier($record), $resource?->getGeneration($record)];
+                yield $key => $record;
+            }
+        }
+    }
 
-                if ($maximum !== null && count($targets) > $maximum) {
-                    break 2;
-                }
+    /**
+     * @return array<int|string, Model>
+     *
+     * @internal
+     */
+    public function selectedModels(?Resource $resource): array
+    {
+        $query = $this->query($resource);
+        $records = [];
+
+        foreach (self::matchingRecords($resource, $query, array_keys($this->targets), false, $this->selectable) as $key => $record) {
+            if (! Resource::isRecordTrashed($record) && $this->targets[$key] === [$resource?->getReadIdentifier($record), $resource?->getGeneration($record)]) {
+                $records[$key] = $record;
             }
         }
 
-        ksort($targets, SORT_STRING);
-
-        return $targets;
+        return $records;
     }
 
     /**
@@ -111,7 +151,7 @@ class RecordSelection
      *
      * @internal
      */
-    public static function forTable(Resource $resource, ConnectionInterface $connection, ?string $list, TableSelection $snapshot, Closure $query, Closure $selectable): self
+    public static function forTable(?Resource $resource, ConnectionInterface $connection, ?string $list, TableSelection $snapshot, Closure $query, Closure $selectable): self
     {
         ksort($snapshot->targets, SORT_STRING);
 
@@ -131,7 +171,7 @@ class RecordSelection
      *
      * @internal
      */
-    public function targets(Resource $resource): array
+    public function targets(?Resource $resource): array
     {
         if ($resource !== $this->resource || $this->owner !== self::owner()) {
             throw new InvalidSelection('scope');
@@ -146,7 +186,7 @@ class RecordSelection
      *
      * @internal
      */
-    public function query(Resource $resource, ?array $filters = null): Builder
+    public function query(?Resource $resource, ?array $filters = null): Builder
     {
         $this->targets($resource);
 
@@ -162,6 +202,10 @@ class RecordSelection
             }
 
             return $query;
+        }
+
+        if ($resource === null) {
+            throw new InvalidSelection('scope');
         }
 
         [$query, $values, $attributes] = $resource->selectionQuery($this->list, $filters ?? $this->input);

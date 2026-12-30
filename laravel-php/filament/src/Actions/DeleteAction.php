@@ -2,18 +2,16 @@
 
 namespace Filament\Actions;
 
-use Filament\Actions\Concerns\HasSource;
 use Filament\Inspection;
 use Filament\Localization;
 use Filament\Resources\DataSource;
 use Filament\Resources\Record;
-use Filament\Resources\Resource;
-use Illuminate\Auth\Access\Response;
 use Illuminate\Database\Eloquent\Model;
 
 class DeleteAction extends DeleteOrRestoreAction
 {
-    use HasSource;
+    use Concerns\BelongsToParentRecord;
+    use Concerns\HasSource;
 
     protected const string SOURCE_OPERATION = 'delete';
 
@@ -41,15 +39,5 @@ class DeleteAction extends DeleteOrRestoreAction
         $source->delete($record ?? abort(404), $tenant);
 
         return true;
-    }
-
-    protected function resourceAuthorizationResponse(Resource $resource, Model | Record | null $record): Response
-    {
-        return $record instanceof Record ? $this->recordAuthorizationResponse($resource, $record) : parent::resourceAuthorizationResponse($resource, $record);
-    }
-
-    protected function recordAuthorizationResponse(Resource $resource, Model | Record $record): Response
-    {
-        return $resource->getDeleteAuthorizationResponse($record);
     }
 }

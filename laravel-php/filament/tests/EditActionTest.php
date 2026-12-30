@@ -4,7 +4,9 @@ namespace Editing;
 
 use Filament\Actions\Action;
 use Filament\Actions\ActionFailed;
+use Filament\Actions\ActionRecords;
 use Filament\Actions\Approval;
+use Filament\Actions\CreateAction;
 use Filament\Actions\EditAction;
 use Filament\Context;
 use Filament\Expression;
@@ -42,6 +44,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Exceptions;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Lang;
 use Illuminate\Validation\ValidationException;
 use LogicException;
@@ -133,6 +136,70 @@ it('opens and saves the registered edit action for the selected table row', func
         ->assertJsonPath('result.completion.close', true)->assertJsonPath('notifications.0.title', 'Saved');
     $this->postJson('/studio/overview', $read)->assertOk()->assertJsonPath('result.records.0.cells.0.props.state', 'Revised');
     expect($other->refresh()->name)->toBe('Oak');
+});
+
+it('uses the table query and current policy for an inline edit without a resource', function (): void {
+    Gate::policy(Project::class, (new class
+    {
+        public function update(GenericUser $user, Project $project): bool
+        {
+            return $project->notes === 'Private';
+        }
+    })::class);
+    $table = Table::make()->query(Project::where('owner', 'North'))->columns([TextColumn::make('name')])
+        ->recordActions([EditAction::make()->schema([TextInput::make('name')])])->recordAction('edit');
+    Panel::make('studio')->pages([Page::make('overview')->content([$table])])->register();
+    $row = $this->postJson('/studio/overview', ['component' => 'table', 'method' => 'getRecords'])->assertOk()->json('result.records.0');
+    $target = ['component' => $row['recordAction'], 'table' => ['component' => 'table', 'key' => $row['key']]];
+    $baseline = $this->postJson('/studio/overview', [...openProject(), ...$target])->assertOk()
+        ->assertJsonPath('result.schema.0.props.state.name', 'Atlas')->json('result.schema.0.props.editBaseline');
+    $this->postJson('/studio/overview', [...saveProject($baseline, 'Revised'), ...$target])->assertOk()->assertJsonPath('result.completion.close', true);
+    expect($this->project->refresh()->name)->toBe('Revised');
+    $this->project->forceFill(['notes' => 'Restricted'])->save();
+    $this->postJson('/studio/overview', [...openProject(), ...$target])->assertNotFound();
+    $this->project->forceFill(['notes' => 'Private', 'owner' => 'South'])->save();
+    $this->postJson('/studio/overview', [...openProject(), ...$target])->assertNotFound();
+});
+
+it('keeps the query model table and connection for the whole action transaction', function (): void {
+    config(['database.connections.archive' => ['driver' => 'sqlite', 'database' => ':memory:']]);
+    DB::statement('create table briefs (id integer primary key, project_id integer, summary text)');
+    $archive = DB::connection('archive');
+    $archive->statement('create table archived_projects (id integer primary key, name text)');
+    $archive->statement('create table briefs (id integer primary key, project_id integer, summary text)');
+    $query = (new Project)->setConnection('archive')->setTable('archived_projects')->newQuery();
+    $fields = [TextInput::make('name'), Section::make()->relationship('brief')->schema([TextInput::make('summary')])];
+    $table = Table::make()->query($query)->columns([TextColumn::make('name')])
+        ->toolbarActions([CreateAction::make()->schema($fields)->after(static function (Project $record): void {
+            if ($record->name === 'Rollback') {
+                throw new ActionFailed('Rejected');
+            }
+        })])->recordActions([EditAction::make()->schema($fields)]);
+    Panel::make('studio')->pages([Page::make('overview')->content([$table])])->register();
+
+    foreach (['Rollback', 'Archived'] as $name) {
+        $response = $this->postJson('/studio/overview', [
+            'component' => 'table.toolbarActions.create', 'method' => 'applySurface',
+            'arguments' => ['surface' => 'modal', 'key' => 'modal', 'request' => [
+                'component' => 'form', 'method' => 'submit', 'state' => ['name' => $name, 'brief.summary' => 'Original'], 'arguments' => (object) [],
+            ]],
+        ])->assertOk();
+
+        if ($name === 'Rollback') {
+            $response->assertJsonPath('result.message', 'Rejected');
+            expect($archive->table('archived_projects')->count())->toBe(0)->and($archive->table('briefs')->count())->toBe(0);
+        }
+
+        expect(Project::pluck('name')->all())->toBe(['Atlas'])->and(Brief::count())->toBe(0);
+    }
+
+    expect($archive->table('archived_projects')->sole()->name)->toBe('Archived')->and($archive->table('briefs')->sole()->summary)->toBe('Original');
+    $target = ['component' => 'table.recordActions-31.edit', 'table' => ['component' => 'table', 'key' => '1']];
+    $baseline = $this->postJson('/studio/overview', [...openProject(), ...$target])->assertOk()
+        ->assertJsonPath('result.schema.0.props.state.name', 'Archived')->json('result.schema.0.props.editBaseline');
+    $this->postJson('/studio/overview', [...saveProject($baseline, 'Revised', ['brief.summary' => 'Updated']), ...$target])->assertOk();
+    expect($archive->table('archived_projects')->sole()->name)->toBe('Revised')->and($archive->table('briefs')->sole()->summary)->toBe('Updated')
+        ->and(Project::sole()->name)->toBe('Atlas');
 });
 
 it('checks the edit resource scope before filling a query table row modal', function (): void {
@@ -261,7 +328,7 @@ it('requires a fresh edit baseline after restoring the same project without chan
 it('prefers an explicit persistence generation over the resource generation', function (): void {
     $this->projects->generationUsing(static fn (): int => 0);
     $context = new Context(request(), new FormState)->withSubjectScope(new SubjectScope(Project::class, Project::sole()));
-    $mapping = ModelPersistence::make()->generationUsing(static fn (Project $subject): string => $subject->owner)->forResourceEdit($this->projects);
+    $mapping = ModelPersistence::make()->generationUsing(static fn (Project $subject): string => $subject->owner)->forActionEdit(new ActionRecords(Project::class, resource: $this->projects));
 
     expect($mapping->getGeneration($context))->toBe('North')
         ->and($mapping->generationUsing(null)->getGeneration($context))->toBe(0);

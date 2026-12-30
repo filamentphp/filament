@@ -88,7 +88,7 @@ func (a resourceAPI) run(action registeredAction) web.Handler {
 			return localization.Abort(r.Context(), http.StatusBadRequest)
 		}
 
-		ctx := a.panel.withMemo(r, nil)
+		ctx := a.actionContext(r, action)
 		if write {
 			return a.write(ctx, action, r.PathValue("key"), input, identifier, requestID, approvalID)
 		}
@@ -158,6 +158,15 @@ func (a resourceAPI) submittedReceipt(receipt ActionReceipt, err error) *web.Res
 	return a.receipt(receipt, err)
 }
 
+func (a resourceAPI) actionContext(r *web.Request, action registeredAction) context.Context {
+	ctx := a.panel.withMemo(r, nil)
+	if parent := action.template.parentRelationship(); parent != nil {
+		ctx = context.WithValue(ctx, parent, r.PathValue("parent"))
+	}
+
+	return ctx
+}
+
 func (a resourceAPI) result(action registeredAction) web.Handler {
 	return func(r *web.Request) *web.Response {
 		if !action.isRegistered(nil) {
@@ -168,7 +177,7 @@ func (a resourceAPI) result(action registeredAction) web.Handler {
 			return localization.Abort(r.Context(), http.StatusBadRequest)
 		}
 
-		return a.receipt(action.receipts.read(a.panel.withMemo(r, nil), id))
+		return a.receipt(action.receipts.read(a.actionContext(r, action), id))
 	}
 }
 

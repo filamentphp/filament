@@ -19,7 +19,7 @@ use serde_json::{Map, Value};
 
 use super::PersistentForm;
 use super::edit::{EditSnapshot, StructureConflict, item, singular_path};
-use crate::actions::{ActionFailed, Pending};
+use crate::actions::{ActionFailed, Membership, Pending};
 #[cfg(feature = "agents")]
 use crate::collaboration::audience::record_target;
 use crate::context::PersistenceMode;
@@ -59,6 +59,8 @@ type MutateData =
 type MutateAction<M> =
     Arc<dyn Fn(Context, SaveData<M>) -> CallbackFuture<SaveData<M>> + Send + Sync>;
 type LockQuery<M> = Arc<dyn Fn(Context) -> CallbackFuture<Builder<M>> + Send + Sync>;
+type Parent<M> =
+    Arc<dyn Fn(Context, Option<M>, Operation) -> CallbackFuture<Membership<M>> + Send + Sync>;
 type ModifyQuery<M> = Arc<dyn Fn(Builder<M>) -> Builder<M> + Send + Sync>;
 type ModifyRecords<M> = Arc<dyn Fn(Vec<M>) -> Vec<M> + Send + Sync>;
 
@@ -342,6 +344,7 @@ pub struct ModelPersistence<M: Model> {
     related: Vec<Related<M>>,
     pub(crate) save: Option<Save<M>>,
     pub(crate) lock_query: Option<LockQuery<M>>,
+    pub(crate) parent: Option<Parent<M>>,
     before_commit: Option<AfterSave>,
     pub(crate) create: Option<Create<M>>,
     pub(crate) hooks: WriteHooks<M>,
@@ -383,6 +386,7 @@ impl<M: Model> ModelPersistence<M> {
             create: None,
             before_commit: None,
             lock_query: None,
+            parent: None,
             hooks: WriteHooks::default(),
             api_failure: None,
             after_save: None,
@@ -1204,14 +1208,7 @@ impl<M: Model> ModelPersistence<M> {
                 let saved = mapping
                     .write(context.clone(), record, input, create)
                     .await?;
-                if let Some(after) = &mapping.hooks.after_write {
-                    after(
-                        context.with_fresh_record(saved.clone()),
-                        saved.clone(),
-                        true,
-                    )
-                    .await?;
-                }
+                mapping.after_action_write(&context, &saved, true).await?;
                 Ok(saved)
             })
             .await
@@ -1290,9 +1287,7 @@ impl<M: Model> ModelPersistence<M> {
                     return Ok(());
                 };
                 check_record_connection(record.as_ref())?;
-                let context = context
-                    .with_subject(None)
-                    .for_record(Some((*record).clone()));
+                let context = context.form_parent().for_record(Some((*record).clone()));
                 authorize_record::<M>(authorize.as_ref(), context, Operation::Read).await?;
                 Ok(())
             })
@@ -1327,7 +1322,7 @@ impl<M: Model> ModelPersistence<M> {
                     }
                     mapping
                         .load(
-                            context.with_subject(None),
+                            context.form_parent(),
                             (*record).clone(),
                             String::new(),
                             None,
@@ -1384,9 +1379,7 @@ impl<M: Model> ModelPersistence<M> {
                                 Ok::<_, laravel::Error>(saved)
                             })
                             .await?;
-                            if let Some(after) = &mapping.hooks.after_write {
-                                after(context.clone().with_fresh_record(saved.clone()), saved.clone(), false).await?;
-                            }
+                            mapping.after_action_write(&context, &saved, false).await?;
                             mapping
                                 .register_after_save(transaction, &context, &saved)
                                 .await?;
@@ -1407,6 +1400,31 @@ impl<M: Model> ModelPersistence<M> {
                 })
             }),
         }
+    }
+
+    async fn after_action_write(
+        &self,
+        context: &Context,
+        saved: &M,
+        api: bool,
+    ) -> laravel::Result<()> {
+        if let Some(after) = &self.hooks.after_write {
+            let context = if let Some(resolve) = &self.parent {
+                let owner = resolve(context.clone(), Some(saved.clone()), Operation::Read)
+                    .await?
+                    .owner;
+                context
+                    .for_action_parent(owner)
+                    .for_record(Some(saved.clone()))
+            } else {
+                context.clone().with_fresh_record(saved.clone())
+            };
+            after(context, saved.clone(), api).await?;
+        }
+        if let Some(parent) = &self.parent {
+            parent(context.clone(), Some(saved.clone()), Operation::Read).await?;
+        }
+        Ok(())
     }
 
     async fn register_after_save(
@@ -1624,6 +1642,14 @@ impl<M: Model> ModelPersistence<M> {
             } else {
                 Operation::Create
             };
+            let parent = if let Some(resolve) = &mapping.parent {
+                let owner = resolve(parent.clone(), record.clone(), Operation::Read)
+                    .await?
+                    .owner;
+                parent.for_action_parent(owner)
+            } else {
+                parent
+            };
             let context =
                 mapping.record_context(&parent.with_state(values.clone()), record.clone());
             let mut ownership =
@@ -1677,6 +1703,15 @@ impl<M: Model> ModelPersistence<M> {
             if let Some(before) = &mapping.hooks.before_write {
                 before(context.clone()).await?;
             }
+
+            let membership = match &mapping.parent {
+                Some(resolve) => Some(resolve(context.clone(), record.clone(), operation).await?),
+                None => None,
+            };
+            let parent_key = membership
+                .as_ref()
+                .and_then(|member| member.foreign.as_ref());
+            let is_parent_key = |column: &str| parent_key.is_some_and(|(name, _)| name == column);
 
             let schema_context = if mapping.plans.is_empty() {
                 let source = mapping
@@ -1746,6 +1781,9 @@ impl<M: Model> ModelPersistence<M> {
                     pivots.push((link, value, path));
                     continue;
                 };
+                if is_parent_key(column.column()) {
+                    continue;
+                }
                 if column.column() == M::META.key.name()
                     || ownership
                         .as_ref()
@@ -1770,7 +1808,11 @@ impl<M: Model> ModelPersistence<M> {
             }
 
             let mut record = if let Some(save) = &mapping.save {
-                let mut saved = save(context, Value::Object(values.clone())).await?;
+                let mut input = values.clone();
+                if let Some((column, value)) = parent_key {
+                    input.insert(column.clone(), value.clone());
+                }
+                let mut saved = save(context, Value::Object(input)).await?;
                 if record
                     .as_ref()
                     .is_some_and(|previous| !laravel::model::__is(previous, &saved))
@@ -1821,7 +1863,11 @@ impl<M: Model> ModelPersistence<M> {
                         reason = "authorize_record locked the owned row before the update"
                     )]
                     Some(record) => Write::Update(UpdateBuilder::new(record)),
-                    None => Write::Create(create),
+                    None => Write::Create(match &membership {
+                        // Laravel applies the relationship's foreign key after all builder values.
+                        Some(member) => member.query.create().into(),
+                        None => create,
+                    }),
                 };
                 // Trusted values run last, so browser input cannot replace them.
                 for server_only in [false, true] {
@@ -1833,6 +1879,7 @@ impl<M: Model> ModelPersistence<M> {
                     for attribute in &mapping.attributes {
                         if attribute.server_only() == server_only
                             && !preserved(attribute.as_ref())
+                            && !is_parent_key(attribute.column())
                             && ownership
                                 .as_ref()
                                 .is_none_or(|owner| owner.column != attribute.column())
@@ -1855,6 +1902,9 @@ impl<M: Model> ModelPersistence<M> {
                         };
                         Pending::start_write();
                         match &mapping.create {
+                            Some(insert) if membership.is_some() => {
+                                Membership::created(insert(context.clone(), create)).await?
+                            }
                             Some(insert) => insert(context.clone(), create).await?,
                             None => create.await.map_err(database_refusal)?,
                         }
@@ -1912,6 +1962,12 @@ impl<M: Model> ModelPersistence<M> {
             for (link, value, path) in pivots {
                 let here = link.context(&context, mapping.source.as_ref());
                 link.association.sync(&here, &path, value).await?;
+            }
+            // An inverse select may have replaced all links, including the required parent.
+            if operation == Operation::Create
+                && let Some(attach) = membership.and_then(|member| member.attach)
+            {
+                attach(M::META.key.get(&record).clone()).await?;
             }
             let after = match operation {
                 Operation::Create => &mapping.after_create,

@@ -9,7 +9,7 @@ use Filament\Actions\ActionReceipt;
 use Filament\Actions\ActionReceipts;
 use Filament\Actions\ActionResult;
 use Filament\Actions\ApprovalConflict;
-use Filament\Actions\ResourceAction;
+use Filament\Actions\RecordAction;
 use Filament\Actions\StaleRecord;
 use Filament\Context;
 use Filament\Localization;
@@ -339,7 +339,7 @@ trait RunsActions
             $parameters['action'] = $action;
             $isShared = $action->handler !== null;
 
-            if ($isShared && $action instanceof ResourceAction) {
+            if ($isShared && $action instanceof RecordAction) {
                 $result = $handlerResult = $action->invokeHandler($target, $parameters['data'], $context, $receipt, $started);
             } else {
                 $action->evaluate($action->before, $context, $parameters);
@@ -383,7 +383,7 @@ trait RunsActions
                     throw $exception;
                 }
 
-                if ($exception instanceof ActionFailed && ! $action instanceof ResourceAction) {
+                if ($exception instanceof ActionFailed && ! $action instanceof RecordAction) {
                     throw $exception;
                 }
 

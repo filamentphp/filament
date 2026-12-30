@@ -18,6 +18,8 @@ trait HasSource
             $this->validateSource($source);
         }
 
+        $this->records = null;
+        $this->hasStandaloneSource = $source !== null;
         $this->resource = $source === null ? null : Resource::fromSource($source);
 
         return $this;

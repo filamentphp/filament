@@ -107,16 +107,28 @@ type relatedRead struct {
 }
 
 func (r *Resource[T]) relatedReads(ctx context.Context) (map[string]*relatedRead, error) {
-	if r == nil || r.relationships == nil {
+	return r.tableRelatedReads(ctx, nil)
+}
+
+func (r *Resource[T]) tableRelatedReads(ctx context.Context, table *Table) (relatedReads, error) {
+	var definitions []Relationship
+	switch {
+	case r != nil && r.relationships != nil:
+		var err error
+		definitions, err = r.relationships(ctx)
+		if err != nil {
+			return nil, err
+		}
+	case r == nil && table != nil:
+		// A query table may supply related types, never extend a resource's allowlist.
+		definitions = table.relationships
+	default:
 		return nil, nil
 	}
-	definitions, err := r.relationships(ctx)
-	if err != nil {
-		return nil, err
-	}
+	key, _ := modelKey[T]()
 	reads := map[string]*relatedRead{}
 	for _, definition := range definitions {
-		read, err := definition.resolve(reflect.TypeFor[T](), r.key)
+		read, err := definition.resolve(reflect.TypeFor[T](), key, true)
 		if err != nil {
 			return nil, err
 		}
@@ -126,12 +138,12 @@ func (r *Resource[T]) relatedReads(ctx context.Context) (map[string]*relatedRead
 	return reads, nil
 }
 
-func (r Relationship) resolve(parent reflect.Type, key db.Field) (*relatedRead, error) {
+func (r Relationship) resolve(parent reflect.Type, key db.Field, display bool) (*relatedRead, error) {
 	for field := range parent.Fields() {
 		if !field.IsExported() || db.ColumnName(field.Name) != r.name {
 			continue
 		}
-		if field.Tag.Get("json") == "-" {
+		if display && field.Tag.Get("json") == "-" {
 			return nil, nil
 		}
 		kind, tags, _ := strings.Cut(field.Tag.Get("model"), ",")
@@ -139,6 +151,14 @@ func (r Relationship) resolve(parent reflect.Type, key db.Field) (*relatedRead, 
 		for tag := range strings.SplitSeq(tags, ",") {
 			name, value, _ := strings.Cut(tag, "=")
 			options[name] = value
+		}
+		if !display && (field.Type.Kind() != reflect.Slice || kind != "has_many" && kind != "belongs_to_many") {
+			break
+		}
+		if !display && r.model == parent && field.Type.Elem() != parent {
+			child := field.Type.Elem()
+
+			return nil, fmt.Errorf("filament: %s.%s relates to %s, not %s; on the parent's page, set the child model with Model[%s]()", parent, field.Name, child, parent, child.Name())
 		}
 		if options["of_many"] != "" || field.Type.Kind() != reflect.Pointer && field.Type.Kind() != reflect.Slice || field.Type.Elem() != r.model {
 			break
@@ -181,6 +201,10 @@ func (r Relationship) resolve(parent reflect.Type, key db.Field) (*relatedRead, 
 		if read.local.Column != "" && read.remote.Column != "" {
 			return read, nil
 		}
+	}
+
+	if !display {
+		return nil, fmt.Errorf("filament: expected a has_many or belongs_to_many relationship %q to %s", r.name, r.model)
 	}
 
 	return nil, fmt.Errorf("filament: invalid display relationship %q on %s", r.name, parent)

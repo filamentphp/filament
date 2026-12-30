@@ -159,6 +159,8 @@ impl<M: Model, A: 'static> Resource<M, A> {
                 .as_ref()
                 .and_then(|api| api.downcast_ref::<Exposed<M, A>>())
                 .filter(|_| settings.is_some());
+            let write_path = write.map(|_| self.api_write_path(action));
+            let base = write_path.as_deref().unwrap_or(base);
             let results = || {
                 action.result_guard.as_ref()?;
                 exposure

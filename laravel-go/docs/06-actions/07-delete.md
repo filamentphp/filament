@@ -6,7 +6,7 @@ title: Delete action
 
 For records without a model, configure [a data source with `DeleteUsing()`](../resources/data-sources#writing-through-a-source). You can also bind it directly with `actions.NewDeleteAction().Source(source)`. The action reads the current record before deletion without locking a database row.
 
-Register `actions.NewDeleteAction()` on a resource and add it to a record page. Filament asks for confirmation, then locks the record through the resource query and checks [delete access](../resources/overview#checking-delete-access) again before calling `model.Delete()`.
+Add `actions.NewDeleteAction()` to a record page. Filament asks for confirmation, then locks the record through the resource query and checks [delete access](../resources/overview#checking-delete-access) again before calling `model.Delete()`.
 
 ```go
 import (
@@ -20,24 +20,15 @@ type Project struct {
 	Name string
 }
 
-var remove = actions.NewDeleteAction()
-
-func Projects() (*filament.Resource[Project], error) {
-	projects := filament.NewResource[Project]().
+func Projects() *filament.Resource[Project] {
+	return filament.NewResource[Project]().
 		Table(tables.NewTable().
 			Columns(tables.NewTextColumn("name"))).
-		Actions(remove)
-
-	button, err := actions.Lookup(projects, "delete")
-	if err != nil {
-		return nil, err
-	}
-
-	return projects.Pages(map[string]*filament.Page{
-		"index": filament.NewListRecords("/"),
-		"view": filament.NewResourcePage("/{record}").
-			HeaderActions(button),
-	}), nil
+		Pages(map[string]*filament.Page{
+			"index": filament.NewListRecords("/"),
+			"view": filament.NewResourcePage("/{record}").
+				HeaderActions(actions.NewDeleteAction()),
+		})
 }
 ```
 
@@ -49,7 +40,7 @@ Use `RequiresConfirmation(false)` to skip confirmation.
 
 ## Redirecting after deletion
 
-When you delete the current page's record, Filament redirects to the resource's list page or, if it has none, the panel home. Use `SuccessRedirectURL()` to choose a different destination:
+When a header action deletes the current page's record, Filament redirects to the resource's list page or, if it has none, the panel home. Use `SuccessRedirectURL()` to choose a different destination:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go/actions"
@@ -122,7 +113,9 @@ actions.NewDeleteAction().
 
 ## Running the action without a page
 
-Keep the original action you registered with `projects.Actions(remove)` and call `deleted, err := remove.Run(ctx, projects, id)` with an [authenticated caller](overview#running-an-action-without-a-page). This runs the resource and delete checks, operation and hooks, but skips confirmation and the button's `AuthorizeUsing()` check.
+Without a resource, call `actions.NewDeleteAction().Record[Project](project).AuthorizeUsing(authorize).RunRecord[Project](ctx)` with an [authenticated caller](overview#running-an-action-without-a-page). This skips confirmation, checks `authorize` on the fresh record and deletes it without applying a resource's policies.
+
+For a shared action, keep the original action you registered with `projects.Actions(remove)` and call `deleted, err := remove.Run(ctx, projects, id)`. This runs the resource and delete checks, operation and hooks, but skips confirmation and the button's `AuthorizeUsing()` check.
 
 Reporting `Failure()`, `PartialSuccess()` or `Unknown()` returns `false, nil` without rolling back the write. Return `filament.ErrActionFailed` instead to roll it back.
 

@@ -52,6 +52,7 @@ type recordBinding struct {
 // Actions replaces the resource's named actions.
 func (r *Resource[T]) Actions(actions ...RegisteredAction) *Resource[T] {
 	r.actionRegistry = registerActions(r, actions)
+	r.actionDefinitions = slices.Clone(actions)
 
 	return r
 }
@@ -67,6 +68,9 @@ func registerActions(source ActionSource, actions []RegisteredAction) actionRegi
 	registry := make(actionRegistry, len(actions))
 	for _, action := range actions {
 		registered := action.registration(source)
+		if registered.template.parentRelationship() != nil && registered.template.resourceAction.definition == nil {
+			panic("filament: customize a related record action with Using, not a shared handler")
+		}
 		name := registered.template.GetKey()
 		if strings.TrimSpace(name) == "" || registry[name].template != nil {
 			panic("filament: each action needs a unique, non-empty name")
@@ -99,14 +103,23 @@ func LookupAction(source ActionSource, name string) (*Action, error) {
 	if registered.template.bulkHandler != "" && registered.method.call == nil {
 		return nil, errors.New("filament: use NewBulkAction to place a bulk-only handler")
 	}
-	action := registered.template.snapshot()
+
+	action := registered.placement()
 	action.lookup = &actionLookup{source: source, name: name, template: registered.template}
+
+	return action, nil
+}
+
+func (registered registeredAction) placement() *Action {
+	action := registered.template.snapshot()
 	action.api = nil
 	action.requiresReadIdentifier = false
 	if action.isView() {
 		action.isRegistered = registered.isRegistered
 	} else if registered.method.call != nil {
+		url := action.url
 		action.Action(registered.method)
+		action.url = url
 		action.resourceAction = registered.template.resourceAction
 		action.requiresRecordLock = registered.template.requiresRecordLock
 		action.isRegistered = registered.isRegistered
@@ -132,10 +145,13 @@ func LookupAction(source ActionSource, name string) (*Action, error) {
 		action.create.inherit(action)
 	}
 
-	return action, nil
+	return action
 }
 
 func (r registeredAction) isRegistered(ctx *Context) bool {
+	if action := r.template.resourceAction; action != nil && action.local {
+		return action.definition != nil
+	}
 	if panel, ok := r.owner.(*Panel); ok {
 		request := memoOf(ctx)
 		for request.owner != nil {
@@ -150,7 +166,7 @@ func (r registeredAction) isRegistered(ctx *Context) bool {
 }
 
 func (a *Action) registration(source ActionSource) registeredAction {
-	if a.isRegistered != nil {
+	if a.isRegistered != nil || a.parentRun != nil {
 		// A UI placement is already bound to another registration's query.
 		panic("filament: register the shared handler, not a copy from actions.Lookup")
 	}
@@ -401,13 +417,17 @@ func (h *recordHandler[T, Input, Result]) registration(source ActionSource) regi
 }
 
 func (r *Resource[T]) actionSubjectKey(ctx *Context) (any, error) {
+	return r.recordsForActions().actionSubjectKey(ctx)
+}
+
+func (r *modelRecords[T]) actionSubjectKey(ctx *Context) (any, error) {
 	subject, err := ctx.Subject[T]()
 	if err != nil {
 		return nil, err
 	}
 	var key reflect.Value
 	if subject != nil {
-		if r.source != nil {
+		if r.host != nil && r.host.source != nil {
 			return r.recordKey(subject)
 		}
 		key = r.key.Value(reflect.ValueOf(subject).Elem())

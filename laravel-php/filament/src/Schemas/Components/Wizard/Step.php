@@ -8,12 +8,14 @@ use Filament\Context;
 use Filament\Expression;
 use Filament\Html;
 use Filament\Schemas\Components\Component;
+use Filament\Schemas\Concerns\EntanglesStateWithSingularRelationship;
 use Filament\Schemas\Concerns\HasIcon;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Support\Str;
 
 class Step extends Component
 {
+    use EntanglesStateWithSingularRelationship;
     use HasIcon;
 
     /** @var string | Htmlable | Expression<string | null> | Closure(mixed ...): (string | Htmlable | null) | null */

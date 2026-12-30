@@ -697,15 +697,35 @@ impl Tree {
         if self.entries[index].field().is_some() {
             called.component_key = self.entries[index].key.as_deref().map(Arc::from);
         }
+        let owner = Entry::action_table(&self.entries, index);
+        #[cfg(feature = "database")]
+        if let Some(Inner::Node(node)) = self.entries[index]
+            .component
+            .as_ref()
+            .map(|component| &*component.0)
+            && node
+                .action
+                .as_ref()
+                .is_some_and(|action| action.file.is_some())
+        {
+            // An export in a non-action table slot must not fall back to the model query.
+            let on_table = self.ancestors(index).into_iter().any(|ancestor| {
+                matches!(self.entries[ancestor].component.as_ref().map(|component| &*component.0),
+                    Some(Inner::Node(node)) if node.table.is_some())
+            });
+            called.file_component = self.entries[index]
+                .key
+                .as_deref()
+                .filter(|_| owner.is_some() || (!on_table && table.is_none()))
+                .map(|key| (Arc::from(key), on_table));
+        }
         if let Some(input) = table
-            && let Some((owner, node)) = Entry::action_table(&self.entries, index)
+            && let Some((owner, node)) = owner
             && let Some(table) = &node.table
         {
             called.table = Some(Arc::new(TableRequest {
                 table: Arc::clone(table),
                 context: self.at(context, owner),
-                #[cfg(feature = "database")]
-                action: self.entries[index].key.as_deref().map(Arc::from),
                 input,
             }));
         }
@@ -3153,6 +3173,22 @@ fn walk<'f>(
                 state
             };
 
+            // Bind after callbacks have supplied their children, before checking or resolving
+            // the action's subject. Item actions share the resolved item's defaults.
+            let slot = position < children.slots.len()
+                && parent.is_none_or(|parent| entries[parent].item.is_none());
+            let defaults = if slot {
+                &children.inherited
+            } else {
+                &children.defaults
+            };
+            #[cfg(feature = "database")]
+            let bound_action = match &defaults.action_host {
+                Some(host) => host.bind(component)?,
+                None => None,
+            };
+            #[cfg(feature = "database")]
+            let component = bound_action.as_ref().unwrap_or(component);
             let inherited_form = mode.inherited_form(component);
             let component = inherited_form.as_ref().unwrap_or(component);
             check_component(component, children, entries, parent, mode)?;
@@ -3162,9 +3198,6 @@ fn walk<'f>(
 
             let mut here = Entry::new(Some(component), keys, state, location.clone(), parent);
             here.may_submit_when_hidden = children.may_submit_when_hidden;
-            // Item actions use the resolved item's subject and defaults, just like its guards.
-            let slot = position < children.slots.len()
-                && parent.is_none_or(|parent| entries[parent].item.is_none());
             // Slot visibility reads the owner's scope. Its schema still reads the child scope.
             if slot
                 && let Some(parent) = parent
@@ -3175,11 +3208,7 @@ fn walk<'f>(
             here.from_dynamic_schema = parent.is_some_and(|parent| {
                 entries[parent].from_dynamic_schema || (!slot && entries[parent].dynamic)
             });
-            here.defaults = if slot {
-                children.inherited.clone()
-            } else {
-                children.defaults.clone()
-            };
+            here.defaults = defaults.clone();
 
             if let Mode::Live {
                 context,
@@ -3205,31 +3234,19 @@ fn walk<'f>(
 
             match &*component.0 {
                 Inner::Node(node) => {
+                    #[cfg(feature = "database")]
+                    if let Some(table) = &node.table {
+                        here.defaults.action_host = match mode {
+                            Mode::Static(_) => table.action_host(None),
+                            Mode::Live { context, state, .. } => {
+                                table.action_host(Some(&here.context(context).sharing(state)))
+                            }
+                        };
+                    }
                     walk_node(entries, node, here, keys, state, mode).await?;
                 }
                 Inner::Form(form) => {
-                    let key = Some(form.key.as_str()).filter(|key| !key.is_empty());
-                    let inner_keys = key.map_or_else(|| keys.to_vec(), |key| with(keys, key));
-                    let absolute = key.map(|_| inner_keys.join("."));
-                    let index = push(
-                        entries,
-                        Entry {
-                            key: absolute,
-                            ..here
-                        },
-                    );
-
-                    if matches!(mode, Mode::Static(_)) {
-                        walk(
-                            entries,
-                            &Children::from(&form.schema),
-                            &inner_keys,
-                            &[],
-                            Some(index),
-                            mode,
-                        )
-                        .await?;
-                    }
+                    walk_form(entries, form, here, keys, mode).await?;
                 }
                 Inner::Field(field) => {
                     walk_field(entries, &**field, here, keys, state, mode).await?;
@@ -3239,6 +3256,38 @@ fn walk<'f>(
 
         Ok(())
     })
+}
+
+async fn walk_form(
+    entries: &mut Vec<Entry>,
+    form: &Form,
+    here: Entry,
+    keys: &[String],
+    mode: Mode<'_>,
+) -> laravel::Result<()> {
+    let key = Some(form.key.as_str()).filter(|key| !key.is_empty());
+    let inner_keys = key.map_or_else(|| keys.to_vec(), |key| with(keys, key));
+    let absolute = key.map(|_| inner_keys.join("."));
+    let index = push(
+        entries,
+        Entry {
+            key: absolute,
+            ..here
+        },
+    );
+
+    if matches!(mode, Mode::Static(_)) {
+        walk(
+            entries,
+            &Children::from(&form.schema),
+            &inner_keys,
+            &[],
+            Some(index),
+            mode,
+        )
+        .await?;
+    }
+    Ok(())
 }
 
 fn check_component(
@@ -3427,14 +3476,7 @@ async fn walk_node(
 
     // Resolve selection from the actual schema, including callback-provided toolbars.
     #[cfg(feature = "database")]
-    if node.is_bulk_action()
-        && let Some((owner, table)) = Entry::action_table(entries, index)
-    {
-        if table.resource_reads.is_empty() {
-            return Err(laravel::Error::msg("bulk actions require a resource table"));
-        }
-        entries[owner].table_has_bulk_actions = true;
-    }
+    register_bulk_action(entries, node, index)?;
 
     let parent = Some(index);
     let mut inherited = entries[index].defaults.clone();
@@ -3506,6 +3548,28 @@ async fn walk_node(
         mode,
     )
     .await
+}
+
+#[cfg(feature = "database")]
+fn register_bulk_action(
+    entries: &mut [Entry],
+    node: &CustomComponent,
+    index: usize,
+) -> laravel::Result<()> {
+    if node.is_bulk_action()
+        && let Some((owner, table)) = Entry::action_table(entries, index)
+    {
+        if table
+            .table
+            .as_ref()
+            .and_then(|table| table.selection())
+            .is_none()
+        {
+            return Err(laravel::Error::msg("bulk actions require a table query"));
+        }
+        entries[owner].table_has_bulk_actions = true;
+    }
+    Ok(())
 }
 
 async fn walk_record_actions(

@@ -4,7 +4,7 @@ title: View action
 
 ## Viewing a record
 
-Register `ViewAction` on a [resource](../resources/overview) and add it to a record page. When the user clicks **View**, Filament loads the record through the resource query, checks view access again and opens a modal.
+Add `ViewAction` to a [resource](../resources/overview) record page or table. Filament checks view access and links to the resource's `view` page. If you're already on a `ViewRecord` page or haven't registered one, it opens a modal instead.
 
 ```php
 use App\Models\Project;
@@ -20,16 +20,15 @@ $projects = Resource::make(Project::class)
         ->components([
             TextInput::make('name'),
             TextInput::make('status'),
-        ]))
-    ->actions([ViewAction::make()]);
+        ]));
 
 $projects->pages([
     'details' => Page::route('/{record}')
-        ->headerActions([$projects->getAction('view')]),
+        ->headerActions([ViewAction::make()]),
 ]);
 ```
 
-You may also use a [table row](../tables/actions) or a saved [subject](../forms/subjects) instead of the page's `{record}`.
+Outside a resource, give the action a `schema()` and a `record()`. A [table row](../tables/actions) or saved [subject](../forms/subjects) supplies the record automatically.
 
 The modal displays the resource's infolist without form state. Actions in the infolist keep their own authorization.
 
@@ -125,6 +124,8 @@ Resource::make(Project::class)
     ]);
 ```
 
-Saving closes both dialogs. Cancelling **Edit** returns to **View**.
+On the resource list, **Edit** links to the [edit page](../resources/editing-records) if you registered one. Filament hides the link if the user can't access the page.
+
+Without an edit page, **Edit** opens a second modal. Saving closes both dialogs. Cancelling **Edit** returns to **View**.
 
 For a custom link, [customize the modal footer](modals#customizing-the-footer) and authorize the update at the destination too.

@@ -41,6 +41,17 @@ class ActionController
             $action = $panel->getApiAction($slug, $name);
         } else {
             $action = $panel->getApiWriteAction($slug, $operation);
+
+            if (($parent = $action->getParentRelationship()) !== null) {
+                $parentKey = $request->route('parent');
+
+                if (! is_string($parentKey) || $parent->registration === null) {
+                    abort(404);
+                }
+
+                $action = $action->forParent(ResourceController::recordKey($parent->registration->getParentResource($panel), $parentKey));
+                $action->getParentRelationship()?->resolve($panel->getResource($slug));
+            }
         }
 
         $api = $panel->getResourceApi($slug);

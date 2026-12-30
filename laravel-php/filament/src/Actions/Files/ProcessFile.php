@@ -197,7 +197,7 @@ class ProcessFile implements ShouldBeEncrypted, ShouldQueue
                 abort(404);
             }
 
-            [$action, $context] = FileAccess::resolve($context, $tenant, $identity->resource, $identity->action, $component, $this->import);
+            [$action, $context] = FileAccess::resolve($context, $tenant, $identity->resource, $identity->action, $component, $identity->mount, $this->import);
             $result = $action->processFile($context, $this->payload);
 
             try {

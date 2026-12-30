@@ -1,5 +1,7 @@
 # Filament conformance cases
 
+The [related record actions](related-record-actions.json) create, edit and delete a team's reports (has-many) and members (many-to-many). Check the link separately from the saved name. Reject edits and deletes through `otherParent` and after the link is removed. Deleting a member deletes the record itself.
+
 The [broadcast notification cases](broadcast-notifications.json) deliver one message to the same recipient in sequence. Check the signals for each step on the recipient's private channel, fetch each popup by its signal ID and check the cumulative unread count. The signals must not include message content. Another user must not be able to join or read the recipient's channel.
 
 The [resource write cases](api-writes.json) create, rename and delete a project in order. The resource declares a required `name`, `status` and a `budget` the caller can't update. Allow only `name` and `budget` on PATCH. Use the registered edit action to trim the name, reject `Reserved` with a general error and require the last read identifier. `original` uses the create response, `current` the last saved record. Deny the edit policy for `denied`. Assert the saved response and database state, including that rejected requests leave storage unchanged.

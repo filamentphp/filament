@@ -173,7 +173,7 @@ func (t *Table) pickerModels[T any](ctx *Context, query *model.Builder[T], list 
 	}
 	window := pickerWindow[T]{list: list, skip: (list.options.Page - 1) * list.options.PerPage, key: source.recordKey,
 		allowed: func(ctx *Context, record T) (bool, error) {
-			allowed, err := source.CanView(ctx, &record)
+			allowed, err := resourceAllowed(source.authorizeView(ctx, &record))
 			if err != nil || !allowed || source.selectable == nil {
 				return allowed, err
 			}

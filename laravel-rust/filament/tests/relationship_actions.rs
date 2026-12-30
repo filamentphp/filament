@@ -8,11 +8,16 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use filament::actions::{
-    Action, ActionApi, ActionFailed, AssociateAction, AttachAction, DetachAction, DissociateAction,
+    Action, ActionApi, ActionFailed, ActionReceipts, AssociateAction, AttachAction, CreateAction,
+    DeleteAction, DetachAction, DissociateAction, EditAction, ViewAction,
 };
-use filament::resources::Resource;
-use filament::schemas::{Method, Modal};
-use filament::{Color, Context, HasTenants, Page, Panel};
+use filament::forms::TextInput;
+use filament::resources::pages::{CreateRecord, EditRecord, ListRecords};
+use filament::resources::{RecordList, Resource};
+use filament::schemas::{Method, Modal, Section};
+use filament::tables::{Table, TextColumn};
+use filament::{Color, Context, HasTenants, Page, Panel, Schema, Subject};
+use laravel::auth::Access;
 use laravel::db::{self, col, values};
 use laravel::hash::PasswordHash;
 use laravel::http::{Next, Request, Response, middleware};
@@ -223,6 +228,795 @@ async fn set_locale(request: Request, next: Next) -> laravel::Result<Response> {
 }
 
 #[laravel::test]
+async fn standalone_actions_use_the_saved_owner_and_recheck_child_membership() {
+    let run = Action::new("run").action(Method::write(|context, _: Value| async move {
+        let team = Team::find_or_fail(1).await?;
+        let input = |title: &str| Map::from_iter([("title".to_owned(), json!(title))]);
+        let create = CreateAction::<Task>::new().schema([TextInput::new(Task::title)]);
+        let denied = create
+            .clone()
+            .authorize(false)
+            .run_standalone(&context, input("Denied"))
+            .await;
+        assert_eq!(denied.unwrap_err().status(), 403);
+        assert!(
+            create
+                .clone()
+                .retryable(true)
+                .run_standalone(&context, input("Unregistered"))
+                .await
+                .is_err()
+        );
+        assert_eq!(Task::query().count().await?, 0);
+        let task = create
+            .relationship(Team::tasks, team.clone())
+            .run_standalone(&context, input("Draft"))
+            .await?;
+        assert_eq!(task.team_id, Some(1));
+        let edit = EditAction::new()
+            .record(task.clone())
+            .schema([TextInput::new(Task::title)]);
+        let denied = edit
+            .clone()
+            .authorize(false)
+            .run_standalone(&context, input("Denied"))
+            .await;
+        assert_eq!(denied.unwrap_err().status(), 403);
+        let wrong = edit
+            .clone()
+            .relationship(Team::tasks, Team::find_or_fail(2).await?)
+            .run_standalone(&context, input("Wrong"))
+            .await;
+        assert_eq!(wrong.unwrap_err().status(), 404);
+        let saved = edit
+            .relationship(Team::tasks, |_| async { Team::find_or_fail(1).await })
+            .run_standalone(&context, input("Saved"))
+            .await?;
+        assert_eq!(saved.title, "Saved");
+        let delete = DeleteAction::<_, Editor>::new().record(task);
+        let denied = delete
+            .clone()
+            .authorize(false)
+            .run_standalone(&context)
+            .await;
+        assert_eq!(denied.unwrap_err().status(), 403);
+        delete
+            .relationship(Team::tasks, team.clone())
+            .run_standalone(&context)
+            .await?;
+        assert_eq!(Task::query().count().await?, 0);
+        Ok(())
+    }));
+    let app = app(Panel::new("admin").pages([Page::new("direct").content([run])]));
+    app.scope(seed).await.unwrap();
+    app.post("/admin/direct")
+        .acting_as(&editor())
+        .json(common::call("run", "action", json!({}), json!({})))
+        .await
+        .assert_ok();
+}
+
+#[laravel::test]
+async fn standalone_actions_view_the_owner_and_change_only_authorized_links() {
+    let run = Action::new("run").action(Method::write(|context, _: Value| async move {
+        let team = Team::find_or_fail(1).await?;
+        let keys = |ids| Map::from_iter([("recordId".to_owned(), ids)]);
+        let denied = Box::pin(
+            attach()
+                .authorize(false)
+                .record(team.clone())
+                .run_standalone::<Editor>(&context, keys(json!(["4"]))),
+        )
+        .await;
+        assert_eq!(denied.unwrap_err().status(), 403);
+        let denied = Box::pin(
+            attach()
+                .record(team.clone())
+                .run_standalone::<Editor>(&context, keys(json!(["2"]))),
+        )
+        .await;
+        assert_eq!(denied.unwrap_err().status(), 422);
+        Box::pin(
+            attach()
+                .record(team.clone())
+                .run_standalone::<Editor>(&context, keys(json!(["4"]))),
+        )
+        .await?;
+        assert_eq!(team.members().query().count().await?, 2);
+        Box::pin(
+            DetachAction::new()
+                .relationship(Team::members, User::name)
+                .authorize_option_using(can_attach)
+                .record(team.clone())
+                .run_standalone::<Editor>(&context, keys(json!("4"))),
+        )
+        .await?;
+        assert_eq!(team.members().query().count().await?, 1);
+        Ok(())
+    }));
+    let view = ViewAction::new()
+        .record(|_| async { Team::find_or_fail(1).await })
+        .schema([TextInput::new(Team::name)]);
+    let app = app(Panel::new("admin").pages([Page::new("direct").content((run, view))]));
+    app.scope(async || {
+        seed().await?;
+        let send = async |request: Value| {
+            app.post("/admin/direct")
+                .acting_as(&editor())
+                .json(request)
+                .await
+        };
+        let view = common::call(
+            "view",
+            "prepareSurface",
+            json!({"surface":"modal"}),
+            json!({}),
+        );
+        assert!(
+            send(view)
+                .await
+                .assert_ok()
+                .json()
+                .to_string()
+                .contains("Alpha")
+        );
+        send(common::call("run", "action", json!({}), json!({})))
+            .await
+            .assert_ok();
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+}
+
+#[laravel::test]
+async fn relationship_actions_accept_a_query_row_or_an_explicit_owner_without_a_resource() {
+    let table = Table::new()
+        .query(|_: Context| async { Ok(Team::query().filter(Team::id.eq(1_u64))) })
+        .columns([TextColumn::new(Team::name)])
+        .record_actions([attach().before(|_| async {
+            assert!(db::in_transaction()?);
+            Ok(())
+        })]);
+    let detach = DetachAction::new()
+        .relationship(Team::members, User::name)
+        .authorize_option_using(can_attach)
+        .record(|_| async { Team::find_or_fail(1).await });
+    let app = app(Panel::new("admin").pages([Page::new("plain").content((table, detach))]));
+    app.scope(async || {
+        seed().await?;
+        let post = async |request: Value| {
+            app.post("/admin/plain")
+                .acting_as(&editor())
+                .json(request)
+                .await
+        };
+        let attach = async |key: &str, member: &str| {
+            let component = common::record_action_component("table", key, "attach");
+            let mut request = submit(&component, json!([member]));
+            request["table"] = json!({"component":"table","key":key});
+            post(request).await
+        };
+        attach("2", "4").await.assert_not_found();
+        let denied = attach("1", "2").await.assert_ok().json();
+        assert!(
+            denied["result"]["errors"]["recordId"].is_string(),
+            "{denied}"
+        );
+        assert_eq!(db::table("team_user").count().await?, 1);
+        attach("1", "4").await.assert_ok();
+        assert_eq!(db::table("team_user").count().await?, 2);
+        post(submit("detach", json!("4"))).await.assert_ok();
+        assert_eq!(db::table("team_user").count().await?, 1);
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+}
+
+#[laravel::test]
+async fn a_row_edit_resolves_its_query_as_the_table_owner_even_when_locking_the_task() {
+    let table = Table::new()
+        .query(|context: Context| async move {
+            let team = context.subject::<Team>()?.expect("the table's team");
+            assert!(context.get("title").is_null());
+            Ok(Task::query().filter(col("tasks.team_id").eq(team.id)))
+        })
+        .columns([TextColumn::new(Task::title)])
+        .record_actions([EditAction::<Task>::new().schema([TextInput::new(Task::title)])])
+        .record_action("edit");
+    let schema = Schema::new([table])
+        .subject(Subject::of::<Team>().resolve_using(|_| async { Team::find_or_fail(1).await }));
+    let app = app(Panel::new("admin").pages([Page::new("tasks").content(schema)]));
+    app.scope(async || {
+        seed().await?;
+        db::table("tasks")
+            .insert([
+                values! {id: 1, title: "Draft", team_id: 1},
+                values! {id: 2, title: "Other", team_id: 2},
+            ])
+            .await?;
+        let post = async |request: Value| {
+            app.post("/admin/tasks")
+                .acting_as(&editor())
+                .json(request)
+                .await
+        };
+        let records = post(common::call("table", "getRecords", json!({}), json!({})))
+            .await
+            .assert_ok()
+            .json();
+        let rows = records["result"]["records"].as_array().unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(
+            rows[0]["recordAction"],
+            common::record_action_component("table", "1", "edit")
+        );
+
+        let call = async |key: &str, method: &str, arguments: Value| {
+            let component = common::record_action_component("table", key, "edit");
+            let mut request = common::call(&component, method, arguments, json!({}));
+            request["table"] = json!({"component":"table", "key":key});
+            post(request).await
+        };
+        let opened = call("1", "prepareSurface", json!({"surface":"modal"}))
+            .await
+            .assert_ok()
+            .json();
+        let props = &opened["result"]["schema"][0]["props"];
+        assert_eq!(props["state"]["title"], "Draft");
+        let mut form = common::call("form", "submit", json!({}), json!({"title":"Revised"}));
+        form["editBaseline"] = props["editBaseline"].clone();
+        let submit = json!({"surface":"modal", "key":"modal", "request":form});
+        call("2", "applySurface", submit.clone())
+            .await
+            .assert_not_found();
+        call("1", "applySurface", submit).await.assert_ok();
+        assert_eq!(Task::find_or_fail(1).await?.title, "Revised");
+        assert_eq!(Task::find_or_fail(2).await?.title, "Other");
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+}
+
+#[laravel::test]
+async fn extension_hosts_reject_matching_inline_actions_instead_of_running_them_standalone() {
+    struct Membership;
+
+    let resource = || {
+        Resource::<Team, Membership>::new(Team::query)
+            .table(|table| table.columns([TextColumn::new(Team::name)]))
+            .lists([("active", RecordList::new())])
+    };
+    let page = resource().pages_from_extension([(
+        "index",
+        ListRecords::route("/").header_actions([CreateAction::<Team>::new()]),
+    )]);
+    let table = Arc::new(resource());
+    let list = table
+        .get_table_from_extension()
+        .record_actions([EditAction::<Team>::new()]);
+    let named = table
+        .get_table_for_list_from_extension("active")
+        .record_actions([EditAction::<Team>::new()]);
+    let index = resource()
+        .table(|table| {
+            table
+                .columns([TextColumn::new(Team::name)])
+                .record_actions([EditAction::<Team>::new()])
+        })
+        .pages_from_extension([("index", ListRecords::route("/"))]);
+    for panel in [
+        Panel::new("admin").resources([page]),
+        Panel::new("admin")
+            .resources([Arc::clone(&table)])
+            .pages([Page::new("list").content([list])]),
+        Panel::new("admin")
+            .resources([table])
+            .pages([Page::new("named").content([named])]),
+        Panel::new("admin").resources([index]),
+    ] {
+        let error = app(panel)
+            .boot()
+            .await
+            .expect_err("unsupported inline action");
+        assert!(
+            error
+                .to_string()
+                .contains("requires an authenticated resource host"),
+            "{error}"
+        );
+    }
+}
+
+fn teams_with_inline_actions() -> Resource<Team, Editor> {
+    teams()
+        .form([TextInput::new(Team::name)])
+        .table(|table| {
+            table
+                .columns([TextColumn::new(Team::name)])
+                .record_actions([EditAction::<Team>::new()])
+        })
+        .pages([
+            (
+                "index",
+                ListRecords::route("/").header_actions((
+                    CreateAction::<Team>::new(),
+                    EditAction::<Team>::new()
+                        .key("editTeam")
+                        .record(|_| async { Team::find_or_fail(1).await }),
+                    EditAction::<User>::new()
+                        .key("editUser")
+                        .record(|_| async { User::find_or_fail(1).await })
+                        .schema([TextInput::new(User::name)]),
+                )),
+            ),
+            ("create", CreateRecord::route("/new")),
+            (
+                "edit",
+                EditRecord::route("/{record}/edit")
+                    .header_actions([DeleteAction::<Team, Editor>::new()]),
+            ),
+        ])
+}
+
+#[laravel::test]
+async fn resource_pages_and_tables_supply_inline_action_defaults_without_registration() {
+    let panel = Panel::new("admin").resources([teams_with_inline_actions()]);
+    let app = common::without_test_transaction([panel])
+        .with_env("DATABASE_URL", "sqlite::memory:")
+        .with_auth(|auth, _| {
+            auth.session::<Users<Editor>>();
+        })
+        .with_migrations(migrations())
+        .create();
+    app.scope(async || {
+        db::migrate().await?;
+        db::default_connection()?
+            .transaction(ActionReceipts::migrate)
+            .await?;
+        seed().await?;
+        let index = app
+            .get("/admin/teams")
+            .acting_as(&editor())
+            .await
+            .assert_ok()
+            .assert_inertia();
+        let link = index.prop("page.headerActions.0.props.url").unwrap();
+        assert!(link.as_str().unwrap().ends_with("/admin/teams/new"));
+        let edit = index.prop("page.headerActions.1.props.url").unwrap();
+        assert!(edit.as_str().unwrap().ends_with("/admin/teams/1/edit"));
+        let other = index.prop("page.headerActions.2").unwrap();
+        assert!(other["props"]["url"].is_null());
+        assert!(other["surfaces"].get("modal").is_some());
+        let post = async |path: &str, request: Value| {
+            app.post(path).acting_as(&editor()).json(request).await
+        };
+        let records = post(
+            "/admin/teams",
+            common::call("teams", "getRecords", json!({}), json!({})),
+        )
+        .await
+        .assert_ok()
+        .json();
+        let first = records["result"]["records"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["key"] == "1")
+            .unwrap();
+        assert_eq!(&first["recordActions"][0]["props"]["url"], edit);
+        let embedded = post(
+            "/admin/_schemas/resources/teams",
+            common::call("teams", "getRecords", json!({}), json!({})),
+        )
+        .await
+        .assert_ok()
+        .json();
+        assert_eq!(embedded["result"]["records"], records["result"]["records"]);
+        let create = common::call(
+            "create",
+            "submit",
+            json!({"requestId":"new-team"}),
+            json!({"name":"Gamma"}),
+        );
+        for _ in 0..2 {
+            post("/admin/teams/new", create.clone()).await.assert_ok();
+        }
+        assert_eq!(Team::query().count().await?, 3);
+        let page = app
+            .get("/admin/teams/3/edit")
+            .acting_as(&editor())
+            .await
+            .assert_ok()
+            .assert_inertia();
+        let mut edit = common::call("edit", "submit", json!({}), json!({"name":"Delta"}));
+        edit["editBaseline"] = page
+            .prop("page.schema.0.props.editBaseline")
+            .unwrap()
+            .clone();
+        post("/admin/teams/3/edit", edit).await.assert_ok();
+        assert_eq!(Team::find_or_fail(3).await?.name, "Delta");
+        app.get("/admin/teams/1/edit")
+            .acting_as(&editor())
+            .await
+            .assert_ok()
+            .assert_see("Alpha")
+            .assert_dont_see("Delete");
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+}
+
+#[laravel::test]
+async fn view_dialog_footer_links_to_the_authorized_edit_page_from_a_table_row() {
+    let allowed = Arc::new(AtomicBool::new(true));
+    let permission = Arc::clone(&allowed);
+    let teams = teams()
+        .form([TextInput::new(Team::name)])
+        .actions([&ViewAction::new(), &EditAction::new()]);
+    let view = teams.action("view").unwrap();
+    let edit = teams.action("edit").unwrap();
+    let teams = teams
+        .table(move |table| {
+            table
+                .columns([TextColumn::new(Team::name)])
+                .record_actions([view.clone(), edit.clone()])
+        })
+        .pages([
+            ("index", ListRecords::route("/")),
+            (
+                "edit",
+                EditRecord::route("/{record}/change").authorize_access(move |_: Context| {
+                    ready(Ok(Access::from(permission.load(Ordering::Relaxed))))
+                }),
+            ),
+        ]);
+    let app = app(Panel::new("admin").resources([teams]));
+    app.scope(async || {
+        seed().await?;
+        let mut open = common::call(
+            &common::record_action_component("teams", "1", "view"),
+            "prepareSurface",
+            json!({"surface":"modal"}),
+            json!({}),
+        );
+        open["table"] = json!({"component":"teams", "key":"1"});
+        for permitted in [true, false] {
+            allowed.store(permitted, Ordering::Relaxed);
+            let body = app
+                .post("/admin/teams")
+                .acting_as(&editor())
+                .json(open.clone())
+                .await
+                .assert_ok()
+                .json();
+            let edit = &body["result"]["schema"][1]["schema"][0];
+            if permitted {
+                assert!(
+                    edit["props"]["url"]
+                        .as_str()
+                        .is_some_and(|url| url.ends_with("/admin/teams/1/change")),
+                    "{body}"
+                );
+            } else {
+                assert_eq!(edit["hidden"], true, "{body}");
+            }
+        }
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+}
+
+#[laravel::test]
+async fn the_default_row_action_uses_the_query_table_scope() {
+    let table = Table::new()
+        .query(|_: Context| async { Ok(Team::query().filter(Team::id.eq(1_u64))) })
+        .columns([TextColumn::new(Team::name)])
+        .record_actions([EditAction::<Team>::new().schema([TextInput::new(Team::name)])])
+        .record_action("edit");
+    let app = app(Panel::new("admin").pages([Page::new("plain").content([table])]));
+    app.scope(async || {
+        seed().await?;
+        let post = async |path: &str, request: Value| {
+            app.post(path).acting_as(&editor()).json(request).await
+        };
+        let records = post(
+            "/admin/plain",
+            common::call("table", "getRecords", json!({}), json!({})),
+        )
+        .await
+        .assert_ok()
+        .json();
+        let row = &records["result"]["records"][0];
+        let mut open = common::call(
+            row["recordAction"].as_str().unwrap(),
+            "prepareSurface",
+            json!({"surface":"modal"}),
+            json!({}),
+        );
+        open["table"] = json!({"component":"table", "key":row["key"]});
+        post("/admin/plain", open.clone())
+            .await
+            .assert_ok()
+            .assert_json_path("result.schema.0.props.state.name", "Alpha");
+        open["component"] = json!(common::record_action_component("table", "2", "edit"));
+        open["table"]["key"] = json!("2");
+        post("/admin/plain", open).await.assert_not_found();
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+}
+
+#[laravel::test]
+async fn actions_added_to_a_resource_table_inherit_its_form_policy_and_custom_create_page() {
+    let allowed = Arc::new(AtomicBool::new(true));
+    let permission = Arc::clone(&allowed);
+    let create = Page::route("/new").authorize_access(move |context: Context| {
+        ready(Ok(Access::from(
+            context.resource_page_name() == Some("create") && permission.load(Ordering::Relaxed),
+        )))
+    });
+    let teams = teams()
+        .form([TextInput::new(Team::name)])
+        .authorize_edit_using(|_: &Editor, team: &Team| team.id == 1)
+        .table(|table| table.columns([TextColumn::new(Team::name)]))
+        .pages([("create", create)]);
+    let table = teams
+        .get_table()
+        .header_actions([CreateAction::<Team>::new()])
+        .record_actions([EditAction::<Team>::new()]);
+    let page = Page::new("plain").content([table]);
+    let app = app(Panel::new("admin").resources([teams]).pages([page]));
+    app.scope(async || {
+        seed().await?;
+        for permitted in [true, false] {
+            allowed.store(permitted, Ordering::Relaxed);
+            let page = app
+                .get("/admin/plain")
+                .acting_as(&editor())
+                .await
+                .assert_ok()
+                .assert_inertia();
+            let link = page.prop("page.schema.0.schema.1.schema.0").unwrap();
+            if permitted {
+                let url = link["props"]["url"].as_str().unwrap();
+                assert!(url.ends_with("/admin/teams/new"));
+            } else {
+                assert_eq!(link["hidden"], true);
+            }
+        }
+        let open = async |key: &str| {
+            let mut request = common::call(
+                &common::record_action_component("teams", key, "edit"),
+                "prepareSurface",
+                json!({"surface":"modal"}),
+                json!({}),
+            );
+            request["table"] = json!({"component":"teams", "key":key});
+            app.post("/admin/plain")
+                .acting_as(&editor())
+                .json(request)
+                .await
+        };
+        open("1")
+            .await
+            .assert_ok()
+            .assert_json_path("result.schema.0.props.state.name", "Alpha");
+        open("2").await.assert_not_found();
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+}
+
+#[laravel::test]
+async fn callback_schemas_and_slots_apply_the_resource_form_and_recheck_access_on_submit() {
+    static ALLOWED: AtomicBool = AtomicBool::new(true);
+    let tools = Section::new("Tools")
+        .key("tools")
+        .schema(|_: Context| async { Ok([CreateAction::<Team>::new()]) })
+        .after_header(|_: Context| async { Ok([CreateAction::<Team>::new()]) });
+    let teams = teams()
+        .authorize_create_using(|_: &Editor| ALLOWED.load(Ordering::Relaxed))
+        .form([TextInput::new(Team::name)])
+        .pages([("tools", Page::route("/tools").content([tools]))]);
+    let app = app(Panel::new("admin").resources([teams]));
+    app.scope(async || {
+        let post = async |key: &str, method: &str, arguments: Value| {
+            app.post("/admin/teams/tools")
+                .acting_as(&editor())
+                .json(common::call(key, method, arguments, json!({})))
+                .await
+        };
+        for key in ["tools.create", "tools.afterHeader.create"] {
+            post(key, "prepareSurface", json!({"surface":"modal"}))
+                .await
+                .assert_ok();
+            let form = common::call("form", "submit", json!({}), json!({"name":key}));
+            let submit = json!({"surface":"modal", "key":"modal", "request":form});
+            ALLOWED.store(false, Ordering::Relaxed);
+            post(key, "applySurface", submit.clone())
+                .await
+                .assert_not_found();
+            ALLOWED.store(true, Ordering::Relaxed);
+            post(key, "applySurface", submit).await.assert_ok();
+            assert_eq!(Team::query().filter(Team::name.eq(key)).count().await?, 1);
+        }
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+}
+
+#[laravel::test]
+async fn a_dynamic_child_action_cannot_create_without_its_resource_parent() {
+    let teams = teams();
+    let tools = Section::new("Tools")
+        .key("tools")
+        .schema(|_: Context| async {
+            Ok([CreateAction::<Task>::new().schema([TextInput::new(Task::title)])])
+        });
+    let tasks = Resource::<Task, Editor>::new(Task::query)
+        .parent_resource(teams.as_parent().relationship(Team::tasks))
+        .pages([("tools", Page::route("/tools").content([tools]))]);
+    let app = app(Panel::new("admin").resources([teams]).resources([tasks]));
+    app.scope(async || {
+        let form = common::call("form", "submit", json!({}), json!({"title":"Orphan"}));
+        app.post("/admin/tasks/tools")
+            .acting_as(&editor())
+            .json(common::call(
+                "tools.create",
+                "applySurface",
+                json!({"surface":"modal", "key":"modal", "request":form}),
+                json!({}),
+            ))
+            .await
+            .assert_not_found();
+        assert_eq!(Task::query().count().await?, 0);
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+}
+
+#[laravel::test]
+async fn a_header_delete_redirects_only_for_the_current_record_unless_overridden() {
+    let view = Page::route("/{record}").header_actions((
+        DeleteAction::<Team, Editor>::new(),
+        DeleteAction::<Team, Editor>::new()
+            .key("other")
+            .record(|_| async { Team::find_or_fail(2).await }),
+        DeleteAction::<Team, Editor>::new()
+            .key("custom")
+            .success_redirect_url("/archive"),
+        EditAction::<Team>::new().url("/editor"),
+    ));
+    let teams = Resource::<Team, Editor>::new(Team::query)
+        .form([TextInput::new(Team::name)])
+        .pages([
+            ("index", ListRecords::route("/").content(["Teams"])),
+            ("view", view),
+            ("edit", EditRecord::route("/{record}/edit")),
+        ]);
+    let app = app(Panel::new("admin").resources([teams]));
+    app.scope(async || {
+        seed().await?;
+        let page = app
+            .get(PAGE)
+            .acting_as(&editor())
+            .await
+            .assert_ok()
+            .assert_inertia();
+        let actions = page.prop("page.headerActions").unwrap();
+        assert!(
+            actions[0]["props"]["successRedirectUrl"]
+                .as_str()
+                .unwrap()
+                .ends_with("/admin/teams")
+        );
+        assert!(actions[1]["props"]["successRedirectUrl"].is_null());
+        assert_eq!(actions[2]["props"]["successRedirectUrl"], "/archive");
+        assert_eq!(actions[3]["props"]["url"], "/editor");
+        send(
+            &app,
+            common::call("headerActions.other", "action", json!({}), json!({})),
+        )
+        .await;
+        assert!(Team::find(2).await?.is_none());
+        assert!(Team::find(1).await?.is_some());
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+}
+
+#[laravel::test]
+async fn only_page_header_modals_reload_the_current_list_after_saving() {
+    let archived = teams()
+        .slug("archived")
+        .form([TextInput::new(Team::name)])
+        .actions([&CreateAction::new()]);
+    let index = ListRecords::route("/").header_actions((
+        CreateAction::<Team>::new(),
+        CreateAction::<Team>::new()
+            .key("custom")
+            .success_redirect_url("/archive"),
+        CreateAction::<Team>::new()
+            .key("stay")
+            .without_success_redirect_url(),
+        EditAction::<Team>::new().record(|_| async { Team::find_or_fail(1).await }),
+        archived.action("create").unwrap().key("other"),
+    ));
+    let teams = teams()
+        .form([TextInput::new(Team::name)])
+        .table(|table| {
+            table
+                .columns([TextColumn::new(Team::name)])
+                .header_actions([CreateAction::<Team>::new()])
+                .record_actions([EditAction::<Team>::new()])
+        })
+        .pages([("index", index)]);
+    let app = app(Panel::new("admin").resources([teams, archived]));
+    app.scope(async || {
+        seed().await?;
+        let url = "/admin/teams?filter=a%20b&page=2";
+        let row = common::record_action_component("teams", "1", "edit");
+        for (key, another, redirect) in [
+            ("headerActions.create", false, Some(url)),
+            ("headerActions.create", true, None),
+            ("headerActions.custom", false, Some("/archive")),
+            ("headerActions.stay", false, None),
+            ("headerActions.edit", false, Some(url)),
+            ("headerActions.other", false, None),
+            ("teams.headerActions.create", false, None),
+            (row.as_str(), false, None),
+        ] {
+            let send = async |method: &str, arguments: Value| {
+                let mut request = common::call(key, method, arguments, json!({}));
+                if key == row {
+                    request["table"] = json!({"component":"teams","key":"1"});
+                } else if key.starts_with("teams.") {
+                    request["table"] = json!({"component":"teams"});
+                }
+                app.post(url)
+                    .acting_as(&editor())
+                    .json(request)
+                    .await
+                    .assert_ok()
+                    .json()
+            };
+            let mut form = common::call(
+                "form",
+                "submit",
+                json!({"another":another}),
+                json!({"name":key}),
+            );
+            if key == "headerActions.edit" || key == row {
+                let opened = send("prepareSurface", json!({"surface":"modal"})).await;
+                form["editBaseline"] =
+                    opened["result"]["schema"][0]["props"]["editBaseline"].clone();
+            }
+            let saved = send(
+                "applySurface",
+                json!({"surface":"modal","key":"modal","request":form}),
+            )
+            .await;
+            let success = &saved["result"]["actionSuccess"];
+            assert!(success.is_object(), "{key}: {saved}");
+            assert_eq!(success["redirectUrl"], json!(redirect), "{key}: {saved}");
+        }
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+}
+
+#[laravel::test]
 async fn shared_relationship_actions_resolve_translations_for_each_request() {
     let detach = DetachAction::new()
         .relationship(Team::members, User::name)
@@ -418,18 +1212,23 @@ async fn only_a_fixed_gray_link_trigger_defaults_the_submit_button_to_primary() 
 
 #[laravel::test]
 async fn direct_calls_and_the_api_reject_ineligible_keys_and_preserve_existing_links() {
+    let allowed = Arc::new(AtomicBool::new(false));
+    let permission = Arc::clone(&allowed);
     let revoke = Arc::new(AtomicBool::new(false));
     let pending = Arc::clone(&revoke);
-    let attach = attach().api(true).before(move |_| {
-        let revoke = pending.load(Ordering::Relaxed);
-        async move {
-            assert!(db::in_transaction()?);
-            if revoke {
-                User::find_or_fail(5).await?.update().allowed(false).await?;
+    let attach = attach()
+        .api(true)
+        .authorize(move |_: Context| ready(Ok(permission.load(Ordering::Relaxed))))
+        .before(move |_| {
+            let revoke = pending.load(Ordering::Relaxed);
+            async move {
+                assert!(db::in_transaction()?);
+                if revoke {
+                    User::find_or_fail(5).await?.update().allowed(false).await?;
+                }
+                Ok(())
             }
-            Ok(())
-        }
-    });
+        });
     let teams = teams().api(true).actions([&attach]);
     let button = teams.action("attach").unwrap();
     let teams = Arc::new(teams.pages([("view", Page::route("/{record}").content([button]))]));
@@ -448,6 +1247,9 @@ async fn direct_calls_and_the_api_reject_ineligible_keys_and_preserve_existing_l
             let data = Map::from_iter([("recordId".to_owned(), keys.clone())]);
             attach.run(&teams, &editor(), 1, data).await
         };
+        api(&case["valid"]).await.assert_forbidden();
+        assert_eq!(direct(&case["valid"]).await.unwrap_err().status(), 403);
+        allowed.store(true, Ordering::Relaxed);
         for keys in case["invalid"].as_array().unwrap() {
             assert_eq!(direct(keys).await.unwrap_err().status(), 422);
             api(keys).await.assert_status(422);
@@ -738,10 +1540,8 @@ async fn an_association_veto_rolls_back_the_move_and_dissociation_preserves_the_
     let dissociate = DissociateAction::new()
         .relationship(Team::tasks, Task::title)
         .authorize_option_using(|_, task| async move { Ok(task.title == "Move") });
-    let app = page(
-        teams().actions([&associate, &dissociate]),
-        &["associate", "dissociate"],
-    );
+    let view = Page::route("/{record}").content((associate, dissociate));
+    let app = app(Panel::new("admin").resources([teams().pages([("view", view)])]));
     app.scope(async || {
         seed().await?;
         db::table("tasks")
@@ -801,13 +1601,20 @@ async fn writes_cannot_remove_tenant_ownership_of_the_parent_or_any_selected_rec
                 action.run(&owner, &editor, 11, data).await
             }
         }));
+    let delete = Action::new("remove").action(Method::write(|context, _: Value| async move {
+        DeleteAction::<_, Editor>::new()
+            .record(Task::find_or_fail(12).await?)
+            .authorize(true)
+            .run_standalone(&context)
+            .await
+    }));
     let panel = Panel::new("app")
         .can_access_panel::<Editor>(true)
         .tenant::<Team>()
         .scope_model_to_tenant::<Task>()
         .resources([teams.pages([("view", team)])])
         .resources([Arc::clone(&tasks)])
-        .pages([Page::new("assign").content([direct])]);
+        .pages([Page::new("assign").content([direct, delete])]);
     let app = common::configure([])
         .with_providers(|providers| {
             providers.add(panel);
@@ -829,6 +1636,10 @@ async fn writes_cannot_remove_tenant_ownership_of_the_parent_or_any_selected_rec
         let input = Map::from_iter([("recordId".to_owned(), json!("13"))]);
         assert_eq!(associate.run(&tasks, &editor(), 11, input).await.unwrap_err().status(), 403);
         let direct_url = methods_url("/app/1/assign").await;
+        app.post(&direct_url).acting_as(&editor()).json(common::call(
+            "remove", "action", json!({}), json!({})
+        )).await.assert_not_found();
+        assert_eq!(Task::find_or_fail(12).await?.team_id, Some(2));
         app.post(&direct_url).acting_as(&editor()).json(common::call(
             "assign", "action", json!({"recordId":"12"}), json!({})
         )).await.assert_status(422);

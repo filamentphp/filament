@@ -63,27 +63,9 @@ abstract class Component
 
     protected string | Closure | null $relatedModel = null;
 
-    /**
-     * `$persistence` customizes how the related records load and save, as a `ModelPersistence` or a callback that
-     * receives a new one to configure, returning it or nothing.
-     *
-     * @param  bool | Expression<bool> | Closure  $condition
-     * @param  ModelPersistence | Closure(ModelPersistence): (ModelPersistence | null) | null  $persistence
-     */
-    public function relationship(string $name, bool | Expression | Closure $condition = true, ModelPersistence | Closure | null $persistence = null, string | Closure | null $relatedModel = null): static
+    /** @param ModelPersistence | Closure(ModelPersistence): (ModelPersistence | null) | null $persistence */
+    protected function configureRelationship(string $name, ModelPersistence | Closure | null $persistence): void
     {
-        if ($this instanceof Field && $relatedModel !== null) {
-            throw new LogicException('Only singular relationship layouts support a related model.');
-        }
-
-        if (is_string($relatedModel) && ! is_subclass_of($relatedModel, Model::class)) {
-            throw new LogicException('The related model must be an Eloquent model class.');
-        }
-
-        if ($this instanceof Field && $condition !== true) {
-            throw new LogicException('Only singular relationship layouts support a relationship condition.');
-        }
-
         if ($persistence instanceof Closure) {
             // Each callback configures its own object, which also identifies this relationship.
             $configured = ModelPersistence::make();
@@ -91,10 +73,6 @@ abstract class Component
         }
 
         $this->relationship = ['name' => $name, 'mapping' => $persistence];
-        $this->relationshipCondition = $condition;
-        $this->relatedModel = $relatedModel;
-
-        return $this;
     }
 
     public function getRelatedModel(Context $context): ?string

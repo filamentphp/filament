@@ -2,7 +2,9 @@
 
 namespace Filament\Tests;
 
+use Filament\Actions\Action;
 use Filament\Actions\CreateAction;
+use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
 use Filament\Forms\Components\TextInput;
@@ -21,8 +23,12 @@ use Illuminate\Auth\Access\Response;
 use Illuminate\Auth\GenericUser;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
+use LogicException;
 
-class ProjectCategory extends Model {}
+class ProjectCategory extends Model
+{
+    public $timestamps = false;
+}
 
 class SharedSchemaProject extends Model
 {
@@ -101,6 +107,118 @@ it('omits the link to a create index for a guest', function (): void {
 
     $this->get('/admin/project-categories/summary', ['X-Inertia' => 'true'])->assertOk()
         ->assertJsonPath('props.page.breadcrumbs.0', ['label' => 'Project Categories']);
+});
+
+it('creates once and edits through page forms without registering shared actions', function (): void {
+    (require __DIR__ . '/../database/migrations/2026_12_21_000000_create_filament_action_receipts_table.php')->up();
+    DB::statement('create table project_categories (id integer primary key, name text)');
+    $this->actingAs(new GenericUser(['id' => 1]));
+    $resource = Resource::make(ProjectCategory::class)
+        ->form(Schema::make()->components([TextInput::make('name')->required()]))
+        ->pages([
+            'index' => ListRecords::route('/')->content(['Categories']),
+            'create' => CreateRecord::route('/new'),
+            'edit' => EditRecord::route('/{record}/edit'),
+        ]);
+    Panel::make('admin')->resources([$resource])->register();
+
+    $create = '/admin/project-categories/new';
+    $edit = '/admin/project-categories/1/edit';
+    $submission = ['component' => 'create', 'method' => 'submit', 'state' => ['name' => 'Planning'], 'arguments' => ['requestId' => 'new-category']];
+    $this->postJson($create, [...$submission, 'arguments' => (object) []])->assertUnprocessable();
+    $this->postJson($create, $submission)->assertOk()->assertJsonPath('actionSuccess.redirectUrl', url($edit));
+    $this->postJson($create, $submission)->assertOk();
+    $this->postJson($create, [...$submission, 'state' => ['name' => 'Another']])->assertConflict();
+    expect(ProjectCategory::sole()->name)->toBe('Planning');
+
+    $baseline = $this->get($edit, ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.props.state.name', 'Planning')->json('props.page.schema.0.props.editBaseline');
+    $this->postJson($edit, ['component' => 'edit', 'method' => 'submit', 'state' => ['name' => 'Design'], 'editBaseline' => $baseline])
+        ->assertOk()->assertJsonPath('submitted.state.name', 'Design');
+    expect(ProjectCategory::sole()->name)->toBe('Design')
+        ->and($resource->getRegisteredActionNames())->toBeEmpty();
+
+    $resource->authorizeCreateUsing(static fn (): bool => false)->authorizeEditUsing(static fn (): bool => false);
+    $this->postJson($create, $submission)->assertForbidden();
+    $this->getJson($edit)->assertForbidden();
+});
+
+it('refreshes the current list after a header create unless the action overrides the redirect', function (): void {
+    DB::statement('create table project_categories (id integer primary key, name text)');
+    $this->actingAs(new GenericUser(['id' => 1]));
+    $resource = Resource::make(ProjectCategory::class)
+        ->form(Schema::start([TextInput::make('name')]))
+        ->pages(['index' => ListRecords::route('/')->content(['Categories'])->headerActions([
+            CreateAction::make(),
+            CreateAction::make('custom')->successRedirectUrl('/archive'),
+            CreateAction::make('stay')->successRedirectUrl(null),
+        ])]);
+    Panel::make('admin')->resources([$resource])->register();
+    $url = '/admin/project-categories?filter=active';
+
+    foreach (['create' => url($url), 'custom' => '/archive', 'stay' => null] as $name => $redirect) {
+        $this->postJson($url, ['component' => "headerActions.{$name}", 'method' => 'applySurface', 'arguments' => [
+            'surface' => 'modal', 'key' => 'modal', 'request' => [
+                'component' => 'form', 'method' => 'submit', 'state' => ['name' => 'Design'], 'arguments' => (object) [],
+            ],
+        ]])->assertOk()->assertJsonPath('result.actionSuccess.redirectUrl', $redirect);
+    }
+});
+
+it('does not bypass an incompatible registered form action', function (string $name, string $class): void {
+    $resource = Resource::make(ProjectCategory::class)->actions([Action::make($name)])
+        ->pages([$name => $class::route($name === 'edit' ? '/{record}/edit' : '/new')]);
+
+    expect(fn () => Panel::make('admin')->resources([$resource])->register())->toThrow(LogicException::class, "registered [{$name}] action");
+})->with([['create', CreateRecord::class], ['edit', EditRecord::class]]);
+
+it('links resource actions to other pages without replacing explicit destinations or custom registered actions', function (): void {
+    DB::statement('create table project_categories (id integer primary key, name text)');
+    ProjectCategory::forceCreate(['name' => 'Planning']);
+    $this->actingAs(new GenericUser(['id' => 1]));
+    $resource = Resource::make(ProjectCategory::class)
+        ->form(Schema::make()->components([TextInput::make('name')]))
+        ->actions([CreateAction::make('duplicate')]);
+    $resource->pages([
+        'index' => ListRecords::route('/')->content(['Categories'])->headerActions([CreateAction::make(), $resource->getAction('duplicate')]),
+        'create' => CreateRecord::route('/new'),
+        'view' => Page::route('/{record}')->headerActions([EditAction::make(), DeleteAction::make()]),
+        'edit' => EditRecord::route('/{record}/edit')->headerActions([
+            ViewAction::make(), CreateAction::make()->url('/custom'), DeleteAction::make()->successRedirectUrl('/archive'),
+        ]),
+    ]);
+    Panel::make('admin')->resources([$resource])->register();
+
+    $this->get('/admin/project-categories', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.headerActions.0.props.url', url('/admin/project-categories/new'))
+        ->assertJsonMissingPath('props.page.headerActions.0.props.surface')
+        ->assertJsonPath('props.page.headerActions.1.props.surface', 'modal');
+    $this->get('/admin/project-categories/1', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.headerActions.0.props.url', url('/admin/project-categories/1/edit'))
+        ->assertJsonMissingPath('props.page.headerActions.0.props.surface')
+        ->assertJsonPath('props.page.headerActions.1.props.successRedirectUrl', url('/admin/project-categories'));
+    $this->get('/admin/project-categories/1/edit', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.headerActions.0.props.url', url('/admin/project-categories/1'))
+        ->assertJsonMissingPath('props.page.headerActions.0.props.surface')
+        ->assertJsonPath('props.page.headerActions.1.props.url', '/custom')
+        ->assertJsonPath('props.page.headerActions.2.props.successRedirectUrl', '/archive');
+});
+
+it('does not offer links to inaccessible resource pages', function (): void {
+    DB::statement('create table project_categories (id integer primary key, name text)');
+    ProjectCategory::forceCreate(['name' => 'Planning']);
+    $this->actingAs(new GenericUser(['id' => 1]));
+    $resource = Resource::make(ProjectCategory::class)->pages([
+        'view' => Page::route('/{record}')->headerActions([CreateAction::make(), EditAction::make(), CreateAction::make('custom')->url('/custom')]),
+        'create' => CreateRecord::route('/new')->authorizeAccess(Response::deny()),
+        'edit' => EditRecord::route('/{record}/edit')->authorizeAccess(Response::deny()),
+    ]);
+    Panel::make('admin')->resources([$resource])->register();
+
+    $this->get('/admin/project-categories/1', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.headerActions.0.hidden', true)
+        ->assertJsonPath('props.page.headerActions.1.hidden', true)
+        ->assertJsonPath('props.page.headerActions.2.props.url', '/custom');
 });
 
 it('uses the declared route and navigation settings only on the resource index', function (): void {

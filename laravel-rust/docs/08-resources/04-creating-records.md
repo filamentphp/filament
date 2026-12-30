@@ -23,11 +23,10 @@ fn projects() -> laravel::Result<Resource<Project, User>> {
             TextInput::new(Project::status)
                 .default("draft"),
         ])
-        .table(|table| table.columns([TextColumn::new(Project::name)]))
-        .actions([&CreateAction::new()]);
+        .table(|table| table.columns([TextColumn::new(Project::name)]));
 
     let index = ListRecords::route("/")
-        .header_actions([projects.action("create")?]);
+        .header_actions([CreateAction::<Project>::new()]);
 
     Ok(projects.pages([
         ("index", index),
@@ -36,7 +35,7 @@ fn projects() -> laravel::Result<Resource<Project, User>> {
 }
 ```
 
-Register the form with `pages()` because it requires a signed-in user. `pages_from_extension()` can't supply the user for a create form.
+`CreateRecord` uses the resource form without a separate action registration. If you register a [create action](../actions/create) named `create`, the page reuses its schema, hooks and settings. Use `pages()` because the form requires a signed-in user.
 
 Add the [action receipt migration](../actions/overview#retrying-an-action-safely) and run `laravel migrate` so receiving the same submission twice creates only one record.
 

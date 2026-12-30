@@ -20,9 +20,12 @@ use Filament\Resources\Api;
 use Filament\Resources\Attribute;
 use Filament\Resources\DataSource;
 use Filament\Resources\Pages\CreateRecord;
+use Filament\Resources\Pages\Page as ResourcePage;
 use Filament\Resources\Record;
 use Filament\Resources\Resource;
 use Filament\Schema;
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Table;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\GenericUser;
 use Illuminate\Database\Eloquent\Model;
@@ -273,6 +276,27 @@ it('fills a source edit modal from the current record and refuses stale or inacc
         ['before', 2, ['name' => 'UPDATED']], ['update', 2, ['name' => 'UPDATED'], 0], ['after', 3],
         ['create', ['name' => 'New'], 0], ['delete', 3, 0],
     ]);
+});
+
+it('inherits the source form and permissions on a table and record page without registering actions', function (): void {
+    $this->invoices->actions([])
+        ->table(Table::make()->columns([TextColumn::make('name')])->recordActions([EditAction::make()]))
+        ->pages(['view' => ResourcePage::route('/{record}')->headerActions([DeleteAction::make()])]);
+    Panel::make('staff')->resources([$this->invoices])->pages([
+        Page::make('billing')->content([$this->invoices->getTable()]),
+    ])->register();
+
+    $table = ['component' => 'invoices', 'key' => 'inv-1'];
+    $action = 'invoices.recordActions-' . bin2hex('inv-1') . '.edit';
+    $this->postJson('/staff/billing', ['component' => $action, 'method' => 'prepareSurface', 'arguments' => ['surface' => 'modal'], 'table' => $table])
+        ->assertOk()->assertJsonPath('result.schema.0.props.state.title', 'Atlas')->assertDontSee('private');
+    $submit = submitInvoice($action, 'Updated') + ['table' => $table];
+    $this->postJson('/staff/billing', $submit)->assertOk();
+    $this->invoices->authorizeEditUsing(static fn (): bool => false);
+    $this->postJson('/staff/billing', $submit)->assertNotFound();
+
+    $this->postJson('/staff/invoices/inv-1', ['component' => 'headerActions.delete', 'method' => 'action', 'arguments' => (object) []])->assertOk();
+    expect($this->events)->toBe([['update', 1, ['name' => 'Updated'], 0], ['delete', 2, 0]]);
 });
 
 it('submits the registered create page without model receipts or retries', function (): void {

@@ -64,10 +64,29 @@ impl FileLimits {
 #[derive(Clone)]
 pub(crate) struct FileAction {
     pub(crate) bulk: bool,
-    pub(super) resource: String,
+    pub(super) resource: Option<String>,
+    pub(super) definition: String,
     pub(super) name: String,
     pub(super) owner: fn(Context) -> CallbackFuture<(String, String)>,
     pub(super) process: Arc<dyn Fn(Context, Value, Delivery) -> CallbackFuture<()> + Send + Sync>,
+}
+
+impl FileAction {
+    pub(super) fn mount(&self, context: &Context) -> laravel::Result<String> {
+        let request = context.request();
+        let (component, table) = context.file_component.as_ref().or_abort(404)?;
+        super::receipts::digest((
+            &self.resource,
+            &self.name,
+            self.bulk,
+            &self.definition,
+            &request.extension::<PageSlug>().or_abort(404)?.0,
+            request.host(),
+            request.uri().path_and_query().or_abort(404)?.as_str(),
+            component.as_ref(),
+            table,
+        ))
+    }
 }
 
 impl fmt::Debug for FileAction {
@@ -109,6 +128,7 @@ impl Origin {
         let url = context.request().uri().path_and_query().or_abort(404)?;
         if self.page != page.slug()
             || self.url != url.as_str()
+            || self.host != context.request().host()
             || self.tenant != Verified::current().map(|tenant| tenant.identity)
         {
             return Err(laravel::abort(404));
@@ -132,7 +152,7 @@ impl Origin {
 
 pub(super) async fn start(
     context: &Context,
-    table: Map<String, Value>,
+    table: Option<Map<String, Value>>,
     payload: Value,
 ) -> laravel::Result<()> {
     dispatch(context, table, payload, None).await
@@ -142,15 +162,6 @@ pub(super) async fn start(
 pub(super) struct Source {
     pub(super) disk: String,
     pub(super) path: String,
-}
-
-// A standalone importer can appear under the same action name on different pages.
-pub(super) fn import_identity(context: &Context, name: &str) -> laravel::Result<String> {
-    let request = context.request();
-    let page = &request.extension::<PageSlug>().or_abort(404)?.0;
-    let url = request.uri().path_and_query().or_abort(404)?;
-    let component = &context.upload_target.as_ref().or_abort(404)?.key;
-    super::receipts::digest((name, page, url.as_str(), component))
 }
 
 impl Source {
@@ -163,7 +174,7 @@ impl Source {
 
 pub(super) async fn dispatch(
     context: &Context,
-    table: Map<String, Value>,
+    table: Option<Map<String, Value>>,
     payload: Value,
     source: Option<&Source>,
 ) -> laravel::Result<()> {
@@ -181,16 +192,7 @@ pub(super) async fn dispatch(
         url: url.as_str().to_owned(),
         host: request.host(),
         tenant: Verified::current().map(|tenant| tenant.identity),
-        component: if source.is_some() {
-            context.upload_target.as_ref().or_abort(404)?.key.clone()
-        } else {
-            context
-                .table
-                .as_ref()
-                .and_then(|request| request.action.as_deref())
-                .or_abort(404)?
-                .to_owned()
-        },
+        component: context.file_component.as_ref().or_abort(404)?.0.to_string(),
     };
     Pending::invoke(
         context,
@@ -239,8 +241,12 @@ impl ProcessFile {
                 let Some(identity) = ActionReceipts::accepted_identity(&self.receipt).await? else {
                     return Ok(());
                 };
-                let (id, origin, table, payload): (String, Origin, Map<String, Value>, Value) =
-                    crypt::decrypt(&self.input)?;
+                let (id, origin, table, payload): (
+                    String,
+                    Origin,
+                    Option<Map<String, Value>>,
+                    Value,
+                ) = crypt::decrypt(&self.input)?;
                 if id != self.receipt || identity.target.is_some() {
                     return Err(laravel::abort(403));
                 }
@@ -266,18 +272,13 @@ impl ProcessFile {
                     .find(|page| page.slug() == origin.page)
                     .or_abort(404)?;
                 let context = Context::for_page(request, Arc::clone(&settings), page).await?;
-                let (action, context) = origin
-                    .resolve(&context, page, self.source.is_none().then_some(table))
-                    .await?;
+                let (action, context) = origin.resolve(&context, page, table).await?;
                 let requester = (identity.requester_type, identity.requester_id);
-                let expected = if self.source.is_some() {
-                    import_identity(&context, &action.name)?
-                } else {
-                    action.name.clone()
-                };
+                let mount = action.mount(&context)?;
                 if (action.owner)(context.clone()).await? != requester
+                    || identity.mount.as_ref() != Some(&mount)
                     || action.resource != identity.resource
-                    || expected != identity.action
+                    || action.name != identity.action
                 {
                     return Err(laravel::abort(403));
                 }
@@ -286,8 +287,7 @@ impl ProcessFile {
                     origin,
                     requester,
                     panel: settings.id.clone(),
-                    resource: action.resource,
-                    action: action.name,
+                    mount,
                 };
                 (action.process)(context, payload, delivery).await
             })
@@ -322,8 +322,7 @@ pub(super) struct Delivery {
     origin: Origin,
     requester: (String, String),
     panel: String,
-    resource: String,
-    action: String,
+    mount: String,
 }
 
 impl Delivery {
@@ -502,8 +501,7 @@ impl Download {
             return Err(laravel::abort(404));
         }
         let (action, current) = delivery.origin.resolve(context, page, None).await?;
-        if action.resource != delivery.resource
-            || action.name != delivery.action
+        if action.mount(&current)? != delivery.mount
             || (action.owner)(current).await? != delivery.requester
         {
             return Err(laravel::abort(404));

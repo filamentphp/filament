@@ -61,10 +61,13 @@ type ResourceReader interface {
 	registeredActions() actionRegistry
 	paginate(ctx context.Context, read listRead, options ...ListOptions) (*RecordPage, *resolvedList, error)
 	resourceSlug() string
-	resourceModel() reflect.Type
+	actionRecordSource
+	actionRelationship(string) *parentRelationship
+	parentForActions() *parentRelationship
 	resourcePages() ([]*Page, error)
 	resolvePageRecord(*Context) (any, error)
 	authorizeRecordPage(*Context) error
+	recordPageKey(*Context, string) (string, error)
 	registerPanel(*Panel)
 	verifiedTenant(context.Context) (*identifiedTenant, error)
 	resourcePanels() []*Panel
@@ -78,6 +81,8 @@ type ResourceReader interface {
 type Resource[T any] struct {
 	actionRegistry
 	source              *DataSource
+	actionDefinitions   []RegisteredAction
+	parent              *ParentResourceRegistration
 	slug                string
 	panels              []*Panel
 	pages               map[string]*Page
@@ -370,6 +375,7 @@ func (r *Resource[T]) GetTableForList(name string) *Table {
 		table.ComponentBase.Key(key)
 	}
 	table.pluralModelLabel = r.pluralLabel()
+	table.actionSource = func(*Context) actionRecordSource { return r }
 	if r.source == nil {
 		table.defaults = *definition
 		// The registered resource's conditions apply in the query instead.
@@ -889,6 +895,10 @@ func (r *Resource[T]) verifiedTenant(ctx context.Context) (*identifiedTenant, er
 }
 
 func (r *Resource[T]) findModel(ctx context.Context, key any, lock bool) (T, error) {
+	return r.recordsForActions().findModel(ctx, key, lock)
+}
+
+func (r *modelRecords[T]) findModel(ctx context.Context, key any, lock bool) (T, error) {
 	var zero T
 	value := reflect.ValueOf(key)
 	if !keys.IsScalar(value.Kind()) && reflect.TypeOf(key) != r.keyType {
@@ -906,7 +916,7 @@ func (r *Resource[T]) findModel(ctx context.Context, key any, lock bool) (T, err
 		lookup = nil
 	}
 
-	query, err := r.query(ctx, lookup, nil, PaginationModeDefault)
+	query, err := r.query(ctx, lookup)
 	if err != nil {
 		return zero, err
 	}
@@ -915,6 +925,10 @@ func (r *Resource[T]) findModel(ctx context.Context, key any, lock bool) (T, err
 }
 
 func (r *Resource[T]) findInQuery(ctx context.Context, query *model.Builder[T], key any, lock bool) (T, error) {
+	return r.recordsForActions().findInQuery(ctx, query, key, lock)
+}
+
+func (r *modelRecords[T]) findInQuery(ctx context.Context, query *model.Builder[T], key any, lock bool) (T, error) {
 	if lock {
 		// SQLite ignores FOR UPDATE. Reserve the writer before reading in a deferred transaction.
 		if db.From(ctx).Dialect() == db.SQLite {
@@ -1052,6 +1066,9 @@ func (r *Resource[T]) selectAttributes(ctx context.Context, only []string, decla
 }
 
 func (r *Resource[T]) attributeDefinitions(ctx context.Context, declared map[string]bool) (attributeDefinitions, error) {
+	if r == nil {
+		return nil, nil
+	}
 	var attributes []ResourceAttribute
 	if r.attributes != nil {
 		var err error
@@ -1170,6 +1187,10 @@ func (r *Resource[T]) hasTableAggregate(name string) bool {
 }
 
 func (r *Resource[T]) modelFields(ctx context.Context, attributes []*Attribute) (map[string]resourceField, error) {
+	return r.modelFieldsForTable(ctx, attributes, nil)
+}
+
+func (r *Resource[T]) modelFieldsForTable(ctx context.Context, attributes []*Attribute, table *Table) (map[string]resourceField, error) {
 	if r != nil && r.source != nil {
 		return sourceFields(attributes), nil
 	}
@@ -1183,7 +1204,7 @@ func (r *Resource[T]) modelFields(ctx context.Context, attributes []*Attribute) 
 		if strings.Contains(column, ".") {
 			if reads == nil {
 				var err error
-				reads, err = r.relatedReads(ctx)
+				reads, err = r.tableRelatedReads(ctx, table)
 				if err != nil {
 					return nil, err
 				}

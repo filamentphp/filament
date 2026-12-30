@@ -17,13 +17,16 @@ use crate::resources::Resource;
 
 pub(super) async fn save<M: Model, A: Authenticatable>(
     row: &ImportRow<M>,
-    resource: &Resource<M, A>,
+    resource: Option<&Resource<M, A>>,
     bindings: &BTreeMap<String, Option<ColumnBinding>>,
     associations: BTreeMap<&str, Associate<M>>,
 ) -> laravel::Result<M> {
     let mut owners = [
         TenantOwnership::<M>::for_model(&row.context)?,
-        resource.tenant_ownership()?,
+        resource
+            .map(Resource::tenant_ownership)
+            .transpose()?
+            .flatten(),
     ];
     let mut mapping = ModelPersistence::<M>::new();
     let mut changes = BTreeMap::new();

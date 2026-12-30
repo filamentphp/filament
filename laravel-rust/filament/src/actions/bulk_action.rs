@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use laravel::OrAbort;
 use laravel::auth::Authenticatable;
 use laravel::model::Model;
 use laravel::rate_limit::Limit;
@@ -9,7 +10,7 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use super::handle::UiHandler;
-use super::{Action, ActionGroupItem, ActionHandle};
+use super::{Action, ActionGroupItem, ActionHandle, Pending};
 use crate::props::Prop;
 use crate::schemas::{
     Component, ComponentSchema, Method, ModalConfiguration, Trigger, TriggerConfiguration,
@@ -17,7 +18,7 @@ use crate::schemas::{
 use crate::tables::Table;
 use crate::{Color, Context};
 
-/// A toolbar placement that runs a registered record handler on the table selection.
+/// A table action that runs on the server-side selection.
 #[derive(Clone, Debug)]
 pub struct BulkAction {
     action: Action,
@@ -26,6 +27,41 @@ pub struct BulkAction {
 }
 
 impl BulkAction {
+    /// Runs once with the selected models still in scope and the validated form input.
+    #[must_use]
+    pub fn inline<M, I, Fut>(
+        name: impl Into<String>,
+        handler: impl Fn(Context, Vec<M>, I) -> Fut + Send + Sync + 'static,
+    ) -> Self
+    where
+        M: Model,
+        I: DeserializeOwned + Send + 'static,
+        Fut: Future<Output = laravel::Result<()>> + Send + 'static,
+    {
+        let name = name.into();
+        let handler = Arc::new(handler);
+        Self {
+            action: Action::new(name.clone()),
+            method: Method::write(move |context: Context, input: I| {
+                let name = name.clone();
+                let handler = Arc::clone(&handler);
+                async move {
+                    let request = context.table.as_ref().or_abort(404)?;
+                    let (models, results) =
+                        request.table.selection().or_abort(404)?(request, &name).await?;
+                    let models = models.downcast::<Vec<M>>().map_err(|_| {
+                        laravel::Error::msg("bulk callback must accept the table model")
+                    })?;
+                    if !models.is_empty() {
+                        Pending::bulk(handler(context, *models, input)).await?;
+                    }
+                    Ok(results)
+                }
+            }),
+            deselect: true.into(),
+        }
+    }
+
     /// Creates a separate toolbar action that runs the registered handler for each key.
     #[must_use]
     pub fn new<F, A, M, Args, I, R>(handle: &ActionHandle<F, ((A, M), Args, R)>) -> Self

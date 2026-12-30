@@ -2,9 +2,186 @@
 title: Relationship actions
 ---
 
+## Creating related records
+
+To create a task without a resource, pass the native relationship and a saved project to `relationship()`. You may also pass a callback that receives `Context` and returns the project:
+
+```rust
+use filament::Context;
+use filament::actions::CreateAction;
+use filament::forms::TextInput;
+use serde_json::{Map, Value};
+
+use crate::models::{Project, Task, User};
+
+async fn create_task(context: &Context, project: Project, data: Map<String, Value>) -> laravel::Result<Task> {
+    CreateAction::<Task>::new()
+        .relationship(Project::tasks, project)
+        .authorize(|context: Context| async move {
+            let project = context.parent_subject::<Project>()?;
+
+            Ok(context.request().user::<User>().await?.is_some_and(|user| {
+                user.editor && project.is_some_and(|project| project.organization_id == user.organization_id)
+            }))
+        })
+        .schema([TextInput::new(Task::title).required(true)])
+        .run_standalone(context, data)
+        .await
+}
+```
+
+Standalone actions don't inherit resource policies. Use `authorize()` to check that the caller may view the project and create tasks.
+
+Filament reloads the project and checks that the saved task belongs to it. For tenant-owned projects and tasks, [scope both models](../panels/tenancy#scoping-models-to-the-current-tenant) with `scope_model_to_tenant()` and run the action in a verified tenant request.
+
+## Sharing related actions across interfaces
+
+To [share actions](overview#sharing-an-action-across-interfaces) or expose nested API writes, configure the parent on the child resource instead of each action:
+
+```rust
+use filament::actions::{CreateAction, DeleteAction, EditAction};
+use filament::forms::TextInput;
+use filament::resources::Resource;
+use filament::{Page, Panel};
+use laravel::model::{HasMany, model};
+
+use crate::models::User;
+
+#[model]
+struct Project {
+    id: u64,
+    #[has_many]
+    tasks: HasMany<Task>,
+}
+
+#[model]
+struct Task {
+    id: u64,
+    project_id: u64,
+    title: String,
+}
+
+fn staff() -> laravel::Result<Panel> {
+    let projects = Resource::<_, User>::new(Project::query);
+    let tasks = Resource::<_, User>::new(Task::query)
+        .parent_resource(projects.as_parent().relationship(Project::tasks))
+        .form([
+            TextInput::new(Task::title)
+                .required(true),
+        ])
+        .actions([&CreateAction::new(), &EditAction::new(), &DeleteAction::new()]);
+    let view = Page::route("/{record}")
+        .header_actions([tasks.action("create")?]);
+
+    Ok(Panel::new("staff")
+        .resources([projects.pages([("view", view)])])
+        .resources([tasks]))
+}
+```
+
+Register both resources on the panel with the same database connection. The native relationship is required, and both resources must use the same user type. Use `without_parent_resource()` to remove the registration.
+
+You may name the inverse relationship and the parent page on the registration, for example `projects.as_parent().relationship(Project::tasks).inverse_relationship("project").page("work")`. Use `without_inverse_relationship()` or `without_page()` to clear an override. These names don't change which records the action may write: Filament checks membership through `Project::tasks`.
+
+The caller must be able to view the project and create tasks. Permission to edit the project doesn't grant permission to change tasks.
+
+For `HasMany`, Filament sets the foreign key from the current parent. For `BelongsToMany`, Filament attaches the new record in the same transaction:
+
+```rust
+use filament::actions::CreateAction;
+use filament::resources::Resource;
+use laravel::model::{BelongsToMany, model};
+
+use crate::models::User;
+
+#[model]
+struct Project {
+    id: u64,
+    #[belongs_to_many]
+    members: BelongsToMany<User>,
+}
+
+fn members(projects: &Resource<Project, User>) -> Resource<User, User> {
+    Resource::new(User::query)
+        .parent_resource(projects.as_parent().relationship(Project::members))
+        .actions([&CreateAction::new()])
+}
+```
+
+## Customizing how a related record is created
+
+When you [customize the insert](create#customizing-the-creation-process) with `using()`, return a newly created record and keep model events enabled. For `HasMany`, use the supplied builder to keep the parent's foreign key.
+
+Registered related create actions listen for the model's creation event automatically. For a standalone action with `using()`, register the listener once in your application:
+
+```rust
+use filament::actions::CreateAction;
+use laravel::Application;
+
+use crate::models::Task;
+
+Application::configure()
+    .with_events(|events, _| CreateAction::<Task>::observe_creates(events));
+```
+
+In create and edit callbacks that receive a `Context`, use `context.parent_subject::<Project>()?` to access the project.
+
+## Editing and deleting related records
+
+For a standalone [edit](edit) or [delete](delete) action, supply the child with `record()` and the owner with `relationship()`. For example, use `EditAction::new().record(task).relationship(Project::tasks, project)` and supply a `schema()`.
+
+Use `authorize()` to check that the caller may view the project and edit or delete the task. Filament rejects a task that no longer belongs to the project.
+
+For a registered action, give the action the related record as its [subject](../forms/subjects), directly or through its enclosing schema. For example, pass a `Subject::of::<Task>()` with a `resolve_using()` callback to `tasks.action("edit")?.subject(task_subject)`. The page supplies the project.
+
+For registered actions, Filament checks the project's view permission separately from the task's edit or delete permission.
+
+Deleting a record removes the record itself, even if other parents share it. To remove only the link, [detach it](#attaching-and-detaching-records).
+
+## Running related actions outside a page
+
+Call `for_parent()` with the parent's primary key on the [registered action](overview#sharing-an-action-across-interfaces). Pass the related record's key to `run()` when editing or deleting:
+
+```rust
+use filament::Context;
+use filament::actions::EditAction;
+use filament::resources::Resource;
+
+use crate::models::{Task, User};
+
+async fn rename_task(
+    edit: &EditAction<Task>,
+    tasks: &Resource<Task, User>,
+    context: &Context,
+    project_id: u64,
+    task_id: u64,
+    title: String,
+) -> laravel::Result<Task> {
+    let data = [("title".to_owned(), title.into())].into_iter().collect();
+
+    edit.for_parent(project_id)
+        .run(tasks, context, task_id, data)
+        .await
+}
+```
+
+## Exposing related actions through the API
+
+Enable `create(true)`, `update(true)` or `delete(true)` on the task's [resource API](../resources/api). Filament registers each enabled write only under the project:
+
+```http
+POST /api/staff/projects/42/tasks
+PATCH /api/staff/projects/42/tasks/7
+DELETE /api/staff/projects/42/tasks/7
+```
+
+For create and update, declare and send the task's writable attributes. The URL supplies the project, so you don't need to expose `project_id`. Include the task's string `data.id` for `PATCH`. Leave the `DELETE` body empty unless you need `meta`.
+
+For a retryable action, check the result under the same parent, for example `GET /api/staff/projects/42/tasks/actions/create/results/{requestId}`.
+
 ## Attaching and detaching records
 
-Use `AttachAction` and `DetachAction` to add and remove existing records on a `BelongsToMany` relationship. Register the actions on the parent resource and add them to a record page:
+Use `AttachAction` and `DetachAction` to add and remove existing records on a `BelongsToMany` relationship. A record page supplies the owner of the relationship:
 
 ```rust
 use filament::actions::{AttachAction, DetachAction};
@@ -33,28 +210,28 @@ async fn can_detach(context: Context, member: User) -> laravel::Result<bool> {
     Ok(!member.editor && can_attach(context, member).await?)
 }
 
-fn projects() -> laravel::Result<Resource<Project, User>> {
+fn projects() -> Resource<Project, User> {
     let attach = AttachAction::new()
         .relationship(Project::members, User::name)
         .authorize_option_using(can_attach);
     let detach = DetachAction::new()
         .relationship(Project::members, User::name)
         .authorize_option_using(can_detach);
-    let projects = Resource::new(Project::query)
-        .actions([&attach, &detach]);
 
     let view = Page::route("/{record}")
-        .header_actions([projects.action("attach")?, projects.action("detach")?]);
+        .header_actions((attach, detach));
 
-    Ok(projects.pages([("view", view)]))
+    Resource::new(Project::query).pages([("view", view)])
 }
 ```
+
+On a table that queries projects, use `record_actions([attach])` to attach users to the current row. On a page without a record, use `attach.record(project)` or pass `record()` a callback that returns a saved project. Neither placement requires registration.
 
 `relationship()` takes the relationship and the column to show in the searchable select. Instead of a typed column, you may pass the Rust field name as a string, even when the SQL column has a different name.
 
 Filament uses the relationship name to build the modal heading. To translate the name or use a different label, [customize the modal](modals#customizing-a-modal) with `heading()`.
 
-The caller must be able to view the project. Use `authorize_option_using()` on each action to decide which users they may attach or detach.
+On a resource, the caller must be able to view the project. Use `authorize()` to restrict access to the action itself. Each action requires `authorize_option_using()` to decide which users the caller may attach or detach.
 
 Filament checks each option before showing it and checks every selected record again when the action runs, including [shared actions](overview#sharing-an-action-across-interfaces) called outside the panel.
 
@@ -218,7 +395,9 @@ Reporting `context.failure()`, `context.partial_success()` or `context.unknown()
 
 ## Running a relationship action outside the panel
 
-Pass the registered resource, authenticated caller, parent key and form data to `run()`. Set `recordId` to the related key as a string, or to an array of strings for `multiple(true)`:
+For a standalone attach or detach action, pass the saved owner to `record()`. For example, use `attach.record(project).run_standalone::<User>(&context, data).await?` with the `AttachAction` configured above.
+
+For a shared action, pass the registered resource, authenticated caller, parent key and form data to `run()`. Set `recordId` to the related key as a string, or to an array of strings for `multiple(true)`:
 
 ```rust
 use filament::actions::AttachAction;

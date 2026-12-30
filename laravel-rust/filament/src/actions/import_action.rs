@@ -28,7 +28,6 @@ use crate::schemas::{Component, Fieldset, Method, Modal, ModalConfiguration};
 use crate::{Color, Context, Heroicon, Schema, Upload, Width, localization};
 
 type Data = Map<String, Value>;
-type Resolver<M, A> = Arc<dyn Fn(&Context) -> laravel::Result<Arc<Resource<M, A>>> + Send + Sync>;
 
 #[derive(Clone)]
 struct Settings {
@@ -206,9 +205,13 @@ impl<M: Model + Serialize, I: Importer<M>> RegisteredAction<Resource<M, I::User>
 }
 impl<M: Model + Serialize, I: Importer<M>> From<ImportAction<M, I>> for Action {
     fn from(import: ImportAction<M, I>) -> Self {
-        import
-            .place(None)
-            .expect("configure an importer before using the import action")
+        (*import.settings.action)
+            .clone()
+            .inline_file::<M, I::User>(move |action, resource| {
+                let mut import = import.clone();
+                import.settings.action = Arc::new(action);
+                import.place(resource)
+            })
     }
 }
 impl<M: Model + Serialize, I: Importer<M>> From<ImportAction<M, I>> for Component {
@@ -246,48 +249,24 @@ impl Input {
 }
 
 impl<M: Model + Serialize, I: Importer<M>> ImportAction<M, I> {
-    fn resolver(
-        &self,
-        registered: Option<&Resource<M, I::User>>,
-    ) -> (Resolver<M, I::User>, String) {
-        if let Some(resource) = registered {
-            return (
-                Arc::new(Prebuilt::resolver(&self.settings.action, resource)),
-                resource.slug.clone(),
-            );
-        }
-
-        // Standalone imports use the same panel ownership and locked-record checks.
-        #[expect(
-            clippy::disallowed_methods,
-            reason = "the importer applies panel ownership to the base model query"
-        )]
-        let model = Arc::new(
-            Resource::<M, I::User>::new(laravel::model::__query::<M>)
-                .slug(format!("import:{}", type_name::<M>())),
-        );
-        let slug = model.slug.clone();
-        (Arc::new(move |_| Ok(model.clone())), slug)
-    }
-
     fn place(&self, registered: Option<&Resource<M, I::User>>) -> laravel::Result<Action> {
         let definition = &self.settings.action;
         let importer = self.importer.clone().ok_or_else(|| {
             laravel::Error::msg("configure an importer before using the import action")
         })?;
         let name = definition.name().to_owned();
-        let (resolve, slug) = self.resolver(registered);
+        let resolve = Prebuilt::form_resolver(definition, registered);
         let submission = self.clone();
         let owner = resolve.clone();
         let method = Method::write(move |context: Context, data: Data| {
             let submission = submission.clone();
             let owner = owner(&context);
-            async move { submission.submit(&context, &*owner?, data).await }
+            async move { submission.submit(&context, owner?.as_deref(), data).await }
         });
         let action = if let Some(resource) = registered {
-            let (mut action, mut defaults) = Prebuilt::bind(
+            let (mut action, mut defaults) = Prebuilt::bind_form(
                 definition,
-                resource,
+                Some(resource),
                 method,
                 |_, _, _| Box::pin(async { Ok(Access::allow()) }),
                 "filament-actions::import.failure_csv.system_error",
@@ -305,12 +284,17 @@ impl<M: Model + Serialize, I: Importer<M>> ImportAction<M, I> {
             definition.bind(method, |_| true)
         };
         let owner = resolve.clone();
-        let receipts = BoundReceipts::file(move |context| owner(context), name.clone(), true);
-        let owner = resolve.clone();
         let worker = self.clone();
         let file = FileAction {
             bulk: false,
-            resource: slug,
+            resource: registered.map(|resource| resource.slug.clone()),
+            definition: super::receipts::digest((
+                type_name::<I::User>(),
+                type_name::<M>(),
+                M::META.table,
+                M::META.connection,
+                type_name::<I>(),
+            ))?,
             name,
             owner: files::owner::<I::User>,
             process: Arc::new(move |context, payload, delivery| {
@@ -320,7 +304,7 @@ impl<M: Model + Serialize, I: Importer<M>> ImportAction<M, I> {
                     worker
                         .process(
                             &context,
-                            &*owner?,
+                            owner?.as_deref(),
                             serde_json::from_value(payload)?,
                             delivery,
                         )
@@ -328,6 +312,7 @@ impl<M: Model + Serialize, I: Importer<M>> ImportAction<M, I> {
                 })
             }),
         };
+        let receipts = BoundReceipts::file::<I::User, M, I::User>(resolve, file.clone());
         let form = self.clone();
         let standalone = registered.is_none();
         Ok(action
@@ -524,11 +509,13 @@ impl<M: Model + Serialize, I: Importer<M>> ImportAction<M, I> {
     async fn submit(
         &self,
         context: &Context,
-        resource: &Resource<M, I::User>,
+        resource: Option<&Resource<M, I::User>>,
         mut data: Data,
     ) -> laravel::Result<()> {
         let user = context.request().user::<I::User>().await?.or_abort(403)?;
-        resource.authorize_view_any(&user).await?;
+        if let Some(resource) = resource {
+            resource.authorize_view_any(&user).await?;
+        }
         let file = data.remove("file").ok_or_else(invalid)?;
         let reference = file["reference"]
             .as_str()
@@ -596,13 +583,7 @@ impl<M: Model + Serialize, I: Importer<M>> ImportAction<M, I> {
                     ReaderStream::new(tokio::fs::File::open(file.path()).await?),
                 )
                 .await?;
-            files::dispatch(
-                &context,
-                Data::new(),
-                serde_json::to_value(input)?,
-                Some(&source),
-            )
-            .await
+            files::dispatch(&context, None, serde_json::to_value(input)?, Some(&source)).await
         }
         .await;
         if result.is_err() {
@@ -614,7 +595,7 @@ impl<M: Model + Serialize, I: Importer<M>> ImportAction<M, I> {
     async fn process(
         &self,
         context: &Context,
-        resource: &Resource<M, I::User>,
+        resource: Option<&Resource<M, I::User>>,
         input: Input,
         delivery: Delivery,
     ) -> laravel::Result<()> {
@@ -628,7 +609,9 @@ impl<M: Model + Serialize, I: Importer<M>> ImportAction<M, I> {
             return Err(laravel::abort(403));
         }
         let user = context.request().user::<I::User>().await?.or_abort(403)?;
-        resource.authorize_view_any(&user).await?;
+        if let Some(resource) = resource {
+            resource.authorize_view_any(&user).await?;
+        }
         let importer = self.importer.as_deref().or_abort(404)?;
         let mut csv = input.open().await?;
         let context = context.with_arguments(input.options);

@@ -62,7 +62,7 @@ When calling `paginate()` on a resource, pass `grouping: 'status'` and `grouping
 
 ## Grouping by a relationship attribute
 
-Use dot notation for a direct `BelongsTo` or `HasOne` relationship. Allow the relationship on the resource and include its attribute if you declare attributes:
+Use dot notation for a direct `BelongsTo` or `HasOne` relationship on a [query table](#grouping-a-standalone-table) or resource table. On a resource, allow the relationship and include its attribute if you declare attributes:
 
 ```php
 use App\Models\Order;

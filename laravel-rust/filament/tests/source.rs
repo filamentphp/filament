@@ -6,9 +6,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
-use filament::actions::{CreateAction, DeleteAction, EditAction};
+use filament::actions::{Action, CreateAction, DeleteAction, EditAction};
 use filament::forms::TextInput;
 use filament::resources::filters::TextFilter;
+use filament::resources::pages::ListRecords;
 use filament::resources::{Api, Attribute, DataSource, Record, RecordList, Resource};
 use filament::tables::TextColumn;
 use filament::{Context, Page, Panel};
@@ -289,6 +290,239 @@ async fn source_actions_use_the_list_subject_but_reload_before_deleting() {
         .await
         .assert_ok();
     assert_eq!(calls.load(Ordering::SeqCst), 2);
+}
+
+#[laravel::test]
+async fn inline_source_row_actions_inherit_the_resource_form_record_and_policies() {
+    let writes = Arc::new(AtomicUsize::new(0));
+    let updates = Arc::clone(&writes);
+    let deletions = Arc::clone(&writes);
+    let source = DataSource::new("countries")
+        .records(|_, _| async {
+            Ok(vec![
+                Record::new("007".to_owned(), [("name", json!("Canada"))]),
+                Record::new("jp".to_owned(), [("name", json!("Japan"))]),
+            ])
+        })
+        .update_using(move |_, record, data| {
+            assert_eq!(record.key, "007");
+            assert_eq!(data["name"], "New");
+            updates.fetch_add(1, Ordering::SeqCst);
+            async move { Ok(Record::new(record.key, data)) }
+        })
+        .delete_using(move |_, record| {
+            assert_eq!(record.key, "jp");
+            deletions.fetch_add(1, Ordering::SeqCst);
+            async { Ok(()) }
+        });
+    let countries = Resource::from_source(source)
+        .attributes([Attribute::new("name")])
+        .form([TextInput::new("name").required(true)])
+        .authorize_edit_using(|_: &Context, row: &Record<String>| row.key == "007")
+        .authorize_delete_using(|_: &Context, row: &Record<String>| row.key == "jp")
+        .table(|table| table.columns([TextColumn::new("name")]));
+    let saved = Arc::new(AtomicBool::new(false));
+    let after = Arc::clone(&saved);
+    let table = countries
+        .get_table()
+        .record_actions(
+            [EditAction::<Record<String>>::new().after(move |_, record| {
+                after.store(record.attributes["name"] == "New", Ordering::SeqCst);
+                async { Ok(()) }
+            })],
+        )
+        .push_record_actions([DeleteAction::<Record<String>, Context>::new()])
+        .record_action("edit");
+    assert!(countries.action("edit").is_err());
+    let app = app(Panel::new("admin")
+        .resources([countries])
+        .pages([Page::new("list").content([table])]));
+    let member = User {
+        id: 7,
+        ..Default::default()
+    };
+    app.post("/admin/list")
+        .acting_as(&member)
+        .json(common::call(
+            "countries",
+            "getRecords",
+            json!({}),
+            json!({}),
+        ))
+        .await
+        .assert_ok()
+        .assert_json_path(
+            "result.records.0.recordAction",
+            common::record_action_component("countries", "007", "edit"),
+        );
+    let call = async |key: &str, action: &str, method: &str, arguments: Value| {
+        let component = common::record_action_component("countries", key, action);
+        let mut request = common::call(&component, method, arguments, json!({}));
+        request["table"] = json!({"component":"countries", "key":key});
+        app.post("/admin/list")
+            .acting_as(&member)
+            .json(request)
+            .await
+    };
+    call("007", "edit", "prepareSurface", json!({"surface":"modal"}))
+        .await
+        .assert_ok()
+        .assert_json_path("result.schema.0.props.state.name", "Canada");
+    let form = common::call("form", "submit", json!({}), json!({"name":"New"}));
+    let submit = json!({"surface":"modal", "key":"modal", "request":form});
+    call("jp", "edit", "applySurface", submit.clone())
+        .await
+        .assert_not_found();
+    call("007", "delete", "action", json!({}))
+        .await
+        .assert_not_found();
+    assert_eq!(writes.load(Ordering::SeqCst), 0);
+    call("007", "edit", "applySurface", submit)
+        .await
+        .assert_ok();
+    assert!(saved.load(Ordering::SeqCst));
+    call("jp", "delete", "action", json!({})).await.assert_ok();
+    assert_eq!(writes.load(Ordering::SeqCst), 2);
+}
+
+#[laravel::test]
+async fn inline_source_create_actions_use_the_page_and_table_host_not_the_api_action() {
+    let writes = Arc::new(AtomicUsize::new(0));
+    let creates = Arc::clone(&writes);
+    let source = DataSource::new("countries")
+        .records(|_, _| async { Ok(Vec::<Record<String>>::new()) })
+        .create_using(move |_, data| {
+            assert_eq!(data["name"], "Japan");
+            creates.fetch_add(1, Ordering::SeqCst);
+            async move { Ok(Record::new("jp".to_owned(), data)) }
+        });
+    let countries = Resource::from_source(source)
+        .attributes([Attribute::new("name")])
+        .form([TextInput::new("name").required(true)])
+        .actions([&CreateAction::new().authorize(false)])
+        .api(Api::new().create(true))
+        .table(|table| {
+            table
+                .columns([TextColumn::new("name")])
+                .header_actions([CreateAction::<Record<String>>::new()])
+        })
+        .pages([(
+            "index",
+            ListRecords::route("/").header_actions([CreateAction::<Record<String>>::new()]),
+        )]);
+    let app = app(Panel::new("admin").resources([countries]));
+    let member = User {
+        id: 7,
+        ..Default::default()
+    };
+    for key in ["headerActions.create", "countries.headerActions.create"] {
+        let form = common::call("form", "submit", json!({}), json!({"name":"Japan"}));
+        let mut request = common::call(
+            key,
+            "applySurface",
+            json!({"surface":"modal", "key":"modal", "request":form}),
+            json!({}),
+        );
+        if key.starts_with("countries.") {
+            request["table"] = json!({"component":"countries"});
+        }
+        app.post("/admin/countries")
+            .acting_as(&member)
+            .json(request)
+            .await
+            .assert_ok();
+    }
+    app.post("/api/admin/countries")
+        .acting_as(&member)
+        .header("Content-Type", MEDIA_TYPE)
+        .body(json!({"data":{"type":"countries","attributes":{"name":"Japan"}}}).to_string())
+        .await
+        .assert_status(403);
+    assert_eq!(writes.load(Ordering::SeqCst), 2);
+}
+
+#[laravel::test]
+async fn registered_source_creates_refresh_only_their_own_list_page_header() {
+    let source = Arc::new(
+        DataSource::new("countries")
+            .records(|_, _| async { Ok(Vec::<Record<String>>::new()) })
+            .create_using(|_, data| async move { Ok(Record::new("jp".to_owned(), data)) }),
+    );
+    let create = CreateAction::new();
+    let countries = Resource::from_source(Arc::clone(&source))
+        .attributes([Attribute::new("name")])
+        .form([TextInput::new("name")])
+        .actions([&create]);
+    let archived = Resource::from_source(source)
+        .slug("archived")
+        .attributes([Attribute::new("name")])
+        .form([TextInput::new("name")])
+        .actions([&create]);
+    let placement = countries.action("create").unwrap();
+    let index = ListRecords::route("/").header_actions([
+        placement.clone(),
+        placement
+            .clone()
+            .key("custom")
+            .success_redirect_url("/archive"),
+        archived.action("create").unwrap().key("other"),
+        Action::from(CreateAction::<Record<String>>::new().success_redirect_url(
+            |context: Context| async move {
+                let saved = context.subject::<Record<String>>()?.expect("saved country");
+                Ok(format!("/countries/{}", saved.key))
+            },
+        ))
+        .key("inline"),
+        Action::from(CreateAction::<Record<String>>::new().without_success_redirect_url())
+            .key("stay"),
+    ]);
+    let countries = countries
+        .table(move |table| {
+            table
+                .columns([TextColumn::new("name")])
+                .header_actions([placement.clone()])
+        })
+        .pages([("index", index)]);
+    let app = app(Panel::new("admin").resources([countries, archived]));
+    let member = User {
+        id: 7,
+        ..Default::default()
+    };
+    let url = "/admin/countries?filter=a%20b&page=2";
+    app.get(url)
+        .acting_as(&member)
+        .await
+        .assert_ok()
+        .assert_inertia();
+    for (key, redirect) in [
+        ("headerActions.create", Some(url)),
+        ("headerActions.custom", Some("/archive")),
+        ("headerActions.other", None),
+        ("headerActions.inline", Some("/countries/jp")),
+        ("headerActions.stay", None),
+        ("countries.headerActions.create", None),
+    ] {
+        let form = common::call("form", "submit", json!({}), json!({"name":"Japan"}));
+        let mut request = common::call(
+            key,
+            "applySurface",
+            json!({"surface":"modal", "key":"modal", "request":form}),
+            json!({}),
+        );
+        if key.starts_with("countries.") {
+            request["table"] = json!({"component":"countries"});
+        }
+        let saved = app
+            .post(url)
+            .acting_as(&member)
+            .json(request)
+            .await
+            .assert_ok()
+            .json();
+        let success = &saved["result"]["actionSuccess"];
+        assert!(success.is_object(), "{key}: {saved}");
+        assert_eq!(success["redirectUrl"], json!(redirect), "{key}: {saved}");
+    }
 }
 
 #[laravel::test]

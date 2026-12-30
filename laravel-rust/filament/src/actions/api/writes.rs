@@ -71,13 +71,24 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
         let action = self.actions.definition(operation.action()).or_abort(404)?;
         let request = context.request();
         self.authorize_view_any(access).await?;
-        let required = action.approval::<A, M>()?;
+        let parent = action.parent(self, context, request.route("parent"))?;
+        let bound;
+        let context = if let Some(parent) = &parent {
+            bound = context.for_action_parent((parent.resolve)(access, false).await?.owner);
+            &bound
+        } else {
+            context
+        };
+        let required = action
+            .approval::<A, M>()?
+            .map(|rules| rules.for_parent(parent.clone()));
         let attempt = |id| {
             let target = match operation {
                 Write::Create => Target::Resource(action.guard()?),
                 _ => Target::Record(action.guard()?),
             };
-            let mut attempt = Attempt::new(self, access, target, action.name(), id)?;
+            let mut attempt = Attempt::new(self, access, target, action.name(), id)?
+                .with_parent(parent.clone())?;
             attempt.api = true;
             Ok::<_, laravel::Error>(attempt)
         };
@@ -210,8 +221,9 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
             approval_id,
             ..
         } = document;
+        let parent = action.parent(self, context, context.request().route("parent"))?;
         // The action's own `authorize()` restricts every interface, not just its page.
-        let authorize_action = async |record: Option<M>| {
+        let authorize_action = async |context: &Context, record: Option<M>| {
             if action.is_authorized(&context.for_record(record)).await? {
                 Ok(())
             } else {
@@ -220,12 +232,9 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
         };
         if operation == Write::Create {
             self.authorize_create(access).await?;
-            authorize_action(None).await?;
-            let mapping = self
-                .validate_api_attributes(access, context, None, &input)
-                .await?;
-            return mapping
-                .save_attributes(context, None, input)
+            authorize_action(context, None).await?;
+            return self
+                .save_api_attributes(access, context, action, None, input)
                 .await
                 .map(Some);
         }
@@ -235,11 +244,19 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
             if let Some(owner) = TenantOwnership::<M>::for_model(context)? {
                 owner.check(model, true).await?;
             }
-            Ok::<_, laravel::Error>(())
+            if let Some(parent) = &parent {
+                let membership = (parent.resolve)(access, true).await?;
+                membership.check(model).await?;
+                return Ok::<_, laravel::Error>(context.for_action_parent(membership.owner));
+            }
+            Ok(context.clone())
         };
         if let Some(id) = approval_id {
             let delete = self.delete_write.as_ref().or_abort(404)?;
-            let required = action.approval::<A, M>()?.or_abort(409)?;
+            let required = action
+                .approval::<A, M>()?
+                .or_abort(409)?
+                .for_parent(parent.clone());
             let mut review = required.review(self);
             review.prepare_before_read_check = true;
             let snapshot = Snapshot::single(key.to_string(), input, identifier);
@@ -252,12 +269,16 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
                 &id,
                 snapshot,
                 async |model| {
-                    check_owner(model).await?;
+                    let context = check_owner(model).await?;
                     DeleteAction::authorize_model(self, access, model).await?;
-                    authorize_action(Some(model.clone())).await?;
+                    authorize_action(&context, Some(model.clone())).await?;
                     Ok((Map::new(), ()))
                 },
-                async |model, ()| delete.process(access, model, true).await,
+                async |model, ()| {
+                    delete
+                        .process(self, access, model, parent.clone(), true)
+                        .await
+                },
                 direct_outcome,
             ))
             .await?;
@@ -266,7 +287,7 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
 
         // Only disclose staleness after the policy allows this write on the locked record.
         self.action_transaction(access, key, RecordCheck::LOCK_ONLY, None, async |record| {
-            check_owner(&record).await?;
+            let context = &check_owner(&record).await?;
             let check_read = |model: &M| {
                 if action.requires_read_identifier || identifier.is_some() {
                     self.check_read_identifier(access, model, identifier.as_deref())?;
@@ -277,9 +298,9 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
                 let delete = self.delete_write.as_ref().or_abort(404)?;
                 self.actions.require(&delete.definition())?;
                 DeleteAction::authorize_model(self, access, &record).await?;
-                authorize_action(Some(record.clone())).await?;
+                authorize_action(context, Some(record.clone())).await?;
                 delete
-                    .execute_locked(self, access, record, true, check_read)
+                    .execute_locked(self, access, record, parent.clone(), true, check_read)
                     .await?;
                 return Ok(None);
             }
@@ -288,13 +309,9 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
                 return Err(laravel::abort(404));
             }
             self.authorize_edit(access, &record).await?;
-            authorize_action(Some(record.clone())).await?;
+            authorize_action(context, Some(record.clone())).await?;
             check_read(&record)?;
-            let mapping = self
-                .validate_api_attributes(access, context, Some(&record), &input)
-                .await?;
-            mapping
-                .save_attributes(context, Some(record), input)
+            self.save_api_attributes(access, context, action, Some(record), input)
                 .await
                 .map(Some)
         })

@@ -4,7 +4,9 @@ namespace Filament\Panel\Concerns;
 
 use Closure;
 use Filament\Actions\Action;
-use Filament\Actions\ResourceAction;
+use Filament\Actions\CreateAction;
+use Filament\Actions\DeleteAction;
+use Filament\Actions\EditAction;
 use Filament\Http\ActionController;
 use Filament\Http\AuthenticatePanel;
 use Filament\Http\JsonApi;
@@ -30,7 +32,7 @@ trait HasResourceApi
     /** @var array<string, array<string, Action>> */
     private array $apiActions = [];
 
-    /** @var array<string, array<string, ResourceAction>> */
+    /** @var array<string, array<string, CreateAction | EditAction | DeleteAction>> */
     private array $apiWrites = [];
 
     /** @var list<string> */
@@ -248,11 +250,22 @@ trait HasResourceApi
             [$resource, $key, $list] = explode('/', substr($path, strlen($prefix)), 3) + [1 => null, 2 => null];
             $api = $this->resourceApis[$resource] ?? null;
 
+            foreach ($this->apiWrites as $slug => $writes) {
+                foreach ($writes as $operation => $action) {
+                    $base = str_replace('{parent}', '[^/]+', $this->apiWritePath((string) $slug, $action));
+                    $target = $operation === 'create' ? '' : '/[^/]+';
+                    $result = $action->hasResultAuthorization() ? '|/actions/' . $action->getKey() . '/results/[^/]+' : '';
+
+                    if (preg_match("~^{$base}(?:{$target}{$result})$~", substr($path, strlen($prefix)))) {
+                        throw new LogicException("Panel path [{$path}] overlaps a resource API route.");
+                    }
+                }
+            }
+
             if ($api && match (true) {
-                $key === null => $api->hasDefaultList() || isset($this->apiWrites[$resource]['create']),
-                $list === null => $api->hasRecord() || isset($this->apiWrites[$resource]['update']) || isset($this->apiWrites[$resource]['delete']),
-                $key === 'actions' && preg_match('~^([^/]+)/results/[^/]+$~', $list, $matches) === 1 => ($this->apiActions[$resource][$matches[1]] ?? null)?->hasResultAuthorization()
-                    || array_any($this->apiWrites[$resource] ?? [], static fn (ResourceAction $action): bool => $action->getKey() === $matches[1] && $action->hasResultAuthorization()),
+                $key === null => $api->hasDefaultList(),
+                $list === null => $api->hasRecord(),
+                $key === 'actions' && preg_match('~^([^/]+)/results/[^/]+$~', $list, $matches) === 1 => ($this->apiActions[$resource][$matches[1]] ?? null)?->hasResultAuthorization(),
                 str_starts_with($list, 'actions/') => isset($this->apiActions[$resource][substr($list, 8)]),
                 default => ($key === 'lists') && in_array($list, $api->getLists(), true),
             }) {
@@ -284,9 +297,26 @@ trait HasResourceApi
     }
 
     /** @internal */
-    public function getApiWriteAction(string $slug, string $operation): ResourceAction
+    public function getApiWriteAction(string $slug, string $operation): CreateAction | EditAction | DeleteAction
     {
         return ($this->apiWrites[$slug][$operation] ?? abort(404))->copyForConfiguration();
+    }
+
+    private function apiWritePath(string $slug, CreateAction | EditAction | DeleteAction $action): string
+    {
+        $relationship = $action->getParentRelationship();
+
+        if ($relationship === null) {
+            return $slug;
+        }
+
+        $parent = $relationship->registration?->getParentResource($this);
+
+        if ($parent === null || ! $this->hasRegisteredResource($parent) || ! preg_match('/\A[a-zA-Z0-9_-]+\z/', $parent->getSlug())) {
+            throw new LogicException('Register the parent resource with a valid API slug on the same panel.');
+        }
+
+        return $parent->getSlug() . '/{parent}/' . $slug;
     }
 
     private function registerResourceApiRoutes(): void
@@ -310,35 +340,36 @@ trait HasResourceApi
 
         foreach ($this->resourceApis as $slug => $api) {
             $this->tenantRoutes([RequireJson::class, ...$middleware])
-                ->prefix("{$prefix}/{$slug}")
+                ->prefix($prefix)
                 ->name("filament.{$this->id}.api.{$slug}.")
                 ->group(function () use ($slug, $api): void {
                     $defaults = ['filamentPanel' => $this->id, 'filamentResource' => (string) $slug];
 
                     foreach ($api->getRoutes() as $name => $route) {
-                        Route::get($route['path'], ['uses' => ResourceController::class, 'as' => $name])
+                        Route::get($slug . '/' . ltrim($route['path'], '/'), ['uses' => ResourceController::class, 'as' => $name])
                             ->setDefaults(isset($route['list']) ? [...$defaults, 'filamentList' => $route['list']] : $defaults);
                     }
 
                     foreach ($api->getWriteRoutes() as $operation => $route) {
                         $action = $this->apiWrites[$slug][$operation];
-                        Route::match([$route['method']], $route['path'], ['uses' => ActionController::class, 'as' => $operation])
+                        $path = $this->apiWritePath((string) $slug, $action);
+                        Route::match([$route['method']], $path . '/' . ltrim($route['path'], '/'), ['uses' => ActionController::class, 'as' => $operation])
                             ->setDefaults([...$defaults, 'filamentWrite' => $operation]);
 
                         $name = $action->getKey();
 
                         if ($action->hasResultAuthorization() && ! isset($this->apiActions[$slug][$name])) {
-                            Route::get('actions/' . $name . '/results/{requestId}', ['uses' => ActionController::class, 'as' => 'results.' . $name])
+                            Route::get($path . '/actions/' . $name . '/results/{requestId}', ['uses' => ActionController::class, 'as' => 'results.' . $name])
                                 ->setDefaults([...$defaults, 'filamentWrite' => $operation]);
                         }
                     }
 
                     foreach ($this->apiActions[$slug] ?? [] as $name => $action) {
-                        Route::post('{key}/actions/' . $name, ['uses' => ActionController::class, 'as' => 'actions.' . $name])
+                        Route::post($slug . '/{key}/actions/' . $name, ['uses' => ActionController::class, 'as' => 'actions.' . $name])
                             ->setDefaults([...$defaults, 'filamentAction' => (string) $name]);
 
                         if ($action->hasResultAuthorization()) {
-                            Route::get('actions/' . $name . '/results/{requestId}', ['uses' => ActionController::class, 'as' => 'results.' . $name])
+                            Route::get($slug . '/actions/' . $name . '/results/{requestId}', ['uses' => ActionController::class, 'as' => 'results.' . $name])
                                 ->setDefaults([...$defaults, 'filamentAction' => (string) $name]);
                         }
                     }

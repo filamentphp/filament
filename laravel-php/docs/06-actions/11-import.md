@@ -66,7 +66,7 @@ Page::make('inventory')
     ]);
 ```
 
-To apply a [resource](../resources/overview)'s query and access rules, register the action on the resource and use `getAction()` to place it on the page:
+On a [resource](../resources/overview) page or table, the action inherits the resource's query and access rules when the importer uses the same model. To apply those rules on a separate page, register the action on the resource and use `getAction()`:
 
 ```php
 use App\Filament\Imports\ProductImporter;

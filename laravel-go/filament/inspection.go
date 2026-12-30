@@ -331,7 +331,7 @@ func (p *Panel) findPlacements(run *inspectionRun) *inspectionPlacements {
 		if page.resource != nil && strings.Contains(page.slug, "{record}") {
 			placements.records[page.resource] = appendPage(placements.records[page.resource], page.slug)
 		}
-		resolved, err := resolveTree(page.pageSchema(), nil, resolveMode{page: true, protectsEditors: page.protectsEditors})
+		resolved, err := resolveTree(page.pageSchema(), nil, resolveMode{page: true, actionPage: page, protectsEditors: page.protectsEditors})
 		if err != nil {
 			placements.markUnknown(page.slug)
 

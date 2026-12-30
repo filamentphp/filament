@@ -55,9 +55,9 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
-#[cfg(feature = "database")]
-use crate::actions::Action;
 use crate::actions::ParentForm;
+#[cfg(feature = "database")]
+use crate::actions::{Action, ActionHost};
 use crate::forms::{AfterStateUpdated, CallbackFuture, Field, Form, FormState};
 use crate::infolists::EntryScope;
 use crate::props::{IntoProps, Prop, Props};
@@ -183,6 +183,8 @@ pub struct Schema {
     pub(crate) inputs: Option<Arc<SchemaInputs>>,
     pub(crate) components: Arc<Vec<Component>>,
     pub(crate) layout: Layout,
+    #[cfg(feature = "database")]
+    pub(crate) action_host: Option<ActionHost>,
     pub(crate) subject: Option<Subject>,
     pub(crate) lazy_loaded: Option<Arc<Prop<bool>>>,
     pub(crate) loading_placeholder: Option<Arc<Prop<Option<HtmlString>>>>,
@@ -236,6 +238,8 @@ impl Schema {
             inputs: None,
             components: Arc::new(components.into_iter().map(Into::into).collect()),
             layout: Layout::default(),
+            #[cfg(feature = "database")]
+            action_host: None,
             subject: None,
             lazy_loaded: None,
             loading_placeholder: None,
@@ -332,6 +336,12 @@ impl Schema {
             inline_label: self.inline_label.unwrap_or(parent.inline_label),
             display_only: parent.display_only,
             record_actions: parent.record_actions,
+            #[cfg(feature = "database")]
+            action_host: self
+                .action_host
+                .as_ref()
+                .or(parent.action_host.as_ref())
+                .cloned(),
             local_items: parent.local_items.clone(),
         }
     }
@@ -1050,9 +1060,9 @@ pub(crate) struct ActionNode {
     /// For an action, the registered definition it places.
     #[cfg(feature = "database")]
     pub(crate) registration: Option<Weak<Action>>,
-    /// The same placement without its modal, for a resource list with a create page.
+    /// The definition before applying the page or table's action defaults.
     #[cfg(feature = "database")]
-    pub(crate) create_page_link: Option<Arc<Action>>,
+    pub(crate) host_action: Option<Arc<Action>>,
     /// For a bulk placement, its own settings, which replace the registered definition's.
     #[cfg(feature = "database")]
     pub(crate) bulk: Option<Arc<Action>>,
@@ -2009,6 +2019,9 @@ type MethodSchema = fn(&str, &Value, &str) -> Option<&'static str>;
 pub(crate) struct MethodResponse {
     pub(crate) result: Value,
     pub(crate) replacement: Option<Value>,
+    /// Kept on the server for feedback after a modal hands off its input.
+    #[cfg(feature = "database")]
+    pub(crate) saved_record: Option<crate::subject::Instance>,
 }
 
 impl MethodResponse {
@@ -2025,6 +2038,8 @@ impl From<Value> for MethodResponse {
         Self {
             result,
             replacement: None,
+            #[cfg(feature = "database")]
+            saved_record: None,
         }
     }
 }

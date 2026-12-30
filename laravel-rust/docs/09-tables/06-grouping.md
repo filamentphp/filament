@@ -212,7 +212,7 @@ Use `grouping_direction_setting_hidden(true)` to hide the direction alone, or `g
 
 ## Grouping a standalone table
 
-Pass a list to `list()` on a standalone table. Settings you specify on the table, such as `paginated()`, override the list defaults in either order:
+Pass a list to `list()` on a standalone table. To group by a related value, declare the [relationship](overview#displaying-data-from-relationships) on the query table:
 
 ```rust
 use crate::models::Project;
@@ -222,8 +222,12 @@ use filament::Context;
 
 Table::<Context>::new()
     .query(Project::query())
-    .list(RecordList::new().groups(["status"]))
+    .relationships([Project::organization])
+    .list(RecordList::new()
+        .groups(["status", "organization.slug"]))
     .columns([TextColumn::new(Project::name)])
 ```
+
+Settings you specify on the table, such as `paginated()`, override the list defaults in either order.
 
 If you [supply your own records](overview#supplying-your-own-records), read `options.grouping` and `options.grouping_direction` in the callback. Offer only groupings your source can order before pagination, and return the grouping value with each record.

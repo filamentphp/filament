@@ -166,7 +166,7 @@ trait CanBeInspected
     {
         foreach ($components as $component) {
             if ($component instanceof Action) {
-                $registration = ($component instanceof BulkAction && $tableResource !== null)
+                $registration = ($component instanceof BulkAction && ! $component->hasBulkHandler() && $tableResource !== null)
                     ? [$tableResource, $component->getRecordActionName()]
                     : $component->getRegistration();
 

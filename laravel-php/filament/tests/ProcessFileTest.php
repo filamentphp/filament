@@ -10,6 +10,7 @@ use Filament\Context;
 use Filament\Models\Contracts\HasTenants;
 use Filament\Page;
 use Filament\Panel;
+use Filament\Resources\Record;
 use Filament\Resources\Resource;
 use Illuminate\Auth\Access\Response;
 use Illuminate\Contracts\Filesystem\Filesystem;
@@ -44,7 +45,7 @@ class Recipient extends User implements HasTenants
 
 class Report extends FileAction
 {
-    protected function resourceAuthorizationResponse(Resource $resource, ?Model $record): Response
+    protected function recordAccess(Model | Record | null $record): Response
     {
         return Response::allow();
     }

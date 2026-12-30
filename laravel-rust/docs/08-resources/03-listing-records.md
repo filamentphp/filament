@@ -22,6 +22,8 @@ When you [register this resource](overview#registering-a-resource-on-a-panel) on
 
 Filament checks [resource access](overview#authorizing-resource-access) before showing the navigation item, opening a page or handling a component request. The table uses the resource's query and tenant restrictions. If middleware supplies a verified request extension instead of the authenticated user, use `pages_from_extension()`.
 
+Pages and tables that read through a request extension don't support inline actions for the resource's model, such as `CreateAction::<Project>::new()` or `EditAction::<Project>::new()`. These actions require the authenticated user to check the resource's policies. Use `pages()` with an authenticated user, or write a [custom action](../tables/actions) that checks the verified membership before it changes a record.
+
 If you omit `index`, Filament leaves the resource out of navigation. Resources have no pages by default. You can still read their records and [enable the API](api).
 
 ## Using tabs to filter the records

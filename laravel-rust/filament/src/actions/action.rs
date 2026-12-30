@@ -35,7 +35,7 @@ use super::handle::Signature;
 #[cfg(feature = "database")]
 use super::receipts::BoundReceipts;
 #[cfg(feature = "database")]
-use super::resource_action::Prebuilt;
+use super::resource_action::{Inline, Prebuilt, Source, Standalone};
 #[cfg(feature = "database")]
 use super::save_record::ActionForm;
 #[cfg(feature = "database")]
@@ -50,7 +50,11 @@ use crate::forms::{CallbackFuture, InputDescription, describe_input};
 use crate::notifications::Notification;
 use crate::props::{Prop, Props, attributes, default_label, non_empty};
 #[cfg(feature = "database")]
-use crate::resources::pages::EditDestination;
+use crate::resources::Resource;
+#[cfg(feature = "database")]
+use crate::resources::pages::{EditDestination, Kind};
+#[cfg(feature = "database")]
+use crate::resources::source::SourceResource;
 #[cfg(feature = "database")]
 use crate::schemas::Inner;
 use crate::schemas::{
@@ -588,7 +592,15 @@ impl fmt::Debug for WizardSettings {
 )]
 pub struct Action {
     #[cfg(feature = "database")]
+    pub(super) source: Source,
+    #[cfg(feature = "database")]
+    pub(super) inline: Option<Inline>,
+    #[cfg(feature = "database")]
+    pub(super) destination: Option<Prop<String>>,
+    #[cfg(feature = "database")]
     pub(crate) api: Option<crate::subject::Instance>,
+    #[cfg(feature = "database")]
+    pub(crate) parent_relationship: Option<crate::subject::Instance>,
     #[cfg(feature = "database")]
     pub(crate) approval: Option<Arc<ApprovalConfig>>,
     #[cfg(feature = "database")]
@@ -603,6 +615,9 @@ pub struct Action {
     pub(crate) requires_record_lock: bool,
     #[cfg(feature = "database")]
     pub(super) prebuilt: Option<Box<Prebuilt>>,
+    /// The provider form and the identity of the resource supplying its defaults.
+    #[cfg(feature = "database")]
+    pub(super) source_form: Option<(Arc<()>, Arc<ActionForm>)>,
     /// The registered definition this is a placement of.
     #[cfg(feature = "database")]
     pub(crate) registration: Option<Weak<Action>>,
@@ -741,7 +756,15 @@ impl Action {
         let name = name.into();
         Self {
             #[cfg(feature = "database")]
+            source: Source::Registered,
+            #[cfg(feature = "database")]
+            inline: None,
+            #[cfg(feature = "database")]
+            destination: None,
+            #[cfg(feature = "database")]
             api: None,
+            #[cfg(feature = "database")]
+            parent_relationship: None,
             #[cfg(feature = "database")]
             approval: None,
             #[cfg(feature = "database")]
@@ -756,6 +779,8 @@ impl Action {
             requires_record_lock: false,
             #[cfg(feature = "database")]
             prebuilt: None,
+            #[cfg(feature = "database")]
+            source_form: None,
             #[cfg(feature = "database")]
             registration: None,
             #[cfg(feature = "database")]
@@ -1011,6 +1036,7 @@ impl Action {
             .is_none_or(|defaults| defaults.view.is_none())
         {
             self.api = None;
+            self.parent_relationship = None;
             self.approval = None;
             self.result_guard = None;
             self.result_projection = None;
@@ -1018,6 +1044,7 @@ impl Action {
             self.requires_read_identifier = false;
             self.requires_record_lock = false;
             self.prebuilt = None;
+            self.source_form = None;
             self.registration = None;
             self.handler_kind = None;
             self.bulk_handler = None;
@@ -1235,14 +1262,21 @@ impl Action {
     }
 
     #[cfg(feature = "database")]
+    pub(super) fn record_subject(&self) -> Option<&crate::Subject> {
+        self.component.subject_binding()
+    }
+
+    #[cfg(feature = "database")]
     pub(crate) fn is_edit(&self) -> bool {
-        matches!(
-            self.handler_kind,
-            Some(
-                HandlerKind::BuiltIn(_, ResourceAbility::Edit)
-                    | HandlerKind::Using(ResourceAbility::Edit)
-            )
-        )
+        matches!(self.resource_ability(), Some(ResourceAbility::Edit))
+    }
+
+    #[cfg(feature = "database")]
+    pub(super) fn resource_ability(&self) -> Option<ResourceAbility> {
+        match self.handler_kind? {
+            HandlerKind::BuiltIn(_, ability) | HandlerKind::Using(ability) => Some(ability),
+            HandlerKind::Function(_) => None,
+        }
     }
 
     pub(super) fn bind(
@@ -1284,15 +1318,21 @@ impl Action {
     }
 
     #[cfg(feature = "database")]
-    pub(super) fn with_submit_form(mut self, mut form: Form, another: Option<Self>) -> Self {
+    pub(super) fn inherit_save_settings(&mut self, action: &mut ActionForm) {
         // Start the placement with the definition's defaults so an explicit removal
         // is distinct from leaving the placement unchanged.
-        let action = Arc::make_mut(form.action.as_mut().expect("bound action form"));
         match action.notification.take() {
             Some(notification) => self.feedback.insert("successNotification", notification),
             None => self.feedback.remove("successNotification"),
         };
         self.settings.success_redirect_url = action.redirect.take();
+    }
+
+    #[cfg(feature = "database")]
+    pub(super) fn with_submit_form(mut self, mut form: Form, another: Option<Self>) -> Self {
+        self.inherit_save_settings(Arc::make_mut(
+            form.action.as_mut().expect("bound action form"),
+        ));
         // The registered schema is already part of the form. Reject only placement overrides.
         self.schema = None;
         self.submit_form = Some(Box::new((form, another)));
@@ -1300,50 +1340,83 @@ impl Action {
     }
 
     #[cfg(feature = "database")]
-    fn create_page_link(&self) -> Option<Arc<Self>> {
-        if self.name() != "create"
-            || !matches!(
-                self.handler_kind,
-                Some(
-                    HandlerKind::BuiltIn(_, ResourceAbility::Create)
-                        | HandlerKind::Using(ResourceAbility::Create)
-                )
-            )
-            || self.submit_form.is_none()
+    fn page_destination(&self) -> Option<&'static str> {
+        if self.component.surfaces.has_modal()
+            || self.parent_relationship.is_some()
+            || self.destination.is_some()
+        {
+            return None;
+        }
+        let name = match self.resource_ability()? {
+            ResourceAbility::Create => "create",
+            ResourceAbility::Edit => "edit",
+            ResourceAbility::View => "view",
+            _ => return None,
+        };
+        (!matches!(self.source, Source::Registered)
             || self
                 .registration
                 .as_ref()
                 .and_then(Weak::upgrade)
-                .is_none_or(|action| action.name() != "create")
+                .is_some_and(|action| action.name() == name))
+        .then_some(name)
+    }
+
+    #[cfg(feature = "database")]
+    fn navigate(&mut self, url: Prop<String>) {
+        // Retain the subject and policy but never mount or execute the form behind a link.
+        self.operation = Some(Operation::Navigate(url));
+        self.component.surfaces.take_modal();
+        self.cancel_parent_actions = ParentActions::All(false);
+        self.submit_form = None;
+        self.schema = None;
+        self.fill = None;
+        self.feedback.remove("successNotification");
+        self.settings.success_redirect_url = None;
+        if let Some(defaults) = &mut self.prebuilt {
+            defaults.view = None;
+            defaults.heading = None;
+        }
+    }
+
+    #[cfg(feature = "database")]
+    fn place_host_action(mut self) -> Result<Self, Component> {
+        if self.inline.is_some()
+            || self.prebuilt.is_some()
+            || (self.source_form.is_some() && matches!(self.source, Source::Registered))
         {
-            return None;
+            let original = Arc::new(self.clone());
+            if let Some(inline) = &self.inline {
+                if let Some(binding) = inline.standalone {
+                    self = (binding.place)(self, None).expect("invalid standalone action");
+                } else {
+                    self.component.props = NodeProps::Invalid(match self.resource_ability() {
+                        Some(ResourceAbility::View) => {
+                            "provide a record or a model-backed host for the view action"
+                        }
+                        _ => "place the source action on a source-backed resource page or table",
+                    });
+                    self.component.action_node().host_action = Some(original);
+                    return Err(self.component.into());
+                }
+            }
+            if let Some(url) = self.destination.take() {
+                self.navigate(url);
+            }
+            self.component.action_node().host_action = Some(original);
         }
-        // Keep the placement's authorization, but never mount or execute its modal.
-        let mut link = self.clone();
-        link.component.surfaces.take_modal();
-        link.submit_form = None;
-        if !matches!(link.fill, Some(Fill::Argument(_))) {
-            link.fill = None;
-        }
-        link.feedback.remove("successNotification");
-        link.settings.success_redirect_url = None;
-        Some(Arc::new(link))
+        Ok(self)
     }
 
     #[cfg(feature = "database")]
     pub(crate) fn into_create_page_form<M: Model + Serialize, A: Authenticatable>(
         mut self,
+        identity: Arc<()>,
         index: Prop<String>,
         redirect: Prop<String>,
     ) -> Form {
         assert!(
-            matches!(
-                self.handler_kind,
-                Some(
-                    HandlerKind::BuiltIn(_, ResourceAbility::Create)
-                        | HandlerKind::Using(ResourceAbility::Create)
-                )
-            ),
+            matches!(self.resource_ability(), Some(ResourceAbility::Create)),
             "register CreateAction::new() on the resource to use a create page"
         );
         let (mut form, another) = *self
@@ -1353,7 +1426,7 @@ impl Action {
         self.fill_action_form(&mut form);
         self.settings.success_redirect_url.get_or_insert(redirect);
         self.apply_save_settings(&mut form);
-        ActionForm::on_create_page::<M, A>(form.key(self.name()), another, index)
+        ActionForm::on_create_page::<M, A>(form.key(self.name()), another, identity, index)
     }
 
     #[cfg(feature = "database")]
@@ -2364,6 +2437,12 @@ impl Action {
             let form = {
                 let mut form = form;
                 form.action_persistence = self.form_persistence.take();
+                if let Some((_, mut action)) = self.source_form.take() {
+                    let settings = Arc::make_mut(&mut action);
+                    settings.notification = self.feedback.remove("successNotification");
+                    settings.redirect = self.settings.success_redirect_url.take();
+                    form.action = Some(action);
+                }
                 if let Some(defaults) = &self.prebuilt {
                     if let Some(subject) = &defaults.form_subject {
                         form = form.subject(subject.clone());
@@ -2453,30 +2532,229 @@ impl RecordBinding {
 }
 
 #[cfg(feature = "database")]
-impl Component {
-    pub(crate) fn link_to_create_page(&mut self, resource: &Arc<()>, url: &Prop<String>) {
-        if let Inner::Node(node) = &*self.0
-            && let Some(link) = node
-                .action
-                .as_ref()
-                .and_then(|action| action.create_page_link.as_deref())
-            && link
-                .prebuilt
-                .as_ref()
-                .is_some_and(|bound| Arc::ptr_eq(&bound.resource, resource))
+type BindAction = dyn Fn(&Action) -> laravel::Result<Option<Component>> + Send + Sync;
+
+#[cfg(feature = "database")]
+#[derive(Clone)]
+pub(crate) struct ActionHost(Arc<BindAction>);
+
+#[cfg(feature = "database")]
+impl ActionHost {
+    pub(crate) fn query<M: Model + Serialize>(
+        query: Prop<db::Builder<M>>,
+        owner: Option<&Context>,
+    ) -> Self {
+        // Keep the table's scope, not the selected row or the modal's form state. Resolve
+        // the query afresh when checking the row and again when locking it for a write.
+        let query = if let Some(owner) = owner
+            && query.value().is_none()
         {
-            let mut action = link.clone();
-            action.operation = Some(Operation::Navigate(url.clone()));
-            *self = action.into();
+            let scope = owner.scope();
+            let state = owner.state().snapshot();
+            Prop::from(move |context: Context| {
+                let query = query.clone();
+                let owner = scope(&context).with_state(Arc::clone(&state));
+                async move { query.resolve(&owner).await }
+            })
+        } else {
+            query
+        };
+        let query = Arc::new(query);
+        Self(Arc::new(move |action| {
+            let Some(inline) = &action.inline else {
+                return Ok(None);
+            };
+            let binding = inline.standalone.unwrap_or_else(Standalone::form::<M>);
+            if !binding.matches::<M>() {
+                return Ok(None);
+            }
+            let bound = (binding.place)(action.clone(), Some(query.clone()))?;
+            Ok(Some(bound.into()))
+        }))
+    }
+
+    pub(crate) fn from_extension<M: Model>() -> Self {
+        Self(Arc::new(|action| {
+            // Extension callers are borrowed and need not be authenticated user models.
+            // The standalone placement would bypass the resource's query and policies.
+            if let Some(inline) = &action.inline
+                && inline.standalone.is_none_or(Standalone::matches::<M>)
+            {
+                return Err(laravel::Error::msg(format!(
+                    "inline action [{}] requires an authenticated resource host, not a request extension",
+                    action.name()
+                )));
+            }
+            Ok(None)
+        }))
+    }
+
+    pub(crate) fn resource<M: Model + Serialize, A: Authenticatable>(
+        resource: &Resource<M, A>,
+        page: Option<&str>,
+        header: Option<&Kind>,
+    ) -> Self {
+        // A table may be embedded before its resource is registered with the panel.
+        let registration = Arc::clone(&resource.registration);
+        let page = page.map(str::to_owned);
+        let list_header = matches!(header, Some(Kind::List(_)));
+        let header = header.is_some();
+        Self(Arc::new(move |definition| {
+            let resource = registration
+                .get()
+                .and_then(|(owner, _)| owner.upgrade())
+                .or_abort(404)?;
+            Self::place(definition, &resource, page.as_deref(), header, list_header)
+        }))
+    }
+
+    pub(crate) fn source(resource: &SourceResource, list_header: bool) -> Self {
+        let registration = Arc::clone(&resource.registration);
+        let identity = Arc::clone(&resource.identity);
+        Self(Arc::new(move |definition| {
+            let mut action = if let Some(inline) = &definition.inline {
+                if inline.standalone.is_some() {
+                    return Ok(None);
+                }
+                let resource = registration
+                    .get()
+                    .and_then(|(owner, _)| owner.upgrade())
+                    .or_abort(404)?;
+                definition.clone().on_source(&resource)?
+            } else if list_header
+                && definition
+                    .source_form
+                    .as_ref()
+                    .is_some_and(|(owner, _)| Arc::ptr_eq(owner, &identity))
+            {
+                definition.clone()
+            } else {
+                return Ok(None);
+            };
+            if list_header && action.schema.is_some() {
+                Self::refresh_list(&mut action);
+            }
+            Ok(Some(action.into()))
+        }))
+    }
+
+    pub(crate) fn bind(&self, component: &Component) -> laravel::Result<Option<Component>> {
+        if let Inner::Node(node) = &*component.0
+            && let Some(action) = &node.action
+            && let Some(definition) = &action.host_action
+        {
+            return (self.0)(definition);
         }
+        Ok(None)
+    }
+
+    fn place<M: Model + Serialize, A: Authenticatable>(
+        definition: &Action,
+        resource: &Resource<M, A>,
+        page: Option<&str>,
+        header: bool,
+        list_header: bool,
+    ) -> laravel::Result<Option<Component>> {
+        let mut action = if let Some(inline) = &definition.inline {
+            if inline
+                .standalone
+                .is_some_and(|binding| !binding.matches::<M>())
+            {
+                return Ok(None);
+            }
+            definition.clone().on_resource(resource)?
+        } else if definition
+            .prebuilt
+            .as_ref()
+            .is_some_and(|bound| Arc::ptr_eq(&bound.resource, &resource.identity))
+        {
+            definition.clone()
+        } else {
+            return Ok(None);
+        };
+        let delete = matches!(action.resource_ability(), Some(ResourceAbility::Delete));
+        if let Some(bound) = &mut action.prebuilt {
+            if delete
+                && header
+                && action.parent_relationship.is_none()
+                && resource.action_parent().is_none()
+            {
+                bound.redirect = Some(delete_action::header_redirect(resource));
+            } else {
+                if let Some(edit) = bound
+                    .view
+                    .as_mut()
+                    .and_then(|view| view.edit.as_deref_mut())
+                {
+                    Self::configure_destination(edit, resource, page);
+                }
+                Self::configure_destination(&mut action, resource, page);
+            }
+        }
+        if list_header && action.destination.is_none() && action.submit_form.is_some() {
+            Self::refresh_list(&mut action);
+        }
+        Ok(Some(action.into()))
+    }
+
+    fn configure_destination<M: Model + Serialize, A: Authenticatable>(
+        action: &mut Action,
+        resource: &Resource<M, A>,
+        page: Option<&str>,
+    ) {
+        if let Some(name) = action.page_destination()
+            && page != Some(name)
+            && action.registered_parent(resource).is_none()
+            && let Some(url) = resource.action_url(name)
+        {
+            let identity = Arc::clone(&resource.identity);
+            let authorize = action.component.authorized.take();
+            action.component.authorized = Some(Arc::new(Prop::from(move |context: Context| {
+                let resource = context.resource_by_identity::<M, A>(&identity);
+                let authorize = authorize.clone();
+                async move {
+                    if let Some(check) = authorize
+                        && !check.resolve(&context).await?
+                    {
+                        return Ok(false);
+                    }
+                    resource?.can_access_action_page(&context, name).await
+                }
+            })));
+            action.destination = Some(url);
+        }
+    }
+
+    // A page header modal has no table placement to refresh after a save.
+    fn refresh_list(action: &mut Action) {
+        action.settings.success_redirect_url.get_or_insert_with(|| {
+            Prop::from(|context: Context| async move {
+                Ok(context
+                    .request()
+                    .uri()
+                    .path_and_query()
+                    .or_abort(404)?
+                    .to_string())
+            })
+        });
+    }
+}
+
+#[cfg(feature = "database")]
+impl fmt::Debug for ActionHost {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("ActionHost(..)")
     }
 }
 
 impl From<Action> for Component {
     fn from(mut action: Action) -> Self {
         #[cfg(feature = "database")]
-        if let Some(link) = action.create_page_link() {
-            action.component.action_node().create_page_link = Some(link);
+        {
+            action = match action.place_host_action() {
+                Ok(action) => action,
+                Err(component) => return component,
+            };
         }
         let base = match action.configure() {
             Ok(props) => action.modal_props(props),

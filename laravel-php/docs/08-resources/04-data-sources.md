@@ -176,7 +176,7 @@ $editCountry = EditAction::make()
     ->schema([TextInput::make('name')->required()]);
 ```
 
-For a resource, omit `source()` on the action and register it in `actions()`. The [API](api#creating-updating-and-deleting-records) runs the same action hooks, validating the attributes' rules, options and update permissions instead of submitting the form.
+On a resource page or table, omit `source()` on the action to inherit the resource's source, form and permissions. To share the action with the [API](api#creating-updating-and-deleting-records), register it in `actions()`. The API runs the same action hooks, validating the attributes' rules, options and update permissions instead of submitting the form.
 
 Create and update callbacks may request the validated `$data`. Update and delete callbacks receive the freshly loaded `$record` and require record lookups.
 

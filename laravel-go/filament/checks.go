@@ -107,7 +107,7 @@ func (p *Panel) check(filesystems config.Filesystems, screens []authScreen) (map
 		if page.resourcePage && page.resource == nil {
 			list(pageAt.problem("register resource pages on their resource"))
 		}
-		resolved, err := resolveTree(page.pageSchema(), nil, resolveMode{page: true, protectsEditors: page.protectsEditors})
+		resolved, err := resolveTree(page.pageSchema(), nil, resolveMode{page: true, actionPage: page, protectsEditors: page.protectsEditors})
 		if err != nil {
 			return nil, err
 		}

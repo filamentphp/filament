@@ -4,9 +4,7 @@ title: Create action
 
 ## Creating a record
 
-For records without a model, configure [`createUsing()` on a data source](../resources/data-sources#writing-through-a-source). You may also bind it directly with `CreateAction::make()->source($source)`.
-
-Register `CreateAction` on a [resource](../resources/overview) and add it to the list page header. The **New project** button opens the resource form in a modal. Submitting it creates a project, closes the modal and shows a **Created** notification.
+Add `CreateAction` to a [resource](../resources/overview) page header or table. The action uses the resource's model, form and create permissions. It links to the create page if you've registered one, or opens a modal otherwise.
 
 ```php
 use App\Models\Project;
@@ -25,22 +23,35 @@ $projects = Resource::make(Project::class)
             TextInput::make('status')->default('draft'),
         ]))
     ->table(Table::make()
-        ->columns([TextColumn::make('name')]))
-    ->actions([CreateAction::make()]);
+        ->columns([TextColumn::make('name')]));
 
 $projects->pages([
     'index' => ListRecords::route('/')
-        ->headerActions([$projects->getAction('create')]),
+        ->headerActions([CreateAction::make()]),
 ]);
 ```
 
-In a resource class, define the fields in `configureForm(Schema $schema): Schema` and return `[CreateAction::make()]` from `getActions()`.
+For records without a model, configure [`createUsing()` on a data source](../resources/data-sources#writing-through-a-source). You may also bind it directly with `CreateAction::make()->source($source)`.
+
+Outside a resource, use `model()` and `schema()` to specify what to create. On an Eloquent table, Filament infers the model from the query:
+
+```php
+use App\Models\Project;
+use Filament\Actions\CreateAction;
+use Filament\Forms\Components\TextInput;
+
+CreateAction::make()
+    ->model(Project::class)
+    ->schema([
+        TextInput::make('name')->required(),
+    ]);
+```
 
 Use `schema()` on the action to supply a different fixed schema. Put dynamic fields in a section and use `fillForm()` to set initial values.
 
 Use `steps()` instead of `schema()` to [split the form into steps](../schemas/wizards#using-a-wizard-to-create-a-record).
 
-Filament checks resource access and the model policy's `create()` method when opening the modal and again on submit. A missing `create()` method allows creation. Use `authorizeCreateUsing()` on the resource to restrict it further.
+Filament checks the model policy's `create()` method when opening the modal and again on submit. A missing `create()` method allows creation. On a resource, Filament also checks resource access and any restrictions you set with `authorizeCreateUsing()`.
 
 ## Customizing data before saving
 
@@ -72,7 +83,9 @@ CreateAction::make()
 
 ## Redirecting after creation
 
-The user stays on the current page by default. Use `successRedirectUrl()` to redirect after creating a record, such as to one of the resource's [record pages](../resources/listing-records#generating-urls-to-resource-pages). **Create & create another** skips the redirect.
+When a user creates a record in a modal from the `ListRecords` page header, Filament reloads the current URL, including its query string, to refresh the list. Use `successRedirectUrl(null)` to skip the reload. Table actions refresh the table without redirecting.
+
+Use `successRedirectUrl()` to redirect after creating a record, such as to one of the resource's [record pages](../resources/listing-records#generating-urls-to-resource-pages). **Create & create another** skips the redirect.
 
 ```php
 use App\Models\Project;
@@ -236,8 +249,10 @@ CreateAction::make()
 
 ## Displaying the form on a page
 
-Register a [create page](../resources/creating-records) and run the action receipt migration to open the form from the list page instead of in a modal. Configure the page's form, hooks, notification and redirect on the registered create action, not the list header button.
+Register a [create page](../resources/creating-records) and run the action receipt migration to open the form from the list page instead of in a modal. The page supplies its own `CreateAction` unless you register one as `create` on the resource.
 
-To embed the form in a custom page instead, add `$projects->getAction('create')->getForm()` to the page's content. An embedded form doesn't support `retryable()`.
+To embed the registered action's form in a custom page, add `$projects->getAction('create')->getForm()` to the page's content. An embedded form doesn't support `retryable()`.
 
-You may also run the [shared action](overview#sharing-an-action-across-interfaces) without a page using `$projects->getAction('create')->run(data: ['name' => 'Atlas'])`.
+## Running the action without a page
+
+With `model()` and `schema()` set on a standalone action, call `$create->run(data: ['name' => 'Atlas'])`. For a [shared action](overview#sharing-an-action-across-interfaces) registered on the resource, call `$projects->getAction('create')->run(data: ['name' => 'Atlas'])`.

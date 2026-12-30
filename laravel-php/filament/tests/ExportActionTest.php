@@ -1,7 +1,39 @@
 <?php
 
+namespace App\Models;
+
+use Filament\Tests\Exports\Item;
+use Filament\Tests\Exports\Organization;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Database\Eloquent\SoftDeletes;
+
+class Order extends Model
+{
+    use SoftDeletes;
+
+    public function organization(): BelongsTo
+    {
+        return $this->belongsTo(Organization::class);
+    }
+
+    public function items(): HasMany
+    {
+        return $this->hasMany(Item::class);
+    }
+
+    public function firstItem(): HasOne
+    {
+        return $this->hasOne(Item::class)->orderBy('id');
+    }
+}
+
 namespace Filament\Tests\Exports;
 
+use App\Models\Order;
+use Filament\Actions\ActionGroup;
 use Filament\Actions\ExportAction;
 use Filament\Actions\ExportBulkAction;
 use Filament\Actions\Exports\ExportColumn;
@@ -9,6 +41,7 @@ use Filament\Actions\Exports\Exporter;
 use Filament\Attribute;
 use Filament\Contracts\HasAttribute;
 use Filament\Forms\Components\TextInput;
+use Filament\Models\Contracts\HasTenants;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Resources\Attribute as ResourceAttribute;
@@ -23,9 +56,6 @@ use Filament\Tables\Table;
 use Illuminate\Auth\Access\Response;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Database\Eloquent\Relations\HasMany;
-use Illuminate\Database\Eloquent\Relations\HasOne;
-use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Foundation\Auth\User;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Facades\Cache;
@@ -39,26 +69,28 @@ use OpenSpout\Reader\CSV\Reader as CsvReader;
 use OpenSpout\Reader\XLSX\Options as XlsxOptions;
 use OpenSpout\Reader\XLSX\Reader as XlsxReader;
 
-class Customer extends User
+class Customer extends User implements HasTenants
 {
     use Notifiable;
+
+    public function getTenants(Panel $panel): array
+    {
+        return Organization::whereIn('slug', ['north', 'south'])->get()->all();
+    }
+
+    public function canAccessTenant(Model $tenant): bool
+    {
+        return in_array($tenant->slug, ['north', 'south'], true);
+    }
 }
+
+class Organization extends Model {}
 
 class Item extends Model {}
 
-class Order extends Model
+class ArchivedOrder extends Order
 {
-    use SoftDeletes;
-
-    public function items(): HasMany
-    {
-        return $this->hasMany(Item::class);
-    }
-
-    public function firstItem(): HasOne
-    {
-        return $this->hasOne(Item::class)->orderBy('id');
-    }
+    protected $table = 'orders';
 }
 
 enum OrderAttribute: string implements HasAttribute
@@ -110,6 +142,8 @@ class NamedOrderExporter extends Exporter
 
 class OrderOptionsExporter extends OrderExporter
 {
+    protected static ?string $model = Order::class;
+
     public static function getOptionsFormComponents(): array
     {
         return [TextInput::make('prefix'), TextInput::make('suffix')];
@@ -158,6 +192,211 @@ beforeEach(function (): void {
     $this->requestBody = ['component' => 'orders.toolbarActions.export', 'method' => 'applySurface', 'table' => $this->cases['table'], 'arguments' => [
         'surface' => 'modal', 'key' => 'modal', 'request' => ['component' => 'form', 'method' => 'submit', 'state' => $this->cases['state'], 'arguments' => (object) []],
     ]];
+});
+
+it('exports the inferred model without a table or resource and checks access again on download', function (): void {
+    $allowed = true;
+    Gate::before(static function (Customer $user, string $ability, array $arguments) use (&$allowed): ?bool {
+        return match (true) {
+            $ability === 'viewAny' && $arguments[0] === Order::class => $allowed,
+            $ability === 'view' && $arguments[0] instanceof Order => $arguments[0]->id !== 3,
+            default => null,
+        };
+    });
+    $this->action->modifyQueryUsing(static fn (Builder $query): Builder => $query->where('status', 'sent'));
+    Panel::make('staff')->databaseNotifications()->pages([Page::make('reports')->content([$this->action])])->register();
+    Route::getRoutes()->refreshNameLookups();
+    $this->requestBody['component'] = 'export';
+    $this->postJson('/staff/reports', $this->requestBody)->assertNotFound();
+    unset($this->requestBody['table']);
+    $this->postJson('/staff/reports', ['component' => 'export', 'method' => 'prepareSurface', 'arguments' => ['surface' => 'modal']])
+        ->assertOk()->assertSee('Order status')->assertDontSee('columnMap.secret')->assertDontSee('columnMap.items_count');
+    $this->requestBody['arguments']['request']['state'] = [
+        'format' => 'csv', 'columnMap.number.isEnabled' => true, 'columnMap.number.label' => 'Order',
+        'columnMap.notes.isEnabled' => true, 'columnMap.notes.label' => 'Notes',
+        'columnMap.status.isEnabled' => false, 'columnMap.reference.isEnabled' => false,
+    ];
+    $response = $this->postJson('/staff/reports', $this->requestBody)->assertOk()->assertJsonPath('result.outcome', 'accepted');
+    Queue::pop()->fire();
+    $this->postJson('/staff/reports', ['component' => 'export', 'method' => 'actionResult', 'arguments' => ['requestId' => $response->json('result.requestId')]])
+        ->assertOk()->assertJsonPath('result.outcome', 'success')->assertJsonPath('result.data.rows', 2);
+    $file = $this->disk->get($this->disk->allFiles()[0]);
+    expect($file)->toContain('Order,Notes', 'b-03,', 'a-01,')->not->toContain('hidden', 'c-02', 'd-04');
+    preg_match('/href="([^"]+)"/', Customer::findOrFail(1)->notifications()->sole()->data['content']['body']['html'], $matches);
+    $url = html_entity_decode($matches[1]);
+    $this->get($url)->assertOk()->assertDownload('orders.csv')->assertStreamedContent($file);
+    $allowed = false;
+    $this->get($url)->assertNotFound();
+    $this->postJson('/staff/reports', $this->requestBody)->assertNotFound();
+    expect(Queue::size())->toBe(0);
+});
+
+it('binds export receipts and private links to the requester, page, component, query and model', function (): void {
+    $this->action->maxRows(4)->columnMapping(false);
+    Panel::make('staff')->databaseNotifications()->pages([
+        Page::make('reports')->content([$this->action, ActionGroup::make('more')->actions([$this->action])]),
+        Page::make('other')->content([$this->action]),
+    ])->register();
+    Route::getRoutes()->refreshNameLookups();
+    unset($this->requestBody['table']);
+    $this->requestBody['component'] = 'export';
+    $this->requestBody['arguments']['request']['state'] = ['format' => 'csv'];
+    $url = '/staff/reports?region=north';
+    $id = $this->postJson($url, $this->requestBody)->assertOk()->json('result.requestId');
+    $poll = ['component' => 'export', 'method' => 'actionResult', 'arguments' => ['requestId' => $id]];
+    $this->postJson($url, $poll)->assertOk()->assertJsonPath('result.outcome', 'accepted');
+    $this->postJson('/staff/other?region=north', $poll)->assertNotFound();
+    $this->postJson('/staff/reports?region=south', $poll)->assertNotFound();
+    $this->postJson($url, ['component' => 'more.export'] + $poll)->assertNotFound();
+    expect(fn () => $this->action->result($id))->toThrow(LogicException::class, 'registered resource handler');
+
+    Queue::pop()->fire();
+    preg_match('/href="([^"]+)"/', Customer::findOrFail(1)->notifications()->sole()->data['content']['body']['html'], $matches);
+    $download = html_entity_decode($matches[1]);
+    $this->actingAs(Customer::findOrFail(2))->postJson($url, $poll)->assertNotFound();
+    $this->get($download)->assertNotFound();
+    $this->actingAs(Customer::findOrFail(1))->get($download)->assertOk();
+    $this->action->model(ArchivedOrder::class);
+    $this->postJson($url, $poll)->assertNotFound();
+    $this->get($download)->assertNotFound();
+});
+
+it('refuses to publish a mounted export if its model or authorization changes before processing', function (string $change): void {
+    $this->action->maxRows(4)->columnMapping(false);
+    $changed = false;
+
+    if (in_array($change, ['model', 'authorization'], true)) {
+        $component = $this->action;
+        unset($this->requestBody['table']);
+        $this->requestBody['component'] = 'export';
+    } else {
+        config(['database.connections.archive' => ['driver' => 'sqlite', 'database' => ':memory:']]);
+        DB::connection('archive')->statement('create table orders (id integer primary key, number text, status text, notes text, deleted_at datetime)');
+        DB::connection('archive')->table('orders')->insert($this->cases['orders']);
+        DB::statement('create table archived_orders as select * from orders');
+        $component = Table::make()->key('orders')->columns([TextColumn::make('number')])
+            ->query(static function (array $arguments) use (&$changed, $change): Builder {
+                if (! $changed || ($change === 'filtered query' && ! isset($arguments['component']))) {
+                    return Order::query();
+                }
+
+                return $change === 'connection' ? Order::on('archive') : (new Order)->setTable('archived_orders')->newQuery();
+            })
+            ->toolbarActions([$this->action->exporter(MachineOrderExporter::class)->model(Order::class)]);
+        $this->requestBody['table'] = ['component' => 'orders'];
+    }
+
+    Panel::make('staff')->databaseNotifications()->pages([Page::make('reports')->content([$component])])->register();
+    Route::getRoutes()->refreshNameLookups();
+    $this->requestBody['arguments']['request']['state'] = ['format' => 'csv'];
+    $response = $this->postJson('/staff/reports', $this->requestBody)->assertOk()->assertJsonPath('result.outcome', 'accepted');
+    match ($change) {
+        'model' => $this->action->model(ArchivedOrder::class),
+        'authorization' => $this->action->authorize(false),
+        default => $changed = true,
+    };
+    Queue::pop()->fire();
+    expect(DB::table('filament_action_receipts')->sole()->outcome)->toBe('failure')
+        ->and($this->disk->allFiles())->toBe([])->and(DB::table('notifications')->count())->toBe(0);
+
+    if (in_array($change, ['connection', 'table'], true)) {
+        $this->postJson('/staff/reports', ['component' => 'orders.toolbarActions.export', 'method' => 'actionResult', 'arguments' => ['requestId' => $response->json('result.requestId')]])->assertNotFound();
+    }
+})->with(['model', 'authorization', 'connection', 'table', 'filtered query']);
+
+it('scopes the explicit exporter model to the requesting tenant before and after a query modifier', function (string $tenant, array $expected): void {
+    DB::statement('create table organizations (id integer primary key, slug text)');
+    DB::table('organizations')->insert(json_decode(file_get_contents(__DIR__ . '/../../../conformance/tenancy.json'), true)['organizations']);
+    DB::statement('alter table orders add organization_id integer default 1');
+    DB::table('orders')->whereIn('id', [2, 3])->update(['organization_id' => 2]);
+    $matches = [];
+    $this->action->exporter(OrderOptionsExporter::class)->columnMapping(false)->modifyQueryUsing(static function (Builder $query) use (&$matches): void {
+        $matches[] = (clone $query)->orderBy('id')->pluck('id')->all();
+        $query->orWhereRaw('1 = 1');
+    });
+    Panel::make('staff')->tenant(Organization::class, slugAttribute: 'slug')->scopeModelToTenant(Order::class)
+        ->databaseNotifications()->pages([Page::make('reports')->content([$this->action])])->register();
+    Route::getRoutes()->refreshNameLookups();
+    $url = $this->get("/staff/{$tenant}/reports", ['X-Inertia' => 'true'])->assertOk()->json('props.page.methodsUrl');
+    unset($this->requestBody['table']);
+    $this->requestBody['component'] = 'export';
+    $this->requestBody['arguments']['request']['state'] = ['format' => 'csv'];
+    $response = $this->postJson($url, $this->requestBody)->assertOk()->assertJsonPath('result.outcome', 'accepted');
+    Queue::pop()->fire();
+    expect($matches)->toBe([$expected, $expected]);
+    $file = $this->disk->get($this->disk->allFiles()[0]);
+    $lines = array_slice(explode("\n", trim($file)), 1);
+    expect(array_map(static fn (string $line): int => (int) str($line)->afterLast(',')->toString(), $lines))->toBe($expected);
+    $other = $tenant === 'north' ? 'south' : 'north';
+    $otherUrl = $this->get("/staff/{$other}/reports", ['X-Inertia' => 'true'])->assertOk()->json('props.page.methodsUrl');
+    $poll = ['component' => 'export', 'method' => 'actionResult', 'arguments' => ['requestId' => $response->json('result.requestId')]];
+    $this->postJson($url, $poll)->assertOk()->assertJsonPath('result.outcome', 'success');
+    $this->postJson($otherUrl, $poll)->assertNotFound();
+    preg_match('/href="([^"]+)"/', Customer::findOrFail(1)->notifications()->sole()->data['content']['body']['html'], $matches);
+    $download = html_entity_decode($matches[1]);
+    $this->get($download)->assertOk()->assertStreamedContent($file);
+    $this->get(str_replace("/{$tenant}/", "/{$other}/", $download))->assertNotFound();
+})->with([['north', [1, 4]], ['south', [2, 3]]]);
+
+it('never falls back to an unrestricted export when table context is missing', function (): void {
+    ($this->register)();
+    unset($this->requestBody['table']);
+    $this->postJson('/staff/reports', $this->requestBody)->assertNotFound();
+    expect(Queue::size())->toBe(0);
+});
+
+it('keeps the resource scope, permissions and readable attributes when mounted outside its table', function (): void {
+    $this->orders->modifyQueryUsing(static fn (Builder $query): Builder => $query->where('status', 'sent'))
+        ->attributes([ResourceAttribute::make('number'), ResourceAttribute::make('notes')->readable(false)])
+        ->actions([$this->action->columnMapping(false)]);
+    Panel::make('staff')->databaseNotifications()->resources([$this->orders])
+        ->pages([Page::make('reports')->content([$this->orders->getAction('export')])])->register();
+    Route::getRoutes()->refreshNameLookups();
+    unset($this->requestBody['table']);
+    $this->requestBody['component'] = 'export';
+    $this->requestBody['arguments']['request']['state'] = ['format' => 'csv'];
+    $this->postJson('/staff/reports', $this->requestBody)->assertOk()->assertJsonPath('result.outcome', 'accepted');
+    Queue::pop()->fire();
+    expect($this->disk->get($this->disk->allFiles()[0]))->toContain('b-03', 'a-01')->not->toContain('Notes', 'c-02', 'd-04');
+});
+
+it('uses a resource table’s filters, policy and attribute limits without registering the action', function (): void {
+    $this->orders->attributes([ResourceAttribute::make('number'), ResourceAttribute::make('status'), ResourceAttribute::make('notes')->readable(false)]);
+    $table = $this->orders->getTable()->toolbarActions([$this->action]);
+    Panel::make('staff')->databaseNotifications()->resources([$this->orders])->pages([Page::make('reports')->content([$table])])->register();
+    Route::getRoutes()->refreshNameLookups();
+    $this->postJson('/staff/reports', ['component' => 'orders.toolbarActions.export', 'method' => 'prepareSurface', 'table' => $this->cases['table'], 'arguments' => ['surface' => 'modal']])
+        ->assertOk()->assertSee('Order status')->assertDontSee('columnMap.notes');
+    $this->requestBody['arguments']['request']['state'] = ['format' => 'csv'];
+    $response = $this->postJson('/staff/reports', $this->requestBody)->assertOk()->assertJsonPath('result.outcome', 'accepted');
+    Queue::pop()->fire();
+    $this->postJson('/staff/reports', ['component' => 'orders.toolbarActions.export', 'method' => 'actionResult', 'arguments' => ['requestId' => $response->json('result.requestId')]])
+        ->assertOk()->assertJsonPath('result.data.rows', 2);
+    preg_match('/href="([^"]+)"/', Customer::findOrFail(1)->notifications()->sole()->data['content']['body']['html'], $matches);
+    $url = html_entity_decode($matches[1]);
+    $file = $this->get($url)->assertOk()->streamedContent();
+    expect($file)->toContain('b-03', 'a-01')->not->toContain('Notes', 'c-02', 'd-04');
+    $this->orders->authorizeResourceUsing(static fn (): bool => false);
+    $this->get($url)->assertNotFound();
+});
+
+it('exports only the selected rows of a filtered query table without a resource', function (): void {
+    $table = Table::make()->key('orders')->query(Order::query()->where('status', 'sent'))
+        ->columns([TextColumn::make('number')->searchable()])
+        ->toolbarActions([ExportBulkAction::make()->exporter(OrderExporter::class)->fileDisk('reports')->columnMapping(false)]);
+    Panel::make('staff')->databaseNotifications()->pages([Page::make('reports')->content([$table])])->register();
+    Route::getRoutes()->refreshNameLookups();
+    $selection = $this->postJson('/staff/reports', ['component' => 'orders', 'method' => 'getRecords', 'arguments' => ['search' => 'A-', 'selectAll' => true]])
+        ->assertOk()->assertJsonPath('result.recordSelection.count', 1)->json('result.recordSelection.token');
+    $this->requestBody['table'] = ['component' => 'orders', 'search' => 'A-', 'selection' => $selection];
+    $this->requestBody['component'] = 'orders.toolbarActions.exportSelected';
+    $this->requestBody['arguments']['request']['state'] = ['format' => 'csv'];
+    $this->postJson('/staff/reports', $this->requestBody)->assertOk()->assertJsonPath('result.outcome', 'accepted');
+    DB::table('orders')->insert(['id' => 5, 'number' => 'A-05', 'status' => 'sent']);
+    Queue::pop()->fire();
+    $rows = array_map(str_getcsv(...), explode("\n", trim($this->disk->get($this->disk->allFiles()[0]))));
+    expect($rows)->toHaveCount(2)
+        ->and($rows[1])->toBe(['a-01', 'Shipped', "'=1+1", '2', '#4', '4', '1']);
 });
 
 it('exports the filtered table in chunks through a tracked action', function (string $format, string $expected): void {

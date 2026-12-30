@@ -573,6 +573,14 @@ impl Form {
 
             (persistence.check)()?;
             #[cfg(feature = "database")]
+            if let Some(parent) = self
+                .action
+                .as_ref()
+                .and_then(|action| action.parent.as_ref())
+            {
+                context = parent(context).await?;
+            }
+            #[cfg(feature = "database")]
             if self
                 .action
                 .as_ref()
@@ -3228,23 +3236,21 @@ impl Form {
                 #[cfg(feature = "database")]
                 if let Some(action) = &self.action {
                     let data = mem::replace(&mut result.result, json!({}));
-                    response["actionSuccess"] = if self.protects_against_conflicts {
+                    response["actionSuccess"] = if let Some(record) = result.saved_record.take() {
+                        context.mark_saved(key, false);
+                        let saved = context.for_instance(record.as_ref().type_id(), Some(record));
+                        action.success(saved, context, None).await?
+                    } else if self.protects_against_conflicts {
                         context.mark_saved(key, true);
-                        let Value::Object(values) = data else {
-                            unreachable!("persistence submits a map")
-                        };
-                        action
-                            .success(context.with_state(values), context, None)
-                            .await?
+                        let saved = context.with_state(persisted_values(data));
+                        action.success(saved, context, None).await?
                     } else {
                         data
                     };
                 }
                 if self.persistence.is_some() {
                     context.mark_saved(key, true);
-                    let Value::Object(values) = result.result else {
-                        unreachable!("persistence submits a map")
-                    };
+                    let values = persisted_values(result.result);
                     result = dispatch.handoff(values, Value::Null).await?;
                 }
                 if dispatch.applies() {
@@ -3894,6 +3900,13 @@ enum Submission {
     Invalid(SubmissionErrors),
     AfterCommitFailed(laravel::Error),
     Accepted(MethodResponse),
+}
+
+fn persisted_values(result: Value) -> Map<String, Value> {
+    let Value::Object(values) = result else {
+        unreachable!("persistence submits a map")
+    };
+    values
 }
 
 #[derive(Default)]

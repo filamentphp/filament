@@ -233,7 +233,35 @@ fn allow_updates(
 }
 ```
 
-Register the matching actions to enable writes on the [resource API](api). This example takes a source that implements all three operations and returns `version` on reads and writes:
+### Adding actions to a source table
+
+Pass actions directly to the table to inherit the resource's source, form and policies. The table supplies the current `Record<String>` to edit and delete actions:
+
+```rust
+use filament::actions::{CreateAction, DeleteAction, EditAction};
+use filament::forms::TextInput;
+use filament::resources::{DataSource, Record, Resource};
+use filament::tables::TextColumn;
+use filament::Context;
+
+fn country_table(source: DataSource) -> Resource<Record<String>, Context> {
+    Resource::from_source(source)
+        .form([TextInput::new("name").required(true)])
+        .table(|table| table
+            .columns([TextColumn::new("name")])
+            .header_actions([CreateAction::<Record<String>>::new()])
+            .record_actions([EditAction::<Record<String>>::new()])
+            .push_record_actions([DeleteAction::<Record<String>, Context>::new()]))
+}
+```
+
+You may also pass the create action to `header_actions()` on the resource's [list page](listing-records). Use `schema()` on a create or edit action to replace the resource form for that action.
+
+After a create or edit, `success_redirect_url()` and `success_notification_title()` callbacks can read the record returned by the source with `context.subject::<Record<String>>()?`.
+
+### Enabling source writes on the API
+
+Placing actions on a page or table doesn't publish them on the [resource API](api). Register each action in `actions()` and enable the corresponding API operation. This example takes a source that implements all three operations and returns `version` on reads and writes:
 
 ```rust
 use filament::actions::{CreateAction, DeleteAction, EditAction};

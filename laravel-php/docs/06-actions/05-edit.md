@@ -4,9 +4,7 @@ title: Edit action
 
 ## Editing a record
 
-For records without a model, configure [`updateUsing()` on a data source](../resources/data-sources#writing-through-a-source). You may also bind it directly with `EditAction::make()->source($source)`.
-
-Register `EditAction` on a [resource](../resources/overview) and add it to a record page. The **Edit** button opens the resource form in a modal. **Save changes** updates the record, closes the modal and shows a **Saved** notification.
+Add `EditAction` to a [resource](../resources/overview) record page or table. The action uses the resource's form and edit permissions. It links to the [edit page](../resources/editing-records) unless you're already on an `EditRecord` page or no edit page is registered. In either case, it opens a modal.
 
 ```php
 use App\Models\Project;
@@ -21,18 +19,19 @@ $projects = Resource::make(Project::class)
     ->form(Schema::make()
         ->components([
             TextInput::make('name')->required(),
-        ]))
-    ->actions([EditAction::make()]);
+        ]));
 
 $projects->pages([
     'view' => Page::route('/{record}')
-        ->headerActions([$projects->getAction('edit')]),
+        ->headerActions([EditAction::make()]),
 ]);
 ```
 
-You may also place the action in a schema with a saved [subject](../forms/subjects). The subject takes precedence over the page's `{record}`.
+For records without a model, configure [`updateUsing()` on a data source](../resources/data-sources#writing-through-a-source). You may also bind it directly with `EditAction::make()->source($source)`.
 
-Filament loads the record through the resource query and checks [edit access](../resources/overview#checking-edit-access) when the modal opens and again on submit. A deleted record or one the user can no longer view or edit returns a 404.
+Outside a resource, give the action a `schema()` and a `record()`. You may omit `record()` on a table row or in a schema with a saved [subject](../forms/subjects).
+
+On a resource, Filament loads the record through the resource query and checks [edit access](../resources/overview#checking-edit-access) when the modal opens and again on submit. A deleted record or one the user can no longer view or edit returns a 404.
 
 Use `schema()` on the action to supply a different fixed schema. Put dynamic fields in a section.
 
@@ -40,7 +39,7 @@ Use `steps()` instead of `schema()` to [split the form into steps](../schemas/wi
 
 Filament infers model attributes from the form fields, not the table columns. An explicit resource `attributes()` list limits which attributes the form loads and updates by default.
 
-The form uses [`protectAgainstConflicts()`](../forms/persistence#resolving-concurrent-edits). If two people set the same field to different values, the second person chooses which value to keep before saving. Changes to different fields merge automatically.
+For Eloquent records, the form uses [`protectAgainstConflicts()`](../forms/persistence#resolving-concurrent-edits). If two people set the same field to different values, the second person chooses which value to keep before saving. Changes to different fields merge automatically.
 
 Edit actions don't support `requiresApproval()` or `retryable()`.
 
@@ -97,7 +96,9 @@ EditAction::make()
 
 ## Redirecting after saving
 
-The user stays on the current page by default. Use `successRedirectUrl()` to redirect after saving:
+When a user saves changes in a modal from the `ListRecords` page header, Filament reloads the current URL, including its query string, to refresh the list. Use `successRedirectUrl(null)` to skip the reload. Table actions refresh the table without redirecting.
+
+Use `successRedirectUrl()` to redirect after saving:
 
 ```php
 use Filament\Actions\EditAction;
@@ -175,6 +176,10 @@ EditAction::make()
 
 ## Displaying the form on a page
 
-Register an [edit page](../resources/editing-records) to use the same action on a dedicated page. To display just the form on a custom record page, add `$projects->getAction('edit')->getForm()` to the page's content.
+The [edit page](../resources/editing-records) supplies its own `EditAction` unless you register one as `edit` on the resource. To display the registered action's form on a custom record page, add `$projects->getAction('edit')->getForm()` to the page's content.
 
-To edit a record without a page, call `$projects->getAction('edit')->run($id, ['name' => 'Atlas'])`. To reject a stale read, configure [`readIdentifierUsing()`](../resources/api#rejecting-stale-records) on the resource and pass `readIdentifier: $identifier` to `run()`.
+## Running the action without a page
+
+With `record()` and `schema()` set on a standalone action, call `$edit->run(data: ['name' => 'Atlas'])`. For a [shared action](overview#sharing-an-action-across-interfaces) registered on the resource, call `$projects->getAction('edit')->run($id, ['name' => 'Atlas'])`.
+
+To reject a stale read, configure [`readIdentifierUsing()`](../resources/api#rejecting-stale-records) on the resource and pass `readIdentifier: $identifier` to `run()`.

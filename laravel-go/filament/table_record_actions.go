@@ -186,6 +186,9 @@ func resolveTableActions(ctx *Context, root string, recordActions bool, actions 
 	source := ctx.where.tree
 	resolved := &tree{source: source, rootKeys: source.rootKeys, flags: map[int]ownFlags{}, hiddenUsing: map[int]bool{}, values: ctx.State, stale: true}
 	mode := resolveMode{live: true, recordActions: recordActions, ctx: ctx, state: ctx.State, entryScope: ctx.where.entryScope}
+	if recordActions {
+		mode.actionTable, _ = source.entries[source.indexOf(ctx.where.key)].component.(*Table)
+	}
 	if err := resolved.walk(NewSchema(actions...), levels(root), ctx.where.container, -1, mode); err != nil {
 		return nil, err
 	}
@@ -298,7 +301,7 @@ func (t *tree) appendRecordActions(ctx context.Context, request *methodRequest, 
 		here.subject = &subjectScope{subjectType: missingFrom.resourceModel(), parent: source.subject}
 	}
 	children := owner.children
-	mode := resolveMode{live: true, recordActions: true, ctx: here, state: state, entryScope: owner.entryScope}
+	mode := resolveMode{live: true, recordActions: true, actionTable: table, ctx: here, state: state, entryScope: owner.entryScope}
 	if err := t.walk(NewSchema(table.recordActions...), levels(root), owner.container, index, mode); err != nil {
 		return err
 	}

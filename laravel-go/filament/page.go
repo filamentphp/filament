@@ -30,6 +30,7 @@ type Page struct {
 	createRecord            bool
 	recordPage              bool
 	editRecord              bool
+	editAction              *Action
 	form                    *Schema
 	viewRecord              *viewRecord
 	recordTitle             func(*Context) (string, error)
@@ -450,7 +451,7 @@ func (p *Page) resolveContent(ctx context.Context, state *FormState) (*tree, *Sc
 		ctx = record
 	}
 
-	mode := resolveMode{live: true, page: true, viewing: p.viewRecord != nil, protectsEditors: p.protectsEditors, ctx: ctx, state: state}
+	mode := resolveMode{live: true, page: true, actionPage: p, viewing: p.viewRecord != nil, protectsEditors: p.protectsEditors, ctx: ctx, state: state}
 	if p.viewRecord == nil || !p.viewRecord.useForm {
 		resolved, err := resolveTree(p.pageSchema(), nil, mode)
 		if err != nil || p.viewRecord == nil || len(resolved.fields()) == 0 {

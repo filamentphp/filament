@@ -68,7 +68,7 @@ class FileAccess
     }
 
     /** @return array{FileAction, Context} */
-    public static function resolve(Context $context, ?Model $tenant, ?string $resource, string $action, string $component, bool $import): array
+    public static function resolve(Context $context, ?Model $tenant, ?string $resource, string $action, string $component, ?string $mount, bool $import): array
     {
         $request = $context->request;
         $panel = Panel::fromRequest($request);
@@ -84,7 +84,11 @@ class FileAccess
         $page = $panel->getPage($slug);
 
         if ($resource === null) {
-            return FileAction::resolveMountedAction($context, $page, $component, $action, null, $import);
+            abort_if($mount === null, 404);
+            [$mounted, $context] = FileAction::resolveMountedAction($context, $page, $component, null, $mount, $import);
+            abort_unless($mounted->getKey() === $action, 404);
+
+            return [$mounted, $context];
         }
 
         try {
@@ -99,6 +103,6 @@ class FileAccess
             abort(404);
         }
 
-        return FileAction::resolveMountedAction($context, $page, $component, $action, $registered, $import);
+        return FileAction::resolveMountedAction($context, $page, $component, $registered, $mount, $import);
     }
 }

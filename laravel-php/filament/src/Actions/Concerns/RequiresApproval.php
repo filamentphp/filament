@@ -76,6 +76,7 @@ trait RequiresApproval
             $this->approval->isAppliedByReviewer() ? $this->reviewFields() : [],
             $this->ensureRegistered,
             $this->requiresTrashedRecord,
+            $this->parentRelationship,
         );
     }
 
@@ -170,9 +171,7 @@ trait RequiresApproval
             Notification::make()->title($title)->success()->send();
         }
 
-        $url = array_key_exists('successRedirectUrl', $this->options)
-            ? $context->evaluate($this->options['successRedirectUrl'], $this)
-            : $this->getDefaultSuccessRedirectUrl($context);
+        $url = $context->evaluate($this->options['successRedirectUrl'] ?? null, $this);
 
         return is_string($url) ? $url : null;
     }

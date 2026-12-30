@@ -46,7 +46,7 @@ type ModelPersistence[T any] struct {
 	related       []persistedRelation[T]
 	create        func(*Context, *T, db.Values) error
 	update        func(*Context, *T) error
-	editResource  *Resource[T]
+	editResource  *modelRecords[T]
 	save          func(*Context) (*T, error)
 	beforeCommit  func(*Context, *T) error
 	afterSave     func(*Context) error

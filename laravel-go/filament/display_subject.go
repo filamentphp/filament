@@ -108,7 +108,11 @@ func (r *Resource[T]) GetRecordSubject(key any) *Subject {
 }
 
 func (r *Resource[T]) displayValues(ctx *Context, record *T, attributes []*Attribute) (map[string]any, error) {
-	fields, err := r.modelFields(ctx, attributes)
+	return r.recordsForActions().displayValues(ctx, record, attributes)
+}
+
+func (r *modelRecords[T]) displayValues(ctx *Context, record *T, attributes []*Attribute) (map[string]any, error) {
+	fields, err := r.host.modelFields(ctx, attributes)
 	if err != nil {
 		return nil, err
 	}

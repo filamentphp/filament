@@ -26,6 +26,7 @@ class ActionReceiptIdentity
         public readonly ?string $resource,
         public readonly string $action,
         public readonly ?string $target,
+        public readonly ?string $mount = null,
     ) {
         [$this->guard, $this->requesterType, $this->requesterId] = $scope['requester'];
         $this->panel = $scope['panel'];

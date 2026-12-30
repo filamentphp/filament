@@ -50,6 +50,8 @@ class Approval
 
     private ?Resource $resource = null;
 
+    private ?ParentRelationship $parentRelationship = null;
+
     private bool $requiresTrashedRecord = false;
 
     private ?string $action = null;
@@ -187,11 +189,12 @@ class Approval
      *
      * @param  array<string, Field>  $fields
      */
-    public function forAction(string $action, ?Resource $resource, array $fields, ?Closure $ensureRegistered, bool $requiresTrashedRecord): static
+    public function forAction(string $action, ?Resource $resource, array $fields, ?Closure $ensureRegistered, bool $requiresTrashedRecord, ?ParentRelationship $parentRelationship): static
     {
         $approval = clone $this;
         $approval->action = $action;
         $approval->resource = $resource;
+        $approval->parentRelationship = $parentRelationship;
         $approval->fields = $fields;
         $approval->ensureRegistered = $ensureRegistered;
         $approval->requiresTrashedRecord = $requiresTrashedRecord;
@@ -202,6 +205,15 @@ class Approval
     /** @internal */
     public function targetsRecord(Model $record): bool
     {
+        if ($this->parentRelationship !== null && $this->resource !== null) {
+            try {
+                $relationship = $this->parentRelationship->resolve($this->resource);
+                ParentRelationship::requireMember(app(Context::class, ['request' => request()]), $relationship, $record, lock: false);
+            } catch (AuthorizationException | ModelNotFoundException) {
+                return false;
+            }
+        }
+
         return $this->requiresTrashedRecord === Resource::isRecordTrashed($record);
     }
 
@@ -223,8 +235,14 @@ class Approval
 
         $this->ensureRegistered?->__invoke(null, true);
 
+        $name = $this->action === null ? 'review:' . $this->name : ($this->isAppliedByReviewer ? 'edit:' : 'action:') . $this->action;
+
+        if ($this->parentRelationship !== null && $this->resource !== null) {
+            $name = json_encode([$name, $this->parentRelationship->identity($this->resource)], JSON_THROW_ON_ERROR);
+        }
+
         return app(ApprovalRounds::class, [
-            'name' => $this->action === null ? 'review:' . $this->name : ($this->isAppliedByReviewer ? 'edit:' : 'action:') . $this->action,
+            'name' => $name,
             'resource' => $this->resource,
             'sharedPanels' => $this->getSharedPanels(),
         ]);

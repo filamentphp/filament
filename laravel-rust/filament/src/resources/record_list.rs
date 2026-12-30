@@ -464,6 +464,19 @@ pub(crate) struct ListLayers<'a, A> {
 }
 
 impl<A> ListLayers<'_, A> {
+    #[cfg(feature = "database")]
+    pub(crate) fn table_query<M: Model>(&self, access: &A, mut query: Builder<M>) -> Builder<M> {
+        for condition in self
+            .table
+            .into_iter()
+            .chain(self.page)
+            .flat_map(|list| &list.conditions)
+        {
+            query = query.filter((condition.0)(access));
+        }
+        query
+    }
+
     pub(super) fn allows(&self, name: &str, private: bool) -> bool {
         self.explicit()
             .chain(self.table)
@@ -1429,7 +1442,7 @@ impl<M: Model, A> Paginate<'_, M, A> {
 
 #[cfg(feature = "database")]
 impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
-    pub(super) fn layers(&self) -> laravel::Result<ListLayers<'_, A>> {
+    pub(crate) fn layers(&self) -> laravel::Result<ListLayers<'_, A>> {
         let resource = match &self.source {
             ListSource::Resource(resource) => resource,
             ListSource::Query { table, named, .. } => return Ok(table.layers(*named)),
@@ -1818,10 +1831,6 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
             .collect()
     }
 
-    #[expect(
-        clippy::too_many_lines,
-        reason = "the page resolves its display, pagination, grouping, sort, filters and search in order"
-    )]
     pub(crate) async fn prepare_page(
         &self,
         display: Option<&DisplayPlan<'_, M>>,
@@ -1889,18 +1898,7 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
                 }
                 scope
             }
-            ListSource::Query { query, .. } => {
-                let mut scope = (**query).clone();
-                for condition in layers
-                    .table
-                    .into_iter()
-                    .chain(layers.page)
-                    .flat_map(|list| &list.conditions)
-                {
-                    scope = scope.filter((condition.0)(self.access));
-                }
-                scope
-            }
+            ListSource::Query { query, .. } => layers.table_query(self.access, (**query).clone()),
         };
         let models = scoped_models(&scope, mode)?;
         let related_order = match display {

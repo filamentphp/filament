@@ -39,6 +39,22 @@ beforeEach(function (): void {
     $this->projects = Resource::make(Project::class)->actions([DeleteAction::make()]);
 });
 
+it('checks a standalone page delete against the current record', function (): void {
+    $delete = DeleteAction::make()
+        ->record(Project::findOrFail(1))
+        ->authorize(static fn (Project $record): bool => $record->status === 'open');
+    Panel::make('app')->pages([\Filament\Page::make('overview')->content([$delete])])->register();
+    $request = ['component' => 'delete', 'method' => 'action'];
+
+    Project::query()->update(['status' => 'closed']);
+    $this->postJson('/app/overview', $request)->assertNotFound();
+    expect(Project::count())->toBe(1);
+
+    Project::query()->update(['status' => 'open']);
+    $this->postJson('/app/overview', $request)->assertOk();
+    expect(Project::count())->toBe(0);
+});
+
 it('checks the registered delete policy again before deleting a table row', function (): void {
     $this->projects->authorizeDeleteUsing(static fn (Project $record): bool => $record->status === 'open')
         ->table(Table::make()->columns([TextColumn::make('status')])->recordActions([$this->projects->getAction('delete')]));

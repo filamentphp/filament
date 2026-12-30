@@ -13,12 +13,15 @@ import (
 	"go.laravel.com/db"
 )
 
-// The resource supplies the native model type at registration, so the action
-// definition can be reused across resources without repeating that type.
+// Bind the native model type on a copy, so one definition can be placed on
+// different hosts without sharing request state or defaults.
 type resourceAction struct {
 	source      *Resource[Record]
 	definition  *Action
-	bind        func(ActionSource, *Action) registeredAction
+	model       actionRecordSource
+	local       bool
+	parent      *parentRelationship
+	buildPicker func(*Action) (reflect.Type, *fields.RecordSelect)
 	using       any
 	resultGuard any
 	subject     *Subject
@@ -28,7 +31,7 @@ type resourceAction struct {
 	viewModal   func(*Action, *modalSettings) error
 	heading     anyProp
 	failure     string
-	standalone  bool
+	file        *fileBinding
 	picker      *fields.RecordSelect
 	// builtIn names the constructor of the built-in operation, for inspection.
 	builtIn string
@@ -46,6 +49,10 @@ const (
 	abilityView
 	abilityRelationship
 )
+
+func (a *resourceAction) usesParent() bool {
+	return a.ability == abilityCreate || a.ability == abilityEdit || a.ability == abilityDelete
+}
 
 // Using replaces a built-in operation without replacing its policy or hooks.
 func (a *Action) Using[T any](using func(*Context, *T) error) *Action {
@@ -86,7 +93,7 @@ func (a *Action) Run[T any](ctx context.Context, resource *Resource[T], key any)
 		return false, err
 	}
 
-	return runResourceAction(ctx, registered, key, nil, nil)
+	return runResourceAction(a.runContext(ctx, registered.template), registered, key, nil, nil)
 }
 
 // RunWithReadIdentifier also requires the current record to match a previous read.
@@ -96,7 +103,7 @@ func (a *Action) RunWithReadIdentifier[T any](ctx context.Context, resource *Res
 		return false, err
 	}
 
-	return runResourceAction(ctx, registered, key, &identifier, nil)
+	return runResourceAction(a.runContext(ctx, registered.template), registered, key, &identifier, nil)
 }
 
 // RequestApproval records a request to run a registered, built-in record action on key.
@@ -133,7 +140,7 @@ func (a *Action) requestApproval[T any](ctx context.Context, resource *Resource[
 		return nil, err
 	}
 
-	return requestRecordApproval(ctx, resource, registered.template, key, map[string]any{}, identifier, previousID)
+	return requestRecordApproval(a.runContext(ctx, registered.template), resource, registered.template, key, map[string]any{}, identifier, previousID)
 }
 
 // RunWithApproval runs a built-in record action once as the original requester of an approved round.
@@ -142,6 +149,7 @@ func (a *Action) RunWithApproval[T any](ctx context.Context, resource *Resource[
 	if err != nil {
 		return false, err
 	}
+	ctx = a.runContext(ctx, registered.template)
 	approval := bindApproval(registered.template, resource)
 	switch {
 	case approval == nil:
@@ -172,17 +180,28 @@ func (a *Action) RunWithApproval[T any](ctx context.Context, resource *Resource[
 // FindApproval returns a request for a built-in record action by ID without reading it.
 func (a *Action) FindApproval[T any](resource *Resource[T], id string) *ApprovalRequest {
 	template := resource.action(a.GetKey()).template
-	if template == nil || template.resourceAction == nil || template.resourceAction.definition != a {
+	if !a.matchesResourceAction(template) {
 		return &ApprovalRequest{ID: id}
 	}
 
-	return &ApprovalRequest{ID: id, approval: bindApproval(template, resource)}
+	request := &ApprovalRequest{ID: id, approval: bindApproval(template, resource)}
+	if a.parentRun != nil {
+		request.parentKey = a.parentRun.key
+	}
+
+	return request
+}
+
+func (a *Action) matchesResourceAction(template *Action) bool {
+	return template != nil && template.resourceAction != nil && a.resourceAction != nil &&
+		(a.parentRun == nil || template.resourceAction.parent != nil) &&
+		(template.resourceAction.definition == a.runSource() || a.lookup != nil && a.lookup.template == template)
 }
 
 func (a *Action) registeredResourceAction(source ActionSource, key any) (registeredAction, error) {
 	registered := source.action(a.GetKey())
 	template := registered.template
-	if template == nil || registered.method.call == nil || template.resourceAction == nil || template.resourceAction.definition != a || template.requiresRecordLock != (key != nil) {
+	if !a.matchesResourceAction(template) || registered.method.call == nil || template.requiresRecordLock != (key != nil) {
 		return registeredAction{}, fmt.Errorf("filament: expected a registered record action and key for %q", a.GetKey())
 	}
 
@@ -272,23 +291,48 @@ func (a *Action) registerResourceAction(source ActionSource) registeredAction {
 	if a.api != nil && a.resourceAction.ability != abilityRelationship {
 		panic("filament: API requires a shared record handler")
 	}
+	if a.parentRelationship() != nil {
+		panic("filament: configure a registered action's parent on its child resource")
+	}
 	template := a.snapshot()
 	template.resourceAction = new(*a.resourceAction)
 	template.resourceAction.definition = a
+	resource, ok := source.(ResourceReader)
+	if !ok {
+		panic("filament: register a record action on a resource")
+	}
+	if a.resourceAction.usesParent() {
+		template.resourceAction.parent = resource.parentForActions()
+	}
 
-	return template.resourceAction.bind(source, template)
+	return resource.bindRecordAction(template)
 }
 
-func (r *Resource[T]) bindResourceAction(template *Action, policy func(context.Context, *T) error, handler Method) registeredAction {
+func (r *modelRecords[T]) bindResourceAction(template *Action, policy func(context.Context, *T) error, handler Method) registeredAction {
 	action := template.resourceAction
-	if r.source != nil {
-		if action.using != nil || action.resultGuard != nil || template.approval != nil || template.transaction || template.retryable {
+	host := r.host
+	if host != nil && host.source != nil {
+		if action.parent != nil || action.using != nil || action.resultGuard != nil || template.approval != nil || template.transaction || template.retryable {
 			panic("filament: a source action cannot use model persistence, transactions, receipts or approvals")
 		}
-		if !r.source.supports(action.ability) {
+		if !host.source.supports(action.ability) {
 			panic("filament: the data source does not support this resource action")
 		}
-		action.source = r.sourceResource()
+		action.source = host.sourceResource()
+	}
+	if action.parent != nil {
+		action.parent = r.bindParent(action.parent)
+		action.parent.reauthorize = func(ctx context.Context, key any) error {
+			if err := r.authorizeViewAny(ctx); err != nil {
+				return err
+			}
+			fresh, err := r.findModel(ctx, key, true)
+			if err != nil {
+				return err
+			}
+
+			return policy(ctx, &fresh)
+		}
 	}
 	if template.approval != nil {
 		template.checkApprovalInput(reflect.TypeFor[struct{}]())
@@ -308,13 +352,17 @@ func (r *Resource[T]) bindResourceAction(template *Action, policy func(context.C
 			return result, err
 		}
 	}
-	registered := registeredAction{template: template, owner: r, method: handler, approvals: r.resourceApprovalMethods(template, handler)}
+	registered := registeredAction{template: template, method: handler}
+	if host != nil {
+		registered.owner = host
+		registered.approvals = host.resourceApprovalMethods(template, handler)
+	}
 	if action.resultGuard != nil {
 		guard, ok := action.resultGuard.(func(context.Context, *T, ActionRequest[map[string]any]) error)
 		if !ok || guard == nil {
 			panic("filament: AuthorizeResultUsing must match the resource's model type")
 		}
-		binding := receiptBinding[map[string]any, any]{template: template, resource: r}
+		binding := receiptBinding[map[string]any, any]{template: template, resource: host}
 		if registered.approvals != nil {
 			binding.approval = registered.approvals.bound
 		}
@@ -323,12 +371,24 @@ func (r *Resource[T]) bindResourceAction(template *Action, policy func(context.C
 				return false, guard(ctx, nil, request)
 			}
 		} else {
-			binding.guard = recordReceiptGuard(r, guard)
+			binding.guard = recordReceiptGuard(host, func(ctx context.Context, record *T, request ActionRequest[map[string]any]) error {
+				// A deleted target can still replay its scoped receipt. A surviving target must still belong to the parent.
+				if action.parent != nil && record != nil {
+					if err := action.parent.check(ctx, record, false); err != nil {
+						return err
+					}
+				}
+
+				return guard(ctx, record, request)
+			})
 		}
 		registered.receipts = &receiptMethods{read: binding.apiResult, prepareWrite: binding.prepare}
 	}
 	if template.requiresRecordLock {
-		registered.binding = &recordBinding{required: template.requiresReadIdentifier, identifier: r.actionIdentifier}
+		registered.binding = &recordBinding{required: template.requiresReadIdentifier}
+		if host != nil {
+			registered.binding.identifier = host.actionIdentifier
+		}
 	}
 	if template.requiresRecordLock || template.isView() {
 		action.subject = NewSubject[T]()
@@ -338,29 +398,33 @@ func (r *Resource[T]) bindResourceAction(template *Action, policy func(context.C
 				return nil, nil
 			}
 			if action.source != nil {
-				if ctx.subject != nil && ctx.subject.resource == r {
+				if ctx.subject != nil && ctx.subject.resource == host {
 					return ctx.subjectInstance(), nil
 				}
 				key, err := r.actionSubjectKey(ctx)
 				if err != nil {
 					return nil, nil
 				}
-				record, err := r.findSourceRecord(ctx, key, action.ability != abilityDelete)
+				record, err := action.source.findSourceRecord(ctx, key, action.ability != abilityDelete)
 				if record == nil {
 					return nil, err
 				}
 
 				return record, err
 			}
-			if action.ability == abilityEdit || action.ability == abilityRelationship || template.isView() {
-				if template.isView() && (memoOf(ctx).panel.resources[r.slug] != r || !registered.isRegistered(ctx)) {
+			if action.local || action.parent != nil || action.ability == abilityEdit || action.ability == abilityRelationship || template.isView() {
+				if template.isView() && !action.local && (memoOf(ctx).panel.resources[host.slug] != host || !registered.isRegistered(ctx)) {
 					return nil, nil
 				}
-				if allowed, err := r.CanViewAny(ctx); err != nil || !allowed {
+				if allowed, err := resourceAllowed(r.authorizeViewAny(ctx)); err != nil || !allowed {
 					return nil, err
 				}
 				if ctx.subject != nil {
-					if ctx.subject.resource == r {
+					// A self-link still needs a selected child. Record and table rows have their own scopes.
+					if memo := memoOf(ctx); action.parent != nil && memo != nil && ctx.subject == ctx.Value(pageRecordKey{memo.page}) {
+						return nil, nil
+					}
+					if action.parent == nil && host != nil && ctx.subject.resource == host {
 						return ctx.subjectInstance(), nil
 					}
 					key, err := r.actionSubjectKey(ctx)
@@ -375,19 +439,41 @@ func (r *Resource[T]) bindResourceAction(template *Action, policy func(context.C
 					return &record, err
 				}
 			}
+			if action.parent != nil || host == nil {
+				return nil, nil
+			}
 
-			return r.resolvePageRecord(ctx)
+			return host.resolvePageRecord(ctx)
 		}
 	}
 	action.authorize = func(ctx *Context) error {
 		if auth.ID(ctx) == "" {
 			return auth.Allow(false)
 		}
-		if !template.isView() {
-			if err := r.AuthorizeViewAny(ctx); err != nil {
+		if !template.isView() || action.local {
+			if err := r.authorizeViewAny(ctx); err != nil {
 				return err
 			}
-			if !template.requiresRecordLock {
+			if action.parent != nil {
+				var record any
+				if template.requiresRecordLock {
+					if _, err := r.actionSubjectKey(ctx); err != nil {
+						return auth.DenyAsNotFound()
+					}
+					record = ctx.subjectInstance()
+				}
+				owner, err := action.parent.checkedOwner(ctx, record, false)
+				if err != nil {
+					if db.IsNotFound(err) {
+						return auth.DenyAsNotFound()
+					}
+					return err
+				}
+				// The page or table may share the original subject with other actions.
+				ctx.subject = &subjectScope{subjectType: r.resourceModel(), instance: record}
+				action.parent.bindScope(ctx, owner)
+			}
+			if !template.requiresRecordLock && !template.isView() {
 				return policy(ctx, nil)
 			}
 		}
@@ -398,14 +484,31 @@ func (r *Resource[T]) bindResourceAction(template *Action, policy func(context.C
 		return policy(ctx, ctx.subjectInstance().(*T))
 	}
 	action.prepareFor = func(ctx *Context, key any, identifier *string, apiWrite bool) error {
-		if err := checkAction(ctx, r, template); err != nil {
+		if auth.ID(ctx) == "" {
+			return auth.ErrUnauthenticated
+		}
+		if !action.local {
+			if err := checkAction(ctx, host, template); err != nil {
+				return err
+			}
+		}
+		if err := r.authorizeViewAny(ctx); err != nil {
 			return err
 		}
-		if err := r.AuthorizeViewAny(ctx); err != nil {
-			return err
+		var parent any
+		if action.parent != nil {
+			var err error
+			parent, err = action.parent.resolve(ctx, true)
+			if err != nil {
+				return err
+			}
+			if !template.requiresRecordLock {
+				ctx.subject = recordContext[T](ctx, nil).subject
+				action.parent.bindScope(ctx, parent)
+			}
 		}
 		if action.source != nil {
-			if _, err := r.sourceContext(ctx); err != nil {
+			if _, err := action.source.sourceContext(ctx); err != nil {
 				return err
 			}
 		}
@@ -416,7 +519,7 @@ func (r *Resource[T]) bindResourceAction(template *Action, policy func(context.C
 
 			return template.authorize(ctx)
 		}
-		if template.requiresReadIdentifier && r.version == nil {
+		if template.requiresReadIdentifier && (host == nil || host.version == nil) {
 			return errors.New("filament: configure ReadIdentifierUsing on the resource")
 		}
 		if key == nil {
@@ -428,7 +531,7 @@ func (r *Resource[T]) bindResourceAction(template *Action, policy func(context.C
 		}
 		var record T
 		if action.source != nil {
-			current, err := r.findSourceRecord(ctx, key, action.ability != abilityDelete)
+			current, err := action.source.findSourceRecord(ctx, key, action.ability != abilityDelete)
 			if err != nil {
 				return err
 			}
@@ -440,6 +543,11 @@ func (r *Resource[T]) bindResourceAction(template *Action, policy func(context.C
 			var err error
 			record, err = r.findModel(ctx, key, true)
 			if err != nil {
+				return err
+			}
+		}
+		if action.parent != nil {
+			if err := action.parent.member(ctx, action.parent.local(parent), action.parent.childKey(&record), true); err != nil {
 				return err
 			}
 		}
@@ -460,13 +568,16 @@ func (r *Resource[T]) bindResourceAction(template *Action, policy func(context.C
 			ctx.subject = ctx.subject.parent
 		}
 		ctx.subject = recordContext(ctx, &record).subject
+		if action.parent != nil {
+			action.parent.bindScope(ctx, parent)
+		}
 		if (apiWrite || action.source != nil) && template.authorize != nil {
 			if err := template.authorize(ctx); err != nil {
 				return err
 			}
 		}
 		if template.requiresReadIdentifier || identifier != nil {
-			return r.checkReadIdentifier(ctx, &record, identifier)
+			return host.checkReadIdentifier(ctx, &record, identifier)
 		}
 
 		return nil

@@ -16,6 +16,8 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 
+#[cfg(feature = "database")]
+use crate::actions::ActionHost;
 use crate::props::{Prop, Props, attributes, default_label, non_empty};
 use crate::schemas::{CustomComponent, Hint};
 use crate::{Attribute, Context};
@@ -208,6 +210,8 @@ pub(crate) struct EntryScope {
     pub(crate) inline_label: bool,
     pub(crate) display_only: bool,
     pub(crate) record_actions: bool,
+    #[cfg(feature = "database")]
+    pub(crate) action_host: Option<ActionHost>,
     /// Collection paths and limits only while rendering a form's item template.
     pub(crate) local_items: Option<Arc<BTreeMap<String, usize>>>,
 }

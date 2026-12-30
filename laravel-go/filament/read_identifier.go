@@ -64,7 +64,11 @@ func (r *Resource[T]) checkReadIdentifiers(at location) []error {
 }
 
 func (r *Resource[T]) recordKey(record *T) (string, error) {
-	if r.source != nil {
+	return r.recordsForActions().recordKey(record)
+}
+
+func (r *modelRecords[T]) recordKey(record *T) (string, error) {
+	if r.host != nil && r.host.source != nil {
 		key, ok := dataKey(any(record).(*Record).Key)
 		if !ok {
 			return "", errors.New("filament: a source record needs a non-empty string or integer key")
@@ -72,11 +76,12 @@ func (r *Resource[T]) recordKey(record *T) (string, error) {
 
 		return key, nil
 	}
+
 	return keys.Model(r.key.Value(reflect.ValueOf(record).Elem()).Interface())
 }
 
 func (r *Resource[T]) readIdentifier(ctx context.Context, record *T) (string, error) {
-	if r.version == nil {
+	if r == nil || r.version == nil {
 		return "", nil
 	}
 	key, err := r.recordKey(record)
@@ -128,6 +133,10 @@ func recordScope(ctx context.Context) (string, string, error) {
 func (r *Resource[T]) actionRecord(ctx context.Context, key any, action *Action, identifier *string) (T, error) {
 	check := action.requiresReadIdentifier || identifier != nil
 	record, err := r.findModel(ctx, key, action.requiresRecordLock || action.approval != nil || check)
+	if relationship := action.parentRelationship(); err == nil && relationship != nil {
+		// A stale read must not reveal that an unrelated record exists.
+		err = relationship.check(ctx, &record, true)
+	}
 	if err != nil || !check {
 		return record, err
 	}

@@ -6,10 +6,12 @@ use Closure;
 use Filament\Context;
 use Filament\Expression;
 use Filament\Schemas\Components\Tabs\Tab;
+use Filament\Schemas\Concerns\EntanglesStateWithSingularRelationship;
 use Filament\Schemas\Concerns\HasTabLabel;
 
 class Tabs extends Component
 {
+    use EntanglesStateWithSingularRelationship;
     use HasTabLabel;
 
     /** @var int | Expression<int> | Closure(mixed ...): int */

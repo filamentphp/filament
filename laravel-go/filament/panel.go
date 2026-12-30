@@ -436,6 +436,7 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 		inspected.routes = map[*Panel]*inspectedRoutes{}
 		app.Commands(&inspectCommand{})
 		app.Jobs(processFile{})
+		app.Listeners(laravel.ListenAtDispatch(observeRelatedInsert))
 	}
 	routes := &inspectedRoutes{byName: map[string]*routing.Route{}}
 	inspected.panels[p.id], inspected.routes[p] = p, routes
@@ -568,7 +569,7 @@ func (p *Panel) authorizePage(r *web.Request, page *Page, record any) (*web.Requ
 	case page.viewRecord != nil:
 		err = page.viewRecord.bind(here)
 	case page.editRecord:
-		err = page.resource.action("edit").template.authorizer()(here)
+		err = page.editAction.authorizer()(here)
 	default:
 		err = page.resource.authorizeRecordPage(here)
 	}

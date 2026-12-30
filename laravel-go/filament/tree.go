@@ -239,6 +239,8 @@ type resolveMode struct {
 	live            bool
 	page            bool // Only the page schema can contain forms that submit directly.
 	viewing         bool // Only Filament's disabled display form can occur in a record view.
+	actionPage      *Page
+	actionTable     *Table
 	recordActions   bool // A reused action or group must not replace the row selected by the table.
 	modal           *modalSettings
 	direct          bool
@@ -684,6 +686,18 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 			mode = inherited
 		} else {
 			component = components[position-len(slots)]
+		}
+		if table, ok := component.(*Table); ok {
+			mode.actionTable = table
+		}
+		if button, ok := component.(interface{ recordActionDefinition() *Action }); ok {
+			if action := button.recordActionDefinition(); action.resourceAction != nil {
+				bound, err := action.bindDefaults(mode, keys)
+				if err != nil {
+					return err
+				}
+				component = bound
+			}
 		}
 		statePath := statePath
 		if _, button := component.(*slot); item && button {

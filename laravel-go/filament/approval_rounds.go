@@ -79,6 +79,7 @@ type approvalRound struct {
 type approvalRounds struct {
 	name         string
 	source       ActionSource
+	parent       *parentRelationship
 	sharedPanels []string
 	keyless      bool
 }
@@ -122,6 +123,13 @@ func (r approvalRounds) scope(ctx context.Context) (string, error) {
 		if err != nil {
 			return "", err
 		}
+	}
+	if r.parent != nil {
+		identity, err := r.parent.identity(ctx)
+		if err != nil {
+			return "", err
+		}
+		model = append(model, identity)
 	}
 	// Without a typed login the panel can't establish a common user identity.
 	if panel == nil || !slices.Contains(r.sharedPanels, origin) || panel.auth == nil {

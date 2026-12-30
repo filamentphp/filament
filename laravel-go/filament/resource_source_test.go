@@ -11,6 +11,7 @@ import (
 	"github.com/filamentphp/filament-laravel-go/actions"
 	"github.com/filamentphp/filament-laravel-go/filters"
 	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/tables"
 	"go.laravel.com/auth"
 	"go.laravel.com/db"
 )
@@ -412,6 +413,45 @@ func TestSourceEditModalLoadsPermittedValuesAndSubmitsMappedFields(t *testing.T)
 	if writes != 1 {
 		t.Fatalf("got %d writes, want 1", writes)
 	}
+}
+
+func TestSourceTableEditInheritsTheProviderFormAndCurrentPolicyWithoutRegistration(t *testing.T) {
+	allowed := true
+	row := filament.Record{Key: "007", Attributes: map[string]any{"name": "Japan"}}
+	source := filament.NewDataSource().Name("countries").Attributes([]filament.HasAttribute{writeAttribute("name")}).
+		Records(func(*filament.Context, filament.DataSourceOptions) ([]filament.Record, error) {
+			return []filament.Record{row}, nil
+		}).UpdateUsing(func(ctx *filament.Context, current *filament.Record, data map[string]any) (filament.Record, error) {
+		if !allowed || current.Key != row.Key || db.InTransaction(ctx) {
+			t.Fatal("expected an authorized provider update without a transaction")
+		}
+		row.Attributes = data
+
+		return row, nil
+	})
+	countries := filament.NewResourceFromSource(source).
+		AuthorizeEditUsing(func(context.Context, *filament.Record) error { return auth.Allow(allowed) }).
+		Form(filament.NewSchema(forms.NewTextInput("title").Attribute("name"))).
+		Pages(map[string]*filament.Page{"edit": filament.NewResourcePage("/{record}/edit")}).
+		Table(tables.NewTable().Columns(tables.NewTextColumn("name")).RecordActions(actions.NewEditAction()))
+	client := newClient(t, filament.NewPanel("admin").Resources(countries).Pages(
+		filament.NewPage("edit").Content(filament.NewSchema(countries.GetTable())),
+	)).ActingAs(&projectUser{ID: 7})
+	const key = "countries.recordActions-303037.edit"
+	client.PostJSON(methodsURL, call("countries", "getRecords", nil, nil)).AssertOK().
+		AssertJSONPath("result.records.0.recordActions.0.props.surface", "modal").
+		AssertJSONMissingPath("result.records.0.recordActions.0.props.url")
+	open := call(key, "prepareSurface", map[string]any{"surface": "modal"}, nil)
+	open["table"] = map[string]any{"component": "countries", "key": "007"}
+	client.PostJSON(methodsURL, open).AssertOK().AssertJSONPath("result.schema.0.props.state.title", "Japan")
+	request := call("form", "submit", map[string]any{}, map[string]any{"title": "France"})
+	save := call(key, "applySurface", map[string]any{"surface": "modal", "key": "modal", "request": request}, nil)
+	save["table"] = open["table"]
+	allowed = false
+	client.PostJSON(methodsURL, save).AssertNotFound()
+	allowed = true
+	client.PostJSON(methodsURL, save).AssertOK()
+	assertJSONEqual(t, row.Attributes, map[string]any{"name": "France"})
 }
 
 func TestSourceEditOnlyInfersPermittedRecordValues(t *testing.T) {

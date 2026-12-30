@@ -224,7 +224,44 @@ Calling `headerActions()` or `toolbarActions()` again replaces that list. Use `p
 
 ## Running bulk actions
 
-Use `toolbarActions()` or `headerActions()` to place a `BulkAction` on a [resource table](overview#displaying-a-resource-table). Give it the name of a [record action](../actions/overview#running-an-action-on-selected-records) registered on the resource:
+Use `toolbarActions()` or `headerActions()` to add a `BulkAction` to a [query](overview#displaying-records-from-a-query) or [resource](overview#displaying-a-resource-table) table. Inject `$records` into `action()` to receive the selected Eloquent models as a collection:
+
+```php
+use App\Models\Project;
+use Filament\Actions\BulkAction;
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Facades\Gate;
+
+Table::make()
+    ->query(Project::query()->where('status', 'closed'))
+    ->columns([TextColumn::make('name')])
+    ->toolbarActions([
+        BulkAction::make('archive')
+            ->requiresConfirmation()
+            ->action(static function (Collection $records): void {
+                foreach ($records as $project) {
+                    Gate::authorize('archive', $project);
+                }
+
+                foreach ($records as $project) {
+                    $project->setAttribute('status', 'archived');
+                    $project->saveOrFail();
+                }
+            }),
+    ]);
+```
+
+Filament rechecks the query, view permissions and selectability before calling the callback once with the remaining records. Authorize the operation itself in the callback.
+
+On a resource table, give the inline bulk action a key that isn't already registered on the resource.
+
+Users can select individual rows, the current page or every matching record, then uncheck exceptions. Filament stores the selected keys in Laravel's cache for one hour. Use a cache shared by all application servers. New matches don't join the selection.
+
+### Running a registered record action
+
+On a resource table, give `BulkAction` the name of a [record action](../actions/overview#running-an-action-on-selected-records) registered on the resource instead of passing a callback:
 
 ```php
 namespace App\Filament\Resources\Projects;
@@ -277,8 +314,6 @@ The action appears when the user selects records. By default, Filament calls the
 To process the selection in one transaction, register a [whole-selection handler](../actions/overview#running-one-handler-for-the-whole-selection) on the resource instead. Use [`maxSelectableRecords()`](#limiting-the-number-of-selectable-records) to limit the table selection to 250 records or fewer.
 
 Configure the confirmation and form on the bulk action itself. The user's input applies to every selected record.
-
-Users can select individual rows, the current page or every matching record, then uncheck exceptions. Filament stores the selected keys in Laravel's cache for one hour. Use a cache shared by all application servers. New matches don't join the selection.
 
 ### Grouping bulk actions
 

@@ -36,6 +36,7 @@ type linkMember struct {
 	Allowed, Active bool
 	TeamID          *int64
 	Organization    *organization `model:"belongs_to,foreign_key=team_id"`
+	Peers           []linkMember  `model:"belongs_to_many,table=team_links,parent_column=team_id,related_column=member_id"`
 }
 
 func (linkMember) Editors(query *model.Builder[linkMember]) *model.Builder[linkMember] {

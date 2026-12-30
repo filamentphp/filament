@@ -61,16 +61,6 @@ func NewCreateAction() *Action {
 		failure: "filament-actions::create.single.failure",
 		builtIn: "actions.NewCreateAction",
 		ability: abilityCreate,
-		bind: func(source ActionSource, template *Action) registeredAction {
-			resource, ok := source.(interface {
-				bindCreate(*Action) registeredAction
-			})
-			if !ok {
-				panic("filament: register a create action on a resource")
-			}
-
-			return resource.bindCreate(template)
-		},
 	}
 
 	return action
@@ -119,17 +109,26 @@ func (a *Action) GetCreateAnotherAction() *Action {
 	return configureFooterAction(button, settings.configureAnother)
 }
 
-// GetCreateFormContentComponent builds the registered create form for a custom create page layout.
+// GetCreateFormContentComponent builds the create form for a custom create page layout.
 func (r *Resource[T]) GetCreateFormContentComponent() (*Form, error) {
-	action, err := LookupAction(r, "create")
-	if err != nil || action.create == nil {
-		return nil, fmt.Errorf("filament: register actions.NewCreateAction() on resource %q to use its create page", r.slug)
+	registered := r.action("create")
+	if registered.template == nil {
+		var err error
+		registered, err = NewCreateAction().bindLocal(r)
+		if err != nil {
+			return nil, err
+		}
+	} else if registered.template.create == nil || registered.template.resourceAction == nil || registered.template.resourceAction.definition == nil {
+		return nil, fmt.Errorf("filament: the registered create action on resource %q must use actions.NewCreateAction()", r.slug)
 	}
+	action := registered.placement()
 	if action.approval != nil {
 		return nil, errors.New("filament: a create page cannot run an action that requires approval")
 	}
 	action.retryable = true
-	action.receipts = &receiptMethods{prepare: Method{call: r.prepareCreateAttempt}}
+	action.receipts = &receiptMethods{prepare: Method{call: func(ctx *Context, state map[string]any) (any, error) {
+		return r.prepareCreateAttempt(ctx, registered.template, state)
+	}}}
 	if action.options["successRedirectUrl"] == nil {
 		action.SuccessRedirectURL(func(ctx *Context) (string, error) {
 			if edit := r.pages["edit"]; edit != nil && edit.editRecord {
@@ -180,7 +179,7 @@ func (a *Action) createSettings() *createSettings {
 	return a.create
 }
 
-func (r *Resource[T]) inheritCreateDefaults(button *Action) {
+func (r *modelRecords[T]) inheritCreateDefaults(button *Action) {
 	if button.label == nil {
 		button.Label(func(ctx *Context) (string, error) {
 			return localization.Get(ctx, "filament-actions::create.single.label", "label", r.singularLabel()), nil
@@ -192,14 +191,17 @@ func (r *Resource[T]) inheritCreateDefaults(button *Action) {
 	})
 }
 
-func (r *Resource[T]) bindCreate(template *Action) registeredAction {
+func (r *modelRecords[T]) bindCreate(template *Action) registeredAction {
 	template.createSettings().inherit = r.inheritCreateDefaults
 
 	return r.bindSave(template)
 }
 
-func (r *Resource[T]) prepareCreateAttempt(ctx *Context, state map[string]any) (any, error) {
-	identity, err := registeredReceiptIdentity(ctx, r, r.action("create").template)
+func (r *Resource[T]) prepareCreateAttempt(ctx *Context, template *Action, state map[string]any) (any, error) {
+	if current := r.action("create").template; current != template && (current != nil || !template.resourceAction.local) {
+		return nil, errors.New("filament: the create action changed after the page was registered")
+	}
+	identity, err := actionReceiptIdentity(ctx, r, template)
 	if err != nil {
 		return nil, err
 	}

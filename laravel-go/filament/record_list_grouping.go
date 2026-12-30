@@ -286,5 +286,5 @@ func (r *Resource[T]) groupingFields(ctx context.Context, names, only []string, 
 		return nil, err
 	}
 
-	return r.modelFields(ctx, attributes)
+	return r.modelFieldsForTable(ctx, attributes, table)
 }

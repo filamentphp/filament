@@ -4,7 +4,7 @@ title: Create action
 
 ## Creating a record
 
-Register `CreateAction` on a [resource](../resources/overview) and add it to the list page header. The **New project** button opens the resource form in a modal. Submitting it creates a project, closes the modal and shows a **Created** notification.
+Add `CreateAction` to the list page header. The [resource](../resources/overview) supplies the form and checks access. **New project** opens the [create page](../resources/creating-records) if you defined one, or a modal otherwise.
 
 ```rust
 use filament::actions::CreateAction;
@@ -16,7 +16,6 @@ use filament::tables::TextColumn;
 use crate::models::{Project, User};
 
 fn projects() -> laravel::Result<Resource<Project, User>> {
-    let create = CreateAction::new();
     let projects = Resource::new(Project::query)
         .form([
             TextInput::new(Project::name)
@@ -24,11 +23,10 @@ fn projects() -> laravel::Result<Resource<Project, User>> {
             TextInput::new(Project::status)
                 .default("draft"),
         ])
-        .table(|table| table.columns([TextColumn::new(Project::name)]))
-        .actions([&create]);
+        .table(|table| table.columns([TextColumn::new(Project::name)]));
 
     let index = ListRecords::route("/")
-        .header_actions([projects.action("create")?]);
+        .header_actions([CreateAction::<Project>::new()]);
 
     Ok(projects.pages([("index", index)]))
 }
@@ -74,7 +72,9 @@ CreateAction::<Project>::new()
 
 ## Redirecting after creation
 
-The user stays on the current page by default. Use `success_redirect_url()` to redirect after creating a record, such as to one of the resource's [record pages](../resources/listing-records#generating-urls-to-resource-pages). **Create & create another** skips the redirect.
+When a user creates a record in a modal from the `ListRecords` page header, Filament reloads the current URL, including its query string, to refresh the list. Use `without_success_redirect_url()` to skip the reload. Actions in the table header or rows refresh the table without redirecting.
+
+Use `success_redirect_url()` to redirect after creating a record, such as to one of the resource's [record pages](../resources/listing-records#generating-urls-to-resource-pages). **Create & create another** skips the redirect.
 
 ```rust
 use filament::Context;
@@ -281,8 +281,35 @@ CreateAction::<Project>::new()
 
 ## Displaying the form on a page
 
-Register a [create page](../resources/creating-records) and run the action receipt migration to open the form from the list page instead of in a modal. Configure the page's form, hooks, notification and redirect on the registered create action, not the list header button.
+Register a [create page](../resources/creating-records) and run the action receipt migration to open the form from the list page instead of in a modal. The page supplies its own `CreateAction` unless you register one as `create` on the resource.
 
-To embed the form in a custom page instead, add `create.get_form(&projects)?` to the page's content. You can apply `rate_limit()` to the button returned by `projects.action("create")?` to limit valid modal submissions before they write a record.
+To embed the registered action's form in a custom page, add `create.get_form(&projects)?` to the page's content. You can apply `rate_limit()` to the button returned by `projects.action("create")?` to limit valid modal submissions before they write a record.
 
-You may also use `create.run(&projects, &context, data).await?` to validate a `serde_json::Map` and return the saved model without rendering a form. Call it on the `CreateAction` you registered.
+Without a resource, supply the model and schema on the action and add `create.get_standalone_form()?` to a custom page's content.
+
+## Running the action without a page
+
+Call `run_standalone()` to validate a `serde_json::Map` and return the saved model:
+
+```rust
+use filament::Context;
+use filament::actions::CreateAction;
+use filament::forms::TextInput;
+use serde_json::{Map, Value};
+
+use crate::models::{Project, User};
+
+async fn create_project(context: &Context, data: Map<String, Value>) -> laravel::Result<Project> {
+    CreateAction::<Project>::new()
+        .authorize(|context: Context| async move {
+            Ok(context.request().user::<User>().await?.is_some_and(|user| user.editor))
+        })
+        .schema([TextInput::new(Project::name).required(true)])
+        .run_standalone(context, data)
+        .await
+}
+```
+
+Use `authorize()` to restrict who may run the action, since standalone actions don't inherit resource policies. For tenant-owned projects, [scope the model](../panels/tenancy#scoping-models-to-the-current-tenant) with `scope_model_to_tenant::<Project>()` and run the action in a verified tenant request.
+
+To share an action across interfaces, register it with `actions()` and call `create.run(&projects, &context, data).await?` on that definition.
