@@ -6,6 +6,7 @@ use Filament\Actions\ExportAction;
 use Filament\Actions\ImportAction;
 use Filament\Actions\RecordAction;
 use Filament\Context;
+use Filament\Http\QueuedPage;
 use Filament\Page;
 use Filament\Resources\Record;
 use Filament\Schemas\ComponentOrigin;
@@ -41,7 +42,7 @@ abstract class FileAction extends RecordAction
         };
 
         return hash('sha256', json_encode([
-            FileAccess::capture($context), ComponentOrigin::key($context) ?? abort(404),
+            QueuedPage::origin($context), ComponentOrigin::key($context) ?? abort(404),
             static::class, $processor, self::fileModelIdentity($model), $this->resource?->getSlug(),
         ], JSON_THROW_ON_ERROR));
     }

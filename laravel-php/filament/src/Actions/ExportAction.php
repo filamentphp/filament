@@ -6,7 +6,6 @@ use Closure;
 use Filament\Actions\Exports\Enums\ExportFormat;
 use Filament\Actions\Exports\ExportColumn;
 use Filament\Actions\Exports\Exporter;
-use Filament\Actions\Files\FileAccess;
 use Filament\Actions\Files\FileAction;
 use Filament\Actions\Files\FileDisk;
 use Filament\Actions\Files\FileResult;
@@ -19,6 +18,7 @@ use Filament\Forms\Components\Radio;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Set;
 use Filament\Heroicon;
+use Filament\Http\QueuedPage;
 use Filament\Localization;
 use Filament\Resources\RecordSelection;
 use Filament\Schemas\ComponentOrigin;
@@ -360,7 +360,7 @@ class ExportAction extends FileAction
         }
 
         $parameters['data'] = [
-            ...FileAccess::capture($context),
+            ...QueuedPage::origin($context),
             'component' => ComponentOrigin::key($context) ?? abort(404),
             'tenant' => $context->request->route()?->originalParameter('tenant'),
             'model' => self::fileModelIdentity($query->getModel()),

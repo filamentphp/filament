@@ -5,31 +5,21 @@ namespace Filament\Actions\Files;
 use Filament\Actions\ActionReceiptIdentity;
 use Filament\Actions\ActionReceipts;
 use Filament\Actions\Imports\Importer;
-use Filament\Actor;
 use Filament\Context;
-use Filament\Http\AuthenticatePanel;
 use Filament\Http\DownloadFile;
+use Filament\Http\QueuedPage;
 use Filament\Localization;
 use Filament\Notifications\Notification;
-use Filament\Panel;
-use Illuminate\Auth\Middleware\Authenticate;
-use Illuminate\Auth\Middleware\Authorize;
-use Illuminate\Auth\SessionGuard;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Contracts\Queue\ShouldBeEncrypted;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Events\NullDispatcher;
 use Illuminate\Foundation\Queue\Queueable;
-use Illuminate\Http\Request;
-use Illuminate\Routing\Router;
-use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Notification as LaravelNotification;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\HtmlString;
-use Illuminate\Support\Traits\Localizable;
 use InvalidArgumentException;
 use PDO;
 use RuntimeException;
@@ -38,7 +28,6 @@ use Throwable;
 /** @internal */
 class ProcessFile implements ShouldBeEncrypted, ShouldQueue
 {
-    use Localizable;
     use Queueable;
 
     public int $tries = 1;
@@ -111,14 +100,38 @@ class ProcessFile implements ShouldBeEncrypted, ShouldQueue
             return;
         }
 
-        $tenant = $this->payload['tenant'] ?? null;
+        abort_if($identity->target !== null, 404);
 
-        if ($identity->panel === null || $identity->target !== null || (! is_string($tenant) && ! is_int($tenant) && $tenant !== null)) {
-            abort(404);
-        }
+        QueuedPage::run([
+            ...array_intersect_key($this->payload, array_flip(['route', 'page', 'record', 'query', 'tenant'])),
+            'panel' => $identity->panel,
+            'guard' => $identity->guard,
+            'requesterType' => $identity->requesterType,
+            'requesterId' => $identity->requesterId,
+            'tenantType' => $identity->tenantType,
+            'tenantId' => $identity->tenantId,
+            'locale' => $this->locale,
+        ], function (Context $context, Authenticatable $user) use ($receipts, $identity): void {
+            $component = $this->payload['component'] ?? null;
 
-        FileAccess::onPage($identity->panel, $this->payload, $tenant === null ? null : (string) $tenant, function (Request $request, Panel $panel) use ($receipts, $identity): void {
-            $this->withLocale($this->locale, fn () => $this->process($receipts, $identity, $request, $panel));
+            if (! $user instanceof Model || ! is_string($component)) {
+                abort(404);
+            }
+
+            [$action, $context] = FileAccess::resolve($context, null, $identity->resource, $identity->action, $component, $identity->mount, $this->import);
+            $result = $action->processFile($context, $this->payload);
+
+            try {
+                if ($this->import && (! DB::transactionLevel() || ! DB::connection()->getPdo()->inTransaction())) {
+                    throw new RuntimeException('The import lost its transaction.');
+                }
+
+                $this->publish($receipts, $identity, $context, $user, $result);
+            } finally {
+                if ($result->path !== null) {
+                    unlink($result->path);
+                }
+            }
         });
     }
 
@@ -139,91 +152,6 @@ class ProcessFile implements ShouldBeEncrypted, ShouldQueue
 
         if (is_string($disk) && is_string($path) && preg_match('~^filament-imports/[a-zA-Z0-9_-]+\.csv$~D', $path)) {
             rescue(static fn (): bool => Storage::disk($disk)->delete($path), report: false);
-        }
-    }
-
-    private function process(ActionReceipts $receipts, ActionReceiptIdentity $identity, Request $request, Panel $panel): void
-    {
-        $provider = config()->string("auth.guards.{$identity->guard}.provider");
-        $user = Auth::createUserProvider($provider)?->retrieveById($identity->requesterId);
-
-        if (! $user instanceof Model || ! $user->exists || $user->getMorphClass() !== $identity->requesterType || Actor::user($user)->name !== $identity->requesterId) {
-            abort(404);
-        }
-
-        $previousDriver = Auth::getDefaultDriver();
-        $resolver = Auth::userResolver();
-        $guard = Auth::guard($identity->guard);
-        $previous = $guard->hasUser() ? $guard->user() : null;
-        $events = $guard instanceof SessionGuard ? $guard->getDispatcher() : null;
-
-        if (! method_exists($guard, 'forgetUser')) {
-            throw new RuntimeException('File jobs require a guard that can forget the requester.');
-        }
-
-        try {
-            Auth::shouldUse($identity->guard);
-
-            // Restoring a requester is not a new sign-in.
-            if ($guard instanceof SessionGuard && $events !== null) {
-                $guard->setDispatcher(new NullDispatcher($events));
-            }
-
-            $guard->setUser($user);
-            $request->setUserResolver(Auth::userResolver());
-            $panel->bootPlugins();
-
-            // Replay authorization without running session or other HTTP-only middleware in the worker.
-            foreach (app(Router::class)->gatherRouteMiddleware($request->route() ?? abort(404)) as $middleware) {
-                if ($middleware === AuthenticatePanel::class) {
-                    app(AuthenticatePanel::class)->handle($request, static fn () => response()->noContent(), 'api');
-                } elseif ($this->import && is_string($middleware) && str_starts_with($middleware, Authenticate::class . ':')) {
-                    abort_unless(in_array($identity->guard, explode(',', substr($middleware, strlen(Authenticate::class) + 1)), true), 403);
-                } elseif (is_string($middleware) && str_starts_with($middleware, Authorize::class . ':')) {
-                    app(Authorize::class)->handle($request, static fn () => response()->noContent(), ...explode(',', substr($middleware, strlen(Authorize::class) + 1)));
-                }
-            }
-
-            $tenant = $panel->hasTenancy() ? $panel->identifyTenant($request) : null;
-            $key = $tenant?->getKey();
-            $tenantId = is_string($key) || is_int($key) ? (string) $key : null;
-
-            abort_unless($tenant?->getMorphClass() === $identity->tenantType && $tenantId === $identity->tenantId, 404);
-
-            $context = app(Context::class, ['request' => $request]);
-            $component = $this->payload['component'] ?? null;
-
-            if (! is_string($component)) {
-                abort(404);
-            }
-
-            [$action, $context] = FileAccess::resolve($context, $tenant, $identity->resource, $identity->action, $component, $identity->mount, $this->import);
-            $result = $action->processFile($context, $this->payload);
-
-            try {
-                if ($this->import && (! DB::transactionLevel() || ! DB::connection()->getPdo()->inTransaction())) {
-                    throw new RuntimeException('The import lost its transaction.');
-                }
-
-                $this->publish($receipts, $identity, $context, $user, $result);
-            } finally {
-                if ($result->path !== null) {
-                    unlink($result->path);
-                }
-            }
-        } finally {
-            Auth::setDefaultDriver($previousDriver);
-            Auth::resolveUsersUsing($resolver);
-
-            if ($previous === null) {
-                $guard->forgetUser();
-            } else {
-                $guard->setUser($previous);
-            }
-
-            if ($guard instanceof SessionGuard && $events !== null) {
-                $guard->setDispatcher($events);
-            }
         }
     }
 

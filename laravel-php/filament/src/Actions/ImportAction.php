@@ -3,7 +3,6 @@
 namespace Filament\Actions;
 
 use Closure;
-use Filament\Actions\Files\FileAccess;
 use Filament\Actions\Files\FileAction;
 use Filament\Actions\Files\FileDisk;
 use Filament\Actions\Files\FileResult;
@@ -19,6 +18,7 @@ use Filament\Forms\Components\Select;
 use Filament\Forms\Get;
 use Filament\Forms\Set;
 use Filament\Heroicon;
+use Filament\Http\QueuedPage;
 use Filament\Localization;
 use Filament\Schemas\ComponentOrigin;
 use Filament\Schemas\Components\Component;
@@ -333,7 +333,7 @@ class ImportAction extends FileAction
             });
 
             $parameters['data'] = [
-                ...FileAccess::capture($context),
+                ...QueuedPage::origin($context),
                 'component' => ComponentOrigin::key($context) ?? abort(404),
                 'tenant' => $context->request->route()?->originalParameter('tenant'),
                 'model' => $importer::getModel(),
