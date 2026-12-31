@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use filament::expression::{state, when};
-use filament::forms::{Form, InputType, TextInput};
+use filament::forms::{Form, InputType, Mask, TextInput};
 use filament::{Color, Context, Heroicon, Schema};
 use laravel::testing::prelude::*;
 
@@ -48,6 +48,7 @@ async fn a_text_input_sends_its_props() {
                     "name": "website",
                     "label": "Website",
                     "type": "text",
+                    "mask": null,
                     "placeholder": "example.com",
                     "helperText": "Your homepage.",
                     "prefix": "https://",
@@ -80,6 +81,7 @@ async fn a_text_input_sends_its_props() {
                 "name": "siteName",
                 "label": "Site name",
                 "type": "email",
+                "mask": null,
                 "placeholder": null,
                 "helperText": null,
                 "prefix": null,
@@ -103,6 +105,45 @@ async fn a_text_input_sends_its_props() {
                 "maxValue": null,
                 "step": null,
                 "live": null,
+            }),
+        );
+}
+
+#[laravel::test]
+async fn a_mask_takes_a_pattern_or_a_mask_and_the_last_call_replaces_it() {
+    let app = common::form_app(
+        Form::new("settings").schema((
+            TextInput::new("phone")
+                .mask(Mask::new("phone"))
+                .mask("(999) 999-9999"),
+            TextInput::new("card")
+                .mask(|_: Context| async {
+                    Err::<Mask, _>(laravel::Error::msg("replaced mask callback ran"))
+                })
+                .mask(Mask::new("cardNumber")),
+            TextInput::new("code").mask("99").mask(""),
+            TextInput::new("amount").mask(
+                Mask::money()
+                    .money_thousands_separator(" ")
+                    .money_decimal_separator(","),
+            ),
+        )),
+    );
+
+    app.get(PAGE)
+        .await
+        .assert_inertia()
+        .equals("page.schema.0.schema.0.props.mask", json!("(999) 999-9999"))
+        .equals(
+            "page.schema.0.schema.1.props.mask",
+            json!({ "name": "cardNumber" }),
+        )
+        .equals("page.schema.0.schema.2.props.mask", json!(null))
+        .equals(
+            "page.schema.0.schema.3.props.mask",
+            json!({
+                "name": "money",
+                "arguments": { "decimalSeparator": ",", "thousandsSeparator": " " },
             }),
         );
 }

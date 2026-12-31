@@ -98,9 +98,10 @@ func Billing() *filament.Page {
 			Schema([]filament.Component{
 				schemas.NewSection("Invoice settings").Columns(3).Schema([]filament.Component{
 					forms.NewTextInput("symbol").Label("Currency symbol").Length(1),
-					forms.NewTextInput("limit").Label("Spending limit").Numeric().StripCharacters([]string{"$", ","}).Trim(true).MinValue(0),
+					forms.NewTextInput("limit").Label("Spending limit").Numeric().Mask(forms.NewMoneyMask()).StripCharacters([]string{"$", ","}).Trim(true).MinValue(0),
 					forms.NewTextInput("phone").Label("Billing phone").Tel().StripCharacters([]string{" ", "-"}).
 						TelRegex(`^\+?[0-9]{8,15}$`).ValidationMessages(map[string]string{"regex": "Enter 8 to 15 digits."}),
+					forms.NewTextInput("card_number").Label("Card number").Mask(forms.NewMask("cardNumber")).StripCharacters(" ").MinLength(15).MaxLength(16),
 					forms.NewRepeater("references").ColumnSpanFull().AddActionLabel("Add reference").Schema([]filament.Component{
 						forms.NewTextInput("code").StripCharacters("-").Trim(true).Distinct().
 							ValidationMessages(map[string]string{"distinct": "Use a different reference."}),

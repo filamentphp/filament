@@ -11,6 +11,7 @@ use Filament\Forms\Components\Concerns\CanBeLengthConstrained;
 use Filament\Forms\Components\Concerns\CanBeReadOnly;
 use Filament\Forms\Components\Concerns\HasAffixes;
 use Filament\Forms\Components\Concerns\HasPlaceholder;
+use Filament\Forms\Components\TextInput\Mask;
 use Filament\Forms\Rules\NumberValue;
 use Filament\Localization;
 use Illuminate\Support\Facades\Validator;
@@ -39,6 +40,9 @@ class TextInput extends Field
 
     /** @var string | Closure(mixed ...): ?string | null */
     protected string | Closure | null $telRegex = null;
+
+    /** @var string | Mask | Expression<string> | Closure(mixed ...): (string | Mask | null) | null */
+    protected string | Mask | Expression | Closure | null $mask = null;
 
     /** @var array<string> | Expression<list<string>> | Closure(mixed ...): ?array<string> | null */
     protected array | Expression | Closure | null $datalist = null;
@@ -254,6 +258,32 @@ class TextInput extends Field
         return $regex;
     }
 
+    /** @param string | Mask | Expression<string> | Closure | null $mask A pattern such as `(999) 999-9999`, where `9` takes a digit, `a` a letter and `*` either, or a registered dynamic mask. */
+    public function mask(string | Mask | Expression | Closure | null $mask): static
+    {
+        $this->mask = $mask;
+
+        return $this;
+    }
+
+    /** @return string | array{name: string, arguments?: array<string, mixed>} | null */
+    public function getMask(Context $context): string | array | null
+    {
+        $mask = $context->prop('mask', $this->mask, $this);
+
+        return match (true) {
+            $mask instanceof Mask => $mask->jsonSerialize(),
+            is_string($mask) && $mask !== '' => $mask,
+            default => null,
+        };
+    }
+
+    /** A numeric input that cleans up or masks its text holds the text, which the server converts. It reads the setting, so a closure or expression that resolves to no mask still holds text, which the browser shows in a text box. */
+    protected function holdsText(): bool
+    {
+        return $this->hasStateCleanup() || ! in_array($this->mask, [null, ''], true);
+    }
+
     /** @param array<string> | Expression<list<string>> | Closure(mixed ...): ?array<string> | null $options */
     public function datalist(array | Expression | Closure | null $options): static
     {
@@ -287,7 +317,7 @@ class TextInput extends Field
     public function toBrowser(Context $context, mixed $value): mixed
     {
         if ($this->isNumber($context)) {
-            return $this->hasStateCleanup() ? $value : static::toNumber($value);
+            return $this->holdsText() ? $value : static::toNumber($value);
         }
 
         return match (true) {
@@ -299,7 +329,7 @@ class TextInput extends Field
 
     public function toSubmitted(Context $context, mixed $value): mixed
     {
-        if (is_string($value) && $this->hasStateCleanup() && $this->isNumber($context)) {
+        if (is_string($value) && $this->holdsText() && $this->isNumber($context)) {
             $number = static::toNumber($value);
 
             // Never accept a rounded amount when converting formatted decimal text.
@@ -426,6 +456,7 @@ class TextInput extends Field
             ...parent::getProps($context),
             'type' => $type,
             ...($this->hasStateCleanup() ? ['hasStateCleanup' => true] : []),
+            'mask' => $this->getMask($context),
             'placeholder' => $this->getPlaceholder($context),
             ...$this->getAffixProps($context),
             'maxLength' => $this->getMaxLength($context),

@@ -40,7 +40,7 @@ TextInput::new("support_email")
     // .url()
 ```
 
-[Numeric and integer inputs](#accepting-numbers) hold a number instead of text unless you configure [stripping or trimming](#stripping-characters).
+[Numeric and integer inputs](#accepting-numbers) hold a number instead of text unless you configure a [mask](#input-masking), [stripping or trimming](#stripping-characters).
 
 You may instead use the `input_type()` method, with one of `InputType::Text` (the default), `Email`, `Password`, `Tel`, `Url`, `Numeric` or `Integer`:
 
@@ -291,6 +291,69 @@ The button copies the text in the input, without its affixes. A password must be
 
 > [!WARNING]
 > Copying only works in a secure context, such as HTTPS.
+
+## Input masking
+
+You may use the `mask()` method to format the text as the user types:
+
+```rust
+use filament::forms::TextInput;
+
+TextInput::new("birthday")
+    .mask("99/99/9999")
+    .placeholder("MM/DD/YYYY")
+```
+
+In a pattern, `9` takes a digit, `a` takes a letter in any alphabet and `*` takes either. Other characters are added as the user reaches them, and characters that don't fit are dropped.
+
+<DynamicSetting language="rust" methods="mask()" expressions="browser" />
+
+A closure returns a pattern or a `Mask`, or an `Option` of one, where `None` sends no mask, and an expression returns a pattern.
+
+The input holds the formatted text, such as `(555) 123-4567`, which [`context.get()`](overview#changing-a-fields-submitted-value) reads. Use [`strip_characters()`](#stripping-characters) to remove the mask's characters, so validation and your submit handler receive `5551234567`:
+
+```rust
+use filament::forms::TextInput;
+
+TextInput::new("phone")
+    .tel()
+    .mask("(999) 999-9999")
+    .strip_characters(["(", ")", " ", "-"])
+    .length(10)
+```
+
+The mask only guides typing, so the server validates whatever the browser submits with the field's rules. A value you fill shows formatted when formatting drops none of its characters, and is submitted unchanged until the user edits it.
+
+### Using a dynamic mask
+
+To change the pattern as the user types, [register a dynamic mask](../../../ui/docs/04-custom-fields.md#registering-dynamic-masks) in your frontend and pass its name to `Mask::new()`:
+
+```rust
+use filament::forms::{Mask, TextInput};
+
+TextInput::new("card_number")
+    .mask(Mask::new("cardNumber"))
+    .strip_characters(" ")
+```
+
+You may pass a JSON object of values to the registered mask using `arguments()`, such as `Mask::new("cardNumber").arguments(json!({ "issuer": "amex" }))`.
+
+### Masking amounts
+
+`Mask::money()` groups thousands and limits the decimals as the user types. On a numeric input, strip the thousands separator so the server can read the number:
+
+```rust
+use filament::forms::{Mask, TextInput};
+
+TextInput::new("amount")
+    .numeric()
+    .mask(Mask::money())
+    .strip_characters(",")
+```
+
+You may set the decimal separator (`.` by default) using `money_decimal_separator()`, the thousands separator (`,`, or `.` when the decimal separator is `,`) using `money_thousands_separator()` and the precision (2 decimals by default) using `money_precision()`.
+
+A masked numeric input shows a text box instead of step buttons. Use a text input for a `,` decimal separator, because a numeric input can't read `1234,56`.
 
 ## Stripping characters
 

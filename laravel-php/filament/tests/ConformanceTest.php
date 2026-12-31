@@ -43,6 +43,7 @@ use Filament\Forms\Components\RichEditor\ToolbarButtonGroup;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\TextInput\Mask;
 use Filament\Forms\Components\TimePicker;
 use Filament\Forms\Components\Toggle;
 use Filament\Forms\Enums\DateRangePreset;
@@ -1270,6 +1271,15 @@ class ConformanceFixture
                             Select::make('roles')->multiple()->options(['a' => 'A', 'b' => 'B', 'c' => 'C'])->distinct(),
                         ]),
                     ]),
+                ]),
+                static::recordingForm('masks', [
+                    TextInput::make('country')->live(),
+                    TextInput::make('phone')->tel()->mask('(999) 999-9999')->stripCharacters(['(', ')', ' ', '-'])->length(10),
+                    TextInput::make('amount')->numeric()->mask(Mask::money())->stripCharacters(',')->minValue(0),
+                    TextInput::make('minutes')->integer()->mask('99')->suffix('min')->minValue(0)->maxValue(59),
+                    TextInput::make('card')->mask(Mask::make('cardNumber')->arguments(['issuer' => 'any'])),
+                    TextInput::make('postcode')->mask(Expression::when(Expression::state('country')->is('GB'), then: 'aa9 9aa', otherwise: '99999')),
+                    TextInput::make('total')->mask(static fn (Get $get): ?Mask => $get('country') === 'GB' ? Mask::money(',', precision: 0) : null),
                 ]),
                 static::recordingForm('suggestions', [
                     TextInput::make('manufacturer')->datalist(['BMW', 'Ford', 'Toyota'])->live(),

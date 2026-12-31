@@ -98,9 +98,28 @@ JSON numbers arrive as JavaScript numbers. Send IDs outside the safe integer ran
 
 Keep the user's text in `field.value`. The server strips characters and trims whitespace before validation when the field requests it.
 
-If you replace `text-input`, check `hasStateCleanup` before converting numeric text or limiting the length of an edit. When it's set, leave both to the server. Always leave digit limits on numeric and integer inputs to the server.
+If you replace `text-input`, check `hasStateCleanup` before converting numeric text or limiting the length of an edit. When it's set, leave both to the server. A numeric input with a `mask` also keeps its text for the server to convert. Always leave digit limits on numeric and integer inputs to the server.
 
 For other text, count Unicode code points with `[...value].length`. HTML `maxlength` and `minlength` count UTF-16 units, so an emoji such as `🙂` would count twice.
+
+### Masking text
+
+Pass the backend's `mask` prop to `TextInput` to format the text as the user types. `value` and `onValueChange` hold the formatted text, the caret follows the characters the user types, and an input method's text is formatted when it's committed.
+
+### Registering dynamic masks
+
+Register dynamic masks in your app's entry point before rendering the first form, using the same names as the backend. Each mask receives what the user has typed and the mask's `arguments`, and returns the pattern to apply:
+
+```ts
+import { registerMasks } from '@filament-hq/ui/react'
+
+registerMasks({
+    cardNumber: (input) =>
+        input.startsWith('34') || input.startsWith('37') ? '9999 999999 99999' : '9999 9999 9999 9999',
+})
+```
+
+Return an empty pattern to accept any text. A field whose mask isn't registered accepts any text too. Filament registers `money` itself, and registering that name replaces it.
 
 ### Applying extra input attributes
 

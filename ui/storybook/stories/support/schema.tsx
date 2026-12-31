@@ -158,6 +158,7 @@ export function textInputProps(
         label,
         type: 'text',
         placeholder: null,
+        mask: null,
         maxLength: null,
         minLength: null,
         inputMode: null,

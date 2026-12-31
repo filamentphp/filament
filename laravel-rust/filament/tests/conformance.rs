@@ -53,7 +53,7 @@ use filament::expression::{all, any, case, state, switch, value, when};
 use filament::forms::builder::Block;
 use filament::forms::{
     BoxFuture, Builder, Checkbox, DatePicker, DateRangePicker, DateRangePreset, DateTimePicker,
-    Field, FieldBase, FileUpload, FileUploadPanelLayout, Form, Hidden, InputType, KeyValue,
+    Field, FieldBase, FileUpload, FileUploadPanelLayout, Form, Hidden, InputType, KeyValue, Mask,
     MentionProvider, Radio, Repeater, ResolvedField, RichContent, RichContentCustomBlock,
     RichEditor, RichEditorTool, Select, SelectOption, SelectOptionPage, SelectOptions, TextColor,
     TextInput, Textarea, TimePicker, Toggle, ToolbarButtonGroup,
@@ -2290,6 +2290,51 @@ fn text_input_settings_form() -> Component {
     .into()
 }
 
+fn text_input_masks_form() -> Form {
+    recording(
+        "masks",
+        vec![
+            TextInput::new("country").live(true).into(),
+            TextInput::new("phone")
+                .tel()
+                .mask("(999) 999-9999")
+                .strip_characters(["(", ")", " ", "-"])
+                .length(10)
+                .into(),
+            TextInput::new("amount")
+                .numeric()
+                .mask(Mask::money())
+                .strip_characters(",")
+                .min_value(0)
+                .into(),
+            TextInput::new("minutes")
+                .integer()
+                .mask("99")
+                .suffix("min")
+                .min_value(0)
+                .max_value(59)
+                .into(),
+            TextInput::new("card")
+                .mask(Mask::new("cardNumber").arguments(json!({ "issuer": "any" })))
+                .into(),
+            TextInput::new("postcode")
+                .mask(when(state("country").is("GB"), "aa9 9aa", "99999"))
+                .into(),
+            TextInput::new("total")
+                .mask(|context: Context| async move {
+                    let is_british = context.get_string("country").as_deref() == Some("GB");
+
+                    Ok(is_british.then(|| {
+                        Mask::money()
+                            .money_decimal_separator(",")
+                            .money_precision(0)
+                    }))
+                })
+                .into(),
+        ],
+    )
+}
+
 fn text_input_cleanup_form() -> Form {
     recording(
         "cleanup",
@@ -2584,6 +2629,7 @@ fn text_inputs() -> Page {
         affixes_form(),
         text_input_settings_form(),
         text_input_cleanup_form(),
+        text_input_masks_form(),
         recording(
             "suggestions",
             vec![

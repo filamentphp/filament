@@ -1,4 +1,4 @@
-import type { TextInputFieldProps } from '@filament-hq/ui/react'
+import { registerMasks, type TextInputFieldProps } from '@filament-hq/ui/react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 
 import { colors, textControls } from './support/layout'
@@ -393,6 +393,69 @@ export const LabelPlacement: Story = {
                         }),
                     ],
                     { above: '', inline: '', hidden: '' },
+                ),
+            ]}
+        />
+    ),
+}
+
+registerMasks({
+    cardNumber: (input) =>
+        input.startsWith('34') || input.startsWith('37')
+            ? '9999 999999 99999'
+            : '9999 9999 9999 9999',
+})
+
+/** Patterns, a registered dynamic mask and the built-in `money` mask format the text as the user types. */
+export const Masks: Story = {
+    render: () => (
+        <SchemaStory
+            schema={[
+                form(
+                    [
+                        textInput('phone', 'Phone', {
+                            type: 'tel',
+                            mask: '(999) 999-9999',
+                            hasStateCleanup: true,
+                        }),
+                        textInput('birthday', 'Birthday', {
+                            mask: '99/99/9999',
+                            placeholder: 'MM/DD/YYYY',
+                        }),
+                        textInput('card', 'Card number', {
+                            mask: { name: 'cardNumber' },
+                            prefixIcon: 'heroicon-credit-card',
+                            inlinePrefix: true,
+                        }),
+                        textInput('amount', 'Amount', {
+                            type: 'numeric',
+                            mask: {
+                                name: 'money',
+                                arguments: {
+                                    decimalSeparator: '.',
+                                    thousandsSeparator: ',',
+                                    precision: 2,
+                                },
+                            },
+                            hasStateCleanup: true,
+                            prefix: '$',
+                            inlinePrefix: true,
+                        }),
+                        textInput('minutes', 'Break', {
+                            type: 'integer',
+                            mask: '99',
+                            suffix: 'min',
+                            minValue: 0,
+                            maxValue: 59,
+                        }),
+                    ],
+                    {
+                        phone: '5551234567',
+                        birthday: '',
+                        card: '378282246310005',
+                        amount: 1234567.5,
+                        minutes: 15,
+                    },
                 ),
             ]}
         />

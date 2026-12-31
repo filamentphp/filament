@@ -2311,6 +2311,11 @@ export interface TextInputFieldProps extends FieldProps, AffixProps {
     placeholder: string | null
     /** Let the server clean up the raw text before applying length limits. */
     hasStateCleanup?: boolean
+    /**
+     * Formats the text as the user types, or `null` for none. A `numeric` or
+     * `integer` input with a mask holds text, which the server converts.
+     */
+    mask: TextInputMask | null
     /** The most Unicode code points the input takes, or `null` for no limit. */
     maxLength: TextInputLength | null
     /** The fewest Unicode code points the input needs, or `null` for no minimum. */
@@ -2350,6 +2355,18 @@ export interface TextInputFieldProps extends FieldProps, AffixProps {
      */
     step: TextInputStep | null
 }
+
+/**
+ * A pattern such as `(999) 999-9999`, where `9` takes a digit, `a` a letter
+ * and `*` either, and other characters are added as the user reaches them.
+ * Or a dynamic mask the frontend registers by `name`, which works out the
+ * pattern from what the user has typed and receives `arguments`, such as the
+ * built-in `money` mask's `decimalSeparator`, `thousandsSeparator` and
+ * `precision`.
+ */
+export type TextInputMask =
+    | string
+    | { name: string; arguments?: Record<string, unknown> }
 
 /** The `props` of a `checkbox` component. Its state is `true` or `false`. */
 export interface CheckboxFieldProps extends FieldProps {

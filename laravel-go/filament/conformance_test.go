@@ -1776,6 +1776,21 @@ func textInputsConformancePage() *filament.Page {
 				}),
 			}),
 		),
+		recordingConformanceForm("masks",
+			forms.NewTextInput("country").Live(true),
+			forms.NewTextInput("phone").Tel().Mask("(999) 999-9999").StripCharacters([]string{"(", ")", " ", "-"}).Length(10),
+			forms.NewTextInput("amount").Numeric().Mask(forms.NewMoneyMask()).StripCharacters(",").MinValue(0),
+			forms.NewTextInput("minutes").Integer().Mask("99").Suffix("min").MinValue(0).MaxValue(59),
+			forms.NewTextInput("card").Mask(forms.NewMask("cardNumber").Arguments(map[string]any{"issuer": "any"})),
+			forms.NewTextInput("postcode").Mask(filament.When(filament.State("country").Is("GB"), "aa9 9aa", "99999")),
+			forms.NewTextInput("total").Mask(func(ctx *filament.Context) (*forms.Mask, error) {
+				if ctx.String("country") == "GB" {
+					return forms.NewMoneyMask().MoneyDecimalSeparator(",").MoneyPrecision(0), nil
+				}
+
+				return nil, nil
+			}),
+		),
 		recordingConformanceForm("suggestions",
 			forms.NewTextInput("manufacturer").Datalist([]string{"BMW", "Ford", "Toyota"}).Live(true),
 			models(),

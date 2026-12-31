@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use super::text_lengths::{TextLengths, positive};
-use super::{Affixes, BoxFuture, Field, FieldBase, ResolvedField, RuleShortcut, to_text};
+use super::{Affixes, BoxFuture, Field, FieldBase, IntoMask, ResolvedField, RuleShortcut, to_text};
 use crate::expression::Expression;
 use crate::props::{MAX_SAFE_INTEGER, Prop, Props, non_empty};
 use crate::{Attributes, Context};
@@ -113,6 +113,7 @@ pub struct TextInput {
     pub(super) autocapitalize: Prop<String>,
     pub(super) read_only: Prop<bool>,
     pub(super) tel_regex: Prop<String>,
+    pub(super) mask: Prop<Option<Value>>,
     pub(super) datalist: Prop<Vec<String>>,
     pub(super) revealable: Prop<bool>,
     pub(super) copyable: Prop<bool>,
@@ -142,6 +143,7 @@ impl TextInput {
             autocapitalize: Prop::fixed(String::new()),
             read_only: Prop::fixed(false),
             tel_regex: Prop::fixed(TEL_PATTERN.to_owned()),
+            mask: Prop::fixed(None),
             datalist: Prop::fixed(Vec::new()),
             revealable: Prop::fixed(false),
             copyable: Prop::fixed(false),
@@ -384,6 +386,19 @@ impl TextInput {
         self
     }
 
+    /// Formats the text as the user types: a pattern such as `"(999) 999-9999"`, where `9` takes
+    /// a digit, `a` a letter and `*` either, a [`Mask`](super::Mask) the frontend registers, a
+    /// closure that returns either, or an [`Expression`](crate::expression::Expression) that the
+    /// browser follows, whose branches are patterns. An empty pattern sends none. The server
+    /// validates the submitted text as usual, so remove mask characters with
+    /// [`strip_characters()`](Self::strip_characters). A numeric or integer input with a mask
+    /// holds the text, which the server converts.
+    #[must_use]
+    pub fn mask<Kind>(mut self, mask: impl IntoMask<Kind>) -> Self {
+        self.mask = mask.into_mask();
+        self
+    }
+
     /// Suggests values as the user types, such as `["BMW", "Ford", "Toyota"]`: a list, a
     /// closure that works it out from the [`Context`] each time the form renders, or an
     /// [`Expression`](crate::expression::Expression) that the browser follows. The user can still type any other
@@ -435,6 +450,7 @@ impl Field for TextInput {
             && self.autocapitalize.is_local()
             && self.read_only.is_local()
             && self.datalist.is_local()
+            && self.mask.is_local()
             && self.revealable.is_local()
             && self.copyable.is_local()
             && self.copy_message.is_local()
@@ -470,6 +486,10 @@ impl Field for TextInput {
 
             props
                 .prop_map("type", &self.input_type, context, InputType::html)
+                .await?
+                .prop_map("mask", &self.mask, context, |mask| {
+                    mask.filter(|mask| mask != "")
+                })
                 .await?
                 .prop_map("placeholder", &self.placeholder, context, non_empty)
                 .await?
@@ -516,7 +536,7 @@ impl Field for TextInput {
     fn browser_state<'a>(&'a self, context: &'a Context, value: Value) -> BoxFuture<'a, Value> {
         Box::pin(async move {
             if self.input_type.resolve(context).await?.is_number() {
-                return Ok(if self.field.has_state_cleanup() {
+                return Ok(if self.holds_text() {
                     value
                 } else {
                     to_number(value)
@@ -666,8 +686,20 @@ impl Field for TextInput {
 }
 
 impl TextInput {
+    /// Whether a numeric input holds its text, which the server converts, because it cleans up
+    /// or masks it. It reads the setting, so a closure or expression that resolves to no mask
+    /// still holds text, which the browser shows in a text box.
+    fn holds_text(&self) -> bool {
+        self.field.has_state_cleanup()
+            || match self.mask.value() {
+                Some(None) => false,
+                Some(Some(Value::String(pattern))) => !pattern.is_empty(),
+                _ => true,
+            }
+    }
+
     fn number(&self, value: &Value) -> Option<f64> {
-        if value.is_number() || !self.field.has_state_cleanup() {
+        if value.is_number() || !self.holds_text() {
             return value.as_f64();
         }
 
@@ -695,7 +727,7 @@ impl TextInput {
         let not_a_number =
             || field.validation_message("numeric", "The :attribute field must be a number.");
 
-        if value.is_null() || (self.field.has_state_cleanup() && value == "") {
+        if value.is_null() || (self.holds_text() && value == "") {
             return Ok(field.required_error(&Value::Null));
         }
 

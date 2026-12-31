@@ -13770,6 +13770,17 @@
                     "type": "boolean",
                     "description": "Let the server clean up the raw text before applying length limits."
                 },
+                "mask": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/TextInputMask"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "description": "Formats the text as the user types, or `null` for none. A `numeric` or `integer` input with a mask holds text, which the server converts."
+                },
                 "maxLength": {
                     "anyOf": [
                         {
@@ -13873,6 +13884,7 @@
                 "inputMode",
                 "label",
                 "live",
+                "mask",
                 "maxLength",
                 "maxValue",
                 "minLength",
@@ -13898,6 +13910,30 @@
             "type": "integer",
             "description": "Milliseconds. A configured delay of zero is sent as `null`.",
             "minimum": 1
+        },
+        "TextInputMask": {
+            "anyOf": [
+                {
+                    "type": "string"
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "name": {
+                            "type": "string"
+                        },
+                        "arguments": {
+                            "type": "object",
+                            "additionalProperties": {}
+                        }
+                    },
+                    "required": [
+                        "name"
+                    ],
+                    "additionalProperties": false
+                }
+            ],
+            "description": "A pattern such as `(999) 999-9999`, where `9` takes a digit, `a` a letter and `*` either, and other characters are added as the user reaches them. Or a dynamic mask the frontend registers by `name`, which works out the pattern from what the user has typed and receives `arguments`, such as the built-in `money` mask's `decimalSeparator`, `thousandsSeparator` and `precision`."
         },
         "TextInputLength": {
             "type": "integer",

@@ -30,7 +30,7 @@ TextInput::make('support_email')
     // ->url()
 ```
 
-[Numeric and integer inputs](#accepting-numbers) hold a number instead of text unless you configure [stripping or trimming](#stripping-characters).
+[Numeric and integer inputs](#accepting-numbers) hold a number instead of text unless you configure a [mask](#input-masking), [stripping or trimming](#stripping-characters).
 
 You may instead use the `type()` method, which accepts `text`, `email`, `password`, `tel`, `url`, `numeric` or `integer`:
 
@@ -295,6 +295,71 @@ The button copies the text in the input, without its affixes. A password must be
 
 > [!WARNING]
 > Copying only works in a secure context, such as HTTPS.
+
+## Input masking
+
+You may use the `mask()` method to format the text as the user types:
+
+```php
+use Filament\Forms\Components\TextInput;
+
+TextInput::make('birthday')
+    ->mask('99/99/9999')
+    ->placeholder('MM/DD/YYYY');
+```
+
+In a pattern, `9` takes a digit, `a` takes a letter in any alphabet and `*` takes either. Other characters are added as the user reaches them, and characters that don't fit are dropped.
+
+<DynamicSetting language="php" methods="mask()" expressions="browser" />
+
+A closure returns a pattern, a `Mask` or `null` for no mask, and an expression returns a pattern.
+
+The input holds the formatted text, such as `(555) 123-4567`, which is the field's [`$rawState`](overview#changing-a-fields-submitted-value). Use [`stripCharacters()`](#stripping-characters) to remove the mask's characters, so validation and your submit handler receive `5551234567`:
+
+```php
+use Filament\Forms\Components\TextInput;
+
+TextInput::make('phone')
+    ->tel()
+    ->mask('(999) 999-9999')
+    ->stripCharacters(['(', ')', ' ', '-'])
+    ->length(10);
+```
+
+The mask only guides typing, so the server validates whatever the browser submits with the field's rules. A value you fill shows formatted when formatting drops none of its characters, and is submitted unchanged until the user edits it.
+
+### Using a dynamic mask
+
+To change the pattern as the user types, [register a dynamic mask](../../../ui/docs/04-custom-fields.md#registering-dynamic-masks) in your frontend and pass its name to `Mask::make()`:
+
+```php
+use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\TextInput\Mask;
+
+TextInput::make('card_number')
+    ->mask(Mask::make('cardNumber'))
+    ->stripCharacters(' ');
+```
+
+You may pass JSON values to the registered mask using `arguments()`, such as `Mask::make('cardNumber')->arguments(['issuer' => 'amex'])`.
+
+### Masking amounts
+
+`Mask::money()` groups thousands and limits the decimals as the user types. On a numeric input, strip the thousands separator so the server can read the number:
+
+```php
+use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\TextInput\Mask;
+
+TextInput::make('amount')
+    ->numeric()
+    ->mask(Mask::money())
+    ->stripCharacters(',');
+```
+
+`Mask::money()` accepts a `decimalSeparator` (`.` by default), a `thousandsSeparator` (`,`, or `.` when the decimal separator is `,`) and a `precision` (2 decimals by default).
+
+A masked numeric input shows a text box instead of step buttons. Use a text input for a `,` decimal separator, because a numeric input can't read `1234,56`.
 
 ## Stripping characters
 

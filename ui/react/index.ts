@@ -116,6 +116,7 @@ export type {
     TextContent,
     TextEntryProps,
     TextInputFieldProps,
+    TextInputMask,
     TextareaFieldProps,
     RichEditorFieldProps,
     RichEditorTool,
@@ -267,6 +268,7 @@ export {
     type InputWrapperProps,
 } from './input-wrapper'
 export { TextInput, type TextInputProps } from './text-input'
+export { registerMasks, type DynamicMask } from '../core/mask'
 export { CheckboxField } from './checkbox'
 export { ToggleField } from './toggle'
 export { RadioField } from './radio'

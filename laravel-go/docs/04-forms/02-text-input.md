@@ -37,7 +37,7 @@ forms.NewTextInput("support_email").
 	// URL()
 ```
 
-[Numeric and integer inputs](#accepting-numbers) hold a number instead of text unless you configure [stripping or trimming](#stripping-characters).
+[Numeric and integer inputs](#accepting-numbers) hold a number instead of text unless you configure a [mask](#input-masking), [stripping or trimming](#stripping-characters).
 
 You may instead use the `Type()` method, with one of `forms.InputTypeText` (the default), `forms.InputTypeEmail`, `forms.InputTypePassword`, `forms.InputTypeTel`, `forms.InputTypeURL`, `forms.InputTypeNumeric` or `forms.InputTypeInteger`:
 
@@ -291,6 +291,69 @@ The button copies the text in the input, without its affixes. A password must be
 
 > [!WARNING]
 > Copying only works in a secure context, such as HTTPS.
+
+## Input masking
+
+You may use the `Mask()` method to format the text as the user types:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/forms"
+
+forms.NewTextInput("birthday").
+	Mask("99/99/9999").
+	Placeholder("MM/DD/YYYY")
+```
+
+In a pattern, `9` takes a digit, `a` takes a letter in any alphabet and `*` takes either. Other characters are added as the user reaches them, and characters that don't fit are dropped.
+
+<DynamicSetting language="go" methods="Mask()" expressions="browser" />
+
+A function returns a pattern or a `*Mask`, where an empty pattern or `nil` sends no mask, and an expression returns a pattern.
+
+The input holds the formatted text, such as `(555) 123-4567`, which [`ctx.Get()`](overview#changing-a-fields-submitted-value) reads in the field's callbacks. Use [`StripCharacters()`](#stripping-characters) to remove the mask's characters, so validation and your submit handler receive `5551234567`:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/forms"
+
+forms.NewTextInput("phone").
+	Tel().
+	Mask("(999) 999-9999").
+	StripCharacters([]string{"(", ")", " ", "-"}).
+	Length(10)
+```
+
+The mask only guides typing, so the server validates whatever the browser submits with the field's rules. A value you fill shows formatted when formatting drops none of its characters, and is submitted unchanged until the user edits it.
+
+### Using a dynamic mask
+
+To change the pattern as the user types, [register a dynamic mask](../../../ui/docs/04-custom-fields.md#registering-dynamic-masks) in your frontend and pass its name to `forms.NewMask()`:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/forms"
+
+forms.NewTextInput("card_number").
+	Mask(forms.NewMask("cardNumber")).
+	StripCharacters(" ")
+```
+
+You may pass JSON values to the registered mask using `Arguments()`, such as `forms.NewMask("cardNumber").Arguments(map[string]any{"issuer": "amex"})`.
+
+### Masking amounts
+
+`forms.NewMoneyMask()` groups thousands and limits the decimals as the user types. On a numeric input, strip the thousands separator so the server can read the number:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/forms"
+
+forms.NewTextInput("amount").
+	Numeric().
+	Mask(forms.NewMoneyMask()).
+	StripCharacters(",")
+```
+
+You may set the decimal separator (`.` by default) using `MoneyDecimalSeparator()`, the thousands separator (`,`, or `.` when the decimal separator is `,`) using `MoneyThousandsSeparator()` and the precision (2 decimals by default) using `MoneyPrecision()`.
+
+A masked numeric input shows a text box instead of step buttons. Use a text input for a `,` decimal separator, because a numeric input can't read `1234,56`.
 
 ## Stripping characters
 

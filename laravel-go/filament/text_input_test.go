@@ -36,7 +36,7 @@ func TestATextInputSendsItsProps(t *testing.T) {
 			"placeholder": nil, "helperText": nil, "prefix": nil, "suffix": nil,
 			"prefixIcon": nil, "suffixIcon": nil, "prefixIconColor": "gray", "suffixIconColor": "gray", "inlinePrefix": false, "inlineSuffix": false,
 			"required": false, "disabled": false, "maxLength": nil, "datalist": []any{}, "revealable": false, "minValue": nil, "maxValue": nil, "step": nil,
-			"minLength": nil, "inputMode": nil, "autocomplete": nil, "autocapitalize": nil, "readOnly": false,
+			"minLength": nil, "mask": nil, "inputMode": nil, "autocomplete": nil, "autocapitalize": nil, "readOnly": false,
 			"copyable": false, "copyMessage": "Copied",
 		}}).
 		AssertProp("page.schema.0.schema.1.props", map[string]any{
@@ -44,7 +44,7 @@ func TestATextInputSendsItsProps(t *testing.T) {
 			"placeholder": "example.com", "helperText": "Your public site.", "prefix": "https://", "suffix": ".com",
 			"prefixIcon": nil, "suffixIcon": "heroicon-globe-alt", "prefixIconColor": "gray", "suffixIconColor": "success", "inlinePrefix": false, "inlineSuffix": true,
 			"required": true, "disabled": true, "maxLength": 100, "datalist": []any{"example.com", "example.org"}, "revealable": false, "minValue": nil, "maxValue": nil, "step": nil,
-			"minLength": nil, "inputMode": nil, "autocomplete": nil, "autocapitalize": nil, "readOnly": false,
+			"minLength": nil, "mask": nil, "inputMode": nil, "autocomplete": nil, "autocapitalize": nil, "readOnly": false,
 			"copyable": false, "copyMessage": "Copied",
 		}).
 		AssertProp("page.schema.0.schema.2.props.label", "Email address").
@@ -243,6 +243,23 @@ func TestTextInputSettingsCanBeReplacedAndRemovedWithoutRunningCallbacks(t *test
 	assertSubmitted(t, submit(client, map[string]any{"literal": " # ", "phone": "#123"}))
 	assertJSONEqual(t, submitted, map[string]any{"literal": " # ", "phone": "123"})
 	assertErrors(t, submit(client, map[string]any{"phone": "letters"}), "phone")
+}
+
+func TestTheLastMaskReplacesEarlierPatternsAndDynamicMasks(t *testing.T) {
+	client := newPage(t, forms.NewForm("form").Schema([]filament.Component{
+		forms.NewTextInput("pattern").Mask(func(*filament.Context) (string, error) { panic("replaced mask") }).Mask("99"),
+		forms.NewTextInput("dynamic").Mask("99").Mask(forms.NewMask("cardNumber").Arguments(map[string]any{})),
+		forms.NewTextInput("empty").Mask(forms.NewMask("cardNumber")).Mask(""),
+		forms.NewTextInput("money").Mask(forms.NewMoneyMask().MoneyThousandsSeparator(" ").MoneyDecimalSeparator(",")),
+	}))
+
+	client.Get(editPage).AssertOK().
+		AssertProp("page.schema.0.schema.0.props.mask", "99").
+		AssertProp("page.schema.0.schema.1.props.mask", map[string]any{"name": "cardNumber"}).
+		AssertProp("page.schema.0.schema.2.props.mask", nil).
+		AssertProp("page.schema.0.schema.3.props.mask", map[string]any{"name": "money", "arguments": map[string]any{
+			"decimalSeparator": ",", "thousandsSeparator": " ",
+		}})
 }
 
 func TestFormattedNumbersKeepTheirDigitsOrFailValidation(t *testing.T) {

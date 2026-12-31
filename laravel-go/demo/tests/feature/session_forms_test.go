@@ -39,7 +39,7 @@ func TestSectionsAndBillingKeepTheirBillingFormsSeparate(t *testing.T) {
 func TestBillingSavesCleanedInvoiceSettingsWithDistinctReferences(t *testing.T) {
 	client := tests.AsAdmin(t)
 	state := map[string]any{
-		"symbol": "$", "limit": "$1,200", "phone": "+44 1234-567890",
+		"symbol": "$", "limit": "$1,200", "phone": "+44 1234-567890", "card_number": "4111 1111 1111 1111",
 		"references": []string{"first", "second"}, "references.first.code": "A-1", "references.second.code": "A1",
 	}
 	submission := map[string]any{"component": "invoices", "method": "submit", "state": state}
@@ -50,7 +50,7 @@ func TestBillingSavesCleanedInvoiceSettingsWithDistinctReferences(t *testing.T) 
 	state["references.second.code"] = "B-2"
 	client.PostJSON("/admin/billing", submission).AssertOK().AssertJSONMissingPath("errors")
 	client.Get("/admin/billing").AssertProp("page.schema.2.props.state", map[string]any{
-		"symbol": "$", "limit": "1200", "phone": "+441234567890",
+		"symbol": "$", "limit": "1200", "phone": "+441234567890", "card_number": "4111111111111111",
 		"references": []string{"0", "1"}, "references.0.code": "A1", "references.1.code": "B2",
 	})
 }
