@@ -2,7 +2,7 @@ mod actions;
 #[cfg(feature = "database")]
 mod modal_table_select;
 #[cfg(feature = "database")]
-mod relationship;
+pub(super) mod relationship;
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -1684,6 +1684,12 @@ impl Field for Select {
 /// Select::new("tags").default([Topic::News]);
 /// ```
 pub struct SelectDefault<Kind>(Prop<Value>, PhantomData<fn() -> Kind>);
+
+impl<Kind> SelectDefault<Kind> {
+    pub(super) fn into_prop(self) -> Prop<Value> {
+        self.0
+    }
+}
 
 impl<Kind> fmt::Debug for SelectDefault<Kind> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {

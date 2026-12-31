@@ -190,6 +190,19 @@ impl Attribute {
         self.value_type
     }
 
+    /// Whether the field holds a list of strings, as a checkbox list's value is: a `Vec<String>` or,
+    /// for a database column, a `Json<Vec<String>>`. A name alone holds a single value.
+    pub(crate) fn holds_list(&self) -> bool {
+        let Some(value_type) = self.value_type else {
+            return false;
+        };
+        #[cfg(feature = "database")]
+        if value_type == TypeId::of::<laravel::db::Json<Vec<String>>>() {
+            return true;
+        }
+        value_type == TypeId::of::<Vec<String>>()
+    }
+
     /// Whether the field accepts null, unknown for a name alone.
     #[must_use]
     pub fn is_nullable(&self) -> Option<bool> {
@@ -522,16 +535,23 @@ pub(crate) async fn validate_input(
             && let Some(options) = attribute.option_list()
         {
             let options = options.resolve(context).await?;
-            if !options
-                .iter()
-                .filter(|option| !option.is_disabled())
-                .flat_map(|option| {
-                    option
-                        .options()
-                        .unwrap_or_else(|| std::slice::from_ref(option))
-                })
-                .any(|option| !option.is_disabled() && option.key() == value)
-            {
+            let is_enabled = |value: &Value| {
+                options
+                    .iter()
+                    .filter(|option| !option.is_disabled())
+                    .flat_map(|option| {
+                        option
+                            .options()
+                            .unwrap_or_else(|| std::slice::from_ref(option))
+                    })
+                    .any(|option| !option.is_disabled() && option.key() == value)
+            };
+            // Only a field that holds a list accepts one, and each item must be an enabled option.
+            let valid = match value {
+                Value::Array(items) if attribute.holds_list() => items.iter().all(is_enabled),
+                value => is_enabled(value),
+            };
+            if !valid {
                 return Err(InvalidInput::new()
                     .with(
                         name,

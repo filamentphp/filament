@@ -80,6 +80,7 @@ import {
 import { PanelIdContext } from './panel-id'
 import { nextRefreshSequence, poll } from './poll'
 import { RadioField } from './radio'
+import { CheckboxListField } from './checkbox-list'
 import { denied, subscribeToSubject } from './realtime'
 import { RepeatableItem } from './repeatable-table'
 import { KeyValueField, KeyValueInputField } from './key-value'
@@ -412,6 +413,9 @@ export const builtInRenderers: {
     radio: ((props, { slots }) => (
         <RadioField {...props} slots={slots} />
     )) satisfies ComponentRenderer<SchemaComponentProps['radio']>,
+    'checkbox-list': ((props, { key, slots }) => (
+        <CheckboxListField {...props} componentKey={key} slots={slots} />
+    )) satisfies ComponentRenderer<SchemaComponentProps['checkbox-list']>,
     'file-upload': Object.assign(
         ((props, { key, slots }) => (
             <SyncedField>

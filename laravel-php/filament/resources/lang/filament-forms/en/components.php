@@ -83,6 +83,17 @@ return [
             'search_prompt' => 'Search blocks',
         ],
     ],
+    'checkbox_list' => [
+        'actions' => [
+            'deselect_all' => [
+                'label' => 'Deselect all',
+            ],
+            'select_all' => [
+                'label' => 'Select all',
+            ],
+        ],
+        'relationship_limit_message' => 'This list has more than :limit options, so you can’t change it here. Saving other changes leaves its links unchanged.',
+    ],
     'date_range_picker' => [
         'placeholder' => 'Select a date range',
         'validation' => [

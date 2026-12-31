@@ -2495,8 +2495,9 @@ impl Action {
         props
     }
 
-    /// A repeater collapses and expands its items in the browser, which never calls the
-    /// handler, so those actions can't open a modal.
+    /// A repeater collapses and expands its items, and a checkbox list checks and unchecks its
+    /// options, in the browser, which never calls the handler, so those actions can't open a
+    /// modal.
     fn reject_browser_modal(&self) -> Result<(), &'static str> {
         let Some(Operation::Call(_, Call::Repeater(operation))) = &self.operation else {
             return Ok(());
@@ -2523,6 +2524,12 @@ impl Action {
             "expandAll" => {
                 Err("a repeater's expandAll action runs in the browser, so it can't open a modal")
             }
+            "selectAll" => Err(
+                "a checkbox list's selectAll action runs in the browser, so it can't open a modal",
+            ),
+            "deselectAll" => Err(
+                "a checkbox list's deselectAll action runs in the browser, so it can't open a modal",
+            ),
             _ => Ok(()),
         }
     }

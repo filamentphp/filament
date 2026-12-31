@@ -26,6 +26,17 @@ pub struct User {
     pub remember_token: Option<RememberToken>,
     #[serde(skip)]
     pub two_factor: Option<Encrypted<TwoFactorCredentials>>,
+    #[belongs_to_many]
+    pub roles: BelongsToMany<Role>,
+}
+
+#[model]
+pub struct Role {
+    pub id: u64,
+    pub name: String,
+    pub summary: String,
+    pub assignable: bool,
+    pub active: bool,
 }
 
 impl From<&User> for Address {

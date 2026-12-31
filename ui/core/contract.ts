@@ -641,6 +641,7 @@ export interface SchemaComponentProps {
     checkbox: CheckboxFieldProps
     toggle: ToggleFieldProps
     radio: RadioFieldProps
+    'checkbox-list': CheckboxListFieldProps
     'file-upload': FileUploadFieldProps
     select: SelectFieldProps
     modalTableSelect: ModalTableSelectFieldProps
@@ -1391,6 +1392,8 @@ export interface ActionProps extends ActionTriggerProps {
             | 'expand'
             | 'collapseAll'
             | 'expandAll'
+            | 'selectAll'
+            | 'deselectAll'
     } | null
     surface?: string | null
     /** Only simple operations may skip their confirmation. Input schemas always open. */
@@ -2512,7 +2515,34 @@ export interface RadioFieldProps extends FieldProps {
     gridDirection?: 'column' | 'row'
 }
 
-/** One option of a select or radio group. */
+/**
+ * The `props` of a `checkbox-list` component. Its state is a list of option
+ * values, or `null` while a relationship has more options than it can list.
+ */
+export interface CheckboxListFieldProps extends FieldProps {
+    options: SelectOption[]
+    /** Supporting text keyed by option value. */
+    descriptions: Record<string, TextContent>
+    columns?: Responsive<ColumnCount>
+    gridDirection?: 'column' | 'row'
+    /** Whether a search input filters the options by label and description, ignoring case and accents. */
+    searchable: boolean
+    /** The search input's placeholder and accessible name. `null` keeps the English text, as for the message below. */
+    searchPrompt: string | null
+    /** Shown when no option matches the search. */
+    noSearchResultsMessage: string | null
+    /** Whether buttons check or uncheck every enabled option the search shows. */
+    bulkToggleable: boolean
+    /** The fewest values the field accepts, or `null` for no minimum. The server checks the count on submit. */
+    minItems: SelectItemCount | null
+    /**
+     * The most values the field accepts, or `null` for no maximum. At the
+     * maximum, unchecked options can't be checked. The server checks the count on submit.
+     */
+    maxItems: SelectItemCount | null
+}
+
+/** One option of a select, radio group or checkbox list. */
 export interface SelectOption {
     value: string
     label: TextContent

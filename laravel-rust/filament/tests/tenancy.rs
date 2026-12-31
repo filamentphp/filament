@@ -16,7 +16,9 @@ use filament::actions::{
     Action, ActionFailed, ActionReceipt, ActionReceipts, Approval, ApprovalContext, Approvals,
     BulkAction, CreateAction, DeleteAction, EditAction, ResultContext, StaleRecord, ViewAction,
 };
-use filament::forms::{FileUpload, Form, ModalTableSelect, Repeater, Select, TextInput};
+use filament::forms::{
+    CheckboxList, FileUpload, Form, ModalTableSelect, Repeater, Select, TextInput,
+};
 use filament::history::Tracking;
 use filament::infolists::TextEntry;
 use filament::navigation::NavigationItem;
@@ -46,7 +48,8 @@ use laravel::hash::PasswordHash;
 use laravel::http::client::Attachment;
 use laravel::http::{Next, Request, Response, middleware};
 use laravel::model::{
-    BelongsTo, Draft, HasMany, HasOne, Hooks, Model, ModelList, Relation, create, model, update,
+    BelongsTo, BelongsToMany, Draft, HasMany, HasOne, Hooks, Model, ModelList, Relation, create,
+    model, update,
 };
 use laravel::testing::prelude::*;
 use laravel::{OrAbort, auth, broadcast, storage};
@@ -4704,6 +4707,109 @@ async fn automatic_option_forms_create_in_the_current_tenant_and_reject_other_te
         assert_eq!(Project::find_or_fail(12).await.unwrap().name, "Launch");
     })
     .await;
+}
+
+#[model(table = "projects")]
+struct SponsoredProject {
+    id: u64,
+    name: String,
+    #[belongs_to_many(
+        table = "organization_project",
+        foreign_join_key = "project_id",
+        related_join_key = "organization_id"
+    )]
+    organizations: BelongsToMany<Organization>,
+}
+
+#[model(table = "organization_project")]
+struct OrganizationLink {
+    id: u64,
+    project_id: u64,
+    organization_id: u64,
+}
+
+#[laravel::test]
+async fn relationship_checkbox_list_options_and_submissions_stay_in_the_current_tenant() {
+    let modified = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&modified);
+    let page = move || {
+        let counter = Arc::clone(&counter);
+        let organizations = CheckboxList::new("organizations")
+            .relationship(SponsoredProject::organizations, Organization::slug)
+            // A replacement query is scoped to the tenant too.
+            .relationship_modify_query_using(move |_, _: Builder<Organization>| {
+                counter.fetch_add(1, Ordering::Relaxed);
+                async { Ok(Organization::query()) }
+            })
+            .authorize_option_using(|_, _: Organization| async { Ok(true) });
+        Page::new("projects").content([Form::new("form")
+            .subject(Subject::of::<SponsoredProject>())
+            .persistence(
+                ModelPersistence::<SponsoredProject>::new()
+                    .authorize_using(|_, _| async { Ok(()) }),
+            )
+            .schema((TextInput::new(SponsoredProject::name), organizations))])
+    };
+    let app = app([
+        panel()
+            .scope_model_to_tenant::<Organization>()
+            .pages([page()]),
+        Panel::new("shared")
+            .can_access_panel::<User>(true)
+            .tenant::<Organization>()
+            .pages([page()]),
+    ]);
+    let cases = app.scope(seed).await.unwrap();
+    for (tenant, slug, other) in [(1, "north", "2"), (2, "south", "1")] {
+        modified.store(0, Ordering::Relaxed);
+        let path = format!("/app/{slug}/projects");
+        app.get(&path)
+            .acting_as(&member())
+            .await
+            .assert_inertia()
+            .equals(
+                "page.schema.0.schema.1.props.options",
+                json!([{"value": tenant.to_string(), "label": slug}]),
+            );
+        assert!(modified.load(Ordering::Relaxed) > 0);
+
+        let url = methods_url(&app, &path).await;
+        let submit = |organization: &str| {
+            common::call(
+                "form",
+                "submit",
+                json!({}),
+                json!({"name": format!("Pier {tenant}"), "organizations": [organization]}),
+            )
+        };
+        app.post(&url)
+            .acting_as(&member())
+            .json(submit(other))
+            .await
+            .assert_errors(&["organizations"]);
+        app.post(&url)
+            .acting_as(&member())
+            .json(submit(&tenant.to_string()))
+            .await
+            .assert_submitted();
+    }
+
+    app.scope(async || {
+        let links = OrganizationLink::query()
+            .order_by(OrganizationLink::project_id.asc())
+            .pluck(OrganizationLink::organization_id)
+            .await
+            .unwrap();
+        assert_eq!(links, [1, 2]);
+    })
+    .await;
+    let response = app.get("/shared/1/projects").acting_as(&member()).await;
+    let page = response.assert_inertia();
+    let options = page.prop("page.schema.0.schema.1.props.options").unwrap();
+    assert_eq!(
+        options.as_array().unwrap().len(),
+        cases["organizations"].as_array().unwrap().len()
+    );
 }
 
 #[laravel::test]

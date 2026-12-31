@@ -2,6 +2,7 @@ package filament
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -263,7 +264,14 @@ func validatedPivotData(ctx *Context, owner, join any, attributes []*Attribute, 
 				invalid.Add(path(field.Field), message)
 			}
 		}
-		if supplied {
+		if supplied && len(failed) == 0 {
+			switch value.(type) {
+			case []any, map[string]any:
+				// The join model's type, such as *db.JSON[[]string], encodes a list for the database.
+				if value, err = columnValue(value, attribute.fieldType(join)); err != nil {
+					return nil, err
+				}
+			}
 			pivot[attribute.name] = value
 		}
 	}
@@ -272,6 +280,21 @@ func validatedPivotData(ctx *Context, owner, join any, attributes []*Attribute, 
 	}
 
 	return pivot, nil
+}
+
+// columnValue decodes a list or object value into field, the join model's
+// type for its column, so the database driver can encode it.
+func columnValue(value any, field reflect.Type) (any, error) {
+	raw, err := json.Marshal(value)
+	if err != nil {
+		return nil, err
+	}
+	decoded := reflect.New(field)
+	if err := json.Unmarshal(raw, decoded.Interface()); err != nil {
+		return nil, err
+	}
+
+	return decoded.Elem().Interface(), nil
 }
 
 // relatedPivotPath names a related record form's pivot value.

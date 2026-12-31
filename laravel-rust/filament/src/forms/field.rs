@@ -11,6 +11,7 @@ use serde_json::{Map, Value, json};
 use super::file_upload::Storage;
 use super::form::InitialValues;
 use super::rule_shortcut::SiblingValues;
+#[cfg(feature = "database")]
 use super::select::MAX_LABELS;
 use super::{
     AfterStateUpdated, BoxFuture, CallbackFuture, ContentSlot, FieldName, FormState, Limit,
@@ -1782,11 +1783,14 @@ impl dyn Field {
                 }),
             );
 
-        if resolved.relationship_over_limit() {
+        #[cfg(feature = "database")]
+        if resolved.relationship_over_limit()
+            && let Some(association) = &base.association
+        {
             shared = shared.insert(
                 "helperText",
                 crate::localization::replace(
-                    "filament-forms::components.select.relationship_limit_message",
+                    association.limit_message(),
                     &[("limit", MAX_LABELS.to_string())],
                 ),
             );

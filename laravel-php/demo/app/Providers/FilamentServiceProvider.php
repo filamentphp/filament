@@ -47,6 +47,7 @@ use Filament\Actions\ViewAction;
 use Filament\Auth\MultiFactor\App\AppAuthentication;
 use Filament\Facades\FilamentHistory;
 use Filament\Facades\FilamentRealtime;
+use Filament\Forms\Components\CheckboxList;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Heroicon;
@@ -291,6 +292,18 @@ class FilamentServiceProvider extends ServiceProvider
                 Section::make()->relationship('brief')->contained(false)->schema([
                     TextInput::make('summary')->label('Brief summary')->required()->maxLength(255),
                 ]),
+                CheckboxList::fromAttribute(ProjectAttribute::Labels)
+                    ->helperText(static fn (): string => Lang::string('Urgent is set by the on-call team.'))
+                    ->disableOptionWhen(static fn (string $value): bool => $value === 'urgent')
+                    ->searchable()
+                    ->bulkToggleable()
+                    ->columns(4),
+                CheckboxList::make('templates')
+                    ->label(static fn (): string => Lang::string('Templates'))
+                    ->relationship(titleAttribute: 'name')
+                    // Every template is shared across workspaces.
+                    ->authorizeOptionUsing(static fn (): bool => true)
+                    ->columns(['md' => 3]),
             ]))
             ->actions([
                 CreateAction::make()

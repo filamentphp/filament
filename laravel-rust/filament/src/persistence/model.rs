@@ -1581,10 +1581,19 @@ impl<M: Model> ModelPersistence<M> {
                 }
             }
 
+            // An association's query reads the record's attributes, such as a department that
+            // narrows a checkbox list's options, as the form will hold them.
+            let mut loaded = (*context.state().snapshot()).clone();
+            if owner.is_empty() {
+                loaded.extend(values.clone());
+            } else {
+                set_path(&mut loaded, &owner, Value::Object(values.clone()));
+            }
+            let loaded = context.with_state(loaded);
             for link in &mapping.associations {
                 let value = link
                     .association
-                    .read(&link.context(&context, None))
+                    .read(&link.context(&loaded, None))
                     .await?
                     .expect("loading an existing record");
                 if let Some((edit, identity)) = &snapshot {
@@ -1644,7 +1653,15 @@ impl<M: Model> ModelPersistence<M> {
         for attribute in self.pivot.iter() {
             if attribute.view_access(&owner).await?.allowed() {
                 let name = attribute.name();
-                values.insert(name.to_owned(), column_value(name));
+                let mut value = column_value(name);
+                // A `Json<Vec<String>>` column holds its list as JSON text.
+                if attribute.holds_list()
+                    && let Value::String(text) = &value
+                    && let Ok(items) = serde_json::from_str::<Vec<String>>(text)
+                {
+                    value = Value::from(items);
+                }
+                values.insert(name.to_owned(), value);
             }
         }
         Ok((!values.is_empty()).then_some(values))

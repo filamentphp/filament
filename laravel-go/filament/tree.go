@@ -945,11 +945,16 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 				return fmt.Errorf("filament: field %q needs an ordinary form for uploads or collections; remove SubmitDirectly", here.key)
 			}
 			index := t.push(here)
-			if here.owner != nil && here.owner.instance != nil {
-				if association := associationOf(component); association != nil && association.ForeignKey == "" {
+			// A field that lists every option checks its limit even without a
+			// saved parent or persistence, so it never shows or submits a partial list.
+			if association := associationOf(component); mode.live && association != nil && association.ForeignKey == "" {
+				persisted := here.owner != nil && here.owner.instance != nil
+				if persisted || association.CanListOptions != nil {
 					owner := t.contextFor(mode.ctx, index, mode.state)
-					owner.subject = here.owner
-					if err := association.bindSelection(owner, here.field); err != nil {
+					if here.owner != nil {
+						owner.subject = here.owner
+					}
+					if err := association.bindSelection(owner, here.field, persisted); err != nil {
 						return err
 					}
 				}

@@ -83,6 +83,17 @@ return [
             'search_prompt' => 'البحث في العناصر',
         ],
     ],
+    'checkbox_list' => [
+        'actions' => [
+            'deselect_all' => [
+                'label' => 'إلغاء تحديد الكل',
+            ],
+            'select_all' => [
+                'label' => 'تحديد الكل',
+            ],
+        ],
+        'relationship_limit_message' => 'تحتوي هذه القائمة على أكثر من :limit خيار، لذا لا يمكنك تغييرها هنا. حفظ التغييرات الأخرى يترك روابطها دون تغيير.',
+    ],
     'date_range_picker' => [
         'placeholder' => 'اختر نطاقًا زمنيًا',
         'validation' => [

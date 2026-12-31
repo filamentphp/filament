@@ -120,6 +120,8 @@
     "filament-forms::components.builder.reordering.item",
     "filament-forms::components.builder.reordering.moved",
     "filament-forms::components.builder.reordering.position",
+    "filament-forms::components.checkbox_list.actions.deselect_all.label",
+    "filament-forms::components.checkbox_list.actions.select_all.label",
     "filament-forms::components.date_range_picker.placeholder",
     "filament-forms::components.date_range_picker.presets.today",
     "filament-forms::components.date_range_picker.presets.yesterday",

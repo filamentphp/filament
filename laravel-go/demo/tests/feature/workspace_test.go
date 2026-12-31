@@ -262,9 +262,50 @@ func TestWorkspaceSharesTemplatesButKeepsProjectsAndBriefsPrivate(t *testing.T) 
 		response.AssertJSONPath("actionSuccess.redirectUrl", editor)
 		client.Get(editor).AssertOK().AssertProp("page.title", "Edit "+created.Name).
 			AssertProp("page.headerActions.0.props.label", "Refresh").
-			AssertProp("page.schema.0.props.state", map[string]any{"name": created.Name, "brief.summary": "New brief"})
+			AssertProp("page.schema.0.props.state", map[string]any{"name": created.Name, "brief.summary": "New brief", "labels": []any{}, "templates": []any{}})
 		client.AssertDatabaseHas("project_briefs", db.Values{"project_id": created.ID, "summary": "New brief"})
 	}
 	other := client.Create(factories.Organization)
 	client.Get("/workspace/" + other.Slug + "/projects").AssertNotFound()
+}
+
+func TestWorkspaceProjectsSaveCheckedLabelsAndTemplatesButNeverTheUrgentLabel(t *testing.T) {
+	client := tests.New(t)
+	client.Seed("admin")
+	client.Post("/workspace/login", url.Values{"email": {"admin@example.com"}, "password": {"password"}}).AssertAuthenticated()
+	template, err := model.Query[models.ProjectTemplate]().WhereEq("name", "Design review").Sole(client.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	const fields = "page.schema.0.schema.0.schema."
+	methods := client.Get("/workspace/north/projects").AssertOK().
+		AssertProp(fields+"2.type", "checkbox-list").
+		AssertProp(fields+"2.props.label", "Labels").
+		AssertPropCount(fields+"2.props.options", 8).
+		AssertProp(fields+"2.props.options.7.label", "Urgent").
+		AssertProp(fields+"2.props.options.7.disabled", true).
+		AssertProp(fields+"2.props.searchable", true).
+		AssertProp(fields+"2.props.bulkToggleable", true).
+		AssertProp(fields+"2.props.columns", map[string]int{"lg": 4}).
+		AssertProp(fields+"3.props.label", "Templates").
+		AssertPropCount(fields+"3.props.options", 3).
+		AssertProp(fields+"3.props.columns", map[string]int{"md": 3}).
+		Prop[string]("page.methodsUrl")
+	state := map[string]any{"name": "Harbour", "brief.summary": "Pier", "labels": []string{"bug", "urgent"}, "templates": []string{}}
+	client.PostJSON(methods, projectSubmission(state)).AssertOK().AssertJSONPath("errors.labels", "The selected labels is invalid.")
+	state["labels"], state["templates"] = []string{"bug", "design"}, []string{fmt.Sprint(template.ID)}
+	client.PostJSON(methods, projectSubmission(state)).AssertOK().AssertJSONMissingPath("errors")
+	client.Get("/workspace/north/projects").AssertOK().
+		AssertProp("page.schema.0.schema.0.props.state.labels", []string{"bug", "design"}).
+		AssertProp("page.schema.0.schema.0.props.state.templates", []string{fmt.Sprint(template.ID)})
+	client.AssertDatabaseHas("project_project_template", db.Values{"project_template_id": template.ID})
+
+	arabic := tests.New(t, laraveltest.Env(map[string]string{"APP_LOCALE": "ar"}))
+	arabic.Seed("admin")
+	arabic.Post("/workspace/login", url.Values{"email": {"admin@example.com"}, "password": {"password"}}).AssertAuthenticated()
+	arabic.Get("/workspace/north/projects").AssertOK().
+		AssertProp(fields+"2.props.label", "التصنيفات").
+		AssertProp(fields+"2.props.options.0.label", "خلل").
+		AssertProp(fields+"2.props.helperText", "يحدّد فريق المناوبة تصنيف «عاجل».").
+		AssertProp(fields+"3.props.label", "القوالب")
 }

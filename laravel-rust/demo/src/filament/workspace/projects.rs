@@ -1,10 +1,11 @@
-use filament::forms::{Form, TextInput};
+use filament::forms::{CheckboxList, Form, TextInput};
 use filament::persistence::ModelPersistence;
-use filament::schemas::{Component, Section, Text};
+use filament::schemas::{Breakpoint, Component, Section, Text};
 use filament::{Context, Page, Panel, Schema, Subject};
-use laravel::OrAbort;
 use laravel::str::Str;
+use laravel::{OrAbort, lang};
 
+use super::project_views::ProjectAttribute;
 use crate::models::{Organization, Project, ProjectBrief, ProjectTemplate, User};
 
 #[laravel::query]
@@ -102,6 +103,20 @@ pub(super) fn schema() -> Schema {
             .required(true)
             .max_length(100),
         brief(),
+        CheckboxList::from_attribute(ProjectAttribute::Labels)
+            .helper_text(|_: Context| async {
+                Ok(lang::get!("Urgent is set by the on-call team."))
+            })
+            .disable_option_when(|_, value, _| async move { Ok(value == "urgent") })
+            .searchable(true)
+            .bulk_toggleable(true)
+            .columns(4),
+        CheckboxList::new("templates")
+            .label(|_: Context| async { Ok(lang::get!("Templates")) })
+            .relationship(Project::templates, ProjectTemplate::name)
+            // Every template is shared across workspaces.
+            .authorize_option_using(|_, _: ProjectTemplate| async { Ok(true) })
+            .columns([(Breakpoint::Md, 3)]),
     ))
 }
 

@@ -101,6 +101,49 @@ async fn project_briefs_are_validated_and_saved_in_the_selected_workspace(
 }
 
 #[laravel::test]
+async fn project_labels_and_shared_templates_save_except_the_disabled_urgent_label(
+    app: Application,
+) -> laravel::Result<()> {
+    app.seed(seeders::admin).await;
+    let user = User::query()
+        .filter(User::email.eq("admin@example.com"))
+        .first_or_fail()
+        .await?;
+    let admin = acting_as(&app, &user);
+    let template = ProjectTemplate::query().first_or_fail().await?;
+    page(&admin, "/workspace/north/projects")
+        .await
+        .assert_ok()
+        .fill_form(json!({
+            "name":"Launch",
+            "brief.summary":"Open the pier",
+            "labels":["urgent"],
+            "templates":[template.id.to_string()],
+        }))
+        .await
+        .submit_form()
+        .await
+        .assert_has_form_errors(json!(["labels"]))
+        .fill_form(json!({"labels":["bug", "design"]}))
+        .await
+        .submit_form()
+        .await
+        .assert_has_no_form_errors();
+
+    let project = Project::query().first_or_fail().await?;
+    assert_eq!(
+        project.labels.map(|labels| labels.0),
+        Some(vec!["bug".to_owned(), "design".to_owned()])
+    );
+    app.assert_database_has(
+        "project_project_template",
+        json!({"project_id":project.id, "project_template_id":template.id}),
+    )
+    .await;
+    Ok(())
+}
+
+#[laravel::test]
 async fn the_remaining_task_can_be_edited_after_removing_the_first_one(
     app: Application,
 ) -> laravel::Result<()> {

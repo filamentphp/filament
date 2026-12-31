@@ -1,0 +1,311 @@
+{
+    "description": "A checkbox list sends its options, descriptions, columns, search and bulk toggle settings, a customized select all button that runs in the browser, and item limits, and holds a list of option values as text. Validation rejects disabled, unknown and repeated values and enforces the item limits and `required()`. The handler receives enum backing values and integers from typed options, which fill the list again.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/checkbox-list",
+                "headers": { "X-Inertia": "true" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "type": "form",
+                                    "key": "choices",
+                                    "props": {
+                                        "$etc": true,
+                                        "state": {
+                                            "technologies": ["tailwind"],
+                                            "statuses": ["shipped"],
+                                            "priorities": ["2"],
+                                            "plain": []
+                                        }
+                                    },
+                                    "schema": [
+                                        {
+                                            "$etc": true,
+                                            "type": "checkbox-list",
+                                            "key": "choices.technologies",
+                                            "props": {
+                                                "$etc": true,
+                                                "name": "technologies",
+                                                "required": false,
+                                                "options": [
+                                                    {
+                                                        "value": "tailwind",
+                                                        "label": "Tailwind CSS"
+                                                    },
+                                                    {
+                                                        "value": "alpine",
+                                                        "label": "Alpine.js"
+                                                    },
+                                                    {
+                                                        "value": "laravel",
+                                                        "label": "Laravel"
+                                                    },
+                                                    {
+                                                        "value": "livewire",
+                                                        "label": "Livewire",
+                                                        "disabled": true
+                                                    }
+                                                ],
+                                                "descriptions": {
+                                                    "tailwind": "A utility-first CSS framework."
+                                                },
+                                                "columns": { "md": 2 },
+                                                "gridDirection": "row",
+                                                "searchable": true,
+                                                "searchPrompt": "Search technologies",
+                                                "noSearchResultsMessage": "No options match your search.",
+                                                "bulkToggleable": true,
+                                                "minItems": 1,
+                                                "maxItems": 2
+                                            }
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "type": "checkbox-list",
+                                            "props": {
+                                                "$etc": true,
+                                                "options": [
+                                                    {
+                                                        "value": "pending",
+                                                        "label": "Pending"
+                                                    },
+                                                    {
+                                                        "value": "shipped",
+                                                        "label": "Shipped"
+                                                    }
+                                                ],
+                                                "bulkToggleable": true
+                                            },
+                                            "schema": [
+                                                {
+                                                    "$etc": true,
+                                                    "type": "slot",
+                                                    "key": "choices.statuses.@selectAllButton",
+                                                    "schema": [
+                                                        {
+                                                            "$etc": true,
+                                                            "type": "button",
+                                                            "props": {
+                                                                "$etc": true,
+                                                                "label": "Select every status",
+                                                                "trigger": "link",
+                                                                "size": "sm",
+                                                                "action": {
+                                                                    "$etc": true,
+                                                                    "method": "action",
+                                                                    "repeaterOperation": "selectAll"
+                                                                }
+                                                            }
+                                                        }
+                                                    ]
+                                                }
+                                            ]
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "type": "checkbox-list",
+                                            "props": {
+                                                "$etc": true,
+                                                "options": [
+                                                    {
+                                                        "value": "1",
+                                                        "label": "Low"
+                                                    },
+                                                    {
+                                                        "value": "2",
+                                                        "label": "High"
+                                                    }
+                                                ]
+                                            }
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "type": "checkbox-list",
+                                            "props": {
+                                                "$etc": true,
+                                                "required": true,
+                                                "descriptions": {},
+                                                "searchable": false,
+                                                "searchPrompt": "Start typing to search",
+                                                "noSearchResultsMessage": "No options match your search.",
+                                                "bulkToggleable": false,
+                                                "minItems": null,
+                                                "maxItems": null
+                                            }
+                                        },
+                                        "$any"
+                                    ]
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/checkbox-list",
+                "json": {
+                    "component": "choices",
+                    "method": "submit",
+                    "state": {
+                        "technologies": ["livewire"],
+                        "statuses": ["cancelled"],
+                        "priorities": ["2", "2"],
+                        "plain": ["c"]
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "errors": {
+                        "technologies": "The selected technologies is invalid.",
+                        "statuses": "The selected statuses is invalid.",
+                        "priorities": "The selected priorities is invalid.",
+                        "plain": "The selected plain is invalid."
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/checkbox-list",
+                "json": {
+                    "component": "choices",
+                    "method": "submit",
+                    "state": {
+                        "technologies": [],
+                        "statuses": [],
+                        "priorities": [],
+                        "plain": []
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "errors": {
+                        "technologies": "The technologies field must have at least 1 items.",
+                        "plain": "The plain field is required."
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/checkbox-list",
+                "json": {
+                    "component": "choices",
+                    "method": "submit",
+                    "state": {
+                        "technologies": ["tailwind", "alpine", "laravel"],
+                        "statuses": [],
+                        "priorities": [],
+                        "plain": ["a"]
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "errors": {
+                        "technologies": "The technologies field must not have more than 2 items."
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/checkbox-list",
+                "json": {
+                    "component": "choices",
+                    "method": "submit",
+                    "state": {
+                        "technologies": ["alpine", "tailwind"],
+                        "statuses": ["pending"],
+                        "priorities": ["1", "2"],
+                        "plain": ["b"]
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "result": null,
+                    "submitted": {
+                        "state": "$any",
+                        "schema": [
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            {
+                                "$etc": true,
+                                "props": {
+                                    "$etc": true,
+                                    "content": "plain.0: \"b\", priorities.0: 1, priorities.1: 2, statuses.0: \"pending\", technologies.0: \"alpine\", technologies.1: \"tailwind\""
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/checkbox-list",
+                "headers": { "X-Inertia": "true" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "props": {
+                                        "$etc": true,
+                                        "state": {
+                                            "technologies": [
+                                                "alpine",
+                                                "tailwind"
+                                            ],
+                                            "statuses": ["pending"],
+                                            "priorities": ["1", "2"],
+                                            "plain": ["b"]
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        }
+    ]
+}

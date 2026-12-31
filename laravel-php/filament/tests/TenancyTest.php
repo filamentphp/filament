@@ -19,6 +19,7 @@ use Filament\Agents\ResourceTools;
 use Filament\Context;
 use Filament\Facades\FilamentHistory;
 use Filament\Facades\FilamentRealtime;
+use Filament\Forms\Components\CheckboxList;
 use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\ModalTableSelect;
@@ -2017,6 +2018,42 @@ it('keeps resource overrides local when a standalone form saves the same model',
         ->assertJsonPath('props.page.schema.0.props.content', '1')
         ->assertJsonPath('props.page.schema.1.props.content', '0');
 })->with(['inferred ownership' => false, 'explicit ownership' => true]);
+
+it('scopes relationship checkbox list options and submissions to the current tenant', function (): void {
+    DB::statement('create table projects (id integer primary key, organization_id integer, sponsor_id integer, name text)');
+    DB::statement('create table organization_project (project_id integer, organization_id integer)');
+    $modified = 0;
+    $page = Page::make('projects')->content([
+        Form::make('form')->subject(Project::class)->persistence(ModelPersistence::make()->authorizeUsing(static fn (): bool => true))->schema([
+            TextInput::make('name'),
+            CheckboxList::make('organizations')
+                ->relationship(titleAttribute: 'slug', modifyQueryUsing: static function (Builder $query) use (&$modified): Builder {
+                    $modified++;
+
+                    return $query->union(Organization::query());
+                })
+                ->authorizeOptionUsing(static fn (): bool => true),
+        ]),
+    ]);
+    Panel::make('app')->tenant(Organization::class)->scopeModelToTenant(Organization::class)->pages([$page])->register();
+    Panel::make('shared')->tenant(Organization::class)->pages([$page])->register();
+
+    foreach ([['tenant' => 1, 'slug' => 'north', 'other' => '2'], ['tenant' => 2, 'slug' => 'south', 'other' => '1']] as $visit) {
+        $modified = 0;
+        $url = $this->get("/app/{$visit['tenant']}/projects", ['X-Inertia' => 'true'])->assertOk()
+            ->assertJsonPath('props.page.schema.0.schema.1.props.options', [['value' => (string) $visit['tenant'], 'label' => $visit['slug']]])
+            ->json('props.page.methodsUrl');
+        expect($modified)->toBeGreaterThan(0);
+
+        $submit = static fn (string $organization): array => ['component' => 'form', 'method' => 'submit', 'state' => ['name' => 'Pier ' . $visit['tenant'], 'organizations' => [$organization]]];
+        $this->postJson($url, $submit($visit['other']))->assertOk()->assertJsonStructure(['errors' => ['organizations']]);
+        $this->postJson($url, $submit((string) $visit['tenant']))->assertOk()->assertJsonMissingPath('errors');
+    }
+
+    expect(DB::table('organization_project')->orderBy('project_id')->pluck('organization_id')->all())->toBe([1, 2]);
+    $this->get('/shared/1/projects', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonCount(count($this->tenancy['organizations']), 'props.page.schema.0.schema.1.props.options');
+});
 
 it('rolls back a selection that would remove the current tenant membership', function (bool $editing): void {
     DB::statement('create table projects (id integer primary key, name text)');

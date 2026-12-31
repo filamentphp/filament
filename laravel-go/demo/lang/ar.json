@@ -1,9 +1,20 @@
 {
     "Attach member": "إرفاق عضو",
+    "Bug": "خلل",
     "Contributor": "مساهم",
+    "Design": "التصميم",
+    "Documentation": "التوثيق",
+    "Enhancement": "تحسين",
+    "Feature": "ميزة",
+    "Labels": "التصنيفات",
     "Manager": "مدير",
     "Member": "العضو",
     "Members": "الأعضاء",
     "Name": "الاسم",
-    "Role": "الدور"
+    "Refactor": "إعادة هيكلة",
+    "Role": "الدور",
+    "Templates": "القوالب",
+    "Testing": "الاختبار",
+    "Urgent": "عاجل",
+    "Urgent is set by the on-call team.": "يحدّد فريق المناوبة تصنيف «عاجل»."
 }

@@ -26,6 +26,20 @@ func init() {
 
 		return choice
 	}
+	fields.SetOptionDescription = func(option any, description any) {
+		choice := option.(*SelectOption)
+		choice.Description, choice.richDescription = "", nil
+		switch description := description.(type) {
+		case HTMLString:
+			if plain := description.Plain(); strings.TrimSpace(plain) != "" {
+				choice.Description, choice.richDescription = plain, &optionLabel{HTML: string(description), Plain: plain}
+			}
+		case string:
+			if strings.TrimSpace(description) != "" {
+				choice.Description = description
+			}
+		}
+	}
 	fields.IsEnumOption = func(option any) bool {
 		choice := option.(SelectOption)
 
@@ -43,6 +57,8 @@ type SelectOption struct {
 	key         any
 	enum        bool
 	rich        *optionLabel
+	// richDescription keeps the markup of a description from a relationship record.
+	richDescription *optionLabel
 }
 
 type optionLabel struct {
@@ -115,7 +131,14 @@ func (o SelectOption) MarshalJSON() ([]byte, error) {
 		return json.Marshal(selectOptionGroupJSON{Label: o.Label, Options: o.Options})
 	}
 
-	return json.Marshal(selectOptionJSON{Value: o.Value, Label: o.WireLabel(), Description: o.Description, Disabled: o.Disabled})
+	var description any
+	if o.richDescription != nil && o.Description == o.richDescription.Plain {
+		description = *o.richDescription
+	} else if o.Description != "" {
+		description = o.Description
+	}
+
+	return json.Marshal(selectOptionJSON{Value: o.Value, Label: o.WireLabel(), Description: description, Disabled: o.Disabled})
 }
 
 // UnmarshalJSON restores labels when an options expression returns a group
@@ -124,7 +147,7 @@ func (o *SelectOption) UnmarshalJSON(data []byte) error {
 	var option struct {
 		Value       string          `json:"value"`
 		Label       json.RawMessage `json:"label"`
-		Description string          `json:"description"`
+		Description json.RawMessage `json:"description"`
 		Disabled    bool            `json:"disabled"`
 		Options     []SelectOption  `json:"options"`
 	}
@@ -143,7 +166,16 @@ func (o *SelectOption) UnmarshalJSON(data []byte) error {
 			return err
 		}
 	}
-	o.Disabled, o.Options, o.Description = option.Disabled, option.Options, option.Description
+	o.Disabled, o.Options = option.Disabled, option.Options
+	if len(option.Description) > 0 && option.Description[0] == '{' {
+		var description optionLabel
+		if err := json.Unmarshal(option.Description, &description); err != nil {
+			return err
+		}
+		o.Description, o.richDescription = description.Plain, &description
+	} else if len(option.Description) > 0 {
+		return json.Unmarshal(option.Description, &o.Description)
+	}
 
 	return nil
 }
@@ -160,7 +192,7 @@ func (o SelectOption) WireLabel() any {
 type selectOptionJSON struct {
 	Value       string `json:"value"`
 	Label       any    `json:"label"`
-	Description string `json:"description,omitzero"`
+	Description any    `json:"description,omitzero"`
 	Disabled    bool   `json:"disabled,omitzero"`
 }
 

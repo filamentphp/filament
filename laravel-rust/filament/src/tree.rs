@@ -3841,9 +3841,7 @@ async fn walk_field(
         );
         walk(entries, &children, &keys, container, Some(index), mode).await?;
     }
-    let Some(schema) = field.item_schema() else {
-        return Ok(());
-    };
+    // Fields without items, such as a checkbox list's bulk toggle buttons, can have slots too.
     let slots = entries[index].field_slots(field, mode, None);
     if !slots.is_empty() {
         let mut children = Children::new(
@@ -3855,6 +3853,9 @@ async fn walk_field(
         children.offset = wrapper.len();
         walk(entries, &children, &keys, &state, Some(index), mode).await?;
     }
+    let Some(schema) = field.item_schema() else {
+        return Ok(());
+    };
     walk_items(entries, index, field, schema, &keys, &state, mode).await
 }
 

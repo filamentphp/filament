@@ -288,6 +288,34 @@ export const radio = (
     extra: Extra = {},
 ) => component('radio', radioProps(name, label, props), extra)
 
+export function checkboxListProps(
+    name: string,
+    label: string,
+    props: Partial<Props<'checkbox-list'>> = {},
+): Props<'checkbox-list'> {
+    return {
+        ...fieldDefaults,
+        name,
+        label,
+        options: [],
+        descriptions: {},
+        searchable: false,
+        searchPrompt: 'Start typing to search',
+        noSearchResultsMessage: 'No options match your search.',
+        bulkToggleable: false,
+        minItems: null,
+        maxItems: null,
+        ...props,
+    }
+}
+
+export const checkboxList = (
+    name: string,
+    label: string,
+    props: Partial<Props<'checkbox-list'>> = {},
+    extra: Extra = {},
+) => component('checkbox-list', checkboxListProps(name, label, props), extra)
+
 export function fileUploadProps(
     name: string,
     label: string,

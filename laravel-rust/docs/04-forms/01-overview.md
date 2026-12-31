@@ -47,6 +47,7 @@ Filament provides these fields:
 - [Textarea](textarea)
 - [Rich editor](rich-editor)
 - [Checkbox](checkbox)
+- [Checkbox list](checkbox-list)
 - [Toggle](toggle)
 - [Radio](radio)
 - [Select](select)

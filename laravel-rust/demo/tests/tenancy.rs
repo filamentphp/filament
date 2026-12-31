@@ -224,11 +224,11 @@ async fn the_demo_admin_shares_templates_but_keeps_projects_and_briefs_private(
         .equals("page.schema.1.schema.0.props.content", templates)
         .equals(
             "page.schema.0.schema.0.props.state",
-            json!({"name":"Harbour", "brief.summary":"Build a pier"}),
+            json!({"name":"Harbour", "brief.summary":"Build a pier", "labels":[], "templates":[]}),
         );
     get(south).await.assert_ok().assert_inertia().equals(
         "page.schema.0.schema.0.props.state",
-        json!({"name":"Garden", "brief.summary":"Plant a tree"}),
+        json!({"name":"Garden", "brief.summary":"Plant a tree", "labels":[], "templates":[]}),
     );
     for (editor, name) in [(north, "Harbour"), (south, "Garden")] {
         get(&format!("{editor}/list"))
@@ -287,7 +287,7 @@ async fn the_project_list_creates_a_private_project_and_its_brief() -> laravel::
         app.get(&edit).acting_as(&user).await.assert_ok().assert_inertia()
             .equals("page.title", "Edit Harbour")
             .equals("page.headerActions.0.props.label", "Refresh")
-            .equals("page.schema.0.props.state", json!({"name":"Harbour", "brief.summary":"Build a pier"}));
+            .equals("page.schema.0.props.state", json!({"name":"Harbour", "brief.summary":"Build a pier", "labels":[], "templates":[]}));
         let list = app.get(path).acting_as(&user).await.assert_ok().assert_inertia();
         app.post(list.prop("page.methodsUrl").unwrap().as_str().unwrap()).acting_as(&user)
             .json(json!({"component":list.prop("page.schema.0.key").unwrap(), "method":"openRecord", "arguments":{"key":project.id.to_string()}}))

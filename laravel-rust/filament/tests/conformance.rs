@@ -14,6 +14,8 @@ mod fieldsets;
 mod fill_callbacks;
 #[path = "conformance/history.rs"]
 mod history;
+#[path = "conformance/member_roles.rs"]
+mod member_roles;
 #[path = "conformance/nested_resources.rs"]
 mod nested_resources;
 #[path = "conformance/persistence.rs"]
@@ -52,7 +54,7 @@ use filament::collaboration::Discussion;
 use filament::expression::{all, any, case, state, switch, value, when};
 use filament::forms::builder::Block;
 use filament::forms::{
-    BoxFuture, Builder, Checkbox, DatePicker, DateRangePicker, DateRangePreset, DateTimePicker,
+    BoxFuture, Builder, Checkbox, CheckboxList, DatePicker, DateRangePicker, DateRangePreset, DateTimePicker,
     Field, FieldBase, FileUpload, FileUploadPanelLayout, Form, Hidden, InputType, KeyValue, Mask,
     MentionProvider, Radio, Repeater, ResolvedField, RichContent, RichContentCustomBlock,
     RichEditor, RichEditorTool, Select, SelectOption, SelectOptionPage, SelectOptions, TextColor,
@@ -69,9 +71,9 @@ use filament::schemas::{
 };
 use filament::tables::TextColumn;
 use filament::{
-    Alignment, Breadcrumb, Color, Context, FontFamily, FontWeight, HasLabel, Heroicon, HtmlString,
-    IconPosition, IconSize, Page, Panel, Plugin, Realtime, Schema, Size, Subject, TextSize, Upload,
-    Width,
+    Alignment, Breadcrumb, Color, Context, FontFamily, FontWeight, GridDirection, HasLabel,
+    Heroicon, HtmlString, IconPosition, IconSize, Page, Panel, Plugin, Realtime, Schema, Size,
+    Subject, TextSize, Upload, Width,
 };
 use laravel::Enum as _;
 use laravel::OrAbort;
@@ -526,6 +528,7 @@ fn fixture() -> Panel {
         Page::new("numbers").title("Numbers").content([numbers()]),
         persistence::page(),
         persistence::manual_edit(),
+        member_roles::page(),
         item_defaults(),
         record_items(),
         Page::new("text-colors").content([text_colors()]),
@@ -544,6 +547,7 @@ fn fixture() -> Panel {
             Radio::new("notify").boolean().inline(true),
         ])]),
         typed_radios(),
+        checkbox_list(),
         checkboxes(),
         toggles(),
         selects(),
@@ -1305,6 +1309,62 @@ fn typed_radios() -> Page {
             "notify": false,
             "stage": 2,
         }))
+    })])
+}
+
+/// Checkbox lists with descriptions, disabled options, a grid, search, bulk toggles and item
+/// limits, and with an enum's and numbers as options, refilling with their last submission.
+fn checkbox_list() -> Page {
+    let received: Arc<Mutex<Option<Value>>> = Arc::default();
+    let filled = Arc::clone(&received);
+
+    Page::new("checkbox-list").content([recording_into(
+        "choices",
+        vec![
+            CheckboxList::new("technologies")
+                .options([
+                    ("tailwind", "Tailwind CSS"),
+                    ("alpine", "Alpine.js"),
+                    ("laravel", "Laravel"),
+                    ("livewire", "Livewire"),
+                ])
+                .descriptions([("tailwind", "A utility-first CSS framework.")])
+                .disable_option_when(|_, value, _| async move { Ok(value == "livewire") })
+                .columns([(Breakpoint::Md, 2)])
+                .grid_direction(GridDirection::Row)
+                .searchable(true)
+                .search_prompt("Search technologies")
+                .bulk_toggleable(true)
+                .min_items(1)
+                .max_items(2)
+                .into(),
+            CheckboxList::new("statuses")
+                .options(OrderStatus::VARIANTS)
+                .bulk_toggleable(true)
+                .select_all_action(|action: Action| action.label("Select every status"))
+                .into(),
+            CheckboxList::new("priorities")
+                .options([SelectOption::new(1, "Low"), SelectOption::new(2, "High")])
+                .into(),
+            CheckboxList::new("plain")
+                .options([("a", "A"), ("b", "B")])
+                .required(true)
+                .into(),
+        ],
+        received,
+    )
+    .fill_using(move |_| {
+        let values = filled.lock().expect("lock").clone();
+        async move {
+            Ok(values.unwrap_or_else(|| {
+                json!({
+                    "technologies": ["tailwind"],
+                    "statuses": [OrderStatus::Shipped],
+                    "priorities": [2],
+                    "plain": null,
+                })
+            }))
+        }
     })])
 }
 
@@ -6539,6 +6599,12 @@ async fn every_conformance_case_passes() {
             app.scope(persistence::seed)
                 .await
                 .expect("persistence fixture");
+            app
+        } else if name.starts_with("cases/checkbox-list/relationship-") {
+            let app = builder.with_migrations(member_roles::migrations()).create();
+            app.scope(member_roles::seed)
+                .await
+                .expect("member roles fixture");
             app
         } else {
             builder.create()

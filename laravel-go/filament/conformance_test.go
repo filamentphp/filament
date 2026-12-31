@@ -769,6 +769,8 @@ func conformanceFixture() *filament.Panel {
 			forms.NewRadio("notify").Boolean().Inline(true),
 		})}),
 		conformanceTypedRadios(),
+		conformanceCheckboxList(),
+		conformanceMemberRoles(),
 		conformanceSelects(),
 		conformanceSelectActions(),
 		conformanceSelectLabels(),
@@ -2618,6 +2620,27 @@ func conformanceTypedRadios() *filament.Page {
 	)})
 }
 
+func conformanceCheckboxList() *filament.Page {
+	return filament.NewPage("checkbox-list").Content([]filament.Component{recordingConformanceFormWithFill("choices",
+		map[string]any{"technologies": []any{"tailwind"}, "statuses": []any{orderStatusShipped}, "priorities": []any{2}, "plain": nil},
+		forms.NewCheckboxList("technologies").
+			Options([][2]string{{"tailwind", "Tailwind CSS"}, {"alpine", "Alpine.js"}, {"laravel", "Laravel"}, {"livewire", "Livewire"}}).
+			Descriptions(map[string]string{"tailwind": "A utility-first CSS framework."}).
+			DisableOptionWhen(func(_ *filament.Context, value, _ string) (bool, error) { return value == "livewire", nil }).
+			Columns(filament.Columns{"md": 2}).
+			GridDirection(filament.GridDirectionRow).
+			Searchable(true).
+			SearchPrompt("Search technologies").
+			BulkToggleable(true).
+			MinItems(1).
+			MaxItems(2),
+		forms.NewCheckboxList("statuses").Options(forms.SelectOptions(orderStatuses...)).BulkToggleable(true).
+			SelectAllAction(func(action *filament.Action) *filament.Action { return action.Label("Select every status") }),
+		forms.NewCheckboxList("priorities").Options([]forms.SelectOption{forms.NewSelectOption(1, "Low"), forms.NewSelectOption(2, "High")}),
+		forms.NewCheckboxList("plain").Options([][2]string{{"a", "A"}, {"b", "B"}}).Required(true),
+	)})
+}
+
 // conformanceTypedChoices returns selects whose options hold an enum, a
 // number and a boolean, filled with typed values.
 func conformanceTypedChoices() *filament.Page {
@@ -3903,6 +3926,11 @@ func TestEveryConformanceCasePasses(t *testing.T) {
 				}
 			}
 			var uploaded, realtimeScope, navigationScope, editBaseline, detailsBaseline, comparison string
+			if strings.HasPrefix(filepath.ToSlash(name), "cases/checkbox-list/relationship-") {
+				if err := seedMemberRoles(client.Context()); err != nil {
+					t.Fatal(err)
+				}
+			}
 			if strings.HasPrefix(filepath.ToSlash(name), "cases/persistence/") {
 				if err := model.Create(client.Context(), &persistedArticle{ID: 7, Title: "Original", Owner: "not for the browser"}); err != nil {
 					t.Fatal(err)

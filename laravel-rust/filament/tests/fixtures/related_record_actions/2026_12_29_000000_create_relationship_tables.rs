@@ -26,6 +26,7 @@ pub async fn migrate(connection: &Connection) -> laravel::Result<()> {
                 .references("members")
                 .cascade_on_delete();
             table.string("role").nullable();
+            table.text("languages").nullable();
         })
         .await
 }

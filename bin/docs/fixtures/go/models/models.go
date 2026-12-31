@@ -130,6 +130,15 @@ type User struct {
 	Password        string
 	RememberToken   *string
 	TwoFactor       *crypt.Encrypted[auth.TwoFactorCredentials] `json:"-"`
+	Roles           []Role                                      `model:"belongs_to_many"`
+}
+
+type Role struct {
+	ID         int64
+	Name       string
+	Summary    string
+	Assignable bool
+	Active     bool
 }
 
 var _ auth.MustVerifyEmail = User{}

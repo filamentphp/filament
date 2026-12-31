@@ -240,6 +240,8 @@ RelationManager::make('members')
 
 Filament writes only the attributes passed to `allowPivotAttributes()`, and only on a `BelongsToMany` relationship. A pivot field whose attribute the action doesn't allow throws an exception.
 
+Selects, radios and [checkbox lists](../forms/checkbox-list#saving-pivot-data-to-the-relationship) built with `fromPivotAttribute()` take their options from the attribute. A checkbox list stores a list of values, so the relationship's pivot model must cast the column to `array`.
+
 ## Editing with pivot attributes
 
 Allow the same attributes on a related [edit action](edit). Editing fills the role from the user's link to the project and saves it on that link, and an omitted role keeps its current value:

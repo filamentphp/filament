@@ -115,6 +115,17 @@ impl PivotAttributes {
         attribute::validate_input(context, &writable, &values)
             .await
             .map_err(|error| prefixed(error, prefix))?;
+        // A `Json<Vec<String>>` column stores its list as JSON text, which `pivot_fill()` decodes.
+        for attribute in &writable {
+            if attribute.holds_list()
+                && let Some(value) = values.get_mut(attribute.name())
+                && value
+                    .as_array()
+                    .is_some_and(|items| items.iter().all(Value::is_string))
+            {
+                *value = Value::String(value.to_string());
+            }
+        }
         if let Err(name) = pivot_values(&values) {
             return Err(InvalidInput::new()
                 .with(

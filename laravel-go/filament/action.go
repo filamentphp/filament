@@ -1031,7 +1031,7 @@ func (a *ActionBase[Self]) configuredSurfaces() (surfaceSet, error) {
 		return a.surfaces, nil
 	}
 	if slices.Contains(browserOperations, a.handler.repeaterOperation) {
-		return nil, fmt.Errorf("filament: a repeater's %s action runs in the browser, so it can't open a modal", a.handler.repeaterOperation)
+		return nil, fmt.Errorf("filament: the %s action runs in the browser, so it can't open a modal", a.handler.repeaterOperation)
 	}
 
 	modal := a.modalWithHeading(a.label)

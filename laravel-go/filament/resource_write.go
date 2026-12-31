@@ -457,12 +457,34 @@ func (a *Attribute) validateInput(ctx *Context, model any, invalid *validation.E
 		if err != nil {
 			return err
 		}
-		if (a.options != nil || options != nil) && !enabledAttributeOption(options, fmt.Sprint(value)) {
+		// A list column, as a checkbox list saves, must hold only enabled
+		// options. Any other column compares the whole value with them.
+		items := []any{value}
+		if list, isList := value.([]any); isList && listColumn(a.fieldType(model)) {
+			items = list
+		}
+		if (a.options != nil || options != nil) && slices.ContainsFunc(items, func(item any) bool { return !enabledAttributeOption(options, fmt.Sprint(item)) }) {
 			invalid.Add(a.name, localization.Get(ctx, "filament-forms::validation.select.invalid_option"))
 		}
 	}
 
 	return nil
+}
+
+// listColumn reports whether field, a model's type for a column, holds a
+// list: a slice, an array or a [db.JSON] column.
+func listColumn(field reflect.Type) bool {
+	for field != nil && field.Kind() == reflect.Pointer {
+		field = field.Elem()
+	}
+	if field == nil {
+		return false
+	}
+	if field.Kind() == reflect.Slice || field.Kind() == reflect.Array {
+		return true
+	}
+
+	return field.PkgPath() == "go.laravel.com/db" && strings.HasPrefix(field.Name(), "JSON[")
 }
 
 func enabledAttributeOption(options []SelectOption, value string) bool {

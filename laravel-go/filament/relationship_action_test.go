@@ -31,6 +31,7 @@ type linkTeam struct {
 	ActiveMembers  []linkMember     `model:"belongs_to_many,table=team_links,parent_column=team_id,related_column=member_id,scope=ActiveMembers"`
 	PendingEditors []linkMember     `model:"belongs_to_many,table=team_links,parent_column=team_id,related_column=member_id,scope=PendingEditors"`
 	Leads          []teamMembership `model:"belongs_to_many,table=team_links,parent_column=team_id,related_column=member_id,scope=Leads"`
+	Developers     []teamSkills     `model:"belongs_to_many,table=team_links,parent_column=team_id,related_column=member_id"`
 	Reports        []linkMember     `model:"has_many,foreign_key=team_id"`
 }
 
@@ -42,6 +43,15 @@ type teamMembership struct {
 		ID, TeamID, MemberID int64
 		Role                 *string
 		Editor               bool
+	} `model:"join"`
+}
+
+// teamSkills stores a list of languages on each link.
+type teamSkills struct {
+	LinkMember
+	Join struct {
+		ID, TeamID, MemberID int64
+		Languages            *db.JSON[[]string]
 	} `model:"join"`
 }
 
@@ -108,6 +118,7 @@ var relationshipActionMigration = db.Migration{Name: "2026_12_28_000000_create_r
 		table.Integer("member_id")
 		table.String("role").Nullable()
 		table.Boolean("editor").Default(false)
+		table.Text("languages").Nullable()
 	})
 }}
 

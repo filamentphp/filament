@@ -1052,6 +1052,18 @@ abstract class Field extends Component implements RendersDisabledState
     }
 
     /**
+     * The default stands in for a message that's unset or blank.
+     *
+     * @param  string | Expression<string> | Closure | null  $message
+     */
+    protected function evaluateMessage(string | Expression | Closure | null $message, string $default, Context $context, string $name): string
+    {
+        $text = $this->evaluateText($message instanceof Expression ? $message->orIfBlank($default) : $message, $context, $name);
+
+        return trim($text ?? '') === '' ? $default : $text;
+    }
+
+    /**
      * @param  string | Expression<string> | Closure(mixed ...): string | null  $value
      * @param  array<string, mixed>  $parameters
      */

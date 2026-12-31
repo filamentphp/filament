@@ -74,6 +74,7 @@ type Select struct {
 
 type selectField[Self filament.Field] struct {
 	filament.FieldBase[Self]
+	relationshipField[Self]
 	self Self
 
 	// stateName is the name NewSelect took, which reads the select's value
@@ -88,7 +89,6 @@ type selectField[Self filament.Field] struct {
 	hasMultiple    bool
 	searchable     filament.Prop[bool]
 	hasSearchable  bool
-	relationship   relationshipOptions
 	options        filament.Prop[[]SelectOption]
 	search         func(ctx *filament.Context, search *string) ([]SelectOption, error)
 	optionsPage    func(ctx *filament.Context, search *string, page, perPage int) (SelectOptionPage, error)
@@ -132,7 +132,7 @@ func NewSelect(name string) *Select {
 }
 
 func (s *selectField[Self]) init(self Self, name, kind string) {
-	*s = selectField[Self]{FieldBase: filament.NewFieldBase(self, kind, name), self: self, stateName: name}
+	*s = selectField[Self]{FieldBase: filament.NewFieldBase(self, kind, name), relationshipField: relationshipField[Self]{self: self}, self: self, stateName: name}
 	fields.DescribeInputUsing(self, s.jsonSchema, s.requiresValue, func() bool { return s.defaultFills })
 	fields.InspectSettingsUsing(self, func() map[string]any { return map[string]any{"multiple": s.multiple} })
 }

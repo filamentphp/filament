@@ -15,14 +15,14 @@ use filament::actions::{
     Action, ActionFailed, ActionReceipts, Approval, ApprovalContext, ApprovalRounds, AttachAction,
     CreateAction, DeleteAction, EditAction, ViewAction,
 };
-use filament::forms::{Select, TextInput};
+use filament::forms::{CheckboxList, Select, TextInput};
 use filament::resources::pages::EditRecord;
 use filament::resources::{Api, Attribute, Resource};
 use filament::schemas::Method;
 use filament::{Attributes, Context, HasTenants, Page, Panel, Subject};
 use laravel::Application;
 use laravel::auth::{self, Access};
-use laravel::db::{self, col, values};
+use laravel::db::{self, Json, col, values};
 use laravel::hash::PasswordHash;
 use laravel::model::{BelongsTo, BelongsToMany, HasMany, Users, join_row, model};
 use laravel::testing::prelude::*;
@@ -54,12 +54,20 @@ struct Team {
     leads: BelongsToMany<Member, Membership>,
     #[belongs_to_many]
     guests: BelongsToMany<Member>,
+    #[belongs_to_many]
+    developers: BelongsToMany<Member, Skills>,
 }
 
 #[join_row(table = "member_team")]
 struct Membership {
     id: u64,
     role: Option<String>,
+}
+
+/// Stores a list of languages on each link.
+#[join_row(table = "member_team")]
+struct Skills {
+    languages: Option<Json<Vec<String>>>,
 }
 
 #[model]
@@ -986,6 +994,22 @@ impl Attributes for MembershipAttribute {
     }
 }
 
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize, laravel::Enum)]
+enum SkillAttribute {
+    Languages,
+}
+
+impl Attributes for SkillAttribute {
+    fn attribute(self) -> filament::Attribute {
+        // The join row's field type tells Filament that the column holds a list.
+        filament::Attribute::field("languages", |row: &Skills| &row.languages).options([
+            ("php", "PHP"),
+            ("go", "Go"),
+            ("rust", "Rust"),
+        ])
+    }
+}
+
 fn pivot_actions(schema: bool) -> (CreateAction<Member>, EditAction<Member>) {
     let create = CreateAction::new().allow_pivot_attributes([MembershipAttribute::Role]);
     let edit = EditAction::new().allow_pivot_attributes([MembershipAttribute::Role]);
@@ -1123,6 +1147,109 @@ async fn a_members_role_stays_separate_on_each_team_when_creating_and_editing() 
 }
 
 #[laravel::test]
+async fn a_checkbox_list_creates_and_edits_a_list_of_languages_on_each_link() {
+    let teams = Resource::<_, Editor>::new(Team::query);
+    let fields = || {
+        (
+            TextInput::new(Member::name).required(true),
+            CheckboxList::from_pivot_attribute(SkillAttribute::Languages),
+        )
+    };
+    let create = CreateAction::new()
+        .allow_pivot_attributes([SkillAttribute::Languages])
+        .schema(fields());
+    let edit = EditAction::new()
+        .allow_pivot_attributes([SkillAttribute::Languages])
+        .schema(fields());
+    let members = members()
+        .parent_resource(teams.as_parent().relationship(Team::developers))
+        .actions([&create, &edit]);
+    let child =
+        Subject::of::<Member>().resolve_using(|_| async { Member::query().first_or_fail().await });
+    let view = Page::route("/{record}").content([
+        members.action("create").unwrap(),
+        members.action("edit").unwrap().subject(child),
+    ]);
+    let app = app(Panel::new("admin")
+        .resources([teams.pages([("view", view)])])
+        .resources([members]));
+    app.scope(async || {
+        seed().await?;
+        let member = Member::create().name("Ada").await?;
+        db::table("member_team")
+            .insert(values! {team_id: 7, member_id: member.id, languages: r#"["rust"]"#})
+            .await?;
+        let send = async |body| {
+            app.post("/admin/teams/7")
+                .acting_as(&editor(1))
+                .json(body)
+                .await
+        };
+        let opened = send(open()).await.assert_ok().json();
+        let form = &opened["result"]["schema"][0];
+        assert_eq!(
+            form["props"]["state"],
+            json!({"name": "Ada", "pivot.languages": ["rust"]}),
+            "{opened}"
+        );
+        assert_eq!(
+            form["schema"][1]["props"]["options"],
+            json!([
+                {"value": "php", "label": "PHP"},
+                {"value": "go", "label": "Go"},
+                {"value": "rust", "label": "Rust"},
+            ])
+        );
+        let state = json!({"name": "Ada", "pivot.languages": ["go", "php"]});
+        send(submit(
+            "edit",
+            state,
+            Some(form["props"]["editBaseline"].clone()),
+        ))
+        .await
+        .assert_ok()
+        .assert_json_path("result.completion.close", true);
+        let state = json!({"name": "Cy", "pivot.languages": ["php", "go"]});
+        send(submit("create", state, None))
+            .await
+            .assert_ok()
+            .assert_json_path("result.completion.close", true);
+        let state = json!({"name": "Dee", "pivot.languages": ["cobol"]});
+        send(submit("create", state, None))
+            .await
+            .assert_ok()
+            .assert_json_path(
+                "result.errors",
+                json!({"pivot.languages": "The selected languages is invalid."}),
+            );
+
+        let rows = || db::table("member_team").order_by(col("id").asc());
+        let members = rows().pluck::<u64>("member_id").await?;
+        let languages = rows().pluck::<String>("languages").await?;
+        let cy = Member::query()
+            .filter(Member::name.eq("Cy"))
+            .first_or_fail()
+            .await?;
+        assert_eq!(
+            members.into_iter().zip(languages).collect::<Vec<_>>(),
+            [
+                (member.id, r#"["go","php"]"#.to_owned()),
+                (cy.id, r#"["php","go"]"#.to_owned()),
+            ]
+        );
+        assert!(
+            !Member::query()
+                .filter(Member::name.eq("Dee"))
+                .exists()
+                .await?
+        );
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+}
+
+#[laravel::test]
 async fn a_role_changed_since_the_edit_opened_merges_and_conflicts_like_the_members_name() {
     let teams = Resource::<_, Editor>::new(Team::query);
     let (_, edit) = pivot_actions(true);
@@ -1147,7 +1274,8 @@ async fn a_role_changed_since_the_edit_opened_merges_and_conflicts_like_the_memb
                 .assert_ok()
                 .json()
         };
-        let baseline = async || send(open()).await["result"]["schema"][0]["props"]["editBaseline"].clone();
+        let baseline =
+            async || send(open()).await["result"]["schema"][0]["props"]["editBaseline"].clone();
         let set_role = async |role: &str| {
             db::table("member_team")
                 .update(values! {role: role})
@@ -1175,7 +1303,10 @@ async fn a_role_changed_since_the_edit_opened_merges_and_conflicts_like_the_memb
             .await?;
         let state = json!({"name":"Dee", "pivot.role":"contributor"});
         let conflict = send(submit("edit", state, Some(opened))).await;
-        assert_eq!(conflict["result"]["conflict"]["fields"][0]["path"], "name", "{conflict}");
+        assert_eq!(
+            conflict["result"]["conflict"]["fields"][0]["path"], "name",
+            "{conflict}"
+        );
         let opened = baseline().await;
         set_role("owner").await?;
         let state = json!({"name":"Dee", "pivot.role":"manager"});
@@ -1298,7 +1429,11 @@ async fn a_direct_role_stays_out_when_its_field_is_hidden_or_disabled() {
                 // Without the role, the attribute's required rule rejects the new link.
                 let created = create
                     .for_parent(7)
-                    .run(&members, &context, with_pivot("Bea", &json!({"role":"manager"})))
+                    .run(
+                        &members,
+                        &context,
+                        with_pivot("Bea", &json!({"role":"manager"})),
+                    )
                     .await;
                 assert_eq!(created.unwrap_err().status(), 422);
                 edit.for_parent(7)
@@ -1449,9 +1584,9 @@ async fn a_role_is_hidden_or_locked_for_a_caller_who_may_not_see_or_change_it() 
 }
 
 #[laravel::test]
-async fn a_role_field_needs_a_related_action_that_allows_the_role_on_a_many_to_many_relationship()
-{
-    let unlisted = "allow pivot attribute [pivot.role] on the action using `allow_pivot_attributes()`";
+async fn a_role_field_needs_a_related_action_that_allows_the_role_on_a_many_to_many_relationship() {
+    let unlisted =
+        "allow pivot attribute [pivot.role] on the action using `allow_pivot_attributes()`";
     let role = || Select::from_pivot_attribute(MembershipAttribute::Role);
     let create = CreateAction::new().schema((TextInput::new(Member::name), role()));
     let attach = AttachAction::<Team, Member>::new()

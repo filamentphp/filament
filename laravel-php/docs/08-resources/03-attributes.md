@@ -98,7 +98,7 @@ TextEntry::fromAttribute(OrderAttribute::Total);
 SelectFilter::fromAttribute(OrderAttribute::Status);
 ```
 
-Fields get the attribute's label and rules. Selects and radios use the attribute's options or infer enum choices from the bound subject's type. Callbacks run for each request, as they do when you pass them to the component yourself.
+Fields get the attribute's label and rules. Selects, radios and checkbox lists use the attribute's options or infer enum choices from the bound subject's type. Callbacks run for each request, as they do when you pass them to the component yourself.
 
 For [enum attributes](enums), text entries and columns use each case's label, color and icon. Select filters can infer labels and descriptions from the model's enum cast.
 

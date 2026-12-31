@@ -1,0 +1,184 @@
+{
+    "description": "Without persistence, a relationship checkbox list doesn't check the member's linked roles and submits the checked ones as typed keys. Above 100 authorized options it's disabled and never submitted.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/member-roles",
+                "headers": {
+                    "X-Inertia": "true"
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                "$any",
+                                "$any",
+                                {
+                                    "$etc": true,
+                                    "props": {
+                                        "$etc": true,
+                                        "state": {
+                                            "department": "support",
+                                            "roles": []
+                                        }
+                                    },
+                                    "schema": [
+                                        "$any",
+                                        {
+                                            "$etc": true,
+                                            "type": "checkbox-list",
+                                            "props": {
+                                                "$etc": true,
+                                                "options": [
+                                                    {
+                                                        "value": "1",
+                                                        "label": "Admin",
+                                                        "description": "Manages the whole account"
+                                                    },
+                                                    {
+                                                        "value": "2",
+                                                        "label": "Editor",
+                                                        "description": "Writes and publishes posts"
+                                                    },
+                                                    {
+                                                        "value": "3",
+                                                        "label": "Viewer"
+                                                    }
+                                                ],
+                                                "disabled": false,
+                                                "helperText": null
+                                            }
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "type": "text",
+                                            "key": "preview.received",
+                                            "props": {
+                                                "$etc": true,
+                                                "content": "Nothing received"
+                                            }
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/member-roles",
+                "json": {
+                    "component": "preview",
+                    "method": "submit",
+                    "state": {
+                        "department": "support",
+                        "roles": ["3"]
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "result": null,
+                    "submitted": {
+                        "state": "$any",
+                        "schema": [
+                            "$any",
+                            {
+                                "$etc": true,
+                                "type": "checkbox-list",
+                                "props": {
+                                    "$etc": true,
+                                    "options": [
+                                        {
+                                            "value": "1",
+                                            "label": "Admin",
+                                            "description": "Manages the whole account"
+                                        },
+                                        {
+                                            "value": "2",
+                                            "label": "Editor",
+                                            "description": "Writes and publishes posts"
+                                        },
+                                        {
+                                            "value": "3",
+                                            "label": "Viewer"
+                                        }
+                                    ],
+                                    "disabled": false,
+                                    "helperText": null
+                                }
+                            },
+                            {
+                                "$etc": true,
+                                "type": "text",
+                                "key": "preview.received",
+                                "props": {
+                                    "$etc": true,
+                                    "content": "department: \"support\", roles.0: 3"
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/member-roles",
+                "json": {
+                    "component": "preview",
+                    "method": "submit",
+                    "state": {
+                        "department": null,
+                        "roles": ["1"]
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "result": null,
+                    "submitted": {
+                        "state": "$any",
+                        "schema": [
+                            "$any",
+                            {
+                                "$etc": true,
+                                "type": "checkbox-list",
+                                "props": {
+                                    "$etc": true,
+                                    "options": [],
+                                    "disabled": true,
+                                    "helperText": "This list has more than 100 options, so you can’t change it here. Saving other changes leaves its links unchanged."
+                                }
+                            },
+                            {
+                                "$etc": true,
+                                "type": "text",
+                                "key": "preview.received",
+                                "props": {
+                                    "$etc": true,
+                                    "content": "department: null"
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        }
+    ]
+}

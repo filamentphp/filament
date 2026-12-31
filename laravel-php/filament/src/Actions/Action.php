@@ -431,8 +431,8 @@ class Action extends ActionTrigger
             return $surfaces;
         }
 
-        if (in_array($this->repeaterOperation, ['collapse', 'expand', 'collapseAll', 'expandAll'], true)) {
-            throw new LogicException("A repeater's {$this->repeaterOperation} action runs in the browser, so it can't open a modal.");
+        if (in_array($this->repeaterOperation, ['collapse', 'expand', 'collapseAll', 'expandAll', 'selectAll', 'deselectAll'], true)) {
+            throw new LogicException("The {$this->repeaterOperation} action runs in the browser, so it can't open a modal.");
         }
 
         $modal = $this->configuredModal();

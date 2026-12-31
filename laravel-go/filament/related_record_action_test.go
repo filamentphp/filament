@@ -605,6 +605,72 @@ func TestRelatedRecordActionsKeepAMembersRoleSeparateOnEachTeamWhenCreatingAndEd
 	client.AssertDatabaseHas("link_members", db.Values{"id": member.ID, "name": "Bea"})
 }
 
+type skillLanguages struct{}
+
+func (skillLanguages) Attribute() *filament.Attribute {
+	return filament.NewAttribute("languages").Options([][2]string{{"php", "PHP"}, {"go", "Go"}, {"rust", "Rust"}})
+}
+
+func TestRelatedRecordActionsCreateAndEditAListOfLanguagesOnEachLinkWithACheckboxList(t *testing.T) {
+	schema := func() *filament.Schema {
+		return filament.NewSchema(forms.NewTextInput("name").Required(true), forms.NewCheckboxListFromPivotAttribute(skillLanguages{}))
+	}
+	teams := filament.NewResource[linkTeam]().Slug("teams")
+	members := filament.NewResource[linkMember]().Slug("members").ParentResource(teams.AsParent().Relationship("Developers")).
+		Form(filament.NewSchema(forms.NewTextInput("name").Required(true))).
+		Attributes([]filament.ResourceAttribute{filament.NewAttribute("name")}).
+		Actions(
+			actions.NewCreateAction().AllowPivotAttributes(skillLanguages{}).Schema(schema()),
+			actions.NewEditAction().AllowPivotAttributes(skillLanguages{}).Schema(schema()),
+		)
+	member := &linkMember{ID: 1, Name: "Ada"}
+	pivotHeaderActions(t, teams, members, member)
+	client := newClient(t, filament.NewPanel("admin").Resources(teams, members)).ActingAs(&projectUser{ID: 1})
+	ctx := client.Context()
+	if err := db.Table("link_teams").Insert(ctx, db.Values{"id": 7}); err != nil {
+		t.Fatal(err)
+	}
+	if err := model.Create(ctx, member); err != nil {
+		t.Fatal(err)
+	}
+	if err := model.AttachWith(ctx, &linkTeam{ID: 7}, map[int64]db.Values{member.ID: {"languages": db.NewJSON([]string{"rust"})}}, "developers"); err != nil {
+		t.Fatal(err)
+	}
+
+	url := client.Get("/admin/teams/7").AssertOK().Prop[string]("page.methodsUrl")
+	open := client.PostJSON(url, relationshipRequest("edit", "prepareSurface", nil)).AssertOK().
+		AssertJSONPath("result.schema.0.props.state", map[string]any{"name": "Ada", "pivot.languages": []any{"rust"}}).
+		AssertJSONPath("result.schema.0.schema.1.props.options", []any{
+			map[string]any{"value": "php", "label": "PHP"},
+			map[string]any{"value": "go", "label": "Go"},
+			map[string]any{"value": "rust", "label": "Rust"},
+		})
+	client.PostJSON(url, saveEditAction("headerActions.edit", editActionBaseline(t, open), pivotInput("Ada", map[string]any{"languages": []string{"go", "php"}}))).
+		AssertOK().AssertJSONPath("result.completion.close", true)
+	client.PostJSON(url, relationshipRequest("create", "applySurface", call("form", "submit", nil, pivotInput("Cy", map[string]any{"languages": []string{"php", "go"}})))).
+		AssertOK().AssertJSONPath("result.completion.close", true)
+	invalid := pivotErrors(t, client.PostJSON(url, relationshipRequest("create", "applySurface", call("form", "submit", nil, pivotInput("Dee", map[string]any{"languages": []string{"cobol"}})))))
+	assertJSONEqual(t, invalid, map[string]any{"pivot.languages": "The selected languages is invalid."})
+
+	cy, err := model.Query[linkMember]().WhereEq("name", "Cy").Sole(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, err := db.Table("team_links").OrderBy("id").Select("member_id", "languages").Get[struct {
+		MemberID  int64
+		Languages string
+	}](ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored := make([]string, len(rows))
+	for index, row := range rows {
+		stored[index] = fmt.Sprintf("%d: %s", row.MemberID, row.Languages)
+	}
+	assertJSONEqual(t, stored, []string{fmt.Sprintf(`%d: ["go","php"]`, member.ID), fmt.Sprintf(`%d: ["php","go"]`, cy.ID)})
+	client.AssertDatabaseMissing("link_members", db.Values{"name": "Dee"})
+}
+
 func pivotErrors(t *testing.T, response *webtest.Response) map[string]any {
 	t.Helper()
 

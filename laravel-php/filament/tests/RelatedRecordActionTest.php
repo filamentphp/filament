@@ -11,6 +11,7 @@ use Filament\Actions\EditAction;
 use Filament\Agents\ResourceTools;
 use Filament\Attribute as AttributeDefinition;
 use Filament\Contracts\HasAttribute;
+use Filament\Forms\Components\CheckboxList;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Http\JsonApi;
@@ -33,6 +34,7 @@ use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\Pivot;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
@@ -61,6 +63,25 @@ class Team extends Model
     public function reports(): HasMany
     {
         return $this->hasMany(Member::class);
+    }
+
+    public function developers(): BelongsToMany
+    {
+        return $this->belongsToMany(Member::class, 'member_team')->using(Skills::class)->withPivot('id', 'languages');
+    }
+}
+
+/** Stores a list of languages on each link. */
+class Skills extends Pivot
+{
+    public $incrementing = true;
+
+    public $timestamps = false;
+
+    /** @return array<string, string> */
+    protected function casts(): array
+    {
+        return ['languages' => 'array'];
     }
 }
 
@@ -97,6 +118,16 @@ enum MembershipAttribute: string implements HasAttribute
             ->options(['manager' => 'Manager', 'contributor' => 'Contributor', 'viewer' => 'Viewer'])
             ->authorizeView(static fn (GenericUser $user): Response => $user->id === 2 ? Response::deny() : Response::allow())
             ->authorizeUpdate(static fn (GenericUser $user, ?Team $record): Response => $user->id === 3 && $record?->id === 7 ? Response::deny('Role locked.') : Response::allow());
+    }
+}
+
+enum SkillAttribute: string implements HasAttribute
+{
+    case Languages = 'languages';
+
+    public function getAttribute(): AttributeDefinition
+    {
+        return AttributeDefinition::make($this)->options(['php' => 'PHP', 'go' => 'Go', 'rust' => 'Rust']);
     }
 }
 
@@ -598,6 +629,41 @@ it('keeps a member’s role separate on each team when creating and editing', fu
         ['team_id' => $this->case['parent'], 'member_id' => Member::where('name', 'Cy')->sole()->id, 'role' => $pivot['create']['role']],
         ['team_id' => $this->case['otherParent'], 'member_id' => $created->id, 'role' => $pivot['edit']['role']],
     ])->and($member->refresh()->name)->toBe('Bea');
+});
+
+it('creates and edits a list of languages on each link with a checkbox list and a casting pivot model', function (): void {
+    DB::statement('alter table member_team add column languages text');
+    $schema = static fn (): array => [TextInput::make('name')->required(), CheckboxList::fromPivotAttribute(SkillAttribute::Languages)];
+    $this->members->parentResource($this->teams->asParent()->relationship('developers')->inverseRelationship('teams'))->actions([
+        CreateAction::make()->allowPivotAttributes([SkillAttribute::Languages])->schema($schema()),
+        EditAction::make()->allowPivotAttributes([SkillAttribute::Languages])->schema($schema()),
+    ]);
+    $member = Member::forceCreate(['name' => 'Ada']);
+    Team::findOrFail(7)->developers()->attach($member, ['languages' => ['rust']]);
+    $this->teams->pages(['view' => Page::route('/{record}')->headerActions([
+        $this->members->getAction('create'),
+        $this->members->getAction('edit')->subject($member),
+    ])]);
+    Panel::make('admin')->resources([$this->teams, $this->members])->register();
+
+    $url = $this->get('/admin/teams/7', ['X-Inertia' => 'true'])->assertOk()->json('props.page.methodsUrl');
+    $open = $this->postJson($url, ['component' => 'headerActions.edit', 'method' => 'prepareSurface', 'arguments' => ['surface' => 'modal']])->assertOk()
+        ->assertJsonPath('result.schema.0.props.state', ['name' => 'Ada', 'pivot.languages' => ['rust']])
+        ->assertJsonPath('result.schema.0.schema.1.props.options', [['value' => 'php', 'label' => 'PHP'], ['value' => 'go', 'label' => 'Go'], ['value' => 'rust', 'label' => 'Rust']]);
+    $this->postJson($url, ['component' => 'headerActions.edit', 'method' => 'applySurface', 'arguments' => ['surface' => 'modal', 'key' => 'modal', 'request' => [
+        'component' => 'form', 'method' => 'submit', 'state' => ['name' => 'Ada', 'pivot.languages' => ['go', 'php']], 'arguments' => (object) [], 'editBaseline' => $open->json('result.schema.0.props.editBaseline'),
+    ]]])->assertOk()->assertJsonPath('result.completion.close', true);
+    $this->postJson($url, ['component' => 'headerActions.create', 'method' => 'applySurface', 'arguments' => ['surface' => 'modal', 'key' => 'modal', 'request' => [
+        'component' => 'form', 'method' => 'submit', 'state' => ['name' => 'Cy', 'pivot.languages' => ['php', 'go']], 'arguments' => (object) [],
+    ]]])->assertOk()->assertJsonPath('result.completion.close', true);
+    $this->postJson($url, ['component' => 'headerActions.create', 'method' => 'applySurface', 'arguments' => ['surface' => 'modal', 'key' => 'modal', 'request' => [
+        'component' => 'form', 'method' => 'submit', 'state' => ['name' => 'Dee', 'pivot.languages' => ['cobol']], 'arguments' => (object) [],
+    ]]])->assertOk()->assertJsonPath('result.errors', ['pivot.languages' => 'The selected languages is invalid.']);
+
+    expect(DB::table('member_team')->orderBy('id')->pluck('languages', 'member_id')->all())->toBe([
+        $member->id => '["go","php"]',
+        Member::where('name', 'Cy')->sole()->id => '["php","go"]',
+    ])->and(Member::where('name', 'Dee')->exists())->toBeFalse();
 });
 
 it('rejects an invalid role without saving the member or its link', function (): void {

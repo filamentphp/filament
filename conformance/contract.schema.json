@@ -6376,6 +6376,85 @@
                     "properties": {
                         "type": {
                             "type": "string",
+                            "const": "checkbox-list"
+                        },
+                        "key": {
+                            "type": "string",
+                            "description": "The absolute key that addresses the component's methods and partial renders: the keys of the keyed components around it and its own, such as `settings.billing.city`. A field's own key is its name unless it sets one."
+                        },
+                        "hidden": {
+                            "type": "boolean",
+                            "const": false
+                        },
+                        "realtime": {
+                            "$ref": "#/definitions/RealtimeSubscription"
+                        },
+                        "pollingInterval": {
+                            "$ref": "#/definitions/PollingInterval"
+                        },
+                        "lazyLoaded": {
+                            "$ref": "#/definitions/LazyLoading"
+                        },
+                        "hiddenWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
+                        },
+                        "itemsFrom": {
+                            "type": "string",
+                            "description": "In an item template only, the absolute path of the collection being previewed."
+                        },
+                        "props": {
+                            "$ref": "#/definitions/CheckboxListFieldProps"
+                        },
+                        "expressions": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/Expression"
+                            },
+                            "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
+                        },
+                        "schema": {},
+                        "surfaces": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/ModalSurfaceDefinition"
+                            }
+                        },
+                        "schemaLayout": {
+                            "$ref": "#/definitions/SchemaLayout"
+                        },
+                        "gridContainer": {
+                            "type": "boolean"
+                        },
+                        "columnSpan": {
+                            "$ref": "#/definitions/GridSetting%3C(ColumnCount%7C%22full%22)%3E"
+                        },
+                        "columnStart": {
+                            "$ref": "#/definitions/GridSetting%3CColumnCount%3E"
+                        },
+                        "columnOrder": {
+                            "$ref": "#/definitions/GridSetting%3CColumnOrder%3E"
+                        },
+                        "grow": {
+                            "type": "boolean",
+                            "description": "Whether this child grows in a flex layout. Defaults to true."
+                        },
+                        "growWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "A boolean expression controlling growth in the surrounding flex layout."
+                        }
+                    },
+                    "required": [
+                        "type",
+                        "props"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "type": {
+                            "type": "string",
                             "const": "file-upload"
                         },
                         "key": {
@@ -9942,7 +10021,9 @@
                                         "collapse",
                                         "expand",
                                         "collapseAll",
-                                        "expandAll"
+                                        "expandAll",
+                                        "selectAll",
+                                        "deselectAll"
                                     ],
                                     "description": "Only present while the configured control retains its default operation."
                                 }
@@ -13403,7 +13484,7 @@
                 "label"
             ],
             "additionalProperties": false,
-            "description": "One option of a select or radio group."
+            "description": "One option of a select, radio group or checkbox list."
         },
         "PreparedProps<ModalProps>": {
             "type": "object",
@@ -16545,6 +16626,208 @@
             "additionalProperties": false,
             "description": "The `props` of a `radio` component. Its state is one option value or `null`."
         },
+        "CheckboxListFieldProps": {
+            "type": "object",
+            "properties": {
+                "hint": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "hintIcon": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "A Heroicon name, or a custom icon's name."
+                },
+                "hintIconTooltip": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "hintColor": {
+                    "$ref": "#/definitions/Color",
+                    "description": "The color of the hint and its icon."
+                },
+                "name": {
+                    "type": "string"
+                },
+                "itemIdentity": {
+                    "type": "string",
+                    "description": "Untrusted selector at `<name>.<item>.{itemIdentity}`. `type` is reserved for repeatable block types."
+                },
+                "label": {
+                    "type": "string"
+                },
+                "helperText": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "required": {
+                    "type": "boolean"
+                },
+                "disabled": {
+                    "type": "boolean"
+                },
+                "live": {
+                    "anyOf": [
+                        {
+                            "type": "object",
+                            "properties": {
+                                "onBlur": {
+                                    "type": "boolean"
+                                },
+                                "debounce": {
+                                    "anyOf": [
+                                        {
+                                            "$ref": "#/definitions/LiveDebounce"
+                                        },
+                                        {
+                                            "type": "null"
+                                        }
+                                    ]
+                                }
+                            },
+                            "required": [
+                                "onBlur",
+                                "debounce"
+                            ],
+                            "additionalProperties": false
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "description": "How a live field sends its changes at once, through its form's `afterStateUpdated` method, which runs the pending hooks and renders the form again; `null` for a field that isn't live. `debounce` is in milliseconds, and `null` leaves it to the field."
+                },
+                "extraInputAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes",
+                    "description": "HTML attributes for the field's input element, by attribute name, sent only when there are some. `true` adds an attribute without a value. The field's own attributes win, except `class` and `aria-describedby`, which join, and event handler attributes are ignored."
+                },
+                "extraAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes",
+                    "description": "HTML attributes for the field's outer element, such as a text input's input wrapper."
+                },
+                "extraFieldWrapperAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes",
+                    "description": "HTML attributes for the field wrapper around the label and content."
+                },
+                "markedAsRequired": {
+                    "type": "boolean",
+                    "description": "Whether the label shows the required mark; follows `required` when absent."
+                },
+                "hiddenLabel": {
+                    "type": "boolean",
+                    "description": "Hides the label visually, keeping it for screen readers."
+                },
+                "inlineLabel": {
+                    "type": "boolean",
+                    "description": "Shows the label beside the content instead of above it."
+                },
+                "autofocus": {
+                    "type": "boolean",
+                    "description": "Focuses the field's control when the page loads."
+                },
+                "allowHtmlValidationMessages": {
+                    "type": "boolean",
+                    "description": "Renders the field's validation messages as HTML, which the browser sanitizes."
+                },
+                "options": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/SelectOption"
+                    }
+                },
+                "descriptions": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/TextContent"
+                    },
+                    "description": "Supporting text keyed by option value."
+                },
+                "columns": {
+                    "$ref": "#/definitions/Responsive%3CColumnCount%3E"
+                },
+                "gridDirection": {
+                    "type": "string",
+                    "enum": [
+                        "column",
+                        "row"
+                    ]
+                },
+                "searchable": {
+                    "type": "boolean",
+                    "description": "Whether a search input filters the options by label and description, ignoring case and accents."
+                },
+                "searchPrompt": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "The search input's placeholder and accessible name. `null` keeps the English text, as for the message below."
+                },
+                "noSearchResultsMessage": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "Shown when no option matches the search."
+                },
+                "bulkToggleable": {
+                    "type": "boolean",
+                    "description": "Whether buttons check or uncheck every enabled option the search shows."
+                },
+                "minItems": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/SelectItemCount"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "description": "The fewest values the field accepts, or `null` for no minimum. The server checks the count on submit."
+                },
+                "maxItems": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/SelectItemCount"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "description": "The most values the field accepts, or `null` for no maximum. At the maximum, unchecked options can't be checked. The server checks the count on submit."
+                }
+            },
+            "required": [
+                "bulkToggleable",
+                "descriptions",
+                "disabled",
+                "helperText",
+                "label",
+                "live",
+                "maxItems",
+                "minItems",
+                "name",
+                "noSearchResultsMessage",
+                "options",
+                "required",
+                "searchPrompt",
+                "searchable"
+            ],
+            "additionalProperties": false,
+            "description": "The `props` of a `checkbox-list` component. Its state is a list of option values, or `null` while a relationship has more options than it can list."
+        },
+        "SelectItemCount": {
+            "type": "integer",
+            "minimum": 1
+        },
         "FileUploadFieldProps": {
             "type": "object",
             "properties": {
@@ -17273,10 +17556,6 @@
             "minimum": 0
         },
         "SelectOptionsLimit": {
-            "type": "integer",
-            "minimum": 1
-        },
-        "SelectItemCount": {
             "type": "integer",
             "minimum": 1
         },
@@ -18644,6 +18923,7 @@
                             "checkbox",
                             "toggle",
                             "radio",
+                            "checkbox-list",
                             "file-upload",
                             "select",
                             "modalTableSelect",
@@ -20006,6 +20286,9 @@
                 "radio": {
                     "$ref": "#/definitions/RadioFieldProps"
                 },
+                "checkbox-list": {
+                    "$ref": "#/definitions/CheckboxListFieldProps"
+                },
                 "file-upload": {
                     "$ref": "#/definitions/FileUploadFieldProps"
                 },
@@ -20104,6 +20387,7 @@
                 "checkbox",
                 "toggle",
                 "radio",
+                "checkbox-list",
                 "file-upload",
                 "select",
                 "modalTableSelect",

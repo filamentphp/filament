@@ -52,8 +52,9 @@ func (i invalidActions) problems() []string {
 
 // customizeItemAction binds configure to collection's button of operation,
 // which method names. true restores the default button. false and a nil callback are
-// startup problems, since settings such as Deletable(false) hide buttons.
-func customizeItemAction[V actionCustomizer](collection itemCollection, problems *invalidActions, method, operation string, label *filament.Prop[string], configure V) {
+// startup problems, since settings such as Deletable(false) hide buttons. A
+// field without items can customize only buttons that run in the browser.
+func customizeItemAction[V actionCustomizer](collection filament.Field, problems *invalidActions, method, operation string, label *filament.Prop[string], configure V) {
 	delete(*problems, method)
 	invalid := func(problem string) {
 		if *problems == nil {

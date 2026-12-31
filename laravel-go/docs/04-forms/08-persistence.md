@@ -144,7 +144,7 @@ When the server value matches the model field's type, Filament assigns it direct
 
 ## Linking existing records
 
-Use a [relationship select](select#integrating-with-a-model-relationship) for a `belongs_to` foreign key or `belongs_to_many` pivot rows. Each select requires `AuthorizeOptionUsing()` in addition to the form's authorization.
+Use a [relationship select](select#integrating-with-a-model-relationship) for a `belongs_to` foreign key or `belongs_to_many` pivot rows, or a [relationship checkbox list](checkbox-list#integrating-with-a-model-relationship) to check a user's roles. Each of these fields requires `AuthorizeOptionUsing()` in addition to the form's authorization.
 
 If a pivot row links the record to the current tenant, removing that link rolls back the save before `AfterCreate()` or `AfterUpdate()` runs.
 

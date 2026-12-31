@@ -23,6 +23,7 @@ use Filament\FontWeight;
 use Filament\Forms\Components\Builder;
 use Filament\Forms\Components\Builder\Block;
 use Filament\Forms\Components\Checkbox;
+use Filament\Forms\Components\CheckboxList;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\DateRangePicker;
 use Filament\Forms\Components\DateTimePicker;
@@ -52,6 +53,7 @@ use Filament\Forms\Get;
 use Filament\Forms\SelectOption;
 use Filament\Forms\SelectOptionPage;
 use Filament\Forms\Set;
+use Filament\GridDirection;
 use Filament\Heroicon;
 use Filament\History;
 use Filament\History\Change;
@@ -132,7 +134,9 @@ use Filament\TextSize;
 use Filament\Upload;
 use Filament\Width;
 use Illuminate\Auth\Access\Response;
+use Illuminate\Database\Eloquent\Builder as EloquentBuilder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Foundation\Auth\User;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
@@ -335,6 +339,10 @@ it('passes the shared HTTP contract', function (string $name): void {
     if (str_starts_with($name, 'persistence/') || str_starts_with($name, 'history/')) {
         DB::statement('CREATE TABLE conformance_eloquent_posts (id INTEGER PRIMARY KEY, title TEXT, owner TEXT)');
         ConformanceEloquentPost::query()->insert(['id' => 7, 'title' => 'Original', 'owner' => 'not for the browser']);
+    }
+
+    if (str_starts_with($name, 'checkbox-list/relationship-')) {
+        ConformanceFixture::seedMemberRoles();
     }
 
     if (str_starts_with($name, 'history/')) {
@@ -1036,7 +1044,7 @@ class ConformanceFixture
                     ->cards()->required(),
                 Radio::make('notify')->boolean()->inline(),
             ])]),
-            static::typedRadiosPage(),
+            static::typedRadiosPage(), static::checkboxListPage(), static::memberRolesPage(),
             static::checkboxesPage(), static::togglesPage(), static::selectsPage(), static::selectActionsPage(), static::selectLabelsPage(), static::selectGroupsPage(), static::selectSiblingsPage(), static::selectCountsPage(), static::repeaterCountsPage(), static::selectDefaultsPage(), static::typedChoicesPage(), static::optionPredicatesPage(), static::fillCallbacksPage(),
             Page::make('file-upload')->content([Form::make('files')->schema([
                 FileUpload::make('cover')->upload($documents)->required(),
@@ -2750,6 +2758,63 @@ class ConformanceFixture
         ], ['status' => OrderStatus::Shipped, 'priority' => 0, 'public' => false, 'notify' => false, 'stage' => 2])]);
     }
 
+    protected static function checkboxListPage(): Page
+    {
+        return Page::make('checkbox-list')->content([static::recordingForm('choices', [
+            CheckboxList::make('technologies')
+                ->options(['tailwind' => 'Tailwind CSS', 'alpine' => 'Alpine.js', 'laravel' => 'Laravel', 'livewire' => 'Livewire'])
+                ->descriptions(['tailwind' => 'A utility-first CSS framework.'])
+                ->disableOptionWhen(static fn (string $value): bool => $value === 'livewire')
+                ->columns(['md' => 2])
+                ->gridDirection(GridDirection::Row)
+                ->searchable()
+                ->searchPrompt('Search technologies')
+                ->bulkToggleable()
+                ->minItems(1)
+                ->maxItems(2),
+            CheckboxList::make('statuses')->options(OrderStatus::class)->bulkToggleable()
+                ->selectAllAction(static fn (Action $action): Action => $action->label('Select every status')),
+            CheckboxList::make('priorities')->options([SelectOption::make(1, 'Low'), SelectOption::make(2, 'High')]),
+            CheckboxList::make('plain')->options(['a' => 'A', 'b' => 'B'])->required(),
+        ], ['technologies' => ['tailwind'], 'statuses' => [OrderStatus::Shipped], 'priorities' => [2], 'plain' => null])]);
+    }
+
+    /** Seeded by `seedMemberRoles()`. */
+    protected static function memberRolesPage(): Page
+    {
+        $department = static fn (): Select => Select::make('department')->options(['support' => 'Support', 'sales' => 'Sales'])->live();
+        $roles = static fn (): CheckboxList => CheckboxList::make('roles')
+            ->relationship(titleAttribute: 'name', modifyQueryUsing: static fn (EloquentBuilder $query, Context $context): EloquentBuilder => $query
+                ->where('active', true)
+                ->when($context->get('department'), static fn (EloquentBuilder $query, string $department): EloquentBuilder => $query->where('department', $department))
+                ->orderBy('id'))
+            ->authorizeOptionUsing(static fn (ConformanceRole $record): bool => (bool) $record->allowed)
+            ->getOptionDescriptionFromRecordUsing(static fn (ConformanceRole $record): ?string => $record->description)
+            ->pivotData(['source' => 'form']);
+        $links = static fn (): Text => Text::make(static fn (): string => DB::table('conformance_member_role')->orderBy('member_id')->orderBy('role_id')->get()
+            ->map(static fn (object $link): string => "{$link->member_id}/{$link->role_id}: {$link->source}")->implode(', ') ?: 'No links')->key('links');
+        $persistence = static fn (): ModelPersistence => ModelPersistence::make()->authorizeUsing(static fn (): bool => true);
+
+        return Page::make('member-roles')->content([
+            Form::make('create')->subject(ConformanceMember::class)->persistence($persistence())->schema([TextInput::make('name'), $department(), $roles(), $links()]),
+            Form::make('edit')->subject(static fn (): ConformanceMember => ConformanceMember::findOrFail(1))->persistence($persistence())->schema([TextInput::make('name'), $department(), $roles(), $links()]),
+            static::recordingForm('preview', [$department(), $roles()], ['department' => 'support'])->subject(static fn (): ConformanceMember => ConformanceMember::findOrFail(1)),
+        ]);
+    }
+
+    /** Roles 1 to 5 of `relationship-checkbox-list.json` in support, 98 authorized active roles in sales, and member 1 in support with the support roles 1, 4 and 5. */
+    public static function seedMemberRoles(): void
+    {
+        DB::statement('CREATE TABLE conformance_members (id INTEGER PRIMARY KEY, name TEXT, department TEXT)');
+        DB::statement('CREATE TABLE conformance_roles (id INTEGER PRIMARY KEY, name TEXT, description TEXT, department TEXT, allowed BOOLEAN, active BOOLEAN)');
+        DB::statement('CREATE TABLE conformance_member_role (member_id INTEGER, role_id INTEGER, source TEXT, PRIMARY KEY (member_id, role_id))');
+        $case = json_decode(file_get_contents(__DIR__ . '/../../../conformance/relationship-checkbox-list.json'), true, flags: JSON_THROW_ON_ERROR);
+        DB::table('conformance_roles')->insert(array_map(static fn (array $role): array => [...$role, 'department' => 'support'], $case['roles']));
+        DB::table('conformance_roles')->insert(array_map(static fn (int $id): array => ['id' => $id, 'name' => "Role {$id}", 'department' => 'sales', 'allowed' => true, 'active' => true], range(6, 103)));
+        DB::table('conformance_members')->insert(['id' => 1, 'name' => 'Original', 'department' => 'support']);
+        DB::table('conformance_member_role')->insert(array_map(static fn (int $role): array => ['member_id' => 1, 'role_id' => $role, 'source' => 'import'], [1, 4, 5]));
+    }
+
     protected static function typedChoicesPage(): Page
     {
         return Page::make('typed-choices')->content([static::recordingForm('choices', [
@@ -3933,6 +3998,25 @@ class ConformancePost
 class ConformanceEloquentPost extends Model
 {
     public $timestamps = false;
+}
+
+class ConformanceMember extends Model
+{
+    public $timestamps = false;
+
+    protected $table = 'conformance_members';
+
+    public function roles(): BelongsToMany
+    {
+        return $this->belongsToMany(ConformanceRole::class, 'conformance_member_role', 'member_id', 'role_id')->withPivot('source');
+    }
+}
+
+class ConformanceRole extends Model
+{
+    public $timestamps = false;
+
+    protected $table = 'conformance_roles';
 }
 
 class ConformanceStrictData

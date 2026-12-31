@@ -121,6 +121,8 @@ export const english: Record<string, string> = {
     "filament-forms::components.builder.reordering.item": "Block",
     "filament-forms::components.builder.reordering.moved": ":label moved to position :position of :count",
     "filament-forms::components.builder.reordering.position": ":label, position :position of :count",
+    "filament-forms::components.checkbox_list.actions.deselect_all.label": "Deselect all",
+    "filament-forms::components.checkbox_list.actions.select_all.label": "Select all",
     "filament-forms::components.date_range_picker.placeholder": "Select a date range",
     "filament-forms::components.date_range_picker.presets.month_to_date": "Month to date",
     "filament-forms::components.date_range_picker.presets.past_seven_days": "Past seven days",

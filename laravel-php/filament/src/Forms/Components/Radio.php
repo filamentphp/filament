@@ -5,25 +5,26 @@ namespace Filament\Forms\Components;
 use Closure;
 use Filament\Context;
 use Filament\Contracts\HasAttribute;
-use Filament\Contracts\HasDescription;
 use Filament\Expression;
 use Filament\Forms\Components\Concerns\CanBeInline;
+use Filament\Forms\Components\Concerns\CanDisableOptions;
+use Filament\Forms\Components\Concerns\HasDescriptions;
+use Filament\Forms\Components\Concerns\HasGridDirection;
 use Filament\Forms\Components\Concerns\HasOptions;
 use Filament\Forms\Rules\RadioValue;
 use Filament\Forms\SelectOption;
-use Filament\GridDirection;
-use Filament\Schemas\Columns;
 use Illuminate\Contracts\Support\Arrayable;
 use Illuminate\Contracts\Support\Htmlable;
 use LogicException;
-use ReflectionMethod;
-use stdClass;
 use UnitEnum;
 
 /** @phpstan-import-type SelectOptionData from SelectOption */
 class Radio extends Field
 {
     use CanBeInline;
+    use CanDisableOptions;
+    use HasDescriptions;
+    use HasGridDirection;
     use HasOptions {
         getEnabledLabels as protected;
     }
@@ -39,15 +40,6 @@ class Radio extends Field
 
     /** @var bool | Expression<bool> | Closure(mixed ...): bool */
     protected bool | Expression | Closure $hasCards = false;
-
-    /** @var array<array-key, string | array{html: string, plain: string}> | Expression<mixed> | Closure */
-    protected array | Expression | Closure $descriptions = [];
-
-    /** @var array<string, int> */
-    protected array $optionColumns = [];
-
-    /** @var GridDirection | string | Expression<GridDirection | string> | Closure | null */
-    protected GridDirection | string | Expression | Closure | null $gridDirection = null;
 
     public function getType(): string
     {
@@ -113,116 +105,6 @@ class Radio extends Field
         });
     }
 
-    public function disableOptionWhen(bool | Closure | null $callback, bool $merge = false): static
-    {
-        if (! $merge) {
-            $this->isOptionDisabled = [];
-        }
-
-        if ($callback !== null && $callback !== false) {
-            $this->isOptionDisabled[] = $callback;
-        }
-
-        return $this;
-    }
-
-    public function hasDynamicDisabledOptions(): bool
-    {
-        return $this->dependsOnSiblingItems() || array_any($this->isOptionDisabled, static fn (bool | Closure $condition): bool => $condition instanceof Closure);
-    }
-
-    public function isOptionDisabled(string | int $value, string | Htmlable $label, Context $context): bool
-    {
-        $label = $this->normalizeOptionText($label);
-
-        return in_array((string) $value, $this->getSiblingRepeaterItemValues($context), strict: true)
-            || $this->isOptionDisabledByCondition((string) $value, is_string($label) ? $label : $label['plain'], $context);
-    }
-
-    /** @return array<array-key, string | array{html: string, plain: string}> */
-    public function getEnabledOptions(Context $context): array
-    {
-        return $this->getEnabledLabels($this->getOptions($context));
-    }
-
-    /** @param array<array-key, string | Htmlable> | Arrayable<*, covariant string | Htmlable> | Expression<mixed> | Closure $descriptions */
-    public function descriptions(array | Arrayable | Expression | Closure $descriptions): static
-    {
-        if ($descriptions instanceof Expression) {
-            $descriptions->checkUntypedResultItems(Htmlable::class, fn (): never => throw $this->invalidOptionException());
-        }
-
-        $this->descriptions = $descriptions instanceof Expression || $descriptions instanceof Closure
-            ? $descriptions
-            : $this->normalizeDescriptions($descriptions);
-
-        return $this;
-    }
-
-    /** @return array<array-key, string | array{html: string, plain: string}> */
-    public function getDescriptions(Context $context): array
-    {
-        return $this->getConfiguredDescriptions($context) ?: array_column($this->normalizeOptions($this->evaluateOptions($context)), 'description', 'value');
-    }
-
-    /** @return array<array-key, string | array{html: string, plain: string}> */
-    private function getConfiguredDescriptions(Context $context): array
-    {
-        $descriptions = $this->descriptions;
-
-        if ($descriptions instanceof Expression) {
-            $descriptions = $descriptions->mapResults(fn (mixed $value): object => (object) $this->normalizeDescriptions($value, $context, fromExpression: true));
-        }
-
-        $resolved = $context->prop('descriptions', $descriptions, $this);
-
-        // Fixed descriptions were normalized in `descriptions()`. An empty map can still inherit enum descriptions.
-        return is_array($descriptions) && $descriptions !== []
-            ? $descriptions
-            : $this->normalizeDescriptions($resolved, $context, fromExpression: $descriptions instanceof Expression);
-    }
-
-    /** @return array<array-key, string | array{html: string, plain: string}> */
-    protected function normalizeDescriptions(mixed $descriptions, ?Context $context = null, bool $fromExpression = false): array
-    {
-        if ($descriptions instanceof Arrayable) {
-            $descriptions = $descriptions->toArray();
-        } elseif ($descriptions instanceof stdClass) {
-            $descriptions = (array) $descriptions;
-        }
-
-        if (! is_array($descriptions)) {
-            throw new LogicException('Radio descriptions must map option values to text or HTML.');
-        }
-
-        $result = [];
-
-        foreach ($descriptions as $value => $description) {
-            $result[$value] = $this->normalizeOptionText($description, fromExpression: $fromExpression);
-        }
-
-        if ($result === [] && $context !== null && $this->enum !== null && ($enum = $this->getEnum($context)) !== null && is_a($enum, HasDescription::class, allow_string: true)) {
-            foreach ($enum::cases() as $case) {
-                if (filled($description = $case->getDescription())) {
-                    $result[static::getEnumCaseValue($case)] = $this->normalizeOptionText($description);
-                }
-            }
-        }
-
-        return $result;
-    }
-
-    /** @return string | array{html: string, plain: string} | null */
-    public function getDescription(string | int $value, Context $context): string | array | null
-    {
-        return $this->getDescriptions($context)[$value] ?? null;
-    }
-
-    public function hasDescription(string | int $value, Context $context): bool
-    {
-        return $this->getDescription($value, $context) !== null;
-    }
-
     /** @param bool | Expression<bool> | Closure $condition */
     public function cards(bool | Expression | Closure $condition = true): static
     {
@@ -234,45 +116,6 @@ class Radio extends Field
     public function hasCards(Context $context): bool
     {
         return $this->evaluateBoolean($this->hasCards, $context, 'cards');
-    }
-
-    /** @param array<string, int | Closure | null> | int | Expression<mixed> | Closure | null $columns */
-    public function columns(array | int | Expression | Closure | null $columns = 2): static
-    {
-        if (! is_array($columns) && ! is_int($columns)) {
-            throw new LogicException('Radio option columns must be fixed counts.');
-        }
-
-        $this->optionColumns = Columns::merge($this->optionColumns, $columns);
-
-        return $this;
-    }
-
-    /** @return array<string, int> */
-    public function getColumns(): array
-    {
-        return $this->optionColumns;
-    }
-
-    /** @param GridDirection | string | Expression<GridDirection | string> | Closure | null $gridDirection */
-    public function gridDirection(GridDirection | string | Expression | Closure | null $gridDirection): static
-    {
-        if ($gridDirection instanceof Expression) {
-            $gridDirection = $gridDirection->mapResults(static fn (mixed $direction): string => is_string($direction) && GridDirection::tryFrom($direction) !== null
-                ? $direction
-                : throw new LogicException('Grid direction must be row or column.'));
-        }
-
-        $this->gridDirection = $gridDirection;
-
-        return $this;
-    }
-
-    public function getGridDirection(Context $context): ?GridDirection
-    {
-        $direction = $context->prop('gridDirection', $this->gridDirection, $this);
-
-        return $direction instanceof GridDirection ? $direction : (is_string($direction) ? GridDirection::tryFrom($direction) : null);
     }
 
     public function validate(): void
@@ -340,14 +183,10 @@ class Radio extends Field
         return [
             ...parent::getProps($context),
             'options' => $this->getOptions($context),
-            // Inferred descriptions travel with their options, so a browser expression can replace both together.
-            'descriptions' => (object) (new ReflectionMethod($this, 'getDescriptions')->getDeclaringClass()->name === self::class
-                ? $this->getConfiguredDescriptions($context)
-                : $this->getDescriptions($context)),
+            'descriptions' => $this->getDescriptionsProp($context),
             'inline' => $this->isInline($context),
             'cards' => $this->hasCards($context),
-            ...(($columns = $this->getColumns()) === [] ? [] : ['columns' => $columns]),
-            ...(($direction = $this->getGridDirection($context)) === null ? [] : ['gridDirection' => $direction->value]),
+            ...$this->getOptionGridProps($context),
         ];
     }
 }

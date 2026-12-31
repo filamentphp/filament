@@ -124,6 +124,7 @@ export type {
     ToolbarButtonGroup,
     CheckboxColumnProps,
     CheckboxFieldProps,
+    CheckboxListFieldProps,
     ToggleFieldProps,
     TextProps,
     TimelineEntry,
@@ -273,6 +274,7 @@ export { registerMasks, type DynamicMask } from '../core/mask'
 export { CheckboxField } from './checkbox'
 export { ToggleField } from './toggle'
 export { RadioField } from './radio'
+export { CheckboxListField } from './checkbox-list'
 export {
     FieldWrapper,
     type FieldWrapperProps,

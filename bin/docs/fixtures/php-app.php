@@ -54,6 +54,12 @@ namespace App\Models {
 
     class Tag extends Model {}
 
+    /**
+     * @property string $name
+     * @property string $description
+     */
+    class Role extends Model {}
+
     class Category extends Model {}
 
     class Comment extends Model {}

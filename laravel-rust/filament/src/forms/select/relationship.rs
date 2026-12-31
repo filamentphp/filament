@@ -78,18 +78,19 @@ type Manage = fn(
 ) -> CallbackFuture<Value>;
 
 #[derive(Clone, Default)]
-pub(super) struct Settings {
+pub(in crate::forms) struct Settings {
     binding: Option<Binding>,
     change: Option<record_select::Change>,
     authorize: Option<Callback>,
     label: Option<Callback>,
+    description: Option<Callback>,
     modify: Option<Callback>,
     ignore: bool,
     preload: Option<Prop<bool>>,
     insensitive: Option<Prop<bool>>,
     pivot: Option<Prop<Value>>,
     pub(super) columns: Vec<AttributeName<String>>,
-    pub(super) custom_options: bool,
+    pub(in crate::forms) custom_options: bool,
 }
 
 #[derive(Clone)]
@@ -103,6 +104,17 @@ struct Binding {
     manage: Manage,
     sync: Option<SyncPivot>,
     check: fn(&Settings) -> bool,
+}
+
+/// Which field owns an association, for its messages and limits.
+#[derive(Clone, Copy)]
+enum Kind {
+    Select,
+    /// A checkbox list, which lists every authorized option at once unless other options
+    /// replace them.
+    CheckboxList {
+        lists_options: bool,
+    },
 }
 
 enum Request {
@@ -146,55 +158,10 @@ impl Select {
     where
         R: Relation<M, Related = N>,
     {
-        let native = relation.__relation();
-        let name = native.name().rsplit("::").next().unwrap_or_default();
-        let foreign = native.parent_setter().and_then(|_| {
-            M::META
-                .columns
-                .iter()
-                .find(|column| column.relations.contains(&name))
-                .map(|column| column.name)
-        });
-        let sync = native
-            .join_table()
-            .filter(|table| table.morph.is_none())
-            .map(|_| {
-                Arc::new(
-                    move |context, linked, selected, data| -> CallbackFuture<()> {
-                        Box::pin(sync_pivot(context, native, linked, selected, data))
-                    },
-                ) as SyncPivot
-            });
+        let many = self.relationship.bind(relation, title);
         if !self.explicit_multiple {
-            self.multiple = Prop::fixed(sync.is_some());
+            self.multiple = Prop::fixed(many);
         }
-        self.relationship.binding = Some(Binding {
-            name,
-            title,
-            foreign,
-            sync,
-            same_connection: M::META.connection == N::META.connection,
-            owner_key: |context| {
-                let record = context.subject::<M>()?.expect("existing pivot owner");
-                Ok(serde_json::to_value(M::META.key.get(&record))?)
-            },
-            fetch: Arc::new(move |options, context, request| {
-                Box::pin(fetch::<M, N, R>(options, context, relation, request))
-            }),
-            manage: |select, context, schema, value, data| {
-                Box::pin(manage::<N>(select, context, schema, value, data))
-            },
-            check: |settings| {
-                settings
-                    .authorize
-                    .as_ref()
-                    .is_none_or(|f| f.is::<Authorize<N>>())
-                    && settings.label.as_ref().is_none_or(|f| f.is::<Label<N>>())
-                    && settings.modify.as_ref().is_none_or(|f| f.is::<Modify<N>>())
-            },
-        });
-        self.relationship.custom_options = false;
-        self.relationship.modify = None;
         self.relationship.ignore = false;
         self.boolean_labels = None;
         self.options = Prop::fixed(Vec::new());
@@ -211,11 +178,7 @@ impl Select {
         Fut: Future<Output = laravel::Result<A>> + Send + 'static,
         A: Into<Access>,
     {
-        let callback: Authorize<N> = Arc::new(move |context, record| {
-            let result = authorize(context, record);
-            Box::pin(async move { result.await.map(Into::into) })
-        });
-        self.relationship.authorize = Some(Arc::new(callback));
+        self.relationship.authorize(authorize);
         self
     }
 
@@ -227,18 +190,14 @@ impl Select {
         Fut: Future<Output = laravel::Result<L>> + Send + 'static,
         L: Into<SelectOptionLabel>,
     {
-        let callback: Label<N> = Arc::new(move |context, record| {
-            let result = label(context, record);
-            Box::pin(async move { result.await.map(Into::into) })
-        });
-        self.relationship.label = Some(Arc::new(callback));
+        self.relationship.label(label);
         self
     }
 
     /// Restores the relationship's title column as the label.
     #[must_use]
     pub fn without_get_option_label_from_record_using(mut self) -> Self {
-        self.relationship.label = None;
+        self.relationship.without_label();
         self
     }
 
@@ -249,9 +208,7 @@ impl Select {
         F: Fn(Context, Builder<N>, Option<String>) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = laravel::Result<Builder<N>>> + Send + 'static,
     {
-        let callback: Modify<N> =
-            Arc::new(move |context, query, search| Box::pin(modify(context, query, search)));
-        self.relationship.modify = Some(Arc::new(callback));
+        self.relationship.modify(modify);
         self
     }
 
@@ -279,7 +236,7 @@ impl Select {
     /// Sets extra pivot columns on new and retained links.
     #[must_use]
     pub fn pivot_data(mut self, data: impl Into<Prop<Value>>) -> Self {
-        self.relationship.pivot = Some(data.into());
+        self.relationship.pivot(data.into());
         self
     }
 
@@ -290,6 +247,7 @@ impl Select {
         Some(Association(Arc::new(Options {
             binding,
             settings: (*self.relationship).clone(),
+            kind: Kind::Select,
             multiple: self.multiple.clone(),
             searchable: if self.explicit_searchable {
                 self.searchable.clone()
@@ -350,6 +308,7 @@ pub(crate) struct SelectionKey {
 struct Options {
     binding: Binding,
     settings: Settings,
+    kind: Kind,
     name: String,
     multiple: Prop<bool>,
     searchable: Prop<bool>,
@@ -471,9 +430,17 @@ impl Association {
     pub(crate) fn problems(&self) -> Vec<String> {
         let options = &self.0;
         let binding = &options.binding;
+        let checkbox_list = matches!(options.kind, Kind::CheckboxList { .. });
         let mut problems = Vec::new();
         if options.settings.authorize.is_none() {
-            problems.push("a relationship select requires authorize_option_using()".to_owned());
+            problems.push(format!(
+                "a relationship {} requires authorize_option_using()",
+                if checkbox_list {
+                    "checkbox list"
+                } else {
+                    "select"
+                }
+            ));
         }
         if binding.title.is_none() && options.settings.label.is_none() {
             problems.push(
@@ -485,6 +452,12 @@ impl Association {
             problems.push("relationship callbacks must use the related model".to_owned());
         }
         if options.settings.change.is_some() {
+            return problems;
+        }
+        if checkbox_list {
+            if binding.sync.is_none() {
+                problems.push("a checkbox list requires a belongs_to_many relationship".to_owned());
+            }
             return problems;
         }
         if binding.foreign.is_none() && binding.sync.is_none()
@@ -518,12 +491,67 @@ impl Association {
         Ok(())
     }
 
+    /// The translation key of the helper text that explains a null selection.
+    pub(crate) fn limit_message(&self) -> &'static str {
+        if self.lists_options() {
+            "filament-forms::components.checkbox_list.relationship_limit_message"
+        } else {
+            "filament-forms::components.select.relationship_limit_message"
+        }
+    }
+
+    /// Whether the field lists every authorized option at once.
+    pub(in crate::forms) fn lists_options(&self) -> bool {
+        matches!(
+            self.0.kind,
+            Kind::CheckboxList {
+                lists_options: true
+            }
+        )
+    }
+
+    /// Every authorized choice, in order and loaded at once, or `None` when more match than a
+    /// field can list.
+    pub(in crate::forms) async fn listed_options(
+        &self,
+        context: &Context,
+    ) -> laravel::Result<Option<Vec<SelectOption>>> {
+        let subject = context
+            .subject_instance()
+            .map_or(0, |instance| Arc::as_ptr(&instance).cast::<()>() as usize);
+        let key = (
+            Arc::as_ptr(&self.0) as usize,
+            [
+                context.container().as_str(),
+                &self.0.name,
+                &subject.to_string(),
+            ]
+            .join("\0"),
+        );
+        context
+            .memo()
+            .remember(key, context.state(), || async {
+                let request = Request::Page {
+                    search: None,
+                    skip: 0,
+                    limit: MAX_LABELS as u64 + 1,
+                };
+                let options = self.fetch(context, request).await?;
+                Ok((options.len() <= MAX_LABELS).then_some(options))
+            })
+            .await
+    }
+
     /// A missing selection isn't an existing pivot. A null selection exceeds the editable
-    /// limit and must never be treated as a partial list of links.
+    /// limit and must never be treated as a partial list of links. Above the limit, a checkbox
+    /// list can't show every option it would save, so it edits none of them.
     pub(crate) async fn persisted_selection(
         &self,
         context: &Context,
     ) -> laravel::Result<Option<Arc<Value>>> {
+        if self.lists_options() && self.listed_options(context).await?.is_none() {
+            return Ok(Some(Arc::new(Value::Null)));
+        }
         if self.0.binding.sync.is_none()
             || context.persistence == PersistenceMode::None
             || !context.has_subject()
@@ -656,6 +684,26 @@ impl Association {
     }
 }
 
+fn is_blank(label: &SelectOptionLabel) -> bool {
+    match label {
+        SelectOptionLabel::Text(text) => text.trim().is_empty(),
+        SelectOptionLabel::Html(html) => html.as_str().trim().is_empty(),
+    }
+}
+
+fn record_label<N: Model, F, Fut, L>(label: F) -> Callback
+where
+    F: Fn(Context, N) -> Fut + Send + Sync + 'static,
+    Fut: Future<Output = laravel::Result<L>> + Send + 'static,
+    L: Into<SelectOptionLabel>,
+{
+    let callback: Label<N> = Arc::new(move |context, record| {
+        let result = label(context, record);
+        Box::pin(async move { result.await.map(Into::into) })
+    });
+    Arc::new(callback)
+}
+
 fn column<N: Model>(name: &AttributeName<String>) -> laravel::Result<&'static str> {
     let name = name.resolve::<N>()?;
     N::META
@@ -667,7 +715,154 @@ fn column<N: Model>(name: &AttributeName<String>) -> laravel::Result<&'static st
 }
 
 impl Settings {
-    pub(super) fn requires_relationship(&self) -> bool {
+    /// Binds the relationship, replacing an earlier one with its query modifier, and returns
+    /// whether it's many-to-many.
+    pub(in crate::forms) fn bind<M: Model, N: Model, R>(
+        &mut self,
+        relation: R,
+        title: Option<Prop<AttributeName<String>>>,
+    ) -> bool
+    where
+        R: Relation<M, Related = N>,
+    {
+        let native = relation.__relation();
+        let name = native.name().rsplit("::").next().unwrap_or_default();
+        let foreign = native.parent_setter().and_then(|_| {
+            M::META
+                .columns
+                .iter()
+                .find(|column| column.relations.contains(&name))
+                .map(|column| column.name)
+        });
+        let sync = native
+            .join_table()
+            .filter(|table| table.morph.is_none())
+            .map(|_| {
+                Arc::new(
+                    move |context, linked, selected, data| -> CallbackFuture<()> {
+                        Box::pin(sync_pivot(context, native, linked, selected, data))
+                    },
+                ) as SyncPivot
+            });
+        let many = sync.is_some();
+        self.binding = Some(Binding {
+            name,
+            title,
+            foreign,
+            sync,
+            same_connection: M::META.connection == N::META.connection,
+            owner_key: |context| {
+                let record = context.subject::<M>()?.expect("existing pivot owner");
+                Ok(serde_json::to_value(M::META.key.get(&record))?)
+            },
+            fetch: Arc::new(move |options, context, request| {
+                Box::pin(fetch::<M, N, R>(options, context, relation, request))
+            }),
+            manage: |select, context, schema, value, data| {
+                Box::pin(manage::<N>(select, context, schema, value, data))
+            },
+            check: |settings| {
+                settings
+                    .authorize
+                    .as_ref()
+                    .is_none_or(|f| f.is::<Authorize<N>>())
+                    && settings.label.as_ref().is_none_or(|f| f.is::<Label<N>>())
+                    && settings
+                        .description
+                        .as_ref()
+                        .is_none_or(|f| f.is::<Label<N>>())
+                    && settings.modify.as_ref().is_none_or(|f| f.is::<Modify<N>>())
+            },
+        });
+        self.custom_options = false;
+        self.modify = None;
+        many
+    }
+
+    pub(in crate::forms) fn has_binding(&self) -> bool {
+        self.binding.is_some()
+    }
+
+    /// The relationship's name, such as `roles`, for the field's default label.
+    pub(in crate::forms) fn name(&self) -> Option<&'static str> {
+        self.binding.as_ref().map(|binding| binding.name)
+    }
+
+    pub(in crate::forms) fn authorize<N: Model, F, Fut, A>(&mut self, authorize: F)
+    where
+        F: Fn(Context, N) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = laravel::Result<A>> + Send + 'static,
+        A: Into<Access>,
+    {
+        let callback: Authorize<N> = Arc::new(move |context, record| {
+            let result = authorize(context, record);
+            Box::pin(async move { result.await.map(Into::into) })
+        });
+        self.authorize = Some(Arc::new(callback));
+    }
+
+    pub(in crate::forms) fn label<N: Model, F, Fut, L>(&mut self, label: F)
+    where
+        F: Fn(Context, N) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = laravel::Result<L>> + Send + 'static,
+        L: Into<SelectOptionLabel>,
+    {
+        self.label = Some(record_label(label));
+    }
+
+    pub(in crate::forms) fn without_label(&mut self) {
+        self.label = None;
+    }
+
+    pub(in crate::forms) fn description<N: Model, F, Fut, L>(&mut self, description: F)
+    where
+        F: Fn(Context, N) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = laravel::Result<L>> + Send + 'static,
+        L: Into<SelectOptionLabel>,
+    {
+        self.description = Some(record_label(description));
+    }
+
+    pub(in crate::forms) fn without_description(&mut self) {
+        self.description = None;
+    }
+
+    pub(in crate::forms) fn modify<N: Model, F, Fut>(&mut self, modify: F)
+    where
+        F: Fn(Context, Builder<N>, Option<String>) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = laravel::Result<Builder<N>>> + Send + 'static,
+    {
+        let callback: Modify<N> =
+            Arc::new(move |context, query, search| Box::pin(modify(context, query, search)));
+        self.modify = Some(Arc::new(callback));
+    }
+
+    pub(in crate::forms) fn pivot(&mut self, data: Prop<Value>) {
+        self.pivot = Some(data);
+    }
+
+    /// The association of a checkbox list, which lists every authorized option at once unless
+    /// other options replace them.
+    pub(in crate::forms) fn checkbox_list_association(
+        &self,
+        name: &str,
+        disabling: &OptionDisabling,
+    ) -> Option<Association> {
+        Some(Association(Arc::new(Options {
+            binding: self.binding.clone()?,
+            settings: self.clone(),
+            kind: Kind::CheckboxList {
+                lists_options: !self.custom_options,
+            },
+            multiple: Prop::fixed(true),
+            searchable: Prop::fixed(false),
+            limit: Prop::fixed(u32::try_from(MAX_LABELS).unwrap_or(u32::MAX)),
+            disabling: disabling.clone(),
+            name: name.to_owned(),
+        })))
+    }
+
+    pub(in crate::forms) fn requires_relationship(&self) -> bool {
         let enabled = |setting: &Option<Prop<bool>>| {
             setting
                 .as_ref()
@@ -676,6 +871,7 @@ impl Settings {
         self.binding.is_none()
             && (self.authorize.is_some()
                 || self.label.is_some()
+                || self.description.is_some()
                 || self.modify.is_some()
                 || self.ignore
                 || enabled(&self.preload)
@@ -931,6 +1127,17 @@ async fn collect_options<N: Model>(
                 continue;
             }
             let value = N::META.key.get(&record).clone();
+            let description = match &settings.description {
+                Some(description) if !linked => Some(
+                    description
+                        .downcast_ref::<Label<N>>()
+                        .expect("checked callback")(
+                        context.clone(), record.clone()
+                    )
+                    .await?,
+                ),
+                _ => None,
+            };
             let label = if linked {
                 String::new().into()
             } else if let Some(label) = &settings.label {
@@ -944,7 +1151,10 @@ async fn collect_options<N: Model>(
                 }
                 .into()
             };
-            results.push(SelectOption::new(value, label));
+            results.push(SelectOption {
+                description: description.filter(|description| !is_blank(description)),
+                ..SelectOption::new(value, label)
+            });
             if limit == Some(results.len() as u64) {
                 return Ok(results);
             }

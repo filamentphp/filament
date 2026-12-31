@@ -225,6 +225,7 @@ The build fails if an alias is already defined. Components in your app pass icon
 | `forms::components.builder.actions.move-down` | `heroicon-m-arrow-down` | Button to move a block down |
 | `forms::components.builder.actions.move-up` | `heroicon-m-arrow-up` | Button to move a block up |
 | `forms::components.builder.actions.reorder` | `heroicon-m-arrows-up-down` | Handle to reorder a block |
+| `forms::components.checkbox-list.search-field` | `heroicon-m-magnifying-glass` | Search input in a checkbox list |
 | `forms::components.date-time-picker.calendar` | `heroicon-m-calendar` | Button to open the calendar in a date or date-time picker |
 | `forms::components.date-time-picker.clock` | `heroicon-m-clock` | Button to open the time controls in a time picker |
 | `forms::components.date-time-picker.previous-month` | `heroicon-m-chevron-left` | Button to show the previous month in a date picker |

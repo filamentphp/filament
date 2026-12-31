@@ -2,6 +2,7 @@
 
 namespace Filament\Forms\Components;
 
+use BackedEnum;
 use Closure;
 use Filament\Context;
 use Filament\Contracts\HasAttribute;
@@ -20,6 +21,7 @@ use Filament\Schemas\Method;
 use Illuminate\Contracts\Pagination\Paginator;
 use Illuminate\Contracts\Support\Arrayable;
 use Illuminate\Contracts\Support\Htmlable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
 use LogicException;
@@ -105,6 +107,16 @@ class Select extends Field implements Association
     protected bool $hasDefault = false;
 
     protected bool $isBoolean = false;
+
+    protected ?Closure $relationshipOptionLabels = null;
+
+    protected bool | Closure $isPreloaded = false;
+
+    /** @var bool | Closure(mixed ...): bool | null */
+    protected bool | Closure | null $isSearchForcedCaseInsensitive = null;
+
+    /** @var list<string> | null */
+    protected ?array $searchColumns = null;
 
     /**
      * The typed values of options the label callback returned, per request, so submission reuses what validation resolved.
@@ -382,6 +394,123 @@ class Select extends Field implements Association
         $this->isOptionDisabled = $callback === null ? [] : [$callback];
 
         return $this;
+    }
+
+    public function relationship(string | Closure | null $name = null, string | Closure | null $titleAttribute = null, ?Closure $modifyQueryUsing = null, bool $ignoreRecord = false): static
+    {
+        $this->relationshipName = $name ?? $this->getName();
+        $this->relationshipTitleAttribute = $titleAttribute;
+        $this->modifyRelationshipQueryUsing = $modifyQueryUsing;
+        $this->shouldIgnoreRelationshipRecord = $ignoreRecord;
+        $this->relationshipOptionLabels = static fn (self $component, Context $context, array $values): array => $component->relationshipOptions($context, $values);
+
+        return $this
+            ->options(static fn (self $component, Context $context, ?string $search, int $page, int $perPage): SelectOptionPage => $component->getOptionsPageFromRelationship($context, $search, $page, $perPage))
+            ->getOptionLabelsUsing($this->relationshipOptionLabels);
+    }
+
+    public function preload(bool | Closure $condition = true): static
+    {
+        $this->isPreloaded = $condition;
+
+        return $this;
+    }
+
+    public function isPreloaded(Context $context): bool
+    {
+        return $this->evaluateBoolean($this->isPreloaded, $context);
+    }
+
+    /** As in Classic, a multiple select is searchable until `searchable(false)`. Other remote options search only with `searchable()`. */
+    public function isSearchable(Context $context): bool
+    {
+        $default = ($this->hasRelationship() || ! $this->searchesServer()) ? $this->getMultipleSetting($context) : false;
+
+        return $this->evaluateBoolean($this->isSearchable ?? $default, $context, $this->hasRelationship() ? null : 'searchable');
+    }
+
+    /** @return list<string> | null */
+    public function getSearchColumns(?Context $context = null): ?array
+    {
+        return $this->searchColumns;
+    }
+
+    public function forceSearchCaseInsensitive(bool | Closure | null $condition = true): static
+    {
+        $this->isSearchForcedCaseInsensitive = $condition;
+
+        return $this;
+    }
+
+    public function isSearchForcedCaseInsensitive(Context $context): ?bool
+    {
+        return $this->evaluate($this->isSearchForcedCaseInsensitive, $context);
+    }
+
+    /** Pages count only authorized options, so a later page rechecks the records before it. */
+    public function getOptionsPageFromRelationship(Context $context, ?string $search, int $page, int $perPage): SelectOptionPage
+    {
+        $search = $search === '' ? null : $search;
+
+        if ($search === null && $this->isSearchable($context) && ! $this->isPreloaded($context)) {
+            return SelectOptionPage::make([], hasMore: false);
+        }
+
+        [$query, $key] = $this->optionSource($context, $search, false);
+
+        if ($search !== null) {
+            $columns = array_map($query->qualifyColumn(...), $this->getSearchColumns($context) ?? [$this->getRelationshipTitleAttribute($context) ?? $key]);
+            $insensitive = $this->isSearchForcedCaseInsensitive($context) ?? true;
+            $query->withGlobalScope('filament_search', static fn (Builder $query) => $query->where(static function (Builder $query) use ($columns, $search, $insensitive): void {
+                foreach ($columns as $column) {
+                    if ($insensitive) {
+                        $query->orWhereLike($column, '%' . $search . '%');
+                    } else {
+                        $query->orWhere($column, 'like', '%' . $search . '%');
+                    }
+                }
+            }));
+        }
+
+        if ($query->getQuery()->columns === null) {
+            $query->select($query->qualifyColumn('*'));
+        }
+
+        $skip = ($page - 1) * $perPage;
+        $options = [];
+        $seen = [];
+
+        foreach ($query->lazy($perPage + 1) as $record) {
+            $value = $record->getAttribute($key);
+
+            // A joined or unioned modifier can return a record more than once.
+            if ((! is_string($value) && ! is_int($value) && ! $value instanceof BackedEnum) || isset($seen[$text = (string) ($value instanceof BackedEnum ? $value->value : $value)])) {
+                continue;
+            }
+            $seen[$text] = true;
+
+            if (! $this->canUseOption($context, $record)) {
+                continue;
+            }
+
+            if ($skip > 0) {
+                $skip--;
+
+                continue;
+            }
+
+            if (count($options) === $perPage) {
+                return SelectOptionPage::make($options, hasMore: true);
+            }
+            $options[] = SelectOption::make($value, $this->getOptionLabelFromRecord($context, $record));
+        }
+
+        return SelectOptionPage::make($options, hasMore: false);
+    }
+
+    protected function getEnabledRelationshipLabels(Context $context, array $options): array
+    {
+        return $this->getEnabledLabels(static::flattenOptions($this->applyOptionDisabling($context, $this->normalizeOptions($options))));
     }
 
     public function searchesServer(): bool
@@ -824,18 +953,6 @@ class Select extends Field implements Association
             'searchPrompt' => $this->evaluateMessage($this->searchPrompt, Localization::get('filament-forms::components.select.search_prompt'), $context, 'searchPrompt'),
             'searchingMessage' => $this->evaluateMessage($this->searchingMessage, Localization::get('filament-forms::components.select.searching_message'), $context, 'searchingMessage'),
         ];
-    }
-
-    /**
-     * The default stands in for a message that's unset or blank.
-     *
-     * @param  string | Expression<string> | Closure | null  $message
-     */
-    protected function evaluateMessage(string | Expression | Closure | null $message, string $default, Context $context, string $name): string
-    {
-        $text = $this->evaluateText($message instanceof Expression ? $message->orIfBlank($default) : $message, $context, $name);
-
-        return trim($text ?? '') === '' ? $default : $text;
     }
 
     /**

@@ -14,9 +14,16 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
  * @property int | null $organization_id
  * @property string $owner
  * @property string $follow_up
+ * @property list<string> | null $labels
  */
 class Project extends Model
 {
+    /** @return array<string, string> */
+    protected function casts(): array
+    {
+        return ['labels' => 'array'];
+    }
+
     /** @return BelongsTo<Organization, $this> */
     public function organization(): BelongsTo
     {

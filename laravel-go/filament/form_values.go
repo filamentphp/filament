@@ -98,6 +98,9 @@ func (f *formSettings) fillMissing(ctx context.Context, key string, values *Form
 	var edited *FormState
 	plainLists := map[string]int{}
 	var filledItemPaths []string
+	// withheld holds the paths filled while their field couldn't list its
+	// options for the values filled so far, as before a sibling it filters by.
+	withheld := map[string]bool{}
 	var draftEdits map[string]draftEdit
 	if f.openingArgument != "" && !convert {
 		draftEdits = map[string]draftEdit{}
@@ -202,7 +205,13 @@ func (f *formSettings) fillMissing(ctx context.Context, key string, values *Form
 
 			var value any
 			var fromItems bool
-			if current, present := getPath(values, entry.path); present {
+			current, present := getPath(values, entry.path)
+			if present && withheld[entry.path] && !entry.field.linksUnavailable {
+				// Fill it again now that it lists every option.
+				present = false
+				delete(withheld, entry.path)
+			}
+			if present {
 				_, plain := plainLists[entry.path]
 				edit, supplied := draftEdits[entry.path]
 				sameRows := !supplied || edit.sameRows(entry.field)
@@ -407,6 +416,9 @@ func (f *formSettings) fillMissing(ctx context.Context, key string, values *Form
 			}
 			if err != nil {
 				return nil, err
+			}
+			if field.linksUnavailable && (!item.ok || item.fill) {
+				withheld[entry.path] = true
 			}
 
 			if field.ItemSchema() != nil && (!item.ok || item.fill) {

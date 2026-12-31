@@ -1,0 +1,70 @@
+{
+    "roles": [
+        {
+            "id": 1,
+            "name": "Admin",
+            "description": "Manages the whole account",
+            "allowed": true,
+            "active": true
+        },
+        {
+            "id": 2,
+            "name": "Editor",
+            "description": "Writes and publishes posts",
+            "allowed": true,
+            "active": true
+        },
+        {
+            "id": 3,
+            "name": "Viewer",
+            "description": null,
+            "allowed": true,
+            "active": true
+        },
+        {
+            "id": 4,
+            "name": "Owner",
+            "description": "Pays for the account",
+            "allowed": false,
+            "active": true
+        },
+        {
+            "id": 5,
+            "name": "Retired",
+            "description": "No longer assigned",
+            "allowed": true,
+            "active": false
+        }
+    ],
+    "options": [
+        {
+            "value": "1",
+            "label": "Admin",
+            "description": "Manages the whole account"
+        },
+        {
+            "value": "2",
+            "label": "Editor",
+            "description": "Writes and publishes posts"
+        },
+        { "value": "3", "label": "Viewer" }
+    ],
+    "pivotData": { "source": "form" },
+    "create": { "roles": ["1", "2"] },
+    "edit": { "roles": ["2", "3"] },
+    "clear": { "roles": [] },
+    "protectedRoles": [4, 5],
+    "invalid": [
+        { "roles": ["4"] },
+        { "roles": ["5"] },
+        { "roles": ["99"] },
+        { "roles": ["1", "1"] }
+    ],
+    "oversized": {
+        "count": 101,
+        "state": null,
+        "helperText": "This list has more than 100 options, so you can’t change it here. Saving other changes leaves its links unchanged.",
+        "arabicHelperText": "تحتوي هذه القائمة على أكثر من 100 خيار، لذا لا يمكنك تغييرها هنا. حفظ التغييرات الأخرى يترك روابطها دون تغيير.",
+        "forged": { "name": "Changed", "roles": ["1"] }
+    }
+}

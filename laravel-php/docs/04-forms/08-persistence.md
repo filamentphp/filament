@@ -121,7 +121,7 @@ ModelPersistence::make()
 
 ## Linking existing records
 
-Use a [relationship select](select#integrating-with-an-eloquent-relationship) to choose an author or several tags. Filament saves the foreign key or pivot rows in the same transaction as the parent. Removing a choice never deletes the related record.
+Use a [relationship select](select#integrating-with-an-eloquent-relationship) to choose an author or several tags, or a [relationship checkbox list](checkbox-list#integrating-with-an-eloquent-relationship) to check a user's roles. Filament saves the foreign key or pivot rows in the same transaction as the parent. Removing a choice never deletes the related record.
 
 ## Saving linked records
 
