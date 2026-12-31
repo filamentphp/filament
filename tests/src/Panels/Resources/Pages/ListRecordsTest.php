@@ -309,6 +309,21 @@ it('keeps the persisted active tab separate for each tenant', function (): void 
     Filament::setTenant(null);
 });
 
+it('deselects all records when the active tab changes', function (bool $shouldDeselectAllRecordsWhenFiltered): void {
+    Table::configureUsing(
+        static fn (Table $table): Table => $table->deselectAllRecordsWhenFiltered($shouldDeselectAllRecordsWhenFiltered),
+        during: static function (): void {
+            livewire(ListPostsWithTabs::class)
+                ->assertNotDispatched('deselectAllTableRecords')
+                ->set('activeTab', 'draft')
+                ->assertDispatched('deselectAllTableRecords');
+        },
+    );
+})->with([
+    'when `deselectAllRecordsWhenFiltered()` is `true`' => true,
+    'even when `deselectAllRecordsWhenFiltered()` is `false`' => false,
+]);
+
 it('can render post titles', function (): void {
     Post::factory()->count(10)->create();
 

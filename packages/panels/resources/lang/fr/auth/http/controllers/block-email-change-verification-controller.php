@@ -7,13 +7,13 @@ return [
     'notifications' => [
 
         'blocked' => [
-            'title' => 'Email address change blocked',
-            'body' => 'You have successfully blocked an email address change attempt to :email. If you did not make the original request, please contact us immediately.',
+            'title' => "Changement d'adresse email bloqué",
+            'body' => "Vous avez bien bloqué une tentative de changement d'adresse email vers :email. Si vous n'êtes pas à l'origine de cette demande, veuillez nous contacter immédiatement.",
         ],
 
         'failed' => [
-            'title' => 'Failed to block email address change',
-            'body' => 'Unfortunately, you were unable to prevent the email address from being changed to :email, since it was already verified before you blocked it. If you did not make the original request, please contact us immediately.',
+            'title' => "Échec du blocage du changement d'adresse email",
+            'body' => "Malheureusement, vous n'avez pas pu empêcher le remplacement de l'adresse email par :email, car elle avait déjà été vérifiée avant que vous ne la bloquiez. Si vous n'êtes pas à l'origine de cette demande, veuillez nous contacter immédiatement.",
         ],
 
     ],

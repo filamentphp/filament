@@ -122,6 +122,53 @@ it('can group records by column', function (): void {
         ->assertCanSeeTableRecords($sortedPosts, inOrder: true);
 });
 
+describe('sorting inside date groups', function (): void {
+    it('can sort the records of the same date', function (string $livewire, ?string $sort): void {
+        $secondDate = Post::factory()->create(['title' => 'Apple', 'published_at' => '2026-01-02 08:00:00']);
+        $firstDateCherry = Post::factory()->create(['title' => 'Cherry', 'published_at' => '2026-01-01 08:00:00']);
+        $firstDateApple = Post::factory()->create(['title' => 'Apple', 'published_at' => '2026-01-01 20:00:00']);
+        $firstDateBanana = Post::factory()->create(['title' => 'Banana', 'published_at' => '2026-01-01 12:00:00']);
+
+        livewire($livewire)
+            ->set('tableSort', $sort)
+            ->set('tableGrouping', 'published_at')
+            ->assertCanSeeTableRecords([$firstDateApple, $firstDateBanana, $firstDateCherry, $secondDate], inOrder: true)
+            ->set('tableGrouping', 'published_at:desc')
+            ->assertCanSeeTableRecords([$secondDate, $firstDateApple, $firstDateBanana, $firstDateCherry], inOrder: true);
+    })->with([
+        'sorted by the user' => [PostsTable::class, 'title:asc'],
+        '`defaultSort()`' => [GroupingTestDefaultSortedPostsTable::class, null],
+    ]);
+
+    it('can sort the records of the same date of a relationship', function (): void {
+        $morningAuthor = User::factory()->create(['email_verified_at' => '2026-01-01 08:00:00']);
+        $eveningAuthor = User::factory()->create(['email_verified_at' => '2026-01-01 20:00:00']);
+        $nextDateAuthor = User::factory()->create(['email_verified_at' => '2026-01-02 08:00:00']);
+
+        $nextDate = Post::factory()->create(['title' => 'Apple', 'author_id' => $nextDateAuthor->id]);
+        $morning = Post::factory()->create(['title' => 'Banana', 'author_id' => $morningAuthor->id]);
+        $evening = Post::factory()->create(['title' => 'Apple', 'author_id' => $eveningAuthor->id]);
+
+        livewire(PostsTable::class)
+            ->set('tableSort', 'title:asc')
+            ->set('tableGrouping', 'author.email_verified_at')
+            ->assertCanSeeTableRecords([$evening, $morning, $nextDate], inOrder: true);
+    });
+
+    it('orders the records of the same date by time without a sort', function (?string $sort): void {
+        $evening = Post::factory()->create(['published_at' => '2026-01-01 20:00:00']);
+        $morning = Post::factory()->create(['published_at' => '2026-01-01 08:00:00']);
+
+        livewire(PostsTable::class)
+            ->set('tableSort', $sort)
+            ->set('tableGrouping', 'published_at')
+            ->assertCanSeeTableRecords([$morning, $evening], inOrder: true);
+    })->with([
+        'no sort' => [null],
+        'a sort by a column that does not exist' => ['unknown:asc'],
+    ]);
+});
+
 it('can group records by relationship', function (): void {
     // Create users with specific names to control order
     $userAlice = User::factory()->create(['name' => 'Alice']);
@@ -1203,6 +1250,15 @@ describe('session persistence', function (): void {
             ->assertSet('tableGrouping', null);
     });
 });
+
+class GroupingTestDefaultSortedPostsTable extends PostsTable
+{
+    public function table(Table $table): Table
+    {
+        return parent::table($table)
+            ->defaultSort('title');
+    }
+}
 
 class GroupingTestHtmlableTitleTable extends Component implements HasActions, HasSchemas, Tables\Contracts\HasTable
 {
