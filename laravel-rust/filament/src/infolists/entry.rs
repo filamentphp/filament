@@ -970,7 +970,8 @@ impl Settings {
         if let Some(text) = &self.text {
             text.can_display_state_in_browser() && self.enum_options().is_empty()
         } else if let Some(color) = &self.color {
-            color.separator.is_none() && !self.default.value().is_some_and(Value::is_array)
+            color.can_display_state_in_browser()
+                && !self.default.value().is_some_and(Value::is_array)
         } else if self.icon.is_some() {
             self.enum_options().is_empty() && !self.default.value().is_some_and(Value::is_array)
         } else {

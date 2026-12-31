@@ -34,7 +34,7 @@ Copying requires a secure (HTTPS) connection. If the browser can't copy the valu
 
 <DynamicSetting language="php" methods="copyable() copyMessage()" expressions="browser" />
 
-To copy different text without changing the swatch, use `copyableState()`:
+To copy different text without changing the swatch, use `copyableState()`. Use `copyableState(null)` to restore the original value:
 
 ```php
 use Filament\Infolists\Components\ColorEntry;
@@ -43,6 +43,8 @@ ColorEntry::make('brand_color')
     ->copyable()
     ->copyableState(static fn (string $state): string => "Brand: {$state}");
 ```
+
+With a custom copy value, the swatch and the copied text update together on the server. Use a [live field](overview#updating-an-entry-from-a-live-field) to refresh them as the user types.
 
 <DynamicSetting language="php" methods="copyableState()" expressions="none" />
 

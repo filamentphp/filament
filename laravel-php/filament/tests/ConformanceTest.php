@@ -1833,6 +1833,7 @@ class ConformanceFixture
     protected static function colorEntriesPage(): Page
     {
         $unused = static fn (): never => throw new RuntimeException('Unexpected empty entry callback');
+        $copyColor = static fn (string $state): string => "Color: {$state}";
 
         return Page::make('color-entries')->content(Schema::make()->subject(['brand_color' => '#123abc'])->components([
             ColorEntry::make('brand_color')->copyable()->copyMessage(' '),
@@ -1846,11 +1847,14 @@ class ConformanceFixture
                     default => 'Dark',
                 })
                 ->copyable(static fn (string $state): bool => str_starts_with($state, 'hsl('))
-                ->copyableState(static fn (string $state): string => "Color: {$state}")
+                ->copyableState($copyColor)
                 ->copyMessage('Accent copied'),
             Form::make('preview')->schema(Schema::make()->fromState()->components([
                 TextInput::make('accent'),
-                ColorEntry::make('accent')->default('rgb(4, 5, 6)')->copyable(Expression::state('accent')->isFilled()),
+                ColorEntry::make('accent')->default('rgb(4, 5, 6)')->copyable(Expression::state('accent')->isFilled())
+                    ->copyableState($unused)->copyableState(null),
+                ColorEntry::make('accent')->default('#abc')->copyable()->copyableState($copyColor),
+                ColorEntry::make('accent')->placeholder('Not set')->copyable()->copyableState($copyColor),
             ])),
         ]));
     }

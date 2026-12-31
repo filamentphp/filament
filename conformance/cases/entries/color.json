@@ -1,5 +1,5 @@
 {
-    "description": "Color entries preserve the original value, resolve palette settings per swatch and follow a field without sending a request.",
+    "description": "Color entries preserve the original value and resolve palette settings per swatch. Previews follow a field in the browser unless a custom copy value needs the server.",
     "steps": [
         {
             "request": {
@@ -95,6 +95,23 @@
                                                     ]
                                                 },
                                                 "copyable": { "filled": { "state": "accent" } }
+                                            }
+                                        },
+                                        {
+                                            "type": "color-entry",
+                                            "props": {
+                                                "$etc": true,
+                                                "state": "#abc",
+                                                "copyable": true,
+                                                "copyableState": "Color: #abc"
+                                            }
+                                        },
+                                        {
+                                            "type": "color-entry",
+                                            "props": {
+                                                "$etc": true,
+                                                "state": null,
+                                                "placeholder": "Not set"
                                             }
                                         }
                                     ]

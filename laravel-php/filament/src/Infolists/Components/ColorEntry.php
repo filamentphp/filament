@@ -36,7 +36,8 @@ class ColorEntry extends Entry
 
     protected function canDisplayStateInBrowser(): bool
     {
-        return $this->separator === null && ! $this->default instanceof UnitEnum && ! is_iterable($this->default);
+        return $this->separator === null && $this->copyableState === null
+            && ! $this->default instanceof UnitEnum && ! is_iterable($this->default);
     }
 
     protected function normalizeResolvedState(mixed $state, Context $context): mixed

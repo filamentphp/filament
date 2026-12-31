@@ -352,11 +352,25 @@ pub(super) fn icon() -> Page {
 }
 
 pub(super) fn color() -> Page {
+    let copy_color = |context: Context| async move {
+        let color = context.entry_state().as_str().expect("color");
+        Ok(format!("Color: {color}"))
+    };
     let preview = Schema::new((
         TextInput::new("accent"),
         ColorEntry::new("accent")
             .default("rgb(4, 5, 6)")
-            .copyable(state("accent").is_filled()),
+            .copyable(state("accent").is_filled())
+            .copyable_state(|_| async { panic!("removed copy state") })
+            .without_copyable_state(),
+        ColorEntry::new("accent")
+            .default("#abc")
+            .copyable(true)
+            .copyable_state(copy_color),
+        ColorEntry::new("accent")
+            .placeholder("Not set")
+            .copyable(true)
+            .copyable_state(copy_color),
     ))
     .from_state(true);
 
@@ -391,10 +405,7 @@ pub(super) fn color() -> Page {
             .copyable(
                 |context: Context| async move { Ok(context.entry_state() == "hsl(210 50% 40%)") },
             )
-            .copyable_state(|context: Context| async move {
-                let color = context.entry_state().as_str().expect("color");
-                Ok(format!("Color: {color}"))
-            })
+            .copyable_state(copy_color)
             .copy_message("Accent copied"),
         Form::new("preview").schema(preview),
     ))

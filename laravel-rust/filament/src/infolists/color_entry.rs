@@ -96,6 +96,10 @@ pub(super) struct ColorSettings {
 }
 
 impl ColorSettings {
+    pub(super) fn can_display_state_in_browser(&self) -> bool {
+        self.separator.is_none() && self.copyable_state.is_none()
+    }
+
     pub(super) fn expression_problem(&self) -> Option<&'static str> {
         if self.distinct_list.is_expression() {
             return Some(
@@ -114,9 +118,7 @@ impl ColorSettings {
     }
 
     pub(super) fn supports_local_items(&self) -> bool {
-        self.wrap.is_local()
-            && self.copy.is_local()
-            && self.copyable_state.as_ref().is_none_or(Prop::is_local)
+        self.wrap.is_local() && self.copy.is_local()
     }
 
     pub(super) async fn props(

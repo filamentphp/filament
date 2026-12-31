@@ -52,16 +52,16 @@ func (e *ColorEntry) Node() filament.Node { return filament.Node{Type: "color-en
 
 // LocalItemSupport lets a repeater preview colors without running server callbacks.
 func (e *ColorEntry) LocalItemSupport() filament.LocalItemSupport {
-	if e.HasEntryCallbacks() || !e.DisplaysStateInBrowser() || filament.HasCallbacks(e.wrap, e.copyable, e.copyableState, e.copyMessage) {
+	if e.HasEntryCallbacks() || !e.DisplaysStateInBrowser() || filament.HasCallbacks(e.wrap, e.copyable, e.copyMessage) {
 		return filament.LocalItemSupport{}
 	}
 
 	return filament.LocalItemSupport{Component: e}
 }
 
-// DisplaysStateInBrowser excludes palettes that need splitting on the server.
+// DisplaysStateInBrowser excludes palettes and custom copy values that need the server.
 func (e *ColorEntry) DisplaysStateInBrowser() bool {
-	return e.listEntry.DisplaysStateInBrowser() && !isSet(e.separator)
+	return e.listEntry.DisplaysStateInBrowser() && !isSet(e.separator) && !e.hasCopyableState
 }
 
 // NormalizeEntryState splits a stored string or filters a related list.
