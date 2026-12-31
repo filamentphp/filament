@@ -63,6 +63,7 @@ class ParentResourceRegistration
         return $registration;
     }
 
+    /** A class name resolves to the resource of that class registered on the panel. */
     public function getParentResource(?Panel $panel = null): Resource
     {
         if ($this->parentResource instanceof Resource) {
@@ -101,7 +102,10 @@ class ParentResourceRegistration
 
     public function getRelationshipName(): string
     {
-        return $this->relationshipName ?? Str::camel(Str::pluralStudly(class_basename($this->getChildResource()->getModel())));
+        $child = $this->getChildResource();
+
+        // A data source has no model, so its name stands in for the relationship.
+        return $this->relationshipName ?? Str::camel($child->getSource() === null ? Str::pluralStudly(class_basename($child->getModel())) : $child->getSlug());
     }
 
     public function getInverseRelationshipName(?Panel $panel = null): string
@@ -111,7 +115,13 @@ class ParentResourceRegistration
         }
 
         $name = Str::camel(class_basename($this->getParentResource($panel)->getModel()));
-        $model = $this->getChildResource()->getModel();
+        $child = $this->getChildResource();
+
+        if ($child->getSource() !== null) {
+            return $name;
+        }
+
+        $model = $child->getModel();
 
         return (! method_exists($model, $name)) && method_exists($model, Str::plural($name)) ? Str::plural($name) : $name;
     }

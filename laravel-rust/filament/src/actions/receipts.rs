@@ -518,22 +518,32 @@ fn request_scope<A: Authenticatable>(user: &A, requester_table: &str) -> laravel
 }
 
 fn request_key(scope: &Value, request_id: &str) -> laravel::Result<String> {
+    // A request ID used under one parent never reads a receipt from another.
+    let parents = scope.get("parents");
     if let Some(mount) = scope.get("mount") {
-        return digest((
+        let identity = (
             &scope["requester"],
             &scope["panel"],
             &scope["tenant"],
             mount,
             request_id,
-        ));
+        );
+        return match parents {
+            Some(parents) => digest((identity, parents)),
+            None => digest(identity),
+        };
     }
-    digest((
+    let identity = (
         &scope["requester"][0],
         &scope["requester"][1],
         &scope["panel"],
         &scope["tenant"],
         request_id,
-    ))
+    );
+    match parents {
+        Some(parents) => digest((identity, parents)),
+        None => digest(identity),
+    }
 }
 
 #[derive(db::FromRow)]
@@ -814,6 +824,15 @@ pub(super) enum Target<A, M> {
 
 impl<A, M: Model> Target<A, M> {
     pub(super) fn scope(&self, resource: &Resource<M, A>, user: &A) -> laravel::Result<Value> {
+        let mut scope = self.request_scope(resource, user)?;
+        // A request ID used under one parent never reads a receipt from another.
+        if resource.parent.is_some() {
+            scope["parents"] = serde_json::to_value(resource.parent_route_keys())?;
+        }
+        Ok(scope)
+    }
+
+    fn request_scope(&self, resource: &Resource<M, A>, user: &A) -> laravel::Result<Value> {
         match self {
             Self::Create(scope) => {
                 resource.tenant_ownership()?;

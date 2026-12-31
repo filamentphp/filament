@@ -211,7 +211,7 @@ func (c *agentConversations) owns(id, owner string) bool {
 }
 
 func (c *agentConversations) resolve(location *agentLocation, browser bool) (*agentSource, error) {
-	ctx, page, err := bindPage(c.ctx, c.panel, location.Page, location.Record, location.Query, false)
+	ctx, page, err := bindPage(c.ctx, c.panel, location.Page, location.Record, location.Parents, location.Query, false)
 	if err != nil || page == nil {
 		return nil, err
 	}
@@ -510,7 +510,7 @@ func (c *agentConversations) handle(method string, arguments map[string]any) (an
 		}
 		thread = agentThread{
 			ID: uuid.NewV7().String(), Origin: current.key, Owner: c.owner, Readers: []string{},
-			Locations: []*agentLocation{{Key: current.key, Page: current.location.Page, Record: current.location.Record, Query: current.location.Query, Used: []string{}}},
+			Locations: []*agentLocation{{Key: current.key, Page: current.location.Page, Record: current.location.Record, Parents: current.location.Parents, Query: current.location.Query, Used: []string{}}},
 			Targets:   []string{},
 			Messages:  []agentMessage{},
 		}
@@ -572,7 +572,7 @@ func (c *agentConversations) handle(method string, arguments map[string]any) (an
 		}
 		location := thread.location(source.key)
 		if location == nil {
-			location = &agentLocation{Key: source.key, Page: source.location.Page, Record: source.location.Record, Query: source.location.Query, Used: []string{}}
+			location = &agentLocation{Key: source.key, Page: source.location.Page, Record: source.location.Record, Parents: source.location.Parents, Query: source.location.Query, Used: []string{}}
 			thread.Locations = append(thread.Locations, location)
 		}
 		if !slices.Contains(location.Used, key) {
@@ -692,7 +692,7 @@ func cmpError(err, fallback error) error {
 // prompt runs one turn as the author on a fresh visit to the original page.
 func (c *agentConversations) prompt(thread *agentThread, input agentInput, access []agentAccess) (*ai.Response[string], *agentChanges, error) {
 	origin := thread.location(thread.Origin)
-	ctx, page, err := bindPage(c.ctx, c.panel, origin.Page, origin.Record, origin.Query, false)
+	ctx, page, err := bindPage(c.ctx, c.panel, origin.Page, origin.Record, origin.Parents, origin.Query, false)
 	if err != nil || page == nil {
 		return nil, nil, err
 	}

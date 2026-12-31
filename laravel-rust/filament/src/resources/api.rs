@@ -260,24 +260,13 @@ type Describe<M, A> = for<'a> fn(
 // don't require an authenticated user type or a serializable model at registration.
 pub(super) struct Exposure<M: ResourceRecord, A> {
     settings: Api<A>,
-    access: ResolveAccess<A>,
+    pub(super) access: ResolveAccess<A>,
     read: Read<M, A>,
     write: WriteHandler<M, A>,
     describe: Describe<M, A>,
 }
 
 impl<M: Model, A> Resource<M, A> {
-    pub(super) fn api_write_path(&self, action: &Action) -> String {
-        let Some(parent) = action.parent_slug(self) else {
-            return format!("/{}", self.slug);
-        };
-        assert!(
-            valid_segment(&parent),
-            "invalid parent API resource slug [{parent}]"
-        );
-        format!("/{parent}/{{parent}}/{}", self.slug)
-    }
-
     pub(super) async fn api_record_fields(
         &self,
         access: &A,
@@ -499,7 +488,7 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
         if let Some(pivot) = pivot {
             input.insert("pivot".to_owned(), Value::Object(pivot));
         }
-        if let Some(parent) = action.parent(self, context, context.request().route("parent"))? {
+        if let Some(parent) = action.parent(self, context, None)? {
             let owner = context.resource_by_identity::<M, A>(&self.identity)?;
             let resolve = self.api.as_ref().or_abort(404)?.access;
             mapping.parent = Some(Arc::new(move |context, record, operation| {
@@ -744,7 +733,6 @@ pub(crate) trait Definition: Any + fmt::Debug + Send + Sync {
 
 trait ApiResource {
     fn validate_source(&self) {}
-    fn write_path(&self, action: &Action) -> String;
     fn facts<'a>(
         &'a self,
         inspector: &'a Inspector,
@@ -766,10 +754,6 @@ trait ApiResource {
 }
 
 impl<M: Model, A: 'static> ApiResource for Resource<M, A> {
-    fn write_path(&self, action: &Action) -> String {
-        self.api_write_path(action)
-    }
-
     fn facts<'a>(
         &'a self,
         inspector: &'a Inspector,
@@ -887,24 +871,25 @@ where
             return;
         };
         let read = api.read;
-        let base = format!("{prefix}/{}", self.slug);
+        let base = format!("{prefix}/{}", self.route_path());
+        let record = format!("{base}/{{key}}");
         for operation in api.settings.writes(self.attributes.is_some()) {
             let name = operation.action();
             let action = self.actions.definition(name).expect("registered action");
-            let base = &format!("{prefix}{}", self.write_path(action));
-            let record = format!("{base}/{{key}}");
             let resource = Arc::clone(&self);
             let panel = Arc::clone(panel);
             let write = api.write;
             let access = api.access;
             let handle = move |request: Request| async move {
-                write(&resource, &Context::new(request, panel), access, operation).await
+                let context = Context::new(request, panel);
+                resource.resolve_parents(&context, true).await?;
+                write(&resource, &context, access, operation).await
             };
             if action.result_guard.is_some() {
-                route.get(&action_results_path(base, name), handle.clone());
+                route.get(&action_results_path(&base, name), handle.clone());
             }
             match operation {
-                Write::Create => route.post(base, handle),
+                Write::Create => route.post(&base, handle),
                 Write::Update => route.patch(&record, handle),
                 Write::Delete => route.delete(&record, handle),
             };
@@ -923,6 +908,7 @@ where
             let access = api.access;
             let handle = move |request: Request| async move {
                 let context = Context::new(request, panel);
+                resource.resolve_parents(&context, true).await?;
                 (exposed.endpoint)(&resource, &context, access, &action).await
             };
             if has_results {
@@ -934,7 +920,9 @@ where
             let resource = Arc::clone(&self);
             let panel = Arc::clone(panel);
             route.get(&path, move |request: Request| async move {
-                read(&resource, &Context::new(request, panel), endpoint).await
+                let context = Context::new(request, panel);
+                resource.resolve_parents(&context, true).await?;
+                read(&resource, &context, endpoint).await
             });
         }
     }
@@ -946,7 +934,7 @@ where
         prefix: &str,
     ) -> BoxFuture<'a, Map<String, Value>> {
         if let Some(api) = self.api.as_ref().filter(|api| api.settings.reads.enabled) {
-            let base = format!("{prefix}/{}", self.slug);
+            let base = format!("{prefix}/{}", self.route_path());
             let routes = api.settings.routes(&base, self);
             if !routes.is_empty() || self.actions.iter().any(|(_, action)| action.api.is_some()) {
                 return (api.describe)(self, context, panel, base, routes);

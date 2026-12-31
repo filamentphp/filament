@@ -79,7 +79,7 @@ fn staff() -> laravel::Result<Panel> {
 }
 ```
 
-Register both resources on the panel with the same database connection. The native relationship is required, and both resources must use the same user type. Use `without_parent_resource()` to remove the registration.
+Register both resources on the panel with the same database connection. The native relationship is required, and both resources must use the same user type. The task resource's pages and API routes then [nest under each project](../resources/nesting). Use `without_parent_resource()` to remove the registration.
 
 You may name the inverse relationship and the parent page on the registration, for example `projects.as_parent().relationship(Project::tasks).inverse_relationship("project").page("work")`. Use `without_inverse_relationship()` or `without_page()` to clear an override. These names don't change which records the action may write: Filament checks membership through `Project::tasks`.
 

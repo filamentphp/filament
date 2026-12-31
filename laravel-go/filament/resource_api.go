@@ -89,7 +89,7 @@ type apiWriteRoute struct {
 }
 
 func (a API) writeRoutes(resource ResourceReader) []apiWriteRoute {
-	path := "/" + resource.resourceSlug()
+	path := "/" + routePath(resource)
 	var routes []apiWriteRoute
 	if a.create {
 		routes = append(routes, apiWriteRoute{http.MethodPost, path, "create", abilityCreate, resource.action("create")})
@@ -100,17 +100,11 @@ func (a API) writeRoutes(resource ResourceReader) []apiWriteRoute {
 	if a.delete {
 		routes = append(routes, apiWriteRoute{http.MethodDelete, path + "/{key}", "delete", abilityDelete, resource.action("delete")})
 	}
-	for i, route := range routes {
-		if template := route.action.template; template != nil && template.parentRelationship() != nil {
-			routes[i].path = "/" + template.parentRelationship().resource.resourceSlug() + "/{parent}" + route.path
-		}
-	}
-
 	return routes
 }
 
 func (a resourceAPI) routes() []apiRoute {
-	path := "/" + a.resource.resourceSlug()
+	path := "/" + routePath(a.resource)
 	var routes []apiRoute
 	if a.record {
 		routes = append(routes, apiRoute{path: path + "/{key}", operation: "show"})
@@ -135,7 +129,7 @@ func (p *Panel) registerAPIRoutes(route *routing.Router, routes *inspectedRoutes
 		return next(r)
 	})
 	protected := func(response web.MiddlewareFunc) *routing.Router {
-		router := route.Middleware(response, web.MiddlewareFunc(p.identifyPanel)).Middleware(p.apiMiddleware...).Middleware(requireUser).Middleware(p.middleware...)
+		router := route.Middleware(response, web.MiddlewareFunc(p.identifyPanel), web.MiddlewareFunc(markAPIRequest)).Middleware(p.apiMiddleware...).Middleware(requireUser).Middleware(p.middleware...)
 		if p.auth != nil {
 			router = router.Middleware(p.auth.protect("api"))
 		}
@@ -151,29 +145,30 @@ func (p *Panel) registerAPIRoutes(route *routing.Router, routes *inspectedRoutes
 	reads := protected(jsonAPIResponse)
 	for _, api := range p.apis {
 		slug := api.resource.resourceSlug()
-		registerResult := func(router *routing.Router, base, name string, action registeredAction) {
+		base := "/" + routePath(api.resource)
+		registerResult := func(router *routing.Router, name string, action registeredAction) {
 			if action.receipts != nil {
 				path := actionResultsPath(base, name)
-				routes.add(slug+".results."+name, path, router.Get(path, api.result(action)))
+				routes.add(slug+".results."+name, path, router.Get(path, withCurrentResource(api.resource, api.result(action))))
 			}
 		}
 		for _, endpoint := range api.writes {
 			router := protected(writeAPIResponse)
-			routes.add(slug+".actions."+endpoint.name, endpoint.path, router.Match([]string{endpoint.method}, endpoint.path, api.run(endpoint.action)))
-			registerResult(router, strings.TrimSuffix(endpoint.path, "/{key}"), endpoint.name, endpoint.action)
+			routes.add(slug+".actions."+endpoint.name, endpoint.path, router.Match([]string{endpoint.method}, endpoint.path, withCurrentResource(api.resource, api.run(endpoint.action))))
+			registerResult(router, endpoint.name, endpoint.action)
 		}
 		for name, action := range api.actions {
 			router := protected(action.template.api.response)
-			path := actionPath("/"+slug, name)
-			routes.add(slug+".actions."+name, path, router.Post(path, api.run(action)))
-			registerResult(router, "/"+slug, name, action)
+			path := actionPath(base, name)
+			routes.add(slug+".actions."+name, path, router.Post(path, withCurrentResource(api.resource, api.run(action))))
+			registerResult(router, name, action)
 		}
 		for _, endpoint := range api.routes() {
 			handler := api.list(endpoint.list)
 			if endpoint.operation == "show" {
 				handler = api.find
 			}
-			routes.add(api.resource.resourceSlug()+"."+endpoint.operation, endpoint.path, reads.Get(endpoint.path, handler))
+			routes.add(api.resource.resourceSlug()+"."+endpoint.operation, endpoint.path, reads.Get(endpoint.path, withCurrentResource(api.resource, handler)))
 		}
 	}
 }

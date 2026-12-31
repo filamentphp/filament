@@ -915,7 +915,7 @@ async fn callback_schemas_and_slots_apply_the_resource_form_and_recheck_access_o
 }
 
 #[laravel::test]
-async fn a_dynamic_child_action_cannot_create_without_its_resource_parent() {
+async fn a_dynamic_child_action_creates_through_the_parent_its_nested_page_verified() {
     let teams = teams();
     let tools = Section::new("Tools")
         .key("tools")
@@ -927,8 +927,9 @@ async fn a_dynamic_child_action_cannot_create_without_its_resource_parent() {
         .pages([("tools", Page::route("/tools").content([tools]))]);
     let app = app(Panel::new("admin").resources([teams]).resources([tasks]));
     app.scope(async || {
+        seed().await?;
         let form = common::call("form", "submit", json!({}), json!({"title":"Orphan"}));
-        app.post("/admin/tasks/tools")
+        app.post("/admin/teams/1/tasks/tools")
             .acting_as(&editor())
             .json(common::call(
                 "tools.create",
@@ -937,8 +938,9 @@ async fn a_dynamic_child_action_cannot_create_without_its_resource_parent() {
                 json!({}),
             ))
             .await
-            .assert_not_found();
-        assert_eq!(Task::query().count().await?, 0);
+            .assert_ok();
+        let task = Task::query().first_or_fail().await?;
+        assert_eq!(task.team_id, Some(1));
         Ok::<_, laravel::Error>(())
     })
     .await

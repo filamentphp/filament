@@ -20,7 +20,8 @@ use url::form_urlencoded;
 
 use super::relation_managers::Relations;
 use super::{
-    Record, Resource, ResourceRecord, request_extension_access, request_user_access, valid_segment,
+    Record, Resource, ResourceRecord, parent, request_extension_access, request_user_access,
+    valid_segment,
 };
 pub use crate::Page;
 use crate::actions::{ActionHost, CreateAction, EditAction};
@@ -514,14 +515,13 @@ impl<M: Model, A: 'static> Resource<M, A> {
         })
     }
 
-    async fn accessible_index_url(&self, context: &Context) -> laravel::Result<String> {
-        if let Some(page) = context.panel.resource_page(&self.slug, "index")
-            && let Some(destination) = origin::destination(context, page, None, None).await?
-            && page.can_access(&destination).await?
-        {
-            return self.url().context(context).build();
+    /// The list a user returns to, if they can open it. A nested resource falls back to its
+    /// parent's pages.
+    pub(super) async fn accessible_index_url(&self, context: &Context) -> laravel::Result<String> {
+        match self.accessible_list_url(context, true).await? {
+            Some(url) => Ok(url),
+            None => self.parent_fallback_url(context).await,
         }
-        Ok(String::new())
     }
 
     async fn accessible_edit_record(
@@ -1002,6 +1002,21 @@ impl<M: ResourceRecord, A: 'static> Resource<M, A> {
         })
     }
 
+    /// The relative URL where a nested resource's breadcrumb lists its records, or an empty
+    /// string.
+    fn list_url(&self) -> Prop<String> {
+        let identity = Arc::clone(&self.identity);
+        Prop::from(move |context: Context| {
+            let resource = context.resource_by_identity::<M, A>(&identity);
+            async move {
+                Ok(resource?
+                    .accessible_list_url(&context, false)
+                    .await?
+                    .unwrap_or_default())
+            }
+        })
+    }
+
     fn page_routes(
         mut self,
         pages: impl IntoIterator<Item = (impl Into<String>, Page)>,
@@ -1259,6 +1274,14 @@ impl<M: ResourceRecord, A: 'static> Resource<M, A> {
         label
     }
 
+    pub(super) fn breadcrumb_label(&self) -> String {
+        self.pages
+            .defaults
+            .breadcrumb
+            .clone()
+            .unwrap_or_else(|| self.title_case_plural_label())
+    }
+
     pub(super) fn register_pages(&self) -> Vec<Arc<Page>> {
         if self.pages.routes.is_empty() {
             return Vec::new();
@@ -1270,7 +1293,11 @@ impl<M: ResourceRecord, A: 'static> Resource<M, A> {
         );
         let label = self.title_case_plural_label();
         let defaults = self.pages.defaults.clone().title(&label);
-        let index_url = self.page_url("index", false);
+        let index_url = if self.parent.is_some() {
+            self.list_url()
+        } else {
+            self.page_url("index", false)
+        };
         self.pages
             .routes
             .iter()
@@ -1335,7 +1362,11 @@ impl<M: ResourceRecord, A: 'static> Resource<M, A> {
                     page.managers.relations.clone_from(&self.pages.relations);
                 }
                 let resource = ResourcePage {
+                    identity: Arc::clone(&self.identity),
                     slug: self.slug.clone(),
+                    route_path: self.route_path(),
+                    ancestors: self.ancestors(),
+                    titles_parent: false,
                     name: name.clone(),
                     breadcrumb: defaults.breadcrumb.as_ref().unwrap_or(&label).clone(),
                     index_url: index_url.clone(),
@@ -1360,6 +1391,7 @@ impl<M: ResourceRecord, A: 'static> Resource<M, A> {
             context: None,
             tenant: None,
             record: None,
+            parents: Vec::new(),
             query: Vec::new(),
             absolute: true,
         }
@@ -1377,6 +1409,7 @@ pub struct ResourceUrl<'a> {
     context: Option<&'a Context>,
     tenant: Option<&'a (dyn Any + Send + Sync)>,
     record: Option<String>,
+    parents: Vec<(String, String)>,
     query: Vec<(String, String)>,
     absolute: bool,
 }
@@ -1409,6 +1442,15 @@ impl<'a> ResourceUrl<'a> {
     /// Supplies a model, resource record or key for the `{record}` path segment.
     pub fn record(mut self, record: impl RouteParam) -> Self {
         self.record = Some(record.to_route_param());
+        self
+    }
+
+    /// Supplies a model, resource record or key for a parent's path segment of a nested
+    /// resource, such as `parent("course", &course)`. Defaults to the parent the current request
+    /// verified.
+    pub fn parent(mut self, parameter: impl Into<String>, record: impl RouteParam) -> Self {
+        self.parents
+            .push((parameter.into(), record.to_route_param()));
         self
     }
 
@@ -1457,7 +1499,40 @@ impl<'a> ResourceUrl<'a> {
                 self.slug, self.page
             ))
         })?;
-        let mut slug = page.slug().to_owned();
+        let mut segments = Vec::new();
+        for part in page.slug().split('/') {
+            let Some(parameter) = part
+                .strip_prefix('{')
+                .and_then(|part| part.strip_suffix('}'))
+                .filter(|parameter| *parameter != "record")
+            else {
+                segments.push(part.to_owned());
+                continue;
+            };
+            let key = self
+                .parents
+                .iter()
+                .rev()
+                .find(|(name, _)| name == parameter)
+                .map(|(_, key)| key.clone())
+                .or_else(|| {
+                    let ancestors = &page.resource.as_ref()?.ancestors;
+                    parent::current_route_key(ancestors, parameter)
+                })
+                .ok_or_else(|| {
+                    laravel::Error::msg(format!(
+                        "supply the [{parameter}] parent for page [{}] of resource [{}]",
+                        self.page, self.slug
+                    ))
+                })?;
+            segments.push(segment(&key).map_err(|_| {
+                laravel::Error::msg(format!(
+                    "supply a key for the [{parameter}] parent of resource [{}]",
+                    self.slug
+                ))
+            })?);
+        }
+        let mut slug = segments.join("/");
         if slug.contains("{record}") {
             let key = self
                 .record

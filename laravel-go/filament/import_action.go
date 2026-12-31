@@ -96,6 +96,11 @@ func (r *modelRecords[T]) bindImport(template *Action) registeredAction {
 	}
 	template.imports = new(*template.imports)
 	importer := boundImporter[T]{definition: definition, resource: r.host, settings: template.imports}
+	if r.host != nil {
+		if parent := r.host.parentForActions(); parent != nil {
+			importer.parent = r.bindParent(parent)
+		}
+	}
 	template.resourceAction.heading = NewProp[string](func(ctx *Context) (string, error) {
 		label := localization.Get(ctx, "filament-tables::table.default_plural_model_label")
 		if r.host != nil {

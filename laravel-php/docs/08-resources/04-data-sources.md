@@ -149,6 +149,10 @@ Filament removes denied records from an array before counting and paging. If you
 
 On a [tenant panel](../panels/tenancy), request `$tenant` in each read and write callback and scope the service request to it. Use `scopeToTenant(false)` only for records shared by all tenants. A standalone route doesn't inherit the resource's access checks.
 
+### Nesting a source under a parent
+
+A source resource nested under a [parent resource](nesting#nesting-a-data-source-resource) must request `$parentRecord` in each read and write callback and scope the service request to it.
+
 ## Writing through a source
 
 Define only the operations the service supports. `createUsing()` and `updateUsing()` return the saved `Record`. `deleteUsing()` returns nothing:

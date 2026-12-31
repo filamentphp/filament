@@ -97,7 +97,7 @@ trait HasPages
             $action->defaultUrl(fn (): string => $this->getUrl('create'), function (): bool {
                 $panel = $this->resolvePagePanel();
 
-                return $panel->canAccessPageDestination($panel->getResourcePage($this, 'create'), null);
+                return $panel->canAccessPageDestination($panel->getResourcePage($this, 'create'), null, parents: $this->getParentRouteKeys());
             });
 
             return;
@@ -113,20 +113,70 @@ trait HasPages
         );
     }
 
-    /** @internal */
+    /**
+     * The list a user returns to, if they can open it. A nested resource falls back to its parent's record pages and list.
+     *
+     * @internal
+     */
     final public function getAccessibleIndexUrl(Context $context): ?string
     {
-        if (! $this->hasPage('index')) {
+        $registration = $this->resolveParentRegistration();
+
+        if ($registration === null) {
+            return $this->getAccessiblePageUrl($context, 'index');
+        }
+
+        $parent = $registration->getParentResource();
+        $parentRecord = $this->getParentRecord();
+
+        return $this->getAccessibleListUrl($context)
+            ?? $parent->getAccessiblePageUrl($context, 'view', $parentRecord)
+            ?? $parent->getAccessiblePageUrl($context, 'edit', $parentRecord)
+            ?? $parent->getAccessibleIndexUrl($context);
+    }
+
+    /**
+     * Where the user can list the resource's records. A nested resource uses its parent's explicit relation page first, then its own list, then the parent's inferred relation page.
+     *
+     * @internal
+     */
+    final public function getAccessibleListUrl(Context $context, bool $isAbsolute = true): ?string
+    {
+        $registration = $this->resolveParentRegistration();
+        $index = fn (): ?string => $this->getAccessiblePageUrl($context, 'index', isAbsolute: $isAbsolute);
+
+        if ($registration === null) {
+            return $index();
+        }
+
+        $relationPage = fn (): ?string => $registration->getParentResource()->getAccessiblePageUrl($context, $registration->getPageName(), $this->getParentRecord(), $isAbsolute);
+
+        return $registration->hasPageName() ? ($relationPage() ?? $index()) : ($index() ?? $relationPage());
+    }
+
+    /** @internal */
+    final public function getAccessiblePageUrl(Context $context, string $name, ?Model $record = null, bool $isAbsolute = true): ?string
+    {
+        if (! $this->hasPage($name)) {
             return null;
         }
 
         $panel = Panel::fromRequest($context->request);
+        $page = $panel->getResourcePage($this, $name);
+        $isRecordPage = str_contains($page->getSlug(), '{record}');
+        $key = $record?->getRouteKey();
+        $key = is_int($key) ? (string) $key : $key;
+
+        if ($isRecordPage !== ($record !== null) || ($isRecordPage && ! is_string($key))) {
+            return null;
+        }
 
         return ComponentOrigin::resolvePage($context, [
-            'route' => "filament.{$panel->getId()}.resources.{$this->getSlug()}.index",
-            'page' => $panel->getResourcePage($this, 'index')->getSlug(),
-            'record' => null,
-        ], fn (): string => $this->getUrl(), destination: true);
+            'route' => "filament.{$panel->getId()}.resources.{$this->getSlug()}.{$name}",
+            'page' => $page->getSlug(),
+            'record' => $isRecordPage ? $key : null,
+            'parents' => $this->getParentRouteKeys(),
+        ], fn (): string => $this->getUrl($name, $isRecordPage ? ['record' => $record] : [], $isAbsolute), destination: true);
     }
 
     public function canAccessRecordPage(string $name, Model $record): bool
@@ -137,9 +187,14 @@ trait HasPages
             return false;
         }
 
+        // Outside its parent's pages, a nested record's page has no parent to open under.
+        if (! $this->hasCurrentParentRecord()) {
+            return false;
+        }
+
         $panel = $this->resolvePagePanel();
 
-        return $panel->canAccessPageDestination($panel->getResourcePage($this, $name), (string) $key, record: $record);
+        return $panel->canAccessPageDestination($panel->getResourcePage($this, $name), (string) $key, record: $record, parents: $this->getParentRouteKeys());
     }
 
     /** @param array<array-key, mixed> $parameters */

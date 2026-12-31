@@ -79,7 +79,7 @@ trait HasRecordSource
         }
 
         $source = $this->source ?? throw new LogicException('Expected a source-backed resource.');
-        $record = $source->find($key, $this->getSourceTenant());
+        $record = $source->find($key, $this->getSourceTenant(), $this->getParentRecord());
 
         return $record !== null && (! $requireView || $this->canView($record)) ? $record : null;
     }
@@ -156,6 +156,7 @@ trait HasRecordSource
             $this->getSourceTenant(),
             [$this->getSlug(), $list, ...$scope],
             $this->canView(...),
+            parentRecord: $this->getParentRecord(),
         );
         $records = [];
 

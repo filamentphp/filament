@@ -146,6 +146,25 @@ pub struct Task {
 }
 
 #[model]
+pub struct Course {
+    pub id: u64,
+    pub name: String,
+    #[has_many]
+    pub lessons: HasMany<Lesson>,
+    #[has_many(foreign_key = "course_id")]
+    pub units: HasMany<Lesson>,
+}
+
+#[model]
+pub struct Lesson {
+    pub id: u64,
+    pub course_id: u64,
+    pub title: String,
+    #[belongs_to]
+    pub course: BelongsTo<Course>,
+}
+
+#[model]
 pub struct Post {
     pub id: u64,
     pub user_id: u64,

@@ -1200,6 +1200,17 @@ class Action extends ActionTrigger
     public function run(int | string | null $key = null, mixed $data = [], ?string $readIdentifier = null, ?ApprovalRequest $approval = null): mixed
     {
         $this->ensureRegistered?->__invoke(null);
+
+        // An action bound with `forParent()` checks membership of that parent, even on a page whose route names another one.
+        if (($this->parentRelationship?->key !== null) && ($resource = $this->resource) !== null) {
+            return $resource->withExplicitParent(fn (): mixed => $this->runWithoutExplicitParent($key, $data, $readIdentifier, $approval));
+        }
+
+        return $this->runWithoutExplicitParent($key, $data, $readIdentifier, $approval);
+    }
+
+    private function runWithoutExplicitParent(int | string | null $key, mixed $data, ?string $readIdentifier, ?ApprovalRequest $approval): mixed
+    {
         $action = clone $this;
 
         if ($action instanceof RecordAction) {
@@ -1239,7 +1250,7 @@ class Action extends ActionTrigger
             $subject = $context?->getSubject();
             $key = $subject instanceof Record ? $subject->key : $key;
             $resource->authorizeViewAny();
-            $record = $source->find($key ?? abort(404), $resource->getSourceTenant()) ?? abort(404);
+            $record = $source->find($key ?? abort(404), $resource->getSourceTenant(), $resource->getParentRecord()) ?? abort(404);
 
             // The provider must compare this version atomically when applying the write.
             $this->authorizeWrite($context ?? $this->apiWriteContext ?? app(Context::class, ['request' => request()]), $record);

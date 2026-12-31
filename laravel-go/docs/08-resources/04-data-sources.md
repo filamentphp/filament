@@ -195,6 +195,10 @@ Filament removes denied records from a slice before counting and paging. If you 
 
 On a [tenant panel](../panels/tenancy), use `filament.Tenant[Team](ctx)` in every read and write callback to restrict the provider to the verified team. A scoped resource won't call the provider without its tenant. Use `ScopeToTenant(false)` only for records shared by all tenants. A standalone route doesn't inherit the resource's policies or tenant checks.
 
+### Nesting a source under a parent
+
+A source resource nested under a [parent resource](nesting#nesting-a-data-source-resource) must call `filament.ParentRecord[models.Course](ctx)` in each read and write callback and scope the service request to it.
+
 ## Writing through a source
 
 Enable each operation separately. `CreateUsing()` and `UpdateUsing()` return the saved record, including its key. `DeleteUsing()` returns an error if deletion fails. Edit and delete require `Records()` and enabled record lookups. To remove an operation, use `WithoutCreateUsing()`, `WithoutUpdateUsing()` or `WithoutDeleteUsing()`.

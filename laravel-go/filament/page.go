@@ -37,6 +37,7 @@ type Page struct {
 	form                    *Schema
 	viewRecord              *viewRecord
 	recordTitle             func(*Context) (string, error)
+	parentTitle             bool
 	breadcrumb              string
 	breadcrumbs             *Prop[[]Breadcrumb]
 	header                  *Schema
@@ -539,6 +540,12 @@ func (p *Page) props(ctx context.Context, url string) (pageProps, error) {
 	}
 	if !p.simple && len(p.header.children()) == 0 {
 		props.Breadcrumbs, err = p.resolveBreadcrumbs(ctx, title, recordTitle)
+		if err != nil {
+			return pageProps{}, err
+		}
+	}
+	if p.parentTitle {
+		props.Title, err = parentTitle(ctx, p.resource, title)
 		if err != nil {
 			return pageProps{}, err
 		}

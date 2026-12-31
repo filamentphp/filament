@@ -128,14 +128,19 @@ impl Location {
         context: &Context,
         task: bool,
     ) -> laravel::Result<Option<Source>> {
-        let Some((page, context)) = self.page.bind(context).await? else {
-            return Ok(None);
-        };
-        Ok(
-            accessible(Source::resolve(&context, page, task).await)?.filter(|source| {
-                source.key == self.key && self.used.iter().all(|key| source.choice(key).is_some())
-            }),
-        )
+        // Each location rebinds under its own parents, which may differ from the request's.
+        crate::resources::with_origin_parents(async {
+            let Some((page, context)) = self.page.bind(context).await? else {
+                return Ok(None);
+            };
+            Ok(
+                accessible(Source::resolve(&context, page, task).await)?.filter(|source| {
+                    source.key == self.key
+                        && self.used.iter().all(|key| source.choice(key).is_some())
+                }),
+            )
+        })
+        .await
     }
 }
 
@@ -533,7 +538,7 @@ impl<'a> Conversations<'a> {
         if revision > 0 {
             self.store.claim(thread.id, revision).await?;
         }
-        let answer = (sources[0].prompt)(prompt).await?;
+        let answer = sources[0].scope((sources[0].prompt)(prompt)).await?;
         thread.sdk = Some(answer.conversation);
         thread.targets.extend(answer.suggestions.keys().cloned());
         let sources = thread.sources(self.context).await?.or_abort(404)?;

@@ -346,7 +346,8 @@ func TestRelatedRecordActionsKeepThePageOwnerSeparateFromTheEditorAndRejectMoves
 		t.Fatal(err)
 	}
 	client.PostJSON(url, saveEditAction("headerActions.edit", baseline, map[string]any{"name": "Bea"})).AssertNotFound()
-	client.PostJSON(url, call("delete", "action", nil, nil)).AssertNotFound()
+	// The nested resource reads only the team's members, so the moved member is unavailable to delete.
+	client.PostJSON(url, call("delete", "action", nil, nil)).AssertOK().AssertJSONPath("outcome", "failure")
 	client.AssertDatabaseHas("link_members", db.Values{"id": 7, "name": "Ada"})
 }
 
@@ -435,7 +436,13 @@ func TestRelatedRecordActionsScopeCreateRetriesToParentAndTenant(t *testing.T) {
 	client.PostJSON(north, open).AssertJSONPath("result.schema.0.props.state.name", "Ada")
 	for _, path := range []string{"/app/2/teams/7", "/app/2/teams/12"} {
 		url := client.Get(path).AssertOK().Prop[string]("page.methodsUrl")
-		client.PostJSON(url, call("headerActions.delete", "action", nil, nil)).AssertNotFound()
+		deletion := client.PostJSON(url, call("headerActions.delete", "action", nil, nil))
+		if path == "/app/2/teams/12" {
+			// Team 12's nested members exclude team 7's member, so it's unavailable to delete.
+			deletion.AssertOK().AssertJSONPath("outcome", "failure")
+		} else {
+			deletion.AssertNotFound()
+		}
 		client.PostJSON(url, open).AssertNotFound()
 		request := call("create", "submit", map[string]any{"requestId": "new-member"}, map[string]any{"name": "Bea"})
 		client.PostJSON(url, request).AssertOK()

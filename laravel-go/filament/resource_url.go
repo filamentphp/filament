@@ -19,6 +19,7 @@ type ResourceURL struct {
 	panels            []*Panel
 	slug, page, panel string
 	record, tenant    any
+	parents           map[string]any
 	query             url.Values
 	absolute          bool
 }
@@ -66,6 +67,18 @@ func (u *ResourceURL) Record(record any) *ResourceURL {
 	return u
 }
 
+// Parent supplies a nested resource's parent by its route parameter, such as
+// "course", as a route key or model. Without it, a link uses the request's
+// verified parent.
+func (u *ResourceURL) Parent(parameter string, record any) *ResourceURL {
+	if u.parents == nil {
+		u.parents = map[string]any{}
+	}
+	u.parents[parameter] = record
+
+	return u
+}
+
 // Query sets the query string parameters to append to the page URL.
 func (u *ResourceURL) Query(query url.Values) *ResourceURL {
 	u.query = query
@@ -97,6 +110,25 @@ func (u *ResourceURL) Build(ctx context.Context) (string, error) {
 			return "", err
 		}
 		params["record"] = key
+	}
+	links, err := parentLinks(resource)
+	if err != nil {
+		return "", err
+	}
+	for _, link := range links {
+		var key string
+		if value, ok := u.parents[link.parameter]; ok && value != nil {
+			key, err = resourceRouteKey(value, "")
+		} else {
+			key, err = currentParentKey(ctx, link.registration.parent)
+			if err == nil && key == "" {
+				err = fmt.Errorf("filament: supply the %q parent for page %q of resource %q", link.parameter, u.page, u.slug)
+			}
+		}
+		if err != nil {
+			return "", err
+		}
+		params[link.parameter] = key
 	}
 
 	return panel.routeURL(ctx, resourceRouteName(panel.id, u.slug, u.page), params, u.tenant, u.query, u.absolute)

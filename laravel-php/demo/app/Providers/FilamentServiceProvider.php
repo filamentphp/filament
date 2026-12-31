@@ -35,6 +35,7 @@ use App\Filament\WorkspaceProjects;
 use App\Models\Organization;
 use App\Models\Project;
 use App\Models\ProjectTemplate;
+use App\Models\Task;
 use App\Models\User;
 use Filament\Actions\Action;
 use Filament\Actions\Approvals;
@@ -291,6 +292,23 @@ class FilamentServiceProvider extends ServiceProvider
                 EditAction::make(),
             ]);
 
+        // Tasks reach the workspace through their project. The project's tasks page lists them, and each task opens under its project.
+        $taskResource = Resource::make(Task::class)
+            ->parentResource($projects)
+            ->scopeToTenant(false)
+            ->recordTitleAttribute('name')
+            ->form(Schema::make()->components([
+                TextInput::make('name')->label('Task name')->required()->maxLength(100),
+            ]))
+            ->table($tasks)
+            ->actions([CreateAction::make(), EditAction::make()])
+            ->pages([
+                'create' => CreateRecord::route('/create'),
+                'edit' => EditRecord::route('/{record}/edit'),
+            ]);
+        // The tasks table appears on a project's pages, so each link stays under that project.
+        $tasks->recordUrl(static fn (Record $record): string => $taskResource->getUrl('edit', ['record' => $record]));
+
         $workspace->brandName('Workspace')
             ->topNavigation()
             ->unsavedChangesAlerts()
@@ -334,7 +352,10 @@ class FilamentServiceProvider extends ServiceProvider
                                 ->url(static fn (Project $record): string => $projects->getUrl('tasks', ['record' => $record])),
                         ]),
                         'view' => ViewRecord::route('/{record}')->combinedRelationManagerTabsWithContent(),
-                        'tasks' => ManageRelatedRecords::route('/{record}/tasks')->relationship('tasks')->table($tasks),
+                        'tasks' => ManageRelatedRecords::route('/{record}/tasks')->relationship('tasks')->relatedResource($taskResource)->headerActions([
+                            Action::make('createTask')->label('New task')
+                                ->url(static fn (Project $record): string => $taskResource->getUrl('create', ['project' => $record])),
+                        ]),
                         'brief' => EditRecord::route('/{record}/edit/brief')->form([
                             Section::make()->relationship('brief')->contained(false)->schema([
                                 TextInput::make('summary')->label('Brief summary')->required()->maxLength(255),
@@ -350,6 +371,7 @@ class FilamentServiceProvider extends ServiceProvider
                                 Text::make(static fn (Project $record): string => $record->brief?->summary ?? 'This project has no brief yet.'),
                             ]),
                     ]),
+                $taskResource,
                 $templates,
             ])
             ->pages([

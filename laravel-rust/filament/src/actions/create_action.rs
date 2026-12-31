@@ -218,7 +218,12 @@ impl<M: Model> CreateAction<M> {
         context: &Context,
         input: Data,
     ) -> laravel::Result<M> {
-        self.execute(Some(resource), context, input).await
+        resource
+            .with_explicit_parent(
+                self.parent_key.is_some(),
+                self.execute(Some(resource), context, input),
+            )
+            .await
     }
 
     async fn execute<A: ActionAccess>(

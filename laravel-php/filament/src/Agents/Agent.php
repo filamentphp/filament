@@ -231,6 +231,12 @@ class Agent
         }
 
         $participants = [];
+        $ancestors = [];
+
+        // Access to a nested record requires access to each of its parents.
+        for ($resource = $page instanceof ResourcePage ? $page->getResource() : null; ($registration = $resource?->resolveParentRegistration()) !== null; $resource = $registration->getParentResource()) {
+            $ancestors[] = $resource->getParentRecord() ?? abort(404);
+        }
 
         foreach ($members as $member) {
             if (! $member instanceof Authenticatable) {
@@ -240,7 +246,8 @@ class Agent
             $identity = Audience::identity($member);
             $participant = $audience->participant($identity);
 
-            if (! $participant || ($page instanceof ResourcePage && ModelAuthorization::inspectFor($participant, 'viewAny', $page->getResource()->getModel())->denied()) || ($record && ModelAuthorization::inspectFor($participant, 'view', $record)->denied())) {
+            if (! $participant || ($page instanceof ResourcePage && ModelAuthorization::inspectFor($participant, 'viewAny', $page->getResource()->getModel())->denied()) || ($record && ModelAuthorization::inspectFor($participant, 'view', $record)->denied())
+                || array_any($ancestors, static fn (Model $ancestor): bool => ModelAuthorization::inspectFor($participant, 'viewAny', $ancestor::class)->denied() || ModelAuthorization::inspectFor($participant, 'view', $ancestor)->denied())) {
                 return [];
             }
 

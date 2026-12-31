@@ -176,12 +176,8 @@ func (a resourceAPI) submittedReceipt(receipt ActionReceipt, err error) *web.Res
 }
 
 func (a resourceAPI) actionContext(r *web.Request, action registeredAction) context.Context {
-	ctx := a.panel.withMemo(r, nil)
-	if parent := action.template.parentRelationship(); parent != nil {
-		ctx = context.WithValue(ctx, parent, r.PathValue("parent"))
-	}
-
-	return ctx
+	// A nested resource's parent comes from its verified route parameters.
+	return a.panel.withMemo(r, nil)
 }
 
 func (a resourceAPI) result(action registeredAction) web.Handler {

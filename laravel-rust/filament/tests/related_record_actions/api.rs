@@ -83,7 +83,7 @@ async fn assistant(request: laravel::http::Request) -> laravel::Result<laravel::
 
 #[cfg(feature = "agents")]
 #[laravel::test]
-async fn agent_write_tools_refuse_actions_under_a_parent() {
+async fn agent_tools_refuse_a_nested_resource() {
     let teams = Resource::<_, Editor>::new(Team::query);
     let members = members()
         .parent_resource(teams.as_parent().relationship(Team::members))
@@ -101,18 +101,23 @@ async fn agent_write_tools_refuse_actions_under_a_parent() {
         })
         .with_migrations(migrations())
         .create();
-    // The API nests these writes under the parent record, which agent tools have no argument for.
-    let response = app
-        .post("/assistant")
-        .acting_as(&editor(1))
-        .json(json!({"resources": {"members": ["list", "create"]}}))
-        .await;
-    response.assert_status(500);
-    assert!(
-        response.text().contains("belongs to a parent resource"),
-        "{}",
-        response.text()
-    );
+    // A nested resource reads and writes under a parent record, which agent tools have no
+    // argument for.
+    for operations in [json!(["read"]), json!(["list"]), json!(["create"])] {
+        let response = app
+            .post("/assistant")
+            .acting_as(&editor(1))
+            .json(json!({"resources": {"members": operations}}))
+            .await;
+        response.assert_status(500);
+        assert!(
+            response
+                .text()
+                .contains("agent tools can't use nested resource [members]"),
+            "{operations}: {}",
+            response.text()
+        );
+    }
 }
 
 #[laravel::test]
@@ -148,8 +153,8 @@ async fn tenant_and_parent_both_scope_the_retry_and_its_result() {
         seed().await?;
         let inspection = panel.inspect().await?;
         let api = &inspection.facts()["resources"]["members"]["actions"]["create"]["api"];
-        assert_eq!(api["route"], "POST /api/staff/{tenant}/teams/{parent}/members");
-        assert_eq!(api["results"]["route"], "GET /api/staff/{tenant}/teams/{parent}/members/actions/create/results/{requestId}");
+        assert_eq!(api["route"], "POST /api/staff/{tenant}/teams/{team}/members");
+        assert_eq!(api["results"]["route"], "GET /api/staff/{tenant}/teams/{team}/members/actions/create/results/{requestId}");
         let post = async |tenant, team| app.post(format!("/api/staff/{tenant}/teams/{team}/members"))
             .acting_as(&editor(1)).header("Content-Type", MEDIA_TYPE)
             .body(json!({"data":{"type":"members","attributes":fixture()["create"]},"meta":{"requestId":"new-member"}}).to_string()).await;
@@ -246,4 +251,34 @@ async fn nested_writes_set_roles_through_the_pivot_meta() {
         assert_eq!(rows().pluck::<String>("role").await?, [role("create"), role("edit")]);
         Ok::<_, laravel::Error>(())
     }).await.unwrap();
+}
+
+#[laravel::test]
+async fn a_write_outside_a_relationship_refuses_pivot_meta() {
+    let members = members()
+        .attributes([Attribute::new(Member::name)])
+        .actions([&CreateAction::new()])
+        .api(Api::new().create(true));
+    let app = app(Panel::new("staff").resources([members]));
+    app.scope(async || {
+        seed().await?;
+        let post = async |data: serde_json::Value| {
+            app.post("/api/staff/members")
+                .acting_as(&editor(1))
+                .header("Content-Type", MEDIA_TYPE)
+                .body(json!({"data":data}).to_string())
+                .await
+        };
+        let pivot = &fixture()["pivot"]["create"];
+        post(json!({"type":"members", "attributes":{"name":"Ada"}, "meta":{"pivot":pivot}}))
+            .await
+            .assert_status(400);
+        assert_eq!(Member::query().count().await?, 0);
+        post(json!({"type":"members", "attributes":{"name":"Ada"}}))
+            .await
+            .assert_status(201);
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
 }

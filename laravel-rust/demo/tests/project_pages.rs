@@ -2,6 +2,7 @@ use app::filament::{app as member_panel, workspace};
 use app::models::{Organization, Project, ProjectTemplate, Task, User};
 use app::seeders;
 use filament::testing::{acting_as, page};
+use laravel::db;
 use laravel::model::create;
 use laravel::testing::prelude::*;
 
@@ -207,5 +208,117 @@ async fn a_member_registers_a_workspace_and_edits_only_its_own_profile(
         .await
         .response
         .assert_not_found();
+    Ok(())
+}
+
+#[laravel::test]
+async fn tasks_are_managed_only_under_a_project_in_the_current_workspace(
+    app: Application,
+) -> laravel::Result<()> {
+    app.seed(seeders::admin).await;
+    let administrator = User::query()
+        .filter(User::email.eq("admin@example.com"))
+        .first_or_fail()
+        .await?;
+    let member = User::factory().create().await?;
+    let north = Organization::query()
+        .filter(Organization::slug.eq("north"))
+        .first_or_fail()
+        .await?;
+    let east = create!(Organization {
+        user_id: member.id,
+        slug: "east"
+    })
+    .await?;
+    let launch = create!(Project {
+        organization_id: Some(north.id),
+        owner: administrator.id.to_string(),
+        name: "Launch"
+    })
+    .await?;
+    let other = create!(Project {
+        organization_id: Some(east.id),
+        owner: administrator.id.to_string(),
+        name: "Elsewhere"
+    })
+    .await?;
+    let draft = create!(Task {
+        project_id: other.id,
+        name: "Draft"
+    })
+    .await?;
+    let admin = acting_as(&app, &administrator);
+    let project = format!("/workspace/north/projects/{}", launch.id);
+    let tasks = format!("{project}/tasks");
+
+    page(&admin, format!("{project}/edit"))
+        .await
+        .assert_ok()
+        .assert_action_exists_using("tasks", |props| {
+            props["url"]
+                .as_str()
+                .is_some_and(|url| url.ends_with(&tasks))
+        });
+    page(&admin, format!("{tasks}/create"))
+        .await
+        .assert_ok()
+        .fill_form(json!({"name":"Publish"}))
+        .await
+        .submit_form()
+        .await
+        .assert_has_no_form_errors();
+    let created: Vec<Task> = Task::query()
+        .filter(Task::project_id.eq(launch.id))
+        .get()
+        .await?;
+    assert_eq!(
+        created
+            .iter()
+            .map(|task| task.name.as_str())
+            .collect::<Vec<_>>(),
+        ["Publish"]
+    );
+    let publish = &created[0];
+
+    page(&admin, &tasks)
+        .await
+        .assert_ok()
+        .assert_action_exists_using("createTask", |props| {
+            props["url"]
+                .as_str()
+                .is_some_and(|url| url.ends_with(&format!("{tasks}/create")))
+        });
+
+    // The task pages lead back to the project's tasks page, which lists them.
+    let props = app
+        .get(format!("{tasks}/{}/edit", publish.id))
+        .acting_as(&administrator)
+        .header("X-Inertia", "true")
+        .await
+        .assert_ok()
+        .json()["props"]["page"]
+        .clone();
+    assert_eq!(props["title"], "Edit Publish - Launch");
+    assert_eq!(
+        props["breadcrumbs"].as_array().unwrap()[1..3],
+        [
+            json!({"label": "Launch", "url": project}),
+            json!({"label": "Tasks", "url": tasks}),
+        ]
+    );
+
+    // The wrong project, a missing project and a project the user can no longer reach.
+    for path in [
+        format!("{tasks}/{}/edit", draft.id),
+        format!("/workspace/north/projects/{}/tasks", other.id),
+        "/workspace/north/projects/999/tasks".to_owned(),
+    ] {
+        page(&admin, path).await.response.assert_not_found();
+    }
+    db::table("organizations")
+        .filter(db::col("id").eq(north.id))
+        .update(db::values! {user_id: member.id})
+        .await?;
+    page(&admin, &tasks).await.response.assert_not_found();
     Ok(())
 }

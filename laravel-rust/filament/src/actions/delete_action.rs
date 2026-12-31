@@ -218,7 +218,12 @@ impl<M: Model, A: 'static> DeleteAction<M, A> {
         access: &A,
         key: M::Key,
     ) -> laravel::Result<()> {
-        self.execute(resource, access, key, None).await
+        resource
+            .with_explicit_parent(
+                self.parent_key.is_some(),
+                self.execute(resource, access, key, None),
+            )
+            .await
     }
 
     /// Deletes only if the locked model still matches this read.
@@ -232,7 +237,12 @@ impl<M: Model, A: 'static> DeleteAction<M, A> {
         key: M::Key,
         identifier: &str,
     ) -> laravel::Result<()> {
-        self.execute(resource, access, key, Some(identifier)).await
+        resource
+            .with_explicit_parent(
+                self.parent_key.is_some(),
+                self.execute(resource, access, key, Some(identifier)),
+            )
+            .await
     }
 
     async fn execute(
@@ -594,7 +604,7 @@ impl<M: Model, A: Authenticatable> DeleteAction<M, A> {
             async |model| Self::authorize_model(resource, access, model).await,
             async |model| self.process(resource, access, model, parent, false).await,
         );
-        Box::pin(run).await
+        Box::pin(resource.with_explicit_parent(self.parent_key.is_some(), run)).await
     }
 }
 

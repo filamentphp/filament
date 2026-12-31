@@ -548,6 +548,13 @@ where
         context: &Context,
         operations: &[Operation],
     ) -> laravel::Result<Offered> {
+        // A tool has no argument that names the parent record a nested resource reads under.
+        if self.parent.is_some() {
+            return Err(laravel::Error::msg(format!(
+                "agent tools can't use nested resource [{}], because a tool has no parent record",
+                self.slug
+            )));
+        }
         if self.attributes.is_none() {
             return Err(laravel::Error::msg(format!(
                 "agent tools on resource [{}] need declared attributes",

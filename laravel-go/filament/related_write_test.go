@@ -32,7 +32,7 @@ func TestRelatedWritesUseOnlyNestedRoutesAndTheChildReadIdentifier(t *testing.T)
 			const path = "/api/staff/teams/7/members"
 			const other = "/api/staff/teams/12/members"
 			const create = `{"data":{"type":"members","attributes":{"name":"Ada"}}}`
-			client.Do(writeRequest("POST", flat, create)).AssertStatus(405)
+			client.Do(writeRequest("POST", flat, create)).AssertNotFound()
 			teams.AuthorizeRecordUsing(func(context.Context, *linkTeam) error { return auth.Allow(false) })
 			client.Do(writeRequest("POST", path, create)).AssertForbidden()
 			teams.AuthorizeRecordUsing(func(context.Context, *linkTeam) error { return nil })
@@ -41,10 +41,12 @@ func TestRelatedWritesUseOnlyNestedRoutesAndTheChildReadIdentifier(t *testing.T)
 			if found, err := model.Related[linkMember](&linkTeam{ID: 7}, db.ColumnName(name)).Sole(client.Context()); err != nil || found.Name != "ADA" {
 				t.Fatalf("got %+v, %v, want a linked member", found, err)
 			}
-			read := client.Do(writeRequest("GET", flat+"/"+id, "")).AssertOK().JSON[map[string]any]()
+			client.Do(writeRequest("GET", flat+"/"+id, "")).AssertNotFound()
+			client.Do(writeRequest("GET", other+"/"+id, "")).AssertNotFound()
+			read := client.Do(writeRequest("GET", path+"/"+id, "")).AssertOK().JSON[map[string]any]()
 			identifier := read["data"].(map[string]any)["meta"].(map[string]any)["readIdentifier"].(string)
 			edit := `{"data":{"type":"members","id":"` + id + `","attributes":{"name":"Bea"}},"meta":{"readIdentifier":"` + identifier + `"}}`
-			client.Do(writeRequest("PATCH", flat+"/"+id, edit)).AssertStatus(405)
+			client.Do(writeRequest("PATCH", flat+"/"+id, edit)).AssertNotFound()
 			client.Do(writeRequest("PATCH", other+"/"+id, edit)).AssertNotFound()
 			client.Do(writeRequest("PATCH", path+"/"+id, edit)).AssertOK().AssertJSONPath("data.attributes.name", "Bea")
 			client.Do(writeRequest("PATCH", path+"/"+id, edit)).AssertStatus(409)
@@ -52,15 +54,15 @@ func TestRelatedWritesUseOnlyNestedRoutesAndTheChildReadIdentifier(t *testing.T)
 			stale := `{"meta":{"readIdentifier":"` + identifier + `"}}`
 			client.Do(writeRequest("DELETE", path+"/"+id, stale)).AssertStatus(409)
 			client.Do(writeRequest("DELETE", other+"/"+id, stale)).AssertNotFound()
-			client.Do(writeRequest("DELETE", flat+"/"+id, "")).AssertStatus(405)
+			client.Do(writeRequest("DELETE", flat+"/"+id, "")).AssertNotFound()
 			client.Do(writeRequest("DELETE", other+"/"+id, "")).AssertNotFound()
 			client.Do(writeRequest("DELETE", path+"/"+id, "")).AssertOK()
 			client.Do(writeRequest("PATCH", path+"/"+id, edit)).AssertNotFound()
 			client.Do(writeRequest("DELETE", path+"/"+id, stale)).AssertNotFound()
 			client.AssertDatabaseCount("link_members", 0)
 			ctx := auth.WithUser(client.Context(), &projectUser{ID: 1})
-			if _, err := agents.NewResourceTools().Resource("members", "list", "update").Tools(ctx, "staff"); err == nil || !strings.Contains(err.Error(), "belongs to a parent resource") {
-				t.Fatalf("got %v, want agent write tools refused under a parent resource", err)
+			if _, err := agents.NewResourceTools().Resource("members", "list", "update").Tools(ctx, "staff"); err == nil || !strings.Contains(err.Error(), `agent tools can't use nested resource "members"`) {
+				t.Fatalf("got %v, want agent tools refused on a nested resource", err)
 			}
 		})
 	}

@@ -290,14 +290,14 @@ func (r *Resource[T]) routeKeyAttribute(record *T) string {
 	return ""
 }
 
-func (r *Resource[T]) canOpenRecordPage(ctx context.Context, panel *Panel, record *T, routeName, key, rawQuery string) (bool, error) {
+func (r *Resource[T]) canOpenRecordPage(ctx context.Context, panel *Panel, record *T, routeName, key string, parents map[string]string, rawQuery string) (bool, error) {
 	// A scoped list row is sufficient for a primary-key view unless the resource
 	// query can change with the destination. Custom route keys may be ambiguous.
 	var scopedRecord any
 	if len(r.modifiers) == 0 && r.routeKeyAttribute(record) == "" && routeName == resourceRouteName(panel.id, r.slug, "view") {
 		scopedRecord = record
 	}
-	ctx, page, err := bindPageWithRecord(ctx, panel, routeName, key, rawQuery, true, scopedRecord)
+	ctx, page, err := bindPageWithRecord(ctx, panel, routeName, key, parents, rawQuery, true, scopedRecord)
 	if errors.Is(err, auth.ErrUnauthenticated) {
 		return false, nil
 	}
@@ -359,13 +359,13 @@ func (r *Resource[T]) resourcePages() ([]*Page, error) {
 			page.errorNotifications.entries = maps.Clone(r.errorNotifications.entries)
 			maps.Copy(page.errorNotifications.entries, declaration.errorNotifications.entries)
 		}
-		page.slug = strings.TrimRight(r.slug+"/"+strings.TrimLeft(page.slug, "/"), "/")
-		records := strings.Count(page.slug, "{record}")
+		own := strings.TrimRight(r.slug+"/"+strings.TrimLeft(page.slug, "/"), "/")
+		records := strings.Count(own, "{record}")
 		if page.recordPage && records == 0 {
-			return nil, fmt.Errorf("filament: record page path %q must include {record}", page.slug)
+			return nil, fmt.Errorf("filament: record page path %q must include {record}", own)
 		}
-		if !resourcePagePath.MatchString(page.slug) || records > 1 || name == "index" && records != 0 {
-			return nil, fmt.Errorf("filament: invalid resource page path %q", page.slug)
+		if !resourcePagePath.MatchString(own) || records > 1 || name == "index" && records != 0 {
+			return nil, fmt.Errorf("filament: invalid resource page path %q", own)
 		}
 		if page.bindsRecord() {
 			page.recordTitle = r.recordTitle
@@ -373,6 +373,9 @@ func (r *Resource[T]) resourcePages() ([]*Page, error) {
 		if (page.editRecord || page.viewRecord != nil) && page.managers == nil {
 			page.managers = r.relations
 		}
+		// A nested resource's pages follow each ancestor's slug and record.
+		page.slug = routePath(r) + strings.TrimPrefix(own, r.slug)
+		page.parentTitle = r.parent != nil && declaration.title == ""
 
 		switch {
 		case page.manageRelated != nil:
@@ -426,7 +429,7 @@ func (r *Resource[T]) resourcePages() ([]*Page, error) {
 		}
 
 		defaults := r.navigation
-		page.hiddenFromNavigation = name != "index" || page.hiddenFromNavigation || defaults.hiddenFromNavigation
+		page.hiddenFromNavigation = name != "index" || r.parent != nil || page.hiddenFromNavigation || defaults.hiddenFromNavigation
 		page.navigationLabel = cmp.Or(page.navigationLabel, defaults.navigationLabel, plural)
 		page.navigationGroup = cmp.Or(page.navigationGroup, defaults.navigationGroup)
 		if page.navigationIcon == "" {
@@ -494,12 +497,20 @@ func (r *Resource[T]) recordPageURL(ctx context.Context, record *T) (string, err
 	if err != nil {
 		return "", err
 	}
+	// Outside its parent's pages, a nested record has no parent to open under.
+	if r.parent != nil && !hasCurrentParent(ctx, r) {
+		return "", nil
+	}
+	parents, err := parentRouteKeys(ctx, r)
+	if err != nil {
+		return "", err
+	}
 	for _, name := range []string{"view", "edit"} {
 		page := r.pages[name]
 		if page == nil || !strings.Contains(page.slug, "{record}") {
 			continue
 		}
-		allowed, err := r.canOpenRecordPage(ctx, panel, record, resourceRouteName(panel.id, r.slug, name), routeKey, "")
+		allowed, err := r.canOpenRecordPage(ctx, panel, record, resourceRouteName(panel.id, r.slug, name), routeKey, parents, "")
 		if err != nil {
 			return "", err
 		}

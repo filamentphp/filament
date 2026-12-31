@@ -79,21 +79,26 @@ async fn destinations(context: &Context) -> laravel::Result<Destinations> {
     let mut destinations = Destinations::new();
     for (id, scope, location) in origins {
         let origin: Origin = serde_json::from_str(&location)?;
-        let Some(binding) = origin.location.bind(context).await? else {
-            continue;
-        };
-        let Some(source) = binding.source(&origin.source) else {
-            continue;
-        };
-        let destination = source
-            .discussion_destination(
-                &binding.context,
-                &scope,
-                &binding.title,
-                Box::pin(binding.heading()),
-            )
-            .await;
-        if let Some((title, url)) = accessible(destination)? {
+        // Each origin rebinds under its own parents, which may differ from another origin's.
+        let destination = crate::resources::with_origin_parents(async {
+            let Some(binding) = origin.location.bind(context).await? else {
+                return Ok(None);
+            };
+            let Some(source) = binding.source(&origin.source) else {
+                return Ok(None);
+            };
+            let destination = source
+                .discussion_destination(
+                    &binding.context,
+                    &scope,
+                    &binding.title,
+                    Box::pin(binding.heading()),
+                )
+                .await;
+            accessible(destination)
+        })
+        .await?;
+        if let Some((title, url)) = destination {
             destinations
                 .entry(scope)
                 .or_default()

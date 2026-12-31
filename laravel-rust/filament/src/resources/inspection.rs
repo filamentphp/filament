@@ -60,7 +60,7 @@ impl<M: Model, A: 'static> Resource<M, A> {
         }
 
         let api = self.enabled_api();
-        let base = format!("/{}", self.slug);
+        let base = format!("/{}", self.route_path());
         let endpoints = api.map_or_else(Vec::new, |api| api.routes(&base, self));
         let placements = exposure.placements;
         // The panel registers the data route only for an enabled data source.
@@ -165,8 +165,6 @@ impl<M: Model, A: 'static> Resource<M, A> {
                 .as_ref()
                 .and_then(|api| api.downcast_ref::<Exposed<M, A>>())
                 .filter(|_| settings.is_some());
-            let write_path = write.map(|_| self.api_write_path(action));
-            let base = write_path.as_deref().unwrap_or(base);
             let results = || {
                 action.result_guard.as_ref()?;
                 exposure

@@ -63,20 +63,25 @@ func (d *databaseNotifications) references(ctx context.Context, query *db.Query)
 		return nil, err
 	}
 	visible := make(map[string]*Notification, len(rows))
-	origins := make(map[ComponentOrigin]*boundComponentOrigin)
+	origins := make(map[string]*boundComponentOrigin)
 	for _, row := range rows {
 		var reference notificationReference
 		if err := json.Unmarshal([]byte(row.Data), &reference); err != nil {
 			return nil, err
 		}
-		origin, ok := origins[reference.ComponentOrigin]
+		// Parents make an origin incomparable, so key it by its encoding, which sorts them.
+		key, err := json.Marshal(reference.ComponentOrigin)
+		if err != nil {
+			return nil, err
+		}
+		origin, ok := origins[string(key)]
 		if !ok {
 			origin, err = reference.bind(ctx, d.panel)
 			if err != nil {
 				return nil, err
 			}
 			// Remember missing and denied origins, never a message's authorization.
-			origins[reference.ComponentOrigin] = origin
+			origins[string(key)] = origin
 		}
 		if origin == nil {
 			continue

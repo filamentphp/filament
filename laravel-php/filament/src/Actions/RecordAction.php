@@ -550,11 +550,12 @@ abstract class RecordAction extends Action
         $source = $resource->getSource() ?? throw new LogicException('A source action needs a data source.');
         $record = $this->checkedRecord;
         $tenant = $resource->getSourceTenant();
+        $parentRecord = $resource->getParentRecord();
         $this->evaluate($this->before, $context, $parameters);
         $this->checkWriteFeedback();
         $started = true;
 
-        $result = $this->writeSource($source, $record instanceof Record ? $record : null, $parameters['data'], $tenant);
+        $result = $this->writeSource($source, $record instanceof Record ? $record : null, $parameters['data'], $tenant, $parentRecord);
 
         if ($result instanceof Record) {
             $context = $context->withSubjectScope(new SubjectScope(Record::class, $result));
@@ -572,7 +573,7 @@ abstract class RecordAction extends Action
         return $result;
     }
 
-    protected function writeSource(DataSource $source, ?Record $record, mixed $data, ?Model $tenant): Record | bool
+    protected function writeSource(DataSource $source, ?Record $record, mixed $data, ?Model $tenant, ?Model $parentRecord): Record | bool
     {
         throw new LogicException('Unsupported source action.');
     }

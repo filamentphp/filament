@@ -18,7 +18,9 @@ use crate::forms::CallbackFuture;
 use crate::models::{PivotKeys, foreign_key};
 use crate::panel::CurrentPanel;
 use crate::persistence::model::uses_model_connection;
-use crate::resources::{RecordCheck, Resource, attribute_value};
+use crate::resources::{
+    PanelRegistration, RecordCheck, Resource, attribute_value, verified_parent,
+};
 use crate::subject::Instance;
 use crate::{Context, Subject};
 
@@ -27,10 +29,7 @@ type Resolve<M> = dyn Fn(&dyn Any, bool) -> CallbackFuture<Membership<M>> + Send
 type Attach<M> =
     Box<dyn FnOnce(<M as Model>::Key, Map<String, Value>) -> CallbackFuture<()> + Send + Sync>;
 
-pub(crate) struct ParentRelationship<M: Model>(
-    Box<Bind<M>>,
-    Box<dyn Fn() -> Option<String> + Send + Sync>,
-);
+pub(crate) struct ParentRelationship<M: Model>(Box<Bind<M>>);
 
 impl<M: Model> ParentRelationship<M> {
     pub(super) fn bind(&self, context: &Context, key: Option<&str>) -> laravel::Result<Parent<M>> {
@@ -45,7 +44,10 @@ impl<M: Model> ParentRelationship<M> {
                 && native
                     .join_table()
                     .is_none_or(|table| table.morph.is_none()),
-            "expected a has_many or belongs_to_many relationship on the same connection"
+            "the [{}] relationship on [{}] must be a has-many or many-to-many relationship to [{}]",
+            native.name().rsplit("::").next().unwrap_or_default(),
+            P::META.table,
+            M::META.name
         );
     }
 
@@ -60,109 +62,111 @@ impl<M: Model> ParentRelationship<M> {
             let owner = owner.clone();
             async move { owner.resolve(&context).await }
         });
-        Self(
-            Box::new(move |context, key| {
-                if key.is_some() {
-                    return Err(laravel::abort(404));
-                }
-                let context = context.clone();
-                let subject = subject.clone();
-                let resolve = Arc::new(
-                    move |_: &dyn Any, lock: bool| -> CallbackFuture<Membership<M>> {
-                        let context = context.clone();
-                        let subject = subject.clone();
-                        Box::pin(async move {
-                            let bound = subject.context(&context, native.name()).await?;
-                            let owner = bound.subject::<P>()?.or_abort(404)?;
-                            if !uses_model_connection(owner.as_ref()) {
-                                return Err(laravel::abort(404));
-                            }
-                            let query = context.new_query::<P>()?;
-                            let query = if lock { query.lock_for_update() } else { query };
-                            let parent = query
-                                .find(P::META.key.get(&owner).clone())
-                                .await?
-                                .or_abort(404)?;
-                            Membership::new(&context, native, parent, lock)
-                        })
-                    },
-                );
-                Ok(Parent {
-                    identity: String::new(),
-                    resolve,
-                })
-            }),
-            Box::new(|| None),
-        )
+        Self(Box::new(move |context, key| {
+            if key.is_some() {
+                return Err(laravel::abort(404));
+            }
+            let context = context.clone();
+            let subject = subject.clone();
+            let resolve = Arc::new(
+                move |_: &dyn Any, lock: bool| -> CallbackFuture<Membership<M>> {
+                    let context = context.clone();
+                    let subject = subject.clone();
+                    Box::pin(async move {
+                        let bound = subject.context(&context, native.name()).await?;
+                        let owner = bound.subject::<P>()?.or_abort(404)?;
+                        if !uses_model_connection(owner.as_ref()) {
+                            return Err(laravel::abort(404));
+                        }
+                        let query = context.new_query::<P>()?;
+                        let query = if lock { query.lock_for_update() } else { query };
+                        let parent = query
+                            .find(P::META.key.get(&owner).clone())
+                            .await?
+                            .or_abort(404)?;
+                        Membership::new(&context, native, parent, lock)
+                    })
+                },
+            );
+            Ok(Parent {
+                identity: String::new(),
+                resolve,
+            })
+        }))
     }
 
+    /// The registration resolves the parent resource the panel registered, which can receive its
+    /// pages, slug and policies after the child actions are built.
     pub(crate) fn new<P: Model, A: Authenticatable>(
         relation: impl Relation<P, Related = M>,
-        resource: &Resource<P, A>,
+        registration: PanelRegistration<P, A>,
     ) -> Self {
         let native = relation.__relation();
         Self::validate(native);
-        Self::for_resource(native, resource)
+        Self::for_registration(native, registration)
     }
 
     pub(crate) fn for_resource<P: Model, A: Authenticatable>(
         native: &'static dyn AnyRelation<P, M>,
         resource: &Resource<P, A>,
     ) -> Self {
-        // The parent can receive its pages, slug and policies after the child actions are built.
-        let registration = Arc::clone(&resource.registration);
-        let registered_parent = Arc::clone(&registration);
-        Self(
-            Box::new(move |context, key| {
-                // A manager may list other to-many relations without placing write actions.
-                Self::validate(native);
-                let resource = registration
-                    .get()
-                    .and_then(|(owner, _)| owner.upgrade())
-                    .or_abort(404)?;
-                registered(&resource)?;
-                let key = match key {
-                    Some(key) => parse_key::<P>(key)?,
-                    None => page_key(&resource, context).or_abort(404)?,
-                };
-                let identity = serde_json::to_string(&(
-                    &resource.slug,
-                    type_name::<P>(),
-                    native.name(),
-                    &key,
-                ))?;
-                let context = context.clone();
-                let resolve = Arc::new(
-                    move |access: &dyn Any, lock: bool| -> CallbackFuture<Membership<M>> {
-                        let resource = Arc::clone(&resource);
-                        let key = key.clone();
-                        let context = context.clone();
-                        let standalone = access.is::<Context>();
-                        let access = access.downcast_ref::<A>().cloned();
-                        Box::pin(async move {
-                            // A standalone child form authenticates through `Context`, but the
-                            // page owner still needs its resource's typed caller and policies.
-                            let access = if standalone {
-                                context.request().user::<A>().await?.or_abort(403)?
-                            } else {
-                                access.or_abort(403)?
-                            };
-                            resource.authorize_view_any(&access).await?;
-                            let query = resource.scoped(&access, Some(&key))?;
-                            let query = if lock { query.lock_for_update() } else { query };
-                            let parent = query.find(key).await?.or_abort(404)?;
-                            if !uses_model_connection(&parent) {
-                                return Err(laravel::abort(404));
-                            }
-                            resource.authorize_view(&access, &parent).await?;
-                            Membership::new(&context, native, parent, lock)
-                        })
-                    },
-                );
-                Ok(Parent { identity, resolve })
-            }),
-            Box::new(move || Some(registered_parent.get()?.0.upgrade()?.slug.clone())),
-        )
+        Self::for_registration(native, Arc::clone(&resource.registration))
+    }
+
+    fn for_registration<P: Model, A: Authenticatable>(
+        native: &'static dyn AnyRelation<P, M>,
+        registration: PanelRegistration<P, A>,
+    ) -> Self {
+        Self(Box::new(move |context, key| {
+            // A manager may list other to-many relations without placing write actions.
+            Self::validate(native);
+            let resource = registration
+                .get()
+                .and_then(|(owner, _)| owner.upgrade())
+                .or_abort(404)?;
+            registered(&resource)?;
+            // The nested route, or the parent's own record page, names the verified parent.
+            let key = match key {
+                Some(key) => parse_key::<P>(key)?,
+                None => page_key(&resource, context)
+                    .or_else(|| {
+                        let parent = verified_parent(&resource.identity)?;
+                        Some(P::META.key.get(parent.downcast_ref::<P>()?).clone())
+                    })
+                    .or_abort(404)?,
+            };
+            let identity =
+                serde_json::to_string(&(&resource.slug, type_name::<P>(), native.name(), &key))?;
+            let context = context.clone();
+            let resolve = Arc::new(
+                move |access: &dyn Any, lock: bool| -> CallbackFuture<Membership<M>> {
+                    let resource = Arc::clone(&resource);
+                    let key = key.clone();
+                    let context = context.clone();
+                    let standalone = access.is::<Context>();
+                    let access = access.downcast_ref::<A>().cloned();
+                    Box::pin(async move {
+                        // A standalone child form authenticates through `Context`, but the
+                        // page owner still needs its resource's typed caller and policies.
+                        let access = if standalone {
+                            context.request().user::<A>().await?.or_abort(403)?
+                        } else {
+                            access.or_abort(403)?
+                        };
+                        resource.authorize_view_any(&access).await?;
+                        let query = resource.scoped(&access, Some(&key))?;
+                        let query = if lock { query.lock_for_update() } else { query };
+                        let parent = query.find(key).await?.or_abort(404)?;
+                        if !uses_model_connection(&parent) {
+                            return Err(laravel::abort(404));
+                        }
+                        resource.authorize_view(&access, &parent).await?;
+                        Membership::new(&context, native, parent, lock)
+                    })
+                },
+            );
+            Ok(Parent { identity, resolve })
+        }))
     }
 }
 
@@ -182,11 +186,6 @@ impl Action {
             }
             ResourceAbility::View | ResourceAbility::Relationship => None,
         }
-    }
-
-    pub(crate) fn parent_slug<M: Model>(&self, child: &Resource<M, impl Sized>) -> Option<String> {
-        let relationship = self.registered_parent(child)?;
-        Some((relationship.1)().expect("register the parent resource on the panel"))
     }
 
     pub(super) fn direct_parent<M: Model, A>(

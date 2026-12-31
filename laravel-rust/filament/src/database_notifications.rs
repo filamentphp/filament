@@ -2,7 +2,6 @@
 mod tests;
 
 use std::collections::HashMap;
-use std::collections::hash_map::Entry;
 use std::slice;
 
 use laravel::OrAbort;
@@ -233,29 +232,36 @@ impl<'a> Mailbox<'a> {
             .select(["id", "data"])
             .get()
             .await?;
-        let mut visible = HashMap::new();
-        let mut bindings = HashMap::new();
+        let mut origins: HashMap<Location, Vec<(Uuid, String, Value)>> = HashMap::new();
         for row in rows {
             let stored: StoredSource = serde_json::from_str(&row.data)?;
-            let binding = match bindings.entry(stored.location) {
-                Entry::Occupied(entry) => entry.into_mut(),
-                Entry::Vacant(entry) => {
-                    let binding = entry.key().bind(self.context).await?;
-                    entry.insert(binding)
+            origins.entry(stored.location).or_default().push((
+                row.id,
+                stored.source,
+                stored.reference,
+            ));
+        }
+        let mut visible = HashMap::new();
+        for (location, references) in origins {
+            // Each origin rebinds under its own parents, which may differ from another origin's.
+            crate::resources::with_origin_parents(async {
+                let Some(binding) = location.bind(self.context).await? else {
+                    return Ok(());
+                };
+                for (id, key, reference) in references {
+                    let Some(source) = binding.source(&key) else {
+                        continue;
+                    };
+                    let result = source
+                        .resolve_database_notification(&binding.context, &reference)
+                        .await;
+                    if let Some(notification) = accessible(result)? {
+                        visible.insert(id, notification);
+                    }
                 }
-            };
-            let Some(binding) = binding else {
-                continue;
-            };
-            let Some(source) = binding.source(&stored.source) else {
-                continue;
-            };
-            let result = source
-                .resolve_database_notification(&binding.context, &stored.reference)
-                .await;
-            if let Some(notification) = accessible(result)? {
-                visible.insert(row.id, notification);
-            }
+                Ok::<_, laravel::Error>(())
+            })
+            .await?;
         }
         Ok(visible)
     }

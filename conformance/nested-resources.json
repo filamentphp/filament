@@ -1,0 +1,373 @@
+{
+    "courses": [
+        {
+            "id": 1,
+            "name": "PHP",
+            "locked": false
+        },
+        {
+            "id": 2,
+            "name": "Rust",
+            "locked": false
+        },
+        {
+            "id": 3,
+            "name": "Go",
+            "locked": true
+        }
+    ],
+    "lessons": [
+        {
+            "id": 11,
+            "course_id": 1,
+            "title": "Syntax"
+        },
+        {
+            "id": 12,
+            "course_id": 1,
+            "title": "Types"
+        },
+        {
+            "id": 21,
+            "course_id": 2,
+            "title": "Ownership"
+        },
+        {
+            "id": 31,
+            "course_id": 3,
+            "title": "Channels"
+        }
+    ],
+    "exercises": [
+        {
+            "id": 111,
+            "lesson_id": 11,
+            "prompt": "Echo"
+        },
+        {
+            "id": 211,
+            "lesson_id": 21,
+            "prompt": "Borrow"
+        }
+    ],
+    "visits": [
+        {
+            "name": "lesson list",
+            "path": "/api/admin/courses/1/lessons",
+            "status": 200,
+            "lessons": [11, 12]
+        },
+        {
+            "name": "lesson in its course",
+            "path": "/api/admin/courses/2/lessons/21",
+            "status": 200,
+            "lessons": [21]
+        },
+        {
+            "name": "lesson under the wrong course",
+            "path": "/api/admin/courses/2/lessons/12",
+            "status": 404
+        },
+        {
+            "name": "missing course",
+            "path": "/api/admin/courses/9/lessons",
+            "status": 404
+        },
+        {
+            "name": "locked course",
+            "path": "/api/admin/courses/3/lessons",
+            "status": 403
+        },
+        {
+            "name": "edit page under the wrong course",
+            "path": "/admin/courses/2/lessons/12/edit",
+            "status": 404
+        },
+        {
+            "name": "list page of a missing course",
+            "path": "/admin/courses/9/lessons",
+            "status": 404
+        },
+        {
+            "name": "edit page of a locked course",
+            "path": "/admin/courses/3/lessons/31/edit",
+            "status": 403
+        },
+        {
+            "name": "exercise under the wrong lesson",
+            "path": "/admin/courses/1/lessons/21/exercises/211/edit",
+            "status": 404
+        },
+        {
+            "name": "lesson under the wrong course of an exercise",
+            "path": "/admin/courses/2/lessons/11/exercises/111/edit",
+            "status": 404
+        },
+        {
+            "name": "view page",
+            "path": "/admin/courses/1/lessons/12",
+            "status": 200
+        },
+        {
+            "name": "view page under the wrong course",
+            "path": "/admin/courses/2/lessons/12",
+            "status": 404
+        },
+        {
+            "name": "custom record page",
+            "path": "/admin/courses/1/lessons/12/outline",
+            "status": 200
+        },
+        {
+            "name": "custom record page under the wrong course",
+            "path": "/admin/courses/2/lessons/12/outline",
+            "status": 404
+        },
+        {
+            "name": "create page beside the view page",
+            "path": "/admin/courses/1/lessons/create",
+            "status": 200
+        }
+    ],
+    "data": [
+        {
+            "name": "data request",
+            "path": "/admin/_data/courses/2/lessons",
+            "status": 200,
+            "lessons": [21]
+        },
+        {
+            "name": "data request for a locked course",
+            "path": "/admin/_data/courses/3/lessons",
+            "status": 403
+        },
+        {
+            "name": "data request for a missing course",
+            "path": "/admin/_data/courses/9/lessons",
+            "status": 404
+        }
+    ],
+    "page": {
+        "path": "/admin/courses/1/lessons/12/edit",
+        "title": "Edit Types - PHP",
+        "heading": "Edit Types",
+        "breadcrumbs": [
+            {
+                "label": "Courses",
+                "url": "/admin/courses"
+            },
+            {
+                "label": "PHP",
+                "url": "/admin/courses/1/edit"
+            },
+            {
+                "label": "Lessons",
+                "url": "/admin/courses/1/lessons"
+            },
+            {
+                "label": "Edit"
+            }
+        ]
+    },
+    "exercisePage": {
+        "path": "/admin/courses/1/lessons/11/exercises/111/edit",
+        "breadcrumbs": [
+            {
+                "label": "Courses",
+                "url": "/admin/courses"
+            },
+            {
+                "label": "PHP",
+                "url": "/admin/courses/1/edit"
+            },
+            {
+                "label": "Lessons",
+                "url": "/admin/courses/1/lessons"
+            },
+            {
+                "label": "Syntax",
+                "url": "/admin/courses/1/lessons/11"
+            },
+            {
+                "label": "Exercises",
+                "url": "/admin/courses/1/lessons/11/exercises"
+            },
+            {
+                "label": "Edit"
+            }
+        ]
+    },
+    "recordPage": {
+        "path": "/admin/courses/1/lessons/12/outline",
+        "breadcrumbs": [
+            {
+                "label": "Courses",
+                "url": "/admin/courses"
+            },
+            {
+                "label": "PHP",
+                "url": "/admin/courses/1/edit"
+            },
+            {
+                "label": "Lessons",
+                "url": "/admin/courses/1/lessons"
+            },
+            {
+                "label": "Types"
+            },
+            {
+                "label": "Outline"
+            }
+        ]
+    },
+    "creates": [
+        {
+            "name": "page",
+            "path": "/admin/courses/2/lessons/create",
+            "title": "Traits",
+            "course": 2,
+            "redirect": "/admin/courses/2/lessons/32/edit"
+        },
+        {
+            "name": "API",
+            "path": "/api/admin/courses/1/lessons",
+            "title": "Closures",
+            "course": 1
+        },
+        {
+            "name": "API with another course",
+            "path": "/api/admin/courses/1/lessons",
+            "title": "Generics",
+            "attributes": {
+                "course_id": 2
+            },
+            "status": 422
+        }
+    ],
+    "revoked": {
+        "path": "/admin/courses/1/lessons/12/edit",
+        "lock": 1,
+        "title": "Renamed",
+        "status": 403,
+        "kept": "Types"
+    },
+    "openApi": {
+        "path": "/api/admin/courses/{course}/lessons/{key}",
+        "parameters": ["course", "key"]
+    },
+    "search": {
+        "term": "t",
+        "pages": [
+            {
+                "path": "/admin/courses",
+                "groups": ["courses"]
+            },
+            {
+                "path": "/admin/courses/1/lessons",
+                "groups": ["courses", "lessons"],
+                "lessons": [
+                    {
+                        "title": "Syntax",
+                        "url": "/admin/courses/1/lessons/11"
+                    },
+                    {
+                        "title": "Types",
+                        "url": "/admin/courses/1/lessons/12"
+                    }
+                ]
+            }
+        ]
+    },
+    "relationPage": {
+        "path": "/admin/courses/1/lessons/12/edit",
+        "breadcrumb": {
+            "label": "Lessons",
+            "url": "/admin/courses/1/lessons"
+        }
+    },
+    "namedPage": {
+        "page": "syllabus",
+        "path": "/admin/courses/1/lessons/12/edit",
+        "breadcrumb": {
+            "label": "Lessons",
+            "url": "/admin/courses/1/syllabus"
+        }
+    },
+    "manyToMany": {
+        "instructors": [
+            {
+                "id": 5,
+                "name": "Ada",
+                "course": 1
+            },
+            {
+                "id": 6,
+                "name": "Grace",
+                "course": 2
+            }
+        ],
+        "member": "/admin/courses/1/instructors/5/edit",
+        "other": "/admin/courses/1/instructors/6/edit",
+        "create": {
+            "path": "/admin/courses/2/instructors/create",
+            "name": "Linus",
+            "courses": [2]
+        }
+    },
+    "customNames": {
+        "relationship": "lessons",
+        "inverse": "program",
+        "url": "/admin/courses/1/lessons/11/edit",
+        "otherCourse": "/admin/courses/2/lessons/11/edit"
+    },
+    "embeddedTable": [
+        {
+            "path": "/admin/courses/1/edit",
+            "lessons": ["11", "12"]
+        },
+        {
+            "path": "/admin/courses/2/edit",
+            "lessons": ["21"]
+        }
+    ],
+    "relatedPage": {
+        "exercise": {
+            "id": 112,
+            "lesson_id": 11,
+            "prompt": "Print"
+        },
+        "path": "/admin/courses/1/lessons/11/exercises",
+        "exercises": ["111", "112"],
+        "breadcrumbs": ["Courses", "PHP", "Lessons", "Syntax", "Exercises"],
+        "denied": "111",
+        "otherCourse": "/admin/courses/2/lessons/11/exercises"
+    },
+    "simpleResource": {
+        "path": "/admin/courses/1/lessons",
+        "lessons": ["11", "12"],
+        "breadcrumbs": [
+            {
+                "label": "Courses",
+                "url": "/admin/courses"
+            },
+            {
+                "label": "PHP",
+                "url": "/admin/courses/1/edit"
+            },
+            {
+                "label": "Lessons"
+            }
+        ],
+        "create": {
+            "title": "Arrays",
+            "course": 1
+        },
+        "search": {
+            "term": "Syntax",
+            "urls": [
+                "/admin/courses/1/lessons?tableAction=edit&tableActionRecord=11"
+            ]
+        },
+        "otherCourse": "21"
+    }
+}

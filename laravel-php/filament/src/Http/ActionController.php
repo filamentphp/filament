@@ -44,9 +44,9 @@ class ActionController
             $action = $panel->getApiWriteAction($slug, $operation);
 
             if (($parent = $action->getParentRelationship()) !== null) {
-                $parentKey = $request->route('parent');
+                $parentKey = $parent->registration === null ? null : $request->route($parent->registration->getParentRouteParameterName($panel));
 
-                if (! is_string($parentKey) || $parent->registration === null) {
+                if (! is_string($parentKey)) {
                     abort(404);
                 }
 

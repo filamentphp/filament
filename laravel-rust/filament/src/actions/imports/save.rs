@@ -10,17 +10,37 @@ use serde_json::Value;
 
 use super::ImportRow;
 use super::relationship::Associate;
+use crate::actions::Membership;
 use crate::models::TenantOwnership;
 use crate::persistence::ModelPersistence;
 use crate::persistence::model::{ColumnBinding, LinkValues};
 use crate::resources::Resource;
 
+/// Saves the row. A nested resource's new row joins the verified parent through its relationship,
+/// whatever parent its columns name. The returned membership checks the saved row afterwards.
+#[expect(
+    clippy::too_many_lines,
+    reason = "the row's owners, parent and associations are bound in one save"
+)]
 pub(super) async fn save<M: Model, A: Authenticatable>(
     row: &ImportRow<M>,
     resource: Option<&Resource<M, A>>,
+    user: &A,
     bindings: &BTreeMap<String, Option<ColumnBinding>>,
     associations: BTreeMap<&str, Associate<M>>,
-) -> laravel::Result<M> {
+) -> laravel::Result<(M, Option<Membership<M>>)> {
+    let mut membership = match resource.and_then(Resource::action_parent) {
+        Some(relationship) => {
+            let parent = relationship.bind(&row.context, None)?;
+            Some((parent.resolve)(user, false).await?)
+        }
+        None => None,
+    };
+    let parent_key = membership
+        .as_ref()
+        .filter(|_| row.record.is_none())
+        .and_then(|member| member.foreign.as_ref());
+    let is_parent_key = |name: &str| parent_key.is_some_and(|(column, _)| column == name);
     let mut owners = [
         TenantOwnership::<M>::for_model(&row.context)?,
         resource
@@ -41,6 +61,9 @@ pub(super) async fn save<M: Model, A: Authenticatable>(
             .iter()
             .find(|column| column.field == field)
             .or_abort(422)?;
+        if is_parent_key(column.name) {
+            continue;
+        }
         if column.name == M::META.key.name()
             || owners
                 .iter()
@@ -58,6 +81,9 @@ pub(super) async fn save<M: Model, A: Authenticatable>(
             .iter()
             .find(|column| column.field == field)
             .or_abort(422)?;
+        if is_parent_key(column.name) {
+            continue;
+        }
         if column.name == M::META.key.name() {
             let stored = row.record.as_ref().or_abort(403)?;
             if super::text(value) != M::META.key.get(stored).to_string() {
@@ -80,6 +106,14 @@ pub(super) async fn save<M: Model, A: Authenticatable>(
         } else {
             changes.insert(column.name, value.clone());
         }
+    }
+    if let Some((name, value)) = parent_key {
+        let column = M::META
+            .columns
+            .iter()
+            .find(|column| column.name == name)
+            .or_abort(422)?;
+        changes.insert(column.name, value.clone());
     }
     let mut create = mapping.fill_attributes(create, &row.attributes)?;
     let saved = if let Some(stored) = &row.record {
@@ -105,6 +139,10 @@ pub(super) async fn save<M: Model, A: Authenticatable>(
             )]
             model::__first_or_create::<M>(condition, LinkValues(&mut assignments)).await?
         };
+        if let Some(attach) = membership.as_mut().and_then(|member| member.attach.take()) {
+            // An imported row has no values for the link to its parent.
+            attach(M::META.key.get(&inserted).clone(), serde_json::Map::new()).await?;
+        }
         row.query()
             .find(M::META.key.get(&inserted).clone())
             .await?
@@ -113,7 +151,7 @@ pub(super) async fn save<M: Model, A: Authenticatable>(
     for owner in owners.into_iter().flatten() {
         owner.check(&saved, true).await?;
     }
-    Ok(saved)
+    Ok((saved, membership))
 }
 
 async fn update<M: Model>(

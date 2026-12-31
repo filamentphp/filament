@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/hmac"
 	"errors"
+	"fmt"
 	"reflect"
 
 	"github.com/filamentphp/filament-laravel-go/internal/keys"
@@ -106,7 +107,17 @@ func (r *Resource[T]) readIdentifier(ctx context.Context, record *T) (string, er
 		return "", err
 	}
 
-	return subjects.Digest(ctx, "read", panel, tenantKeyValue, auth.ID(ctx), r.slug, identity, version)
+	values := []string{"read", panel, tenantKeyValue, auth.ID(ctx), r.slug, identity, version}
+	if r.parent != nil {
+		// A read under one parent never authorizes a write under another.
+		parents, err := parentRouteKeys(ctx, r)
+		if err != nil {
+			return "", err
+		}
+		values = append(values, fmt.Sprint(parents))
+	}
+
+	return subjects.Digest(ctx, values...)
 }
 
 func recordScope(ctx context.Context) (string, string, error) {

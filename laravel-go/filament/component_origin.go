@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"net/url"
 	"slices"
 	"strings"
 
@@ -16,9 +15,10 @@ import (
 
 // ComponentOrigin is internal to Filament components. It stores selectors, not access or content.
 type ComponentOrigin struct {
-	Page      string `json:"page"`
-	Record    string `json:"record,omitempty"`
-	Component string `json:"component"`
+	Page      string            `json:"page"`
+	Record    string            `json:"record,omitempty"`
+	Parents   map[string]string `json:"parents,omitempty"`
+	Component string            `json:"component"`
 }
 
 type boundComponentOrigin struct {
@@ -37,7 +37,12 @@ func CaptureComponentOrigin(ctx *Context) *ComponentOrigin {
 		return nil
 	}
 
-	return &ComponentOrigin{Page: memo.panel.pageRouteName(memo.page), Record: memo.request.PathValue("record"), Component: ctx.where.key}
+	origin := &ComponentOrigin{Page: memo.panel.pageRouteName(memo.page), Record: memo.request.PathValue("record"), Component: ctx.where.key}
+	if parents := routeParents(memo.request); len(parents) > 0 {
+		origin.Parents = parents
+	}
+
+	return origin
 }
 
 // Resolve is internal to Filament components. It rebinds a visible component for the
@@ -67,11 +72,11 @@ func originError(err error) error {
 }
 
 // bindPage rebuilds a fresh visit to the page and record for the current viewer.
-func bindPage(ctx context.Context, panel *Panel, routeName, record, rawQuery string, redirect bool) (context.Context, *Page, error) {
-	return bindPageWithRecord(ctx, panel, routeName, record, rawQuery, redirect, nil)
+func bindPage(ctx context.Context, panel *Panel, routeName, record string, parents map[string]string, rawQuery string, redirect bool) (context.Context, *Page, error) {
+	return bindPageWithRecord(ctx, panel, routeName, record, parents, rawQuery, redirect, nil)
 }
 
-func bindPageWithRecord(ctx context.Context, panel *Panel, routeName, record, rawQuery string, redirect bool, scopedRecord any) (context.Context, *Page, error) {
+func bindPageWithRecord(ctx context.Context, panel *Panel, routeName, record string, parents map[string]string, rawQuery string, redirect bool, scopedRecord any) (context.Context, *Page, error) {
 	index := slices.IndexFunc(panel.pages, func(page *Page) bool { return panel.pageRouteName(page) == routeName })
 	if index < 0 {
 		return nil, nil, nil
@@ -80,13 +85,26 @@ func bindPageWithRecord(ctx context.Context, panel *Panel, routeName, record, ra
 	if strings.Contains(page.slug, "{record}") != (record != "") || record != "" && !validResourceRouteKey(record) {
 		return nil, nil, nil
 	}
+	// A nested page needs exactly its own parents.
+	names := pageParameters(page.slug)
+	if len(names) != len(parents) || slices.ContainsFunc(names, func(name string) bool { return !validResourceRouteKey(parents[name]) }) {
+		return nil, nil, nil
+	}
 
 	// Keep the viewer's authenticated services and verified tenant.
 	current := memoOf(ctx).request
 	base := panel.requestPath(ctx)
-	path := strings.Replace(pageURL(base, page), "{record}", url.PathEscape(record), 1)
+	path := fillPagePath(pageURL(base, page), func(name string) string {
+		if name == "record" {
+			return record
+		}
+
+		return parents[name]
+	})
 	// A literal page added since the message was posted wins over a record route.
-	if record != "" && slices.ContainsFunc(panel.pages, func(other *Page) bool { return pageURL(base, other) == path }) {
+	if record != "" && slices.ContainsFunc(panel.pages, func(other *Page) bool {
+		return !strings.Contains(other.slug, "{record}") && fillPagePath(pageURL(base, other), func(name string) string { return parents[name] }) == path
+	}) {
 		return nil, nil, nil
 	}
 	request, err := http.NewRequestWithContext(current.Context(), http.MethodGet, path, nil)
@@ -111,6 +129,9 @@ func bindPageWithRecord(ctx context.Context, panel *Panel, routeName, record, ra
 	request.TLS = current.TLS
 	request.SetPathValue("tenant", current.PathValue("tenant"))
 	request.SetPathValue("record", record)
+	for name, key := range parents {
+		request.SetPathValue(name, key)
+	}
 	// `web.NewRequest()` installs an empty kernel's application scope.
 	origin := web.NewRequest(request).WithContext(current.Context())
 	if current.HasSession() {
@@ -140,9 +161,10 @@ func (o ComponentOrigin) bind(ctx context.Context, panel *Panel) (*boundComponen
 }
 
 func (o ComponentOrigin) bindWithQuery(ctx context.Context, panel *Panel, rawQuery string) (*boundComponentOrigin, error) {
-	ctx, page, err := bindPage(ctx, panel, o.Page, o.Record, rawQuery, false)
+	ctx, page, err := bindPage(ctx, panel, o.Page, o.Record, o.Parents, rawQuery, false)
 	if err != nil || page == nil {
-		return nil, err
+		// A nested page refuses a missing or denied parent with an HTTP error, not a denial.
+		return nil, originError(err)
 	}
 	bound, err := o.bindComponent(ctx, page)
 

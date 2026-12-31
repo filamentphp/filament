@@ -115,7 +115,7 @@ func RenameTask(ctx context.Context, tasks *filament.Resource[models.Task], proj
 
 ## Exposing related actions through the API
 
-Enable `Create(true)`, `Update(true)` or `Delete(true)` on the task's [resource API](../resources/api). Filament registers each enabled write only under the project:
+Enable `Create(true)`, `Update(true)` or `Delete(true)` on the task's [resource API](../resources/api). Since the task resource is [nested](../resources/nesting) under projects, Filament registers each enabled write, like its reads, only under the project:
 
 ```http
 POST /api/staff/projects/42/tasks

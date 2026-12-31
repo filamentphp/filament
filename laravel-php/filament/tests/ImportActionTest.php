@@ -10,10 +10,14 @@ use Filament\Models\Contracts\HasTenants;
 use Filament\Notifications\Notification;
 use Filament\Page;
 use Filament\Panel;
+use Filament\Resources\Pages\ListRecords;
 use Filament\Resources\Pages\Page as ResourcePage;
 use Filament\Resources\Resource;
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Events\TransactionCommitting;
 use Illuminate\Foundation\Auth\User;
 use Illuminate\Http\UploadedFile;
@@ -41,6 +45,32 @@ class Operator extends User implements HasTenants
     public function canAccessTenant(Model $tenant): bool
     {
         return $this->organization_id === $tenant->getKey();
+    }
+}
+
+class Shelf extends Model
+{
+    public $timestamps = false;
+
+    /** @return HasMany<Product, $this> */
+    public function products(): HasMany
+    {
+        return $this->hasMany(Product::class);
+    }
+}
+
+class ShelfProductImporter extends Importer
+{
+    protected static ?string $model = Product::class;
+
+    public static function getColumns(): array
+    {
+        return [ImportColumn::make('sku')->requiredMapping(), ImportColumn::make('stock')->integer(), ImportColumn::make('shelf_id')->integer()];
+    }
+
+    public function resolveRecord(): ?Model
+    {
+        return $this->getQuery()->where('sku', $this->data['sku'])->first() ?? new Product;
     }
 }
 
@@ -326,3 +356,26 @@ it('restores tenant ownership and refuses a revoked tenant before writing', func
         ->and(DB::table('products')->where('sku', 'B')->value('organization_id'))->toBe($revoke ? null : 1)
         ->and(DB::table('filament_action_receipts')->sole()->outcome)->toBe($revoke ? 'failure' : 'partialSuccess');
 })->with([true, false]);
+
+it('imports new rows into the shelf of a nested list page and refuses a row that moves away', function (): void {
+    DB::statement('create table shelves (id integer primary key)');
+    DB::statement('alter table products add column shelf_id integer');
+    DB::table('shelves')->insert([['id' => 1], ['id' => 2]]);
+    DB::table('products')->update(['shelf_id' => 1]);
+    $shelves = Resource::make(Shelf::class)->table(Table::make()->columns([TextColumn::make('id')]))->pages(['index' => ListRecords::route('/')]);
+    $products = Resource::make(Product::class)->parentResource($shelves)->actions([ImportAction::make()->importer(ShelfProductImporter::class)]);
+    $products->pages(['index' => ListRecords::route('/')->content([$products->getAction('import')])]);
+    Panel::make('staff')->databaseNotifications()->resources([$shelves, $products])->register();
+    Route::getRoutes()->refreshNameLookups();
+    $this->url = $this->get('/staff/shelves/1/products', ['X-Inertia' => 'true'])->assertOk()->json('props.page.methodsUrl');
+
+    // Moving A to another shelf is refused. N joins this shelf whatever shelf the file names.
+    $file = ($this->upload)("sku,stock,shelf_id\nA,5,2\nN,4,2\n");
+    ($this->submit)(['file' => $file, 'columnMap.sku' => 'sku', 'columnMap.stock' => 'stock', 'columnMap.shelf_id' => 'shelf_id'])->assertOk()->assertJsonPath('result.outcome', 'accepted');
+    Queue::pop()->fire();
+
+    expect(Product::orderBy('id')->get()->map->only(['sku', 'stock', 'shelf_id'])->all())->toBe([
+        ['sku' => 'A', 'stock' => 1, 'shelf_id' => 1],
+        ['sku' => 'N', 'stock' => 4, 'shelf_id' => 1],
+    ]);
+});

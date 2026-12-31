@@ -260,6 +260,10 @@ func (t *ResourceTools) resolve(request *web.Request, panel *Panel, scope *resou
 		if !resource.hasDeclaredAttributes() {
 			return nil, fmt.Errorf("filament: agent tools on resource %q need declared attributes", selection.slug)
 		}
+		// The API and pages name a nested resource's parent in the URL, which a tool has no argument for.
+		if resource.parentRegistration() != nil {
+			return nil, fmt.Errorf("filament: agent tools can't use nested resource %q, because a tool has no parent record", selection.slug)
+		}
 		api := resourceAPI{resource: resource, panel: panel, API: panel.toolAPIs[selection.slug]}
 		// A data source decides which operations exist, as it does for the API.
 		source := resource.backingSource()

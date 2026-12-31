@@ -245,7 +245,7 @@ trait HasResourceApi
 
             foreach ($this->apiWrites as $slug => $writes) {
                 foreach ($writes as $operation => $action) {
-                    $base = str_replace('{parent}', '[^/]+', $this->apiWritePath((string) $slug, $action));
+                    $base = preg_replace('~\{[a-z][a-z0-9_]*\}~', '[^/]+', $this->apiWritePath((string) $slug, $action));
                     $target = $operation === 'create' ? '' : '/[^/]+';
                     $result = $action->hasResultAuthorization() ? '|/actions/' . $action->getKey() . '/results/[^/]+' : '';
 
@@ -298,18 +298,14 @@ trait HasResourceApi
     private function apiWritePath(string $slug, CreateAction | EditAction | DeleteAction $action): string
     {
         $relationship = $action->getParentRelationship();
+        $parent = $relationship?->registration?->getParentResource($this);
 
-        if ($relationship === null) {
-            return $slug;
-        }
-
-        $parent = $relationship->registration?->getParentResource($this);
-
-        if ($parent === null || ! $this->hasRegisteredResource($parent) || ! preg_match('/\A[a-zA-Z0-9_-]+\z/', $parent->getSlug())) {
+        if (($relationship !== null) && (($parent === null) || ! $this->hasRegisteredResource($parent) || ! preg_match('/\A[a-zA-Z0-9_-]+\z/', $parent->getSlug()))) {
             throw new LogicException('Register the parent resource with a valid API slug on the same panel.');
         }
 
-        return $parent->getSlug() . '/{parent}/' . $slug;
+        // A nested resource writes under the same path as its reads, including a nested data source.
+        return $this->resources[$slug]->getRoutePath($this);
     }
 
     /**
@@ -320,6 +316,11 @@ trait HasResourceApi
     public function getResourceToolApi(string $slug): Api
     {
         $resource = $this->getResource($slug);
+
+        // A tool has no argument for a parent record, so a nested resource's records stay behind its parent's pages and API.
+        if ($resource->isNested()) {
+            throw new LogicException("Agent tools can't use nested resource [{$slug}], because a tool has no parent record.");
+        }
 
         if (! $resource->hasDeclaredAttributes()) {
             throw new LogicException("Agent tools on resource [{$slug}] need declared attributes.");
@@ -400,16 +401,17 @@ trait HasResourceApi
                 ->name("filament.{$this->id}.api.{$slug}.")
                 ->group(function () use ($slug, $api): void {
                     $defaults = ['filamentPanel' => $this->id, 'filamentResource' => (string) $slug];
+                    // A nested resource's routes follow each ancestor's slug and record.
+                    $path = $this->resources[$slug]->getRoutePath($this);
 
                     foreach ($api->getRoutes() as $name => $route) {
-                        Route::get($slug . '/' . ltrim($route['path'], '/'), ['uses' => ResourceController::class, 'as' => $name])
+                        Route::get($path . '/' . ltrim($route['path'], '/'), ['uses' => ResourceController::class, 'as' => $name])
                             ->setDefaults(isset($route['list']) ? [...$defaults, 'filamentList' => $route['list']] : $defaults);
                     }
 
                     foreach ($api->getWriteRoutes() as $operation => $route) {
                         $action = $this->apiWrites[$slug][$operation];
-                        $path = $this->apiWritePath((string) $slug, $action);
-                        Route::match([$route['method']], $path . '/' . ltrim($route['path'], '/'), ['uses' => ActionController::class, 'as' => $operation])
+                        Route::match([$route['method']], $this->apiWritePath((string) $slug, $action) . '/' . ltrim($route['path'], '/'), ['uses' => ActionController::class, 'as' => $operation])
                             ->setDefaults([...$defaults, 'filamentWrite' => $operation]);
 
                         $name = $action->getKey();
@@ -421,11 +423,11 @@ trait HasResourceApi
                     }
 
                     foreach ($this->apiActions[$slug] ?? [] as $name => $action) {
-                        Route::post($slug . '/{key}/actions/' . $name, ['uses' => ActionController::class, 'as' => 'actions.' . $name])
+                        Route::post($path . '/{key}/actions/' . $name, ['uses' => ActionController::class, 'as' => 'actions.' . $name])
                             ->setDefaults([...$defaults, 'filamentAction' => (string) $name]);
 
                         if ($action->hasResultAuthorization()) {
-                            Route::get($slug . '/actions/' . $name . '/results/{requestId}', ['uses' => ActionController::class, 'as' => 'results.' . $name])
+                            Route::get($path . '/actions/' . $name . '/results/{requestId}', ['uses' => ActionController::class, 'as' => 'results.' . $name])
                                 ->setDefaults([...$defaults, 'filamentAction' => (string) $name]);
                         }
                     }

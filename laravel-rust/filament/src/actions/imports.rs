@@ -510,11 +510,21 @@ async fn persist<M: Model + Serialize, A: Authenticatable>(
             );
         }
     }
-    let record = save::save(row, resource, &bindings, associations).await?;
+    let (record, membership) = save::save(row, resource, user, &bindings, associations).await?;
     row.record = Some(record);
     row.context = row.context.for_record(row.record.clone());
     for (save, value) in saves {
         save(row.context.clone(), value).await?;
+    }
+    // A row that moved out of a nested resource's parent is refused and rolled back.
+    if let (Some(membership), Some(record)) = (membership, &row.record) {
+        membership
+            .check(record)
+            .await
+            .map_err(|error| match error.status().as_u16() {
+                404 => denied().into(),
+                _ => error,
+            })?;
     }
     Ok(())
 }

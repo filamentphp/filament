@@ -42,7 +42,7 @@ func (p *Panel) openAPIDocument(r *web.Request) *web.Response {
 		if len(routes) == 0 && len(api.actions) == 0 {
 			continue
 		}
-		allowed, err := api.resource.CanViewAny(r)
+		allowed, err := api.resource.canViewAnyWithoutParent(r)
 		if err != nil {
 			return web.Fail(err)
 		}
@@ -340,7 +340,7 @@ func (a resourceAPI) describeAction(ctx context.Context, prefix, name string, ac
 			required = append(required, "approvalId")
 		}
 	}
-	path := actionPath(prefix+"/"+slug, name)
+	path := actionPath(prefix+"/"+routePath(a.resource), name)
 	parameters, err := openAPIParameters(ctx, path, slug, nil, nil, nil)
 	if err != nil {
 		return err
@@ -363,7 +363,7 @@ func (a resourceAPI) describeAction(ctx context.Context, prefix, name string, ac
 	if action.receipts == nil {
 		return nil
 	}
-	path = actionResultsPath(prefix+"/"+slug, name)
+	path = actionResultsPath(prefix+"/"+routePath(a.resource), name)
 	if parameters, err = openAPIParameters(ctx, path, slug, nil, nil, nil); err != nil {
 		return err
 	}

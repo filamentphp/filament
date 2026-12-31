@@ -96,25 +96,35 @@ trait HasGlobalSearch
         foreach ($this->pages as $page) {
             $route = rawurldecode($this->url($page));
             $key = null;
+            $parents = [];
 
-            if ($page instanceof ResourcePage && str_contains($route, '{record}')) {
-                [$prefix, $suffix] = explode('{record}', $route, 2);
+            if ($page instanceof ResourcePage && str_contains($route, '{')) {
+                // Each parameter, such as `{record}` or a nested resource's parent, matches one path segment.
+                $pattern = implode('', array_map(
+                    static fn (string $part): string => preg_match('~\A\{(\w+)\}\z~', $part, $name) ? "(?P<{$name[1]}>[^/]+)" : preg_quote($part, '~'),
+                    preg_split('~(\{\w+\})~', $route, flags: PREG_SPLIT_DELIM_CAPTURE | PREG_SPLIT_NO_EMPTY) ?: [],
+                ));
 
-                if (! preg_match('~^' . preg_quote($prefix, '~') . '([^/]+)' . preg_quote($suffix, '~') . '$~D', $path, $parameters)) {
+                if (! preg_match('~^' . $pattern . '$~D', $path, $parameters)) {
                     continue;
                 }
 
-                $key = $parameters[1];
-                $routeKey = $record->getRouteKey();
+                $parents = array_filter($parameters, static fn (mixed $name): bool => is_string($name) && ($name !== 'record'), ARRAY_FILTER_USE_KEY);
 
-                if ($page->getResource() !== $resource || (! is_string($routeKey) && ! is_int($routeKey)) || $key !== (string) $routeKey) {
-                    return false;
+                if (str_contains($route, '{record}')) {
+                    $key = $parameters['record'];
+                    $routeKey = $record->getRouteKey();
+
+                    // A nested result stays under the parents it was found under.
+                    if ($page->getResource() !== $resource || (! is_string($routeKey) && ! is_int($routeKey)) || $key !== (string) $routeKey || $parents !== $resource->getParentRouteKeys()) {
+                        return false;
+                    }
                 }
             } elseif ($path !== $route) {
                 continue;
             }
 
-            return $this->canAccessPageDestination($page, $key, $destination->getQuery(), $key === null ? null : $record);
+            return $this->canAccessPageDestination($page, $key, $destination->getQuery(), $key === null ? null : $record, $parents);
         }
 
         return true;

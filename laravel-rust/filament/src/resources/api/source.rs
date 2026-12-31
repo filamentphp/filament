@@ -201,10 +201,6 @@ async fn source_schema(
 }
 
 impl ApiResource for SourceResource {
-    fn write_path(&self, _: &crate::actions::Action) -> String {
-        format!("/{}", self.slug)
-    }
-
     fn validate_source(&self) {
         assert!(
             self.query.has_default_list()

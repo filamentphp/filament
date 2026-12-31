@@ -279,7 +279,11 @@ func (a *Action) linkToResourcePage(resource ResourceReader, destination string)
 		}
 		if destination == "create" {
 			panel := memoOf(ctx).panel
-			_, page, err := bindPage(ctx, panel, resourceRouteName(panel.id, resource.resourceSlug(), destination), "", "", true)
+			parents, err := parentRouteKeys(ctx, resource)
+			if err != nil {
+				return err
+			}
+			_, page, err := bindPage(ctx, panel, resourceRouteName(panel.id, resource.resourceSlug(), destination), "", parents, "", true)
 			if err != nil {
 				return err
 			}

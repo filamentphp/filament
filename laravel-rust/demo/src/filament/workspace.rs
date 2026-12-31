@@ -12,7 +12,7 @@ use filament::resources::pages::{
     CreateRecord, EditRecord, ListRecords, ListTab, ManageRelatedRecords, RecordPage, ViewRecord,
 };
 use filament::resources::relation_managers::RelationManager;
-use filament::resources::{Attribute, DataSource, RecordList, Resource};
+use filament::resources::{Attribute, DataSource, Record, RecordList, Resource};
 use filament::schemas::{Inbox, Section, Text};
 use filament::tables::{Table, TextColumn};
 use filament::{Color, Context, Heroicon, Page, Panel};
@@ -30,6 +30,16 @@ fn tasks(table: Table<User>) -> Table<User> {
         ])
         .filters([TextFilter::new(Task::name)])
         .persist_filters_in_session(true)
+        // The tasks table appears on a project's pages, so each link stays under that project.
+        .record_url(|context: Context, record: Record<String>| async move {
+            context
+                .resource::<Task, User>("tasks")?
+                .url()
+                .context(&context)
+                .page("edit")
+                .record(record.key)
+                .build()
+        })
 }
 
 pub fn panel() -> Panel<User, Organization> {
@@ -53,6 +63,18 @@ pub fn panel() -> Panel<User, Organization> {
         .form(projects::schema())
         .actions([&create, &EditAction::new()]);
     let create = projects.action("create").expect("registered create action");
+    // Tasks reach the workspace through their project. The project's tasks page lists them, and
+    // each task opens under its project.
+    let project_tasks = Resource::<_, User>::new(Task::query)
+        .parent_resource(projects.as_parent().relationship(Project::tasks))
+        .scope_to_tenant(false)
+        .record_title_attribute(Task::name)
+        .table(tasks)
+        .form([TextInput::new(Task::name)
+            .label("Task name")
+            .required(true)
+            .max_length(100)])
+        .actions([&CreateAction::new(), &EditAction::new()]);
     let panel = Panel::new("workspace")
         .brand_name("Workspace")
         .top_navigation(true)
@@ -194,12 +216,29 @@ pub fn panel() -> Panel<User, Organization> {
                 ),
                 (
                     "tasks",
-                    ManageRelatedRecords::route("/{record}/tasks")
-                        .relationship(Project::tasks)
-                        .table(tasks)
-                        .into(),
+                    Page::from(
+                        ManageRelatedRecords::route("/{record}/tasks")
+                            .relationship(Project::tasks)
+                            .related_resource(&project_tasks),
+                    )
+                    .header_actions([Action::new("createTask")
+                        .label("New task")
+                        .url(|context: Context| async move {
+                            let project = context.subject::<Project>()?.or_abort(404)?;
+                            context
+                                .resource::<Task, User>("tasks")?
+                                .url()
+                                .context(&context)
+                                .parent("project", project.as_ref())
+                                .page("create")
+                                .build()
+                        })]),
                 ),
             ])])
+        .resources([project_tasks.pages([
+            ("create", CreateRecord::route("/create")),
+            ("edit", EditRecord::route("/{record}/edit")),
+        ])])
         .resources([templates]);
 
     let page = projects::page(panel.clone());

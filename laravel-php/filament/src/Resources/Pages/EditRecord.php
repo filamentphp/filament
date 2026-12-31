@@ -50,6 +50,7 @@ class EditRecord extends RecordPage
             'route' => "filament.{$panel->getId()}.resources.{$this->getResource()->getSlug()}.{$this->getName()}",
             'page' => $this->getSlug(),
             'record' => (string) $key,
+            'parents' => $this->getResource()->getParentRouteKeys(),
             'query' => $this->record !== null && (string) $key === $context->request->route('record') ? $context->request->query->all() : [],
         ], static fn (Context $context, BasePage $page): ?Model => $page instanceof self && $record->is($page->getRecord()) ? $page->getRecord() : null);
     }

@@ -20,6 +20,7 @@ use crate::forms::{BoxFuture, Textarea};
 use crate::infolists::TextEntry;
 use crate::panel::auth::digest;
 use crate::props::Prop;
+use crate::resources::OriginParents;
 use crate::schemas::{InboxItem, Method, Modal};
 use crate::{Color, Context, localization};
 
@@ -345,6 +346,7 @@ impl Task {
             let Some(mut source) = self.origin.resolve(context, true).await? else {
                 return Ok(None);
             };
+            let parents = source.parents.clone();
             let Some(options) = &mut source.tasks else {
                 return Ok(None);
             };
@@ -357,29 +359,37 @@ impl Task {
             {
                 return Ok(None);
             }
-            for operation in &self.operations {
-                // A completed action may have disabled itself. Check result access, not write access.
-                let outcome = match options
-                    .record
-                    .as_ref()
-                    .and_then(|(_, actions)| actions.definition(&operation.action))
-                    .and_then(|action| action.task_handler().ok())
-                {
-                    Some(handler) => handler
-                        .outcome(&options.context, &operation.request_id)
-                        .await
-                        .ok(),
-                    None => None,
-                };
-                // Once released to the SDK, the outcome may appear anywhere in its history.
-                // A reserved request ID alone must not prevent cancellation before the claim.
-                if operation.disclosed && outcome.is_none() {
-                    return Ok(None);
+            // The origin's actions read their records under the parents it verified.
+            let available = OriginParents::scope(parents.as_ref(), async {
+                for operation in &self.operations {
+                    // A completed action may have disabled itself. Check result access, not write access.
+                    let outcome = match options
+                        .record
+                        .as_ref()
+                        .and_then(|(_, actions)| actions.definition(&operation.action))
+                        .and_then(|action| action.task_handler().ok())
+                    {
+                        Some(handler) => handler
+                            .outcome(&options.context, &operation.request_id)
+                            .await
+                            .ok(),
+                        None => None,
+                    };
+                    // Once released to the SDK, the outcome may appear anywhere in its history.
+                    // A reserved request ID alone must not prevent cancellation before the claim.
+                    if operation.disclosed && outcome.is_none() {
+                        return Ok(false);
+                    }
+                    let label = options.label(&operation.action).await?;
+                    options.operations.push(
+                        json!({"action":label, "outcome":outcome.as_deref().unwrap_or("unavailable")}),
+                    );
                 }
-                let label = options.label(&operation.action).await?;
-                options.operations.push(
-                    json!({"action":label, "outcome":outcome.as_deref().unwrap_or("unavailable")}),
-                );
+                Ok::<_, laravel::Error>(true)
+            })
+            .await?;
+            if !available {
+                return Ok(None);
             }
             Ok(Some(source))
         })
@@ -415,10 +425,11 @@ impl Task {
                 .record
                 .as_ref()
                 .and_then(|(_, actions)| actions.definition(&change.action));
-            let input = change
-                .display_input(&options.context, action.map(AsRef::as_ref))
+            let input = source
+                .scope(change.display_input(&options.context, action.map(AsRef::as_ref)))
                 .await?;
-            task["confirmation"] = json!({"action":options.label(&change.action).await?,"target":change.target,"input":input,"available":options.offers(&change.action)});
+            let label = source.scope(options.label(&change.action)).await?;
+            task["confirmation"] = json!({"action":label,"target":change.target,"input":input,"available":options.offers(&change.action)});
             if change.proposal {
                 task["confirmation"]["proposal"] = json!(true);
             }
@@ -581,7 +592,7 @@ async fn inbox_item(
         && let Some(id) = &task.approval
     {
         match registered.and_then(|action| action.task_handler().ok()) {
-            Some(handler) => match handler.review(&options.context, id).await {
+            Some(handler) => match source.scope(handler.review(&options.context, id)).await {
                 Ok(None) => return Ok(None),
                 Ok(decision) => decision,
                 // A round the requester can no longer read still lets them resume the task.
@@ -608,7 +619,7 @@ async fn inbox_item(
                 "filament-panels::agent.task.inbox.confirmation"
             },
             &[
-                ("action", options.label(&change.action).await?),
+                ("action", source.scope(options.label(&change.action)).await?),
                 ("target", change.target.clone()),
             ],
         )
@@ -624,8 +635,8 @@ async fn inbox_item(
     } else if let Some(change) = &task.confirmation
         && task.owner == store.viewer
     {
-        let input = change
-            .display_input(&options.context, registered.map(AsRef::as_ref))
+        let input = source
+            .scope(change.display_input(&options.context, registered.map(AsRef::as_ref)))
             .await?;
         let heading = localization::replace(
             if task.status == Status::Review {
@@ -634,7 +645,7 @@ async fn inbox_item(
                 "filament-panels::agent.task.confirm_action"
             },
             &[
-                ("action", options.label(&change.action).await?),
+                ("action", source.scope(options.label(&change.action)).await?),
                 ("target", change.target.clone()),
             ],
         );

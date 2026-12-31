@@ -273,7 +273,8 @@ impl<M: Model + Serialize + RouteParam, A: Authenticatable> Resource<M, A> {
         access: &A,
         term: Option<&str>,
     ) -> laravel::Result<Option<Group>> {
-        if !self.can_view_any(access).await? {
+        // A nested resource only searches the parent of the current page, never every parent's records.
+        if !self.has_current_parent() || !self.can_view_any(access).await? {
             return Ok(None);
         }
         let settings = &self.global_search;
@@ -543,10 +544,18 @@ impl<M: Model + Serialize + RouteParam, A: Authenticatable> Resource<M, A> {
                                 .slug()
                                 .split('/')
                                 .zip(&segments)
-                                .all(|(part, value)| part == "{record}" || part == value)
+                                .all(|(part, value)| part.starts_with('{') || part == value)
                     })
-                    .min_by_key(|page| page.slug().contains("{record}"));
+                    .min_by_key(|page| {
+                        page.slug()
+                            .split('/')
+                            .filter(|part| part.starts_with('{'))
+                            .count()
+                    });
                 if let Some(page) = page {
+                    if !stays_under_current_parents(page, &segments) {
+                        return Ok(None);
+                    }
                     let Some(key) = self.search_page_key(page, model, record) else {
                         return Ok(None);
                     };
@@ -628,4 +637,22 @@ impl<M: Model + Serialize + RouteParam, A: Authenticatable> Resource<M, A> {
         }
         Ok(None)
     }
+}
+
+/// Whether a link to `page` stays under the parents that the current page verified.
+fn stays_under_current_parents(page: &Page, segments: &[impl AsRef<str>]) -> bool {
+    let ancestors = page.resource.as_ref().map(|resource| &resource.ancestors);
+    page.slug().split('/').zip(segments).all(|(part, value)| {
+        let Some(parameter) = part
+            .strip_prefix('{')
+            .and_then(|part| part.strip_suffix('}'))
+            .filter(|parameter| *parameter != "record")
+        else {
+            return true;
+        };
+        ancestors
+            .and_then(|ancestors| super::parent::current_route_key(ancestors, parameter))
+            .as_deref()
+            == Some(value.as_ref())
+    })
 }

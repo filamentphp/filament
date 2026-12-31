@@ -5,6 +5,7 @@ namespace Filament\Resources;
 use Closure;
 use Filament\Auth\ModelAuthorization;
 use Filament\Context;
+use Filament\Schemas\ComponentOrigin;
 use Filament\Tables\TableSelection;
 use Generator;
 use Illuminate\Auth\AuthenticationException;
@@ -48,6 +49,7 @@ class RecordSelection
             $user->getAuthIdentifier() ?? throw new AuthenticationException,
             request()->route('filamentPanel'),
             $tenant instanceof Model ? [$tenant::class, $tenant->getKey()] : null,
+            ComponentOrigin::parentParameters(request()->route()),
         ];
     }
 

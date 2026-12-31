@@ -20,6 +20,8 @@ use crate::notifications::Text;
 use crate::panel::MethodRequest;
 use crate::props::Prop;
 #[cfg(feature = "database")]
+use crate::resources::Ancestor;
+#[cfg(feature = "database")]
 use crate::resources::pages::{Kind, Managers};
 #[cfg(feature = "database")]
 use crate::schemas::presence;
@@ -35,7 +37,18 @@ pub(crate) type BindRecord = fn(Context) -> CallbackFuture<(Context, Access)>;
 
 #[derive(Clone, Debug)]
 pub(crate) struct ResourcePage {
+    #[cfg(feature = "database")]
+    pub(crate) identity: Arc<()>,
     pub(crate) slug: String,
+    /// The resource's slug, after each parent's slug and route parameter.
+    #[cfg(feature = "database")]
+    pub(crate) route_path: String,
+    /// Each parent of a nested resource, from the outermost.
+    #[cfg(feature = "database")]
+    pub(crate) ancestors: Arc<[Ancestor]>,
+    /// Whether the browser title names the parent record, since the page has no title of its own.
+    #[cfg(feature = "database")]
+    pub(crate) titles_parent: bool,
     pub(crate) name: String,
     pub(crate) breadcrumb: String,
     pub(crate) index_url: Prop<String>,
@@ -658,15 +671,24 @@ impl Page {
     #[cfg(feature = "database")]
     pub(crate) fn on_resource(
         mut self,
-        resource: ResourcePage,
+        mut resource: ResourcePage,
         defaults: &Self,
         title: PageTitle,
     ) -> Self {
-        format!("{}/{}", resource.slug, self.slug.trim_start_matches('/'))
-            .trim_end_matches('/')
-            .clone_into(&mut self.slug);
+        format!(
+            "{}/{}",
+            resource.route_path,
+            self.slug.trim_start_matches('/')
+        )
+        .trim_end_matches('/')
+        .clone_into(&mut self.slug);
+        let nested = !resource.ancestors.is_empty();
+        resource.titles_parent = nested && self.title.is_none();
         self.title.get_or_insert(title);
-        if resource.name != "index" || defaults.registers_navigation.value() == Some(&false) {
+        if resource.name != "index"
+            || nested
+            || defaults.registers_navigation.value() == Some(&false)
+        {
             self.registers_navigation = false.into();
         }
         self.navigation_label
@@ -804,6 +826,22 @@ impl Page {
             return items.resolve(context).await;
         }
         let resource = self.resource.as_ref();
+        #[cfg(feature = "database")]
+        if self.manages_records
+            && let Some(resource) = resource
+            && !resource.ancestors.is_empty()
+        {
+            // A nested resource that manages its records on this one page still leads back
+            // through its parents.
+            let mut breadcrumbs =
+                crate::resources::parent_breadcrumbs(context, &resource.ancestors).await?;
+            breadcrumbs.push(Breadcrumb::new(
+                self.breadcrumb
+                    .clone()
+                    .unwrap_or_else(|| resource.breadcrumb.clone()),
+            ));
+            return Ok(breadcrumbs);
+        }
         // The resource manages its records on this one page.
         #[cfg(feature = "database")]
         let resource = resource.filter(|_| !self.manages_records);
@@ -815,8 +853,23 @@ impl Page {
                 .map(Breadcrumb::new)
                 .collect());
         };
+        #[cfg(feature = "database")]
+        let mut breadcrumbs =
+            crate::resources::parent_breadcrumbs(context, &resource.ancestors).await?;
+        #[cfg(not(feature = "database"))]
+        let mut breadcrumbs = Vec::new();
         let mut parent = Breadcrumb::new(resource.breadcrumb.clone());
-        if let Some(index) = context.panel.resource_page(&resource.slug, "index")
+        #[cfg(feature = "database")]
+        let nested = !resource.ancestors.is_empty();
+        #[cfg(not(feature = "database"))]
+        let nested = false;
+        if nested {
+            // A nested resource links to the list the user can open, which may be a parent page.
+            let url = resource.index_url.resolve(context).await?;
+            if !url.is_empty() {
+                parent = parent.url(url);
+            }
+        } else if let Some(index) = context.panel.resource_page(&resource.slug, "index")
             && index.can_access(context).await?
         {
             parent = parent.url(resource.index_url.resolve(context).await?);
@@ -848,10 +901,10 @@ impl Page {
             }
             title.to_owned()
         });
-        let mut items = vec![parent];
-        items.extend(record_title.map(Breadcrumb::new));
-        items.push(Breadcrumb::new(label));
-        Ok(items)
+        breadcrumbs.push(parent);
+        breadcrumbs.extend(record_title.map(Breadcrumb::new));
+        breadcrumbs.push(Breadcrumb::new(label));
+        Ok(breadcrumbs)
     }
 
     pub(crate) async fn props(&self, url: String, context: &Context) -> laravel::Result<PageProps> {
@@ -881,6 +934,18 @@ impl Page {
         let breadcrumbs = self
             .resolve_breadcrumbs(context, &title, record_title)
             .await?;
+        let heading = self.heading.clone().unwrap_or_else(|| title.clone());
+        // The browser title names the parent, so tabs under different parents stay distinguishable.
+        #[cfg(feature = "database")]
+        let title = match &self.resource {
+            Some(resource) if resource.titles_parent => {
+                match crate::resources::parent_title(context, &resource.ancestors).await? {
+                    Some(parent) => format!("{title} - {parent}"),
+                    None => title,
+                }
+            }
+            _ => title,
+        };
         let mut schema = tree
             .render_all(&tree.roots, context, context.state())
             .await?;
@@ -913,7 +978,7 @@ impl Page {
         Ok(PageProps {
             simple: self.is_simple,
             unsaved_data_changes_alert,
-            heading: self.heading.clone().unwrap_or_else(|| title.clone()),
+            heading,
             title,
             subheading: self.subheading.clone(),
             methods_url: url,

@@ -357,7 +357,11 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 	for _, plugin := range p.plugins {
 		p.pages = append(p.pages, plugin.pages...)
 	}
+	var recordPages []*Page
 	for _, resource := range p.orderedResources {
+		if err := resource.checkParent(p); err != nil {
+			return location{"panel", p.id}.and("resource", resource.resourceSlug()).problem(strings.TrimPrefix(err.Error(), "filament: "))
+		}
 		if record, field, err := resource.listOwner(p); err == nil {
 			laravel.Builder[subjects.Lists](app).Register(record, field)
 		}
@@ -365,8 +369,18 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 		if err != nil {
 			return err
 		}
-		p.pages = append(p.pages, pages...)
+		for _, page := range pages {
+			if strings.Contains(page.slug, "{record}") {
+				recordPages = append(recordPages, page)
+			} else {
+				p.pages = append(p.pages, page)
+			}
+		}
 	}
+	// Pages without a record come first, so a literal segment, such as a
+	// nested create page's, wins over a record key wherever Filament matches
+	// a URL to a page.
+	p.pages = append(p.pages, recordPages...)
 	for _, slug := range p.realtimeNavigationBadges {
 		if p.resources[slug] == nil {
 			return location{"panel", p.id}.problem(fmt.Sprintf("RealtimeNavigationBadges names no resource with slug %q", slug))
@@ -866,7 +880,7 @@ func (p *Panel) redirectToFirstPage(r *web.Request) *web.Response {
 	destination := firstPageURL(navigation)
 	if destination == "" {
 		for _, page := range p.pages {
-			if page.resource != nil && page.name != "index" {
+			if page.resource != nil && (page.name != "index" || page.resource.parentRegistration() != nil) {
 				continue
 			}
 			allowed, err := resourceAllowed(page.authorize(ctx))
@@ -1097,7 +1111,7 @@ func (p *Panel) callMethod(page *Page, afterSubmit web.Handler) web.Handler {
 
 				destination := pageURL(p.requestPath(r), page)
 				if page.resource != nil {
-					destination = strings.Replace(destination, "{record}", url.PathEscape(r.PathValue("record")), 1)
+					destination = fillPagePath(destination, r.PathValue)
 				}
 
 				return web.Redirect(withQuery(r, destination))

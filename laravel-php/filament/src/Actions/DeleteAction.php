@@ -34,9 +34,9 @@ class DeleteAction extends DeleteOrRestoreAction
         return $this->resource?->inspectAuthorization($inspection, 'delete');
     }
 
-    protected function writeSource(DataSource $source, ?Record $record, mixed $data, ?Model $tenant): bool
+    protected function writeSource(DataSource $source, ?Record $record, mixed $data, ?Model $tenant, ?Model $parentRecord): bool
     {
-        $source->delete($record ?? abort(404), $tenant);
+        $source->delete($record ?? abort(404), $tenant, $parentRecord);
 
         return true;
     }

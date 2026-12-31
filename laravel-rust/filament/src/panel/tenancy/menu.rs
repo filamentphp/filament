@@ -267,7 +267,17 @@ pub(super) async fn render<User: HasTenants<T>, T: Model>(
     };
     let mut tenants = Vec::new();
     if menu.switcher.resolve(context).await? {
-        let index = context.resource_slug().and_then(|slug| {
+        // A nested resource's parent belongs to the current tenant, so switch to the list of
+        // its outermost ancestor instead.
+        let slug = context.resource_slug().map(|slug| {
+            panel
+                .resources
+                .iter()
+                .find(|resource| resource.slug == slug)
+                .and_then(|resource| resource.ancestors.first())
+                .map_or(slug, |ancestor| ancestor.resource.slug.as_str())
+        });
+        let index = slug.and_then(|slug| {
             panel.pages.iter().find(|page| {
                 page.resource
                     .as_ref()

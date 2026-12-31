@@ -229,11 +229,11 @@ it('rejects a flat API endpoint for an action that requires a parent', function 
     Panel::make('admin')->resources([$this->teams, $this->members])->register();
 })->throws(LogicException::class, 'Enable the write on the related resource API');
 
-it('refuses agent write tools for an action that requires a parent', function (): void {
+it('refuses agent tools for a resource that requires a parent', function (): void {
     $this->members->parentResource($this->teams)->attributes([Attribute::make('name')])->actions([CreateAction::make()]);
     Panel::make('admin')->resources([$this->teams, $this->members])->register();
     ResourceTools::make(['members' => ['list', 'create']])->getTools('admin');
-})->throws(LogicException::class, "The [create] agent tool on [members] can't run an action that belongs to a parent resource.");
+})->throws(LogicException::class, "Agent tools can't use nested resource [members], because a tool has no parent record.");
 
 it('uses the registered parent policy for a class declaration outside a panel request', function (): void {
     $teams = new class(Team::class) extends Resource {};
@@ -509,7 +509,7 @@ it('exposes only nested resource writes for a scoped action', function (string $
     Panel::make('staff')->resources([$this->members, $this->teams])->register();
     $write = fn (string $method, string $path, array $data) => $this->call($method, '/api/staff/' . $path, server: ['CONTENT_TYPE' => JsonApi::MEDIA_TYPE], content: json_encode(['data' => ['type' => 'members', ...$data]]));
     $create = ['attributes' => $this->case['create']];
-    $write('POST', 'members', $create)->assertMethodNotAllowed();
+    $write('POST', 'members', $create)->assertNotFound();
     $this->teams->authorizeRecordUsing(static fn () => false);
     $write('POST', 'teams/7/members', $create)->assertForbidden();
     $this->teams->authorizeRecordUsing(static fn () => true);

@@ -68,9 +68,9 @@ class EditAction extends RecordAction
         return $this->resource?->inspectAuthorization($inspection, 'update');
     }
 
-    protected function writeSource(DataSource $source, ?Record $record, mixed $data, ?Model $tenant): Record
+    protected function writeSource(DataSource $source, ?Record $record, mixed $data, ?Model $tenant, ?Model $parentRecord): Record
     {
-        return $source->update($record ?? abort(404), $this->formData($data), $tenant);
+        return $source->update($record ?? abort(404), $this->formData($data), $tenant, $parentRecord);
     }
 
     protected function recordAccess(Model | Record | null $record): Response

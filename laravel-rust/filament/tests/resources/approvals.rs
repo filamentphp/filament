@@ -14,7 +14,7 @@ use filament::{Attributes, Color, Context, History, Page, Panel, Schema, Subject
 use laravel::auth::Access;
 use laravel::config::database::ConnectionConfig;
 use laravel::db::{self, col, values};
-use laravel::model::{Users, model};
+use laravel::model::{HasMany, Users, model};
 use laravel::testing::prelude::*;
 use laravel::{Application, Enum, OrAbort};
 use serde::{Deserialize, Serialize};
@@ -27,6 +27,21 @@ struct Order {
     id: u64,
     refunded: i64,
     amount: i64,
+}
+
+#[model]
+struct Shop {
+    id: u64,
+    #[has_many]
+    orders: HasMany<ShopOrder>,
+}
+
+// An order nested under its shop.
+#[model(table = "orders")]
+struct ShopOrder {
+    id: u64,
+    shop_id: u64,
+    refunded: i64,
 }
 
 #[model(table = "orders")]
@@ -3212,6 +3227,113 @@ async fn the_inbox_lists_pending_requests_and_decides_them_with_the_same_checks(
             .map(|item| item["text"].clone())
             .collect();
         assert_eq!(texts, inbox["selection"]["records"]);
+        Ok::<_, laravel::Error>(())
+    }))
+    .await
+    .unwrap();
+}
+
+#[laravel::test]
+async fn the_inbox_lists_a_nested_resources_requests_only_under_their_parent_record() {
+    async fn refund(_: &User, mut order: ShopOrder, input: Value) -> laravel::Result<()> {
+        let amount: i64 = input["amount"].as_str().or_abort(422)?.parse()?;
+        let total = order.refunded + amount;
+        order.update().refunded(total).await?;
+        Ok(())
+    }
+    let refund = Action::new("refund")
+        .label("Refund")
+        .schema([TextInput::new("amount")])
+        .handler(refund)
+        .requires_approval(
+            Approval::new()
+                .authorize_request_using(|user: &User, _: ApprovalContext<'_, ShopOrder>| {
+                    user.editor
+                })
+                .authorize_decision_using(|user: &User, _: ApprovalContext<'_, ShopOrder>| {
+                    user.email.starts_with("manager")
+                }),
+        );
+    let shops = Resource::<_, User>::new(Shop::query);
+    let orders = Resource::new(ShopOrder::query)
+        .slug("orders")
+        .record_title_attribute("id")
+        .parent_resource(shops.as_parent().relationship(Shop::orders))
+        .actions([&refund])
+        .pages([("view", Page::route("/{record}"))]);
+    let orders = Arc::new(orders);
+    let order =
+        Subject::of::<ShopOrder>().resolve_using(|_| async { ShopOrder::find_or_fail(42).await });
+    // The shop's page names the parent, so the request runs under shop 1.
+    let button = refund.for_subject(&orders).unwrap().subject(order);
+    let inbox = || Inbox::new().sources([Approvals::inbox(&orders)]);
+    let shops = shops.pages([(
+        "view",
+        Page::route("/{record}")
+            .header_actions([button])
+            .content([inbox()]),
+    )]);
+    let panel = Panel::new("staff")
+        .resources([shops])
+        .resources([Arc::clone(&orders)])
+        .can_access_panel::<User>(|_: &User| true)
+        .pages([Page::new("inbox").content([inbox()])]);
+    let app = common::without_test_transaction([])
+        .with_env("DATABASE_URL", "sqlite::memory:")
+        .with_providers(|providers| {
+            providers.add(panel);
+        })
+        .with_auth(|auth, _| {
+            auth.session::<Users<User>>();
+        })
+        .create();
+    Box::pin(app.scope(async || {
+        seed().await?;
+        let connection = db::default_connection()?;
+        connection
+            .schema()
+            .create("shops", |table| {
+                table.id();
+            })
+            .await?;
+        connection
+            .schema()
+            .alter("orders", |table| {
+                table.big_integer("shop_id").default(1);
+            })
+            .await?;
+        for id in [1, 2] {
+            db::table("shops").insert(values! {id: id}).await?;
+        }
+        app.post("/staff/shops/1")
+            .acting_as(&editor())
+            .json(common::submit_modal(
+                "headerActions.refund",
+                json!({"amount": "50"}),
+            ))
+            .await
+            .assert_ok();
+        let items = async |path: &str| {
+            let page = app
+                .get(path)
+                .acting_as(&reviewer())
+                .header("X-Inertia", "true")
+                .await
+                .assert_ok()
+                .json();
+            page["props"]["page"]["schema"][0]["schema"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default()
+        };
+
+        let listed = items("/staff/shops/1").await;
+        let titles: Vec<&Value> = listed.iter().map(|item| &item["props"]["title"]).collect();
+        assert_eq!(titles, [&json!("Review Refund on 42")]);
+        let open = listed[0]["schema"].as_array().unwrap().last().unwrap();
+        assert_eq!(open["props"]["url"], "/staff/shops/1/orders/42");
+        assert_eq!(items("/staff/shops/2").await, Vec::<Value>::new());
+        assert_eq!(items("/staff/inbox").await, Vec::<Value>::new());
         Ok::<_, laravel::Error>(())
     }))
     .await

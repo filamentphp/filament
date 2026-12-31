@@ -14,6 +14,8 @@ mod fieldsets;
 mod fill_callbacks;
 #[path = "conformance/history.rs"]
 mod history;
+#[path = "conformance/nested_resources.rs"]
+mod nested_resources;
 #[path = "conformance/persistence.rs"]
 mod persistence;
 #[path = "conformance/section_slots.rs"]

@@ -2736,11 +2736,8 @@ impl ActionHost {
         };
         let delete = matches!(action.resource_ability(), Some(ResourceAbility::Delete));
         if let Some(bound) = &mut action.prebuilt {
-            if delete
-                && header
-                && action.parent_relationship.is_none()
-                && resource.action_parent().is_none()
-            {
+            // On a parent's page, the redirect finds no record of this resource and stays put.
+            if delete && header && action.parent_relationship.is_none() {
                 bound.redirect = Some(delete_action::header_redirect(resource));
             } else {
                 if let Some(edit) = bound

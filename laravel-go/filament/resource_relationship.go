@@ -140,6 +140,29 @@ func (r *Resource[T]) tableRelatedReads(ctx context.Context, table *Table) (rela
 	return reads, nil
 }
 
+// modelTag returns the kind of a field's model tag, such as has_many, and its options, such as foreign_key.
+func modelTag(field reflect.StructField) (string, map[string]string) {
+	kind, tags, _ := strings.Cut(field.Tag.Get("model"), ",")
+	options := map[string]string{}
+	for tag := range strings.SplitSeq(tags, ",") {
+		name, value, _ := strings.Cut(tag, "=")
+		options[name] = value
+	}
+
+	return kind, options
+}
+
+// pivotColumns returns the pivot table of a belongs_to_many relationship and
+// its qualified parent and related columns.
+func pivotColumns(parent, related reflect.Type, options map[string]string) (string, string, string) {
+	parentName, relatedName := db.ColumnName(parent.Name()), db.ColumnName(related.Name())
+	names := []string{parentName, relatedName}
+	slices.Sort(names)
+	pivot := cmp.Or(options["table"], strings.Join(names, "_"))
+
+	return pivot, pivot + "." + cmp.Or(options["parent_column"], parentName+"_id"), pivot + "." + cmp.Or(options["related_column"], relatedName+"_id")
+}
+
 func (r Relationship) resolve(parent reflect.Type, key db.Field, display bool) (*relatedRead, error) {
 	for field := range parent.Fields() {
 		if !field.IsExported() || db.ColumnName(field.Name) != r.name {
@@ -148,12 +171,7 @@ func (r Relationship) resolve(parent reflect.Type, key db.Field, display bool) (
 		if display && field.Tag.Get("json") == "-" {
 			return nil, nil
 		}
-		kind, tags, _ := strings.Cut(field.Tag.Get("model"), ",")
-		options := map[string]string{}
-		for tag := range strings.SplitSeq(tags, ",") {
-			name, value, _ := strings.Cut(tag, "=")
-			options[name] = value
-		}
+		kind, options := modelTag(field)
 		if !display && (field.Type.Kind() != reflect.Slice || kind != "has_many" && kind != "belongs_to_many") {
 			break
 		}
@@ -178,15 +196,11 @@ func (r Relationship) resolve(parent reflect.Type, key db.Field, display bool) (
 			if field.Type.Kind() != reflect.Slice {
 				break
 			}
-			parentName, relatedName := db.ColumnName(parent.Name()), db.ColumnName(r.model.Name())
-			names := []string{parentName, relatedName}
-			slices.Sort(names)
-			pivot := cmp.Or(options["table"], strings.Join(names, "_"))
+			pivot, pivotParent, pivotRelated := pivotColumns(parent, r.model, options)
 
 			return &relatedRead{
 				Relationship: r, many: true, linked: true, local: key, remote: r.key, scope: options["scope"], join: join,
-				pivot: pivot, pivotParent: pivot + "." + cmp.Or(options["parent_column"], parentName+"_id"),
-				pivotRelated:  pivot + "." + cmp.Or(options["related_column"], relatedName+"_id"),
+				pivot: pivot, pivotParent: pivotParent, pivotRelated: pivotRelated,
 				parentKeyType: parent.FieldByIndex(key.Index).Type,
 			}, nil
 		case "has_one", "has_many":

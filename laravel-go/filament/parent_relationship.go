@@ -32,6 +32,7 @@ type parentRelationship struct {
 	pivot         *pivotLinks
 	attachWith    func(context.Context, any, any, db.Values) error
 	updateJoinRow func(context.Context, any, any, db.Values) error
+	invalid       error
 }
 
 type pivotLinks struct {
@@ -187,7 +188,14 @@ func (r *modelRecords[T]) bindParent(parent *parentRelationship) *parentRelation
 	parent.child = r.host
 	read, err := NewRelationship[T](parent.name).resolve(parent.model, parent.key, false)
 	if err != nil {
-		panic(err)
+		if parent.owner != nil {
+			panic(err)
+		}
+		// A resource's parent registration reports this when its panel starts.
+		parent.invalid, parent.read = err, &relatedRead{}
+		parent.member = func(context.Context, any, any, bool) error { return err }
+
+		return parent
 	}
 	parent.read = read
 	var scope func(*model.Builder[T]) *model.Builder[T]
@@ -198,16 +206,14 @@ func (r *modelRecords[T]) bindParent(parent *parentRelationship) *parentRelation
 		}
 		scope = method.Interface().(func(*model.Builder[T]) *model.Builder[T])
 	}
+	// Membership checks only the relationship and tenant ownership, so a resource's
+	// query modifiers can't refuse a record the parent still holds.
 	parent.member = func(ctx context.Context, local, key any, lock bool) error {
-		query, err := r.query(ctx, key)
-		if err != nil {
-			return err
-		}
 		ownership, err := scopedOwnership[T](ctx)
 		if err != nil {
 			return err
 		}
-		query = ownership.scope(query)
+		query := ownership.newQuery()
 		column := read.remote.Column
 		if read.linked {
 			query = query.Join(read.pivot, read.pivotRelated, "=", r.key.Column)
@@ -390,6 +396,9 @@ func rowLinkOf(ctx context.Context, key any) string {
 }
 
 func (p *parentRelationship) resolve(ctx context.Context, lock bool) (any, error) {
+	if p.invalid != nil {
+		return nil, p.invalid
+	}
 	here := newContext(ctx, nil)
 	key := ctx.Value(p)
 	if p.owner != nil {
@@ -401,6 +410,13 @@ func (p *parentRelationship) resolve(ctx context.Context, lock bool) (any, error
 		}
 	} else if panel := approvalPanel(ctx); panel != nil && (panel.resources[p.resource.resourceSlug()] != p.resource || panel.resources[p.child.resourceSlug()] != p.child) {
 		return nil, auth.DenyAsNotFound()
+	} else if key == nil && p.child.parentRegistration() != nil && hasCurrentParent(ctx, p.child) {
+		// A nested page or API route names the parent, which the child resource verifies through every ancestor.
+		record, err := p.child.verifiedParent(ctx)
+		if err != nil {
+			return nil, err
+		}
+		key = p.key.Value(reflect.ValueOf(record).Elem()).Interface()
 	}
 	parent, err := p.find(here, key, lock)
 	if err != nil {
@@ -423,6 +439,28 @@ func (p *parentRelationship) childKey(record any) any {
 
 func (p *parentRelationship) bindScope(ctx *Context, parent any) {
 	ctx.subject.parent = &subjectScope{subjectType: p.model, instance: parent}
+}
+
+// assign sets a new has_many child's foreign key to the parent's, whatever
+// the submitted data named, and returns the parent to link a belongs_to_many
+// child to after insertion.
+func (p *parentRelationship) assign(ctx context.Context, record any) (any, error) {
+	parent, err := p.resolve(ctx, true)
+	if err != nil || p.read.linked {
+		return parent, err
+	}
+	target := p.read.remote.Value(reflect.ValueOf(record).Elem())
+	value := p.read.local.Value(reflect.ValueOf(parent).Elem())
+	if target.Kind() == reflect.Pointer && value.Type().ConvertibleTo(target.Type().Elem()) {
+		target.Set(reflect.New(target.Type().Elem()))
+		target = target.Elem()
+	}
+	if !value.Type().ConvertibleTo(target.Type()) {
+		return nil, fmt.Errorf("filament: cannot assign the %s key to %s.%s", p.model, p.read.model, p.read.remote.Column)
+	}
+	target.Set(value.Convert(target.Type()))
+
+	return parent, nil
 }
 
 func (p *parentRelationship) check(ctx context.Context, record any, lock bool) error {

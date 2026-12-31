@@ -20,6 +20,8 @@ mod inspection;
 pub mod pages;
 mod pagination;
 #[cfg(feature = "database")]
+mod parent;
+#[cfg(feature = "database")]
 mod parent_resource_registration;
 #[cfg(feature = "database")]
 mod reads;
@@ -112,8 +114,16 @@ pub(crate) use display::{Aggregate, DisplayPlan, DisplaySource, Relationships};
 #[cfg(feature = "database")]
 pub use pagination::RecordPage;
 pub(crate) use pagination::{CursorScope, Pagination};
+#[cfg(all(feature = "database", feature = "agents"))]
+pub(crate) use parent::OriginParents;
 #[cfg(feature = "database")]
-pub use parent_resource_registration::{ParentResource, ParentResourceRegistration};
+pub(crate) use parent::{
+    Ancestor, breadcrumbs as parent_breadcrumbs, current_route_key as current_parent_route_key,
+    parent_title, resolve as resolve_parents, resolve_page as resolve_parent_page, verified_parent,
+    with_origin_parents,
+};
+#[cfg(feature = "database")]
+pub use parent_resource_registration::ParentResourceRegistration;
 #[cfg(feature = "database")]
 pub(crate) use reads::DefaultList;
 #[cfg(feature = "database")]
@@ -184,6 +194,9 @@ type Version<M, A> = Box<dyn Fn(&A, &M) -> laravel::Result<Value> + Send + Sync>
 type ConfigureTable<A> = Arc<dyn Fn(Table<A>) -> Table<A> + Send + Sync>;
 #[cfg(feature = "database")]
 type EmbeddedTable<M, A> = for<'a> fn(&'a Resource<M, A>, &'a Context) -> BoxFuture<'a, Schema>;
+/// The registered resource, and whether a panel registered it, filled at registration.
+#[cfg(feature = "database")]
+pub(crate) type PanelRegistration<M, A> = Arc<OnceLock<(Weak<Resource<M, A>>, bool)>>;
 /// The list channel of the resource with this slug, or `None` for a viewer who can't view its
 /// records.
 #[cfg(feature = "database")]
@@ -307,7 +320,6 @@ pub trait ResourceRecord: Clone + Send + Sync + 'static {
     type Id: fmt::Debug + Send + Sync;
     type Provider: Send + Sync;
     type Mapping: Clone + Default + Send + Sync;
-    type Parent<A>: Send + Sync;
 
     fn hooks(mapping: &mut Self::Mapping) -> &mut crate::actions::WriteHooks<Self>;
 
@@ -342,7 +354,6 @@ impl<M: Model> ResourceRecord for M {
     type Id = M::Key;
     type Provider = fn() -> Builder<M>;
     type Mapping = ModelPersistence<M>;
-    type Parent<A> = ParentResourceRegistration<M, A>;
 
     fn hooks(mapping: &mut Self::Mapping) -> &mut crate::actions::WriteHooks<Self> {
         &mut mapping.hooks
@@ -356,10 +367,9 @@ pub struct Resource<M: ResourceRecord, A> {
     pub(crate) slug: String,
     pages: pages::Pages<M, A>,
     query: M::Provider,
-    parent: Option<M::Parent<A>>,
     is_scoped_to_tenant: bool,
     tenant_relationship: Option<String>,
-    pub(crate) registration: Arc<OnceLock<(Weak<Self>, bool)>>,
+    pub(crate) registration: PanelRegistration<M, A>,
     scopes: Vec<Scope<M, A>>,
     form: Schema,
     infolist: Schema,
@@ -393,6 +403,7 @@ pub struct Resource<M: ResourceRecord, A> {
     record_title_attribute: Option<AttributeName>,
     global_search: global_search::Settings<A, M::Id>,
     data_source: Option<data_source::Exposure<M, A>>,
+    pub(crate) parent: Option<parent::Parent<M>>,
 }
 
 #[cfg(feature = "database")]
@@ -416,7 +427,6 @@ impl<M: ResourceRecord, A> Resource<M, A> {
             pages: pages::Pages::new(label),
             attributes: M::default_attributes(&query),
             query,
-            parent: None,
             is_scoped_to_tenant: true,
             tenant_relationship: None,
             registration: Arc::default(),
@@ -452,6 +462,7 @@ impl<M: ResourceRecord, A> Resource<M, A> {
             record_title_attribute: None,
             global_search: global_search::Settings::default(),
             data_source: None,
+            parent: None,
         }
     }
 
@@ -1303,7 +1314,7 @@ impl<M: Model, A> Resource<M, A> {
         let Some(version) = &self.version else {
             return Ok(None);
         };
-        let payload = serde_json::to_vec(&(
+        let mut payload = serde_json::to_value((
             "filament.readIdentifier",
             crate::panel::CurrentPanel::id(),
             Verified::current().map(|tenant| tenant.key),
@@ -1313,7 +1324,13 @@ impl<M: Model, A> Resource<M, A> {
             M::META.key.get(model).to_string(),
             version(access, model)?,
         ))?;
-        Ok(Some(payload))
+        // An identifier read under one parent doesn't authorize a write under another.
+        if self.parent.is_some()
+            && let Value::Array(items) = &mut payload
+        {
+            items.push(serde_json::to_value(self.parent_route_keys())?);
+        }
+        Ok(Some(serde_json::to_vec(&payload)?))
     }
 }
 
@@ -1515,6 +1532,9 @@ impl<M: Model, A> Resource<M, A> {
         let ownership = self.tenant_ownership()?;
         let base = TenantOwnership::scope((self.query)(), ownership);
         let mut query = base.clone();
+        if let Some(related) = self.parent_query()? {
+            query = query.filter(matches_keys(related, mode, key)?);
+        }
         // Intersect keys so even a replacement builder or a join with duplicate matches
         // cannot broaden the scope or duplicate a model in the page count.
         for scope in &self.scopes {
@@ -1643,7 +1663,11 @@ pub struct RegisteredResource<Tenant = Public> {
 #[cfg(feature = "database")]
 #[derive(Clone, Debug)]
 pub(crate) struct Registration {
+    pub(crate) identity: Arc<()>,
     pub(crate) slug: String,
+    /// The path of the resource's pages and API routes, including its parents' parameters.
+    pub(crate) route_path: String,
+    pub(crate) ancestors: Arc<[Ancestor]>,
     pub(crate) model: TypeId,
     pub(crate) observe_creates: Option<fn(&mut laravel::event::Dispatcher)>,
     #[cfg(feature = "agents")]
@@ -1671,6 +1695,7 @@ impl<T> RegisteredResource<T> {
             scope.is_some(),
             "use separate resources for tenant-scoped and non-tenant panels"
         );
+        resource.validate_parent();
         let custom_create = resource.action_parent().is_some()
             && resource.actions.iter().any(|(_, action)| {
                 matches!(
@@ -1682,7 +1707,10 @@ impl<T> RegisteredResource<T> {
             });
         Self {
             registration: Registration {
+                identity: Arc::clone(&resource.identity),
                 slug: resource.slug.clone(),
+                route_path: resource.route_path(),
+                ancestors: resource.ancestors(),
                 model: TypeId::of::<M>(),
                 observe_creates: custom_create
                     .then_some(crate::actions::CreateAction::<M>::observe_creates),

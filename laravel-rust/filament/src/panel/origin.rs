@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -156,24 +157,35 @@ impl Settings {
 pub(crate) struct PageLocation {
     page: String,
     pub(crate) record: Option<String>,
+    /// The parent record keys of a nested resource page, by route parameter. Without them, a
+    /// destination stays under the parents the current request verified.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    parents: Option<BTreeMap<String, String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     query: Option<String>,
 }
 
 impl PageLocation {
+    /// A page under the parents the current request verified.
     pub(crate) fn destination(page: &Page, record: &str, query: Option<&str>) -> Self {
         Self {
             page: page.slug().to_owned(),
             record: page.slug().contains("{record}").then(|| record.to_owned()),
+            parents: None,
             query: query.map(str::to_owned),
         }
     }
 
     pub(crate) fn capture(context: &Context) -> Option<Self> {
         let request = context.request();
+        let page = request.extension::<Origin>()?.slug.clone();
+        let parents: BTreeMap<_, _> = parent_parameters(&page)
+            .filter_map(|name| Some((name.to_owned(), request.route(name)?.to_owned())))
+            .collect();
         Some(Self {
-            page: request.extension::<Origin>()?.slug.clone(),
             record: request.route("record").map(str::to_owned),
+            parents: (!parents.is_empty()).then_some(parents),
+            page,
             query: None,
         })
     }
@@ -199,6 +211,18 @@ impl PageLocation {
             return Ok(None);
         };
         let panel = &context.panel;
+        if let Some(resource) = &page.resource {
+            let mut check = HttpRequest::get(request.uri()).body(Body::empty())?;
+            check.headers_mut().clone_from(request.headers());
+            check.extensions_mut().clone_from(request.extensions_mut());
+            let check = Context::page_context(Request::from_http(check), Arc::clone(panel), page);
+            // Only the request's own page supplies a parent from its record.
+            let resolved =
+                crate::resources::resolve_parents(&check, &resource.ancestors, false).await;
+            if accessible(resolved.map(Some))?.is_none() {
+                return Ok(None);
+            }
+        }
         if page.bind_record.is_some() {
             // Recheck record access and draft fields as the viewer, never as another participant.
             let mut check = HttpRequest::get(request.uri()).body(Body::empty())?;
@@ -242,9 +266,15 @@ impl PageLocation {
             return Ok(None);
         };
         accessible(
-            rebind(context, page, self.record.as_deref(), self.query.as_deref())
-                .await
-                .map(|request| Some((page.as_ref(), request))),
+            rebind(
+                context,
+                page,
+                self.record.as_deref(),
+                self.parents.as_ref(),
+                self.query.as_deref(),
+            )
+            .await
+            .map(|request| Some((page.as_ref(), request))),
         )
     }
 }
@@ -407,7 +437,7 @@ pub(crate) async fn destination(
     record: Option<&str>,
     query: Option<&str>,
 ) -> laravel::Result<Option<Context>> {
-    let Some(mut request) = accessible(rebind(context, page, record, query).await.map(Some))?
+    let Some(mut request) = accessible(rebind(context, page, record, None, query).await.map(Some))?
     else {
         return Ok(None);
     };
@@ -417,6 +447,11 @@ pub(crate) async fn destination(
         Arc::clone(&context.panel),
         page,
     )))
+}
+
+fn current_parent(page: &Page, parameter: &str) -> Option<String> {
+    let ancestors = &page.resource.as_ref()?.ancestors;
+    crate::resources::current_parent_route_key(ancestors, parameter)
 }
 
 fn viewer_headers(request: &mut Request, viewer: &Request) {
@@ -445,19 +480,47 @@ fn viewer_headers(request: &mut Request, viewer: &Request) {
     }
 }
 
+/// The names of a page's parent route parameters, such as `course` in `courses/{course}/lessons`.
+fn parent_parameters(slug: &str) -> impl Iterator<Item = &str> {
+    slug.split('/').filter_map(|part| {
+        part.strip_prefix('{')
+            .and_then(|part| part.strip_suffix('}'))
+            .filter(|name| *name != "record")
+    })
+}
+
+/// Rebuilds a request for `page`. Without `parents`, a nested page stays under the parents the
+/// current request verified.
 async fn rebind(
     context: &Context,
     page: &Page,
     record: Option<&str>,
+    parents: Option<&BTreeMap<String, String>>,
     query: Option<&str>,
 ) -> laravel::Result<Request> {
     let panel = &context.panel;
     let recipient = context.request();
     let prefix = panel.current_path(recipient).trim_end_matches('/');
-    let mut slug = page.slug().to_owned();
-    if slug.contains("{record}") {
-        slug = slug.replace("{record}", &tenancy::segment(record.or_abort(404)?)?);
+    let mut keys = BTreeMap::new();
+    for name in parent_parameters(page.slug()) {
+        let key = match parents {
+            Some(parents) => parents.get(name).cloned(),
+            None => current_parent(page, name),
+        };
+        keys.insert(name, key.or_abort(404)?);
     }
+    let mut segments = Vec::new();
+    for part in page.slug().split('/') {
+        let name = part
+            .strip_prefix('{')
+            .and_then(|part| part.strip_suffix('}'));
+        segments.push(match name {
+            Some("record") => tenancy::segment(record.or_abort(404)?)?,
+            Some(name) => tenancy::segment(&keys[name])?,
+            None => part.to_owned(),
+        });
+    }
+    let slug = segments.join("/");
     let mut url = format!("{prefix}/{slug}");
     if let Some(query) = query {
         url.push('?');
@@ -481,7 +544,11 @@ async fn rebind(
         .extensions_mut()
         .remove::<CurrentRoute>()
         .or_abort(404)?;
-    if route.param("record") != record {
+    if route.param("record") != record
+        || keys
+            .iter()
+            .any(|(name, key)| route.param(name) != Some(key.as_str()))
+    {
         return Err(laravel::abort(404));
     }
     let mut request = Request::from_http(make_request()?);

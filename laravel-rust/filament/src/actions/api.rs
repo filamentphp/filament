@@ -937,9 +937,7 @@ fn document(
                 }
             }
             // A related write may send values for the link to the parent in `data.meta.pivot`.
-            if request.route("parent").is_some()
-                && let Some(record) = data.remove("meta")
-            {
+            if let Some(record) = data.remove("meta") {
                 let Value::Object(mut record) = record else {
                     return Err(laravel::abort(400));
                 };

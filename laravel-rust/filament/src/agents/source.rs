@@ -13,6 +13,7 @@ use crate::collaboration::audience::Participant;
 use crate::forms::{BoxFuture, Form};
 use crate::panel::auth::{RequesterCheck, digest};
 use crate::panel::origin::{EditViewer, PageLocation};
+use crate::resources::OriginParents;
 use crate::schemas::Inner;
 use crate::{Context, Page};
 
@@ -66,9 +67,17 @@ pub(crate) struct Source {
     pub(super) views: Arc<[View]>,
     pub(crate) participants: BTreeMap<String, Member>,
     pub(crate) tasks: Option<Options>,
+    /// The parents a rebound origin verified, since later reads run after the rebinding.
+    pub(super) parents: Option<OriginParents>,
 }
 
 impl Source {
+    /// Runs a later read through this source, such as its prompt and the app tools it runs,
+    /// under the parents its page verified.
+    pub(super) async fn scope<F: Future>(&self, future: F) -> F::Output {
+        OriginParents::scope(self.parents.as_ref(), future).await
+    }
+
     pub(super) fn choice(&self, key: &str) -> Option<&Choice> {
         self.choices.iter().find(|choice| choice.key == key)
     }
@@ -179,6 +188,10 @@ impl Source {
         Ok(participants)
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "the source binds its tools, page fields, record and components in one pass"
+    )]
     pub(super) async fn resolve(
         context: &Context,
         page: &Page,
@@ -248,6 +261,7 @@ impl Source {
             views: views.into(),
             participants,
             tasks,
+            parents: OriginParents::current(),
         };
         for tool in tools {
             let definition = json!(task.then_some(&tool.definition));

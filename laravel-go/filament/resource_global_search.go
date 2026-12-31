@@ -174,7 +174,8 @@ func globalSearchText(setting any) func(context.Context, *Record) (string, error
 }
 
 func (r *Resource[T]) prepareGlobalSearch(ctx context.Context) (*globalSearchResource, error) {
-	if !r.globalSearch.enabled {
+	// A nested resource only searches the parent of the current page, never every parent's records.
+	if !r.globalSearch.enabled || r.parent != nil && !hasCurrentParent(ctx, r) {
 		return nil, nil
 	}
 	if allowed, err := r.CanViewAny(ctx); err != nil || !allowed {
@@ -376,7 +377,7 @@ func (r *Resource[T]) globalSearchURL(ctx context.Context, model *T, record *Rec
 		if parsed.Host != "" && !strings.EqualFold(parsed.Hostname(), request.Hostname()) {
 			return destination, nil
 		}
-		page, key, err := panel.globalSearchPage(ctx, path.Clean(parsed.Path))
+		page, key, parents, err := panel.globalSearchPage(ctx, path.Clean(parsed.Path))
 		if err != nil || page == nil {
 			return destination, err
 		}
@@ -396,7 +397,7 @@ func (r *Resource[T]) globalSearchURL(ctx context.Context, model *T, record *Rec
 				return "", err
 			}
 		}
-		if allowed, err := r.canOpenRecordPage(ctx, panel, model, panel.pageRouteName(page), key, parsed.RawQuery); err != nil || !allowed {
+		if allowed, err := r.canOpenRecordPage(ctx, panel, model, panel.pageRouteName(page), key, parents, parsed.RawQuery); err != nil || !allowed {
 			return "", err
 		}
 
@@ -417,12 +418,16 @@ func (r *Resource[T]) globalSearchURL(ctx context.Context, model *T, record *Rec
 	if err != nil {
 		return "", err
 	}
+	parents, err := parentRouteKeys(ctx, r)
+	if err != nil {
+		return "", err
+	}
 	for _, name := range []string{"view", "edit"} {
 		page := r.pages[name]
 		if page == nil || !strings.Contains(page.slug, "{record}") {
 			continue
 		}
-		allowed, err := r.canOpenRecordPage(ctx, panel, model, resourceRouteName(panel.id, r.slug, name), routeKey, "")
+		allowed, err := r.canOpenRecordPage(ctx, panel, model, resourceRouteName(panel.id, r.slug, name), routeKey, parents, "")
 		if err != nil {
 			return "", err
 		}
@@ -455,7 +460,7 @@ func (r *Resource[T]) globalSearchURL(ctx context.Context, model *T, record *Rec
 			}
 		}
 		query := url.Values{"tableAction": {name}, "tableActionRecord": {recordKey}}
-		allowed, err := r.canOpenRecordPage(ctx, panel, model, resourceRouteName(panel.id, r.slug, "index"), "", query.Encode())
+		allowed, err := r.canOpenRecordPage(ctx, panel, model, resourceRouteName(panel.id, r.slug, "index"), "", parents, query.Encode())
 		if err != nil {
 			return "", err
 		}
@@ -493,29 +498,40 @@ func (r *Resource[T]) hasRecordDialog(name string) bool {
 	return false
 }
 
-func (p *Panel) globalSearchPage(ctx context.Context, destination string) (*Page, string, error) {
+func (p *Panel) globalSearchPage(ctx context.Context, destination string) (*Page, string, map[string]string, error) {
 	var matched *Page
 	var key string
+	var parents map[string]string
+	var parameters int
 	for _, page := range p.pages {
 		route, err := url.PathUnescape(pageURL(p.requestPath(ctx), page))
 		if err != nil {
-			return nil, "", err
+			return nil, "", nil, err
 		}
-		before, after, record := strings.Cut(route, "{record}")
-		if !record {
+		names := routeParameter.FindAllStringSubmatch(route, -1)
+		if len(names) == 0 {
 			// A literal page takes precedence over a record route.
 			if route == destination {
-				return page, "", nil
+				return page, "", nil, nil
 			}
 
 			continue
 		}
-		rest, prefix := strings.CutPrefix(destination, before)
-		value, suffix := strings.CutSuffix(rest, after)
-		if prefix && suffix && value != "" && !strings.Contains(value, "/") {
-			matched, key = page, value
+		// Each parameter, such as {record} or a nested resource's parent, matches one path segment.
+		// Like the router, the page with the fewest parameters wins, such as a nested create page over a record.
+		values := pagePathPattern(route).FindStringSubmatch(destination)
+		if values == nil || matched != nil && parameters <= len(names) {
+			continue
+		}
+		matched, key, parents, parameters = page, "", map[string]string{}, len(names)
+		for index, name := range names {
+			if name[1] == "record" {
+				key = values[index+1]
+			} else {
+				parents[name[1]] = values[index+1]
+			}
 		}
 	}
 
-	return matched, key, nil
+	return matched, key, parents, nil
 }

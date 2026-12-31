@@ -100,6 +100,21 @@ type Task struct {
 	Organization   *Organization `model:"belongs_to"`
 }
 
+type Course struct {
+	ID      int64
+	Name    string
+	Lessons []Lesson `model:"has_many"`
+	Units   []Lesson `model:"has_many,foreign_key=course_id"`
+}
+
+type Lesson struct {
+	ID       int64
+	CourseID int64
+	Title    string
+	Course   *Course `model:"belongs_to"`
+	Syllabus *Course `model:"belongs_to,foreign_key=course_id"`
+}
+
 type ProjectTemplate struct {
 	ID   int64
 	Name string

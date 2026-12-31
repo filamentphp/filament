@@ -1057,8 +1057,9 @@ pub(super) fn request_on_record<'a, 'r: 'a, A: Authenticatable, M: Model>(
         .require(action)
         .and_then(|()| action.required_approval::<A, M>());
     let parent = action.direct_parent(resource, parent_key);
+    let explicit = parent_key.is_some();
     RequestApproval::new(move |previous, identifier| {
-        Box::pin(async move {
+        Box::pin(resource.with_explicit_parent(explicit, async move {
             let review = registered?.for_parent(parent?).review(resource);
             let id = request_record(
                 action,
@@ -1072,7 +1073,7 @@ pub(super) fn request_on_record<'a, 'r: 'a, A: Authenticatable, M: Model>(
             )
             .await?;
             Ok(review.find(id))
-        })
+        }))
     })
 }
 
@@ -1612,7 +1613,11 @@ async fn request_record<A: Sync, M: Model>(
             return Err(laravel::abort(422));
         }
         let record = resource
-            .resolve(user, snapshot.target().or_abort(404)?)
+            .resolve(
+                user,
+                snapshot.target().or_abort(404)?,
+                review.approval.parent.is_some(),
+            )
             .await?;
         if let Some((_, check)) = &review.approval.parent {
             check(user, &record, false).await?;
@@ -1897,7 +1902,8 @@ pub(super) trait Records<A, M>: Send + Sync {
 
     fn database(&self, record: &M) -> laravel::Result<String>;
 
-    fn resolve<'a>(&'a self, user: &'a A, key: &'a str) -> BoxFuture<'a, M>;
+    /// `checked` when the caller checks the record's membership of an action parent next.
+    fn resolve<'a>(&'a self, user: &'a A, key: &'a str, checked: bool) -> BoxFuture<'a, M>;
 
     // The record's shared identity, which a single-record round stores as its target.
     fn target(&self, record: &M) -> laravel::Result<String>;
@@ -1948,8 +1954,8 @@ impl<M: Model, A: Sync> Records<A, M> for Resource<M, A> {
         crate::history::subject(record)
     }
 
-    fn resolve<'a>(&'a self, user: &'a A, key: &'a str) -> BoxFuture<'a, M> {
-        Box::pin(async move {
+    fn resolve<'a>(&'a self, user: &'a A, key: &'a str, checked: bool) -> BoxFuture<'a, M> {
+        Box::pin(self.with_explicit_parent(checked, async move {
             self.authorize_view_any(user).await?;
             let key = parse_key::<M>(key)?;
             let model = self
@@ -1959,7 +1965,7 @@ impl<M: Model, A: Sync> Records<A, M> for Resource<M, A> {
                 .await?;
             self.authorize_view(user, &model).await?;
             Ok(model)
-        })
+        }))
     }
 }
 
@@ -2399,7 +2405,9 @@ impl<A: Sync, M: Send + Sync> Review<'_, A, M> {
         for key in keys {
             let record = match (self.records, &key) {
                 (Some(records), Some(key)) => {
-                    let record = records.resolve(user, key).await?;
+                    let record = records
+                        .resolve(user, key, self.approval.parent.is_some())
+                        .await?;
                     if let Some((_, check)) = &self.approval.parent {
                         check(user, &record, false).await?;
                     }
@@ -2936,7 +2944,7 @@ impl ApprovalBinding {
                     return Ok(true);
                 }
                 if context.record_action.is_some() {
-                    let record = resource.resolve(&user, &key.to_string()).await?;
+                    let record = resource.resolve(&user, &key.to_string(), false).await?;
                     if record.__connection().name() != subject.__connection().name() {
                         return Err(laravel::abort(404));
                     }

@@ -134,6 +134,11 @@ class Project extends Model
     {
         return $this->belongsToMany(Organization::class);
     }
+
+    public function assignments(): HasMany
+    {
+        return $this->hasMany(Assignment::class);
+    }
 }
 
 class Assignment extends Model
@@ -311,6 +316,26 @@ it('creates records for the current API tenant and never edits or deletes anothe
     $this->assertDatabaseHas('projects', ['id' => 1, 'organization_id' => 1, 'name' => 'Atlas']);
     $this->call('PATCH', '/api/app/north/projects/1', server: $headers, content: $edit)->assertOk()->assertJsonPath('data.attributes.name', 'Orion');
     $this->delete('/api/app/north/catalogue/1')->assertOk();
+});
+
+it('reads nested records only under a parent in the current tenant', function (): void {
+    DB::statement('create table projects (id integer primary key, organization_id integer)');
+    DB::statement('create table assignments (id integer primary key, project_id integer)');
+    DB::table('projects')->insert([['id' => 11, 'organization_id' => 1], ['id' => 12, 'organization_id' => 2]]);
+    DB::table('assignments')->insert([['id' => 1, 'project_id' => 11], ['id' => 2, 'project_id' => 12]]);
+    $projects = Resource::make(Project::class)->table(Table::make()->columns([TextColumn::make('id')]))->pages(['index' => ListRecords::route('/')]);
+    // Assignments reach the tenant through their project, which the parent scope already requires.
+    $assignments = Resource::make(Assignment::class)->parentResource($projects)->scopeToTenant(false)->attributes([Attribute::make('project_id')])->api()
+        ->table(Table::make()->columns([TextColumn::make('id')]))->pages(['index' => ListRecords::route('/')]);
+    Panel::make('app')->tenant(Organization::class, 'slug')->resources([$projects, $assignments])->pages([])->register();
+
+    // The other tenant can't hold this project, so its switcher link opens the project list.
+    expect($this->get('/app/north/projects/11/assignments', ['X-Inertia' => 'true'])->assertOk()->json('props.panel.tenantMenu.tenants.0.url'))->toEndWith('/app/south/projects');
+
+    expect(array_column($this->get('/api/app/north/projects/11/assignments')->assertOk()->json('data'), 'id'))->toBe(['1']);
+    $this->get('/api/app/north/projects/12/assignments')->assertNotFound();
+    $this->get('/api/app/north/projects/12/assignments/2')->assertNotFound();
+    $this->get('/api/app/south/projects/11/assignments/1')->assertNotFound();
 });
 
 it('rejects both polymorphic owner attributes for the current API tenant', function (): void {

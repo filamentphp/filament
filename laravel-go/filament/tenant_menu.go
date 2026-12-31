@@ -201,7 +201,12 @@ func tenantMenu[T any](ctx *Context, current *Page, tenant *identifiedTenant) (*
 			if err != nil {
 				return nil, err
 			}
-			if resource := current.resource; resource != nil && resource.HasPage("index") {
+			resource := current.resource
+			// A nested resource's parent belongs to this tenant, so switch to its outermost ancestor's list instead.
+			for resource != nil && resource.parentRegistration() != nil {
+				resource = resource.parentRegistration().parent
+			}
+			if resource != nil && resource.HasPage("index") {
 				choice.URL, err = resource.URL().Tenant(&other).Absolute(false).Build(ctx)
 			} else {
 				choice.URL, err = panel.TenantURL(ctx, &other)

@@ -166,6 +166,11 @@ trait HasTenantMenu
         if ($user instanceof HasTenants && $this->hasTenantSwitcher()) {
             $resource = $current instanceof ResourcePage ? $current->getResource() : null;
 
+            // A nested resource's parent belongs to this tenant, so switch to its outermost ancestor's list instead.
+            while (($registration = $resource?->resolveParentRegistration()) !== null) {
+                $resource = $registration->getParentResource($this);
+            }
+
             foreach ($user->getTenants($this) as $other) {
                 if (! $other instanceof $model || ! $other->exists || $tenant->is($other) || ! $user->canAccessTenant($other)) {
                     continue;

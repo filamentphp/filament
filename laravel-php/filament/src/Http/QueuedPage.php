@@ -26,7 +26,7 @@ class QueuedPage
 {
     use Localizable;
 
-    /** @return array<string, string|null> */
+    /** @return array<string, string | array<string, string> | null> */
     public static function capture(Context $context): array
     {
         $request = $context->request;
@@ -55,7 +55,7 @@ class QueuedPage
         ];
     }
 
-    /** @return array{route: string, page: string, record: ?string, query: string} */
+    /** @return array{route: string, page: string, record: ?string, parents?: array<string, string>, query: string} */
     public static function origin(Context $context): array
     {
         return [...ComponentOrigin::capturePage($context), 'query' => $context->request->server->getString('QUERY_STRING')];
@@ -118,9 +118,12 @@ class QueuedPage
             abort(404);
         }
 
-        $request = Request::create(route($name, array_filter(compact('tenant', 'record'), is_string(...))) . ($query === '' ? '' : '?' . $query));
+        // A nested page carries its parents, which the worker verifies again like any request.
+        $parents = ComponentOrigin::parentsFrom($origin['parents'] ?? []) ?? abort(404);
+
+        $request = Request::create(route($name, [...$parents, ...array_filter(compact('tenant', 'record'), is_string(...))]) . ($query === '' ? '' : '?' . $query));
         $route = (clone $registered)->bind($request);
-        abort_unless($route->matches($request) && $route->parameter('tenant') === $tenant && $route->parameter('record') === $record, 404);
+        abort_unless($route->matches($request) && $route->parameter('tenant') === $tenant && $route->parameter('record') === $record && (ComponentOrigin::parentParameters($route) === $parents), 404);
         abort_if($record !== null && ! ComponentOrigin::matches(request(), $request, $name), 404);
         $request->setRouteResolver(static fn (): Route => $route);
 

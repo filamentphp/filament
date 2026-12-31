@@ -334,7 +334,7 @@ async fn related_edits_enforce_child_attributes_and_authorize_with_the_owner() {
 }
 
 #[laravel::test]
-async fn registering_a_parent_for_writes_does_not_require_one_to_view_a_member() {
+async fn a_view_action_reads_a_nested_member_under_its_route_parent() {
     let teams = Resource::<_, Editor>::new(Team::query);
     let members = members()
         .parent_resource(teams.as_parent().relationship(Team::reports))
@@ -344,10 +344,11 @@ async fn registering_a_parent_for_writes_does_not_require_one_to_view_a_member()
         .resources([teams])
         .resources([members.pages([("details", page)])]));
     app.scope(async || {
-        let member = Member::create().name("Ada").await?;
+        seed().await?;
+        let member = Member::create().name("Ada").team_id(7_u64).await?;
         let mut request = open();
         request["component"] = json!("view");
-        app.post(format!("/admin/members/{}", member.id))
+        app.post(format!("/admin/teams/7/members/{}", member.id))
             .acting_as(&editor(1))
             .json(request)
             .await
@@ -370,7 +371,7 @@ async fn an_inline_action_cannot_replace_its_hosts_registered_parent() {
     let app = app(Panel::new("admin").resources([teams]).resources([members]));
     app.scope(async || {
         seed().await?;
-        app.post("/admin/members/custom")
+        app.post("/admin/teams/7/members/custom")
             .acting_as(&editor(1))
             .json(submit("create", fixture()["create"].clone(), None))
             .await
@@ -1028,10 +1029,6 @@ async fn a_members_role_stays_separate_on_each_team_when_creating_and_editing() 
     );
     let child =
         Subject::of::<Member>().resolve_using(|_| async { Member::query().first_or_fail().await });
-    let view = Page::route("/{record}").content([
-        members.action("create").unwrap(),
-        members.action("edit").unwrap().subject(child),
-    ]);
     let owner = Arc::clone(&members);
     let run = Action::new("run").action(Method::write(move |context, _: Value| {
         let create = create.clone();
@@ -1044,10 +1041,14 @@ async fn a_members_role_stays_separate_on_each_team_when_creating_and_editing() 
                 .await
         }
     }));
+    let view = Page::route("/{record}").content([
+        members.action("create").unwrap(),
+        members.action("edit").unwrap().subject(child),
+        run,
+    ]);
     let app = app(Panel::new("admin")
         .resources([teams.pages([("view", view)])])
-        .resources([members])
-        .pages([Page::new("direct").content([run])]));
+        .resources([members]));
     app.scope(async || {
         seed().await?;
         let pivot = &fixture()["pivot"];
@@ -1079,9 +1080,8 @@ async fn a_members_role_stays_separate_on_each_team_when_creating_and_editing() 
             .await
             .assert_ok()
             .assert_json_path("result.completion.close", true);
-        app.post("/admin/direct")
-            .acting_as(&editor(1))
-            .json(common::call("run", "action", json!({}), json!({})))
+        // An explicit parent wins over the parent that the page's route verified.
+        send(7, common::call("run", "action", json!({}), json!({})))
             .await
             .assert_ok();
         let id = async |name: &str| {

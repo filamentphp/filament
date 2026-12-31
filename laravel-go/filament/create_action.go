@@ -140,6 +140,9 @@ func (r *Resource[T]) GetCreateFormContentComponent() (*Form, error) {
 					return r.URL().Page("edit").Record(record).Build(ctx)
 				}
 			}
+			if r.parent != nil {
+				return returnURL(ctx)
+			}
 			if allowed, err := canAccessIndex(ctx); err != nil || !allowed {
 				return "", err
 			}
@@ -149,6 +152,9 @@ func (r *Resource[T]) GetCreateFormContentComponent() (*Form, error) {
 	}
 	cancel := NewAction("cancel").Label(translated("filament-panels::resources/pages/create-record.form.actions.cancel.label")).Color(ColorGray).
 		Visible(canAccessIndex).URL(func(ctx *Context) (string, error) { return r.URL().Build(ctx) })
+	if r.parent != nil {
+		cancel.Visible(canReturn).URL(returnURL)
+	}
 
 	return action.inlineForm(cancel).SubmitActionLabel(translated("filament-panels::resources/pages/create-record.form.actions.create.label")), nil
 }

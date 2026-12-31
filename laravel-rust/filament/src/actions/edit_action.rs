@@ -206,7 +206,11 @@ impl<M: Model + Serialize> EditAction<M> {
         key: M::Key,
         input: Data,
     ) -> laravel::Result<M> {
-        self.execute(Some(resource), context, key, None, input)
+        resource
+            .with_explicit_parent(
+                self.parent_key.is_some(),
+                self.execute(Some(resource), context, key, None, input),
+            )
             .await
     }
 
@@ -222,7 +226,11 @@ impl<M: Model + Serialize> EditAction<M> {
         input: Data,
         identifier: &str,
     ) -> laravel::Result<M> {
-        self.execute(Some(resource), context, key, Some(identifier), input)
+        resource
+            .with_explicit_parent(
+                self.parent_key.is_some(),
+                self.execute(Some(resource), context, key, Some(identifier), input),
+            )
             .await
     }
 
@@ -276,6 +284,10 @@ impl<M: Model + Serialize> EditAction<M> {
         .await
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "the form keeps its subject resolution and fill together"
+    )]
     fn make_form<A: ActionAccess>(
         &self,
         resource: Option<&Resource<M, A>>,
@@ -284,8 +296,8 @@ impl<M: Model + Serialize> EditAction<M> {
         self.action.check_registration(resource)?;
         let resolve = Prebuilt::form_resolver(&self.action, resource);
         let source = resolve.clone();
-        let related = self.action.parent_relationship.is_some()
-            || resource.and_then(Resource::action_parent).is_some();
+        let inline = self.action.parent_relationship.is_some();
+        let registered = resource.and_then(Resource::action_parent).is_some();
         let subject = Subject::of::<M>().resolve_using(move |context| {
             let owner = source(&context);
             async move {
@@ -297,11 +309,19 @@ impl<M: Model + Serialize> EditAction<M> {
                         .ok_or_else(unavailable)?;
                     return Ok((*record).clone());
                 }
-                if related {
+                if inline {
                     return Err(unavailable());
                 }
                 let owner = owner.or_abort(404)?;
-                let key = page_key(&owner, &context).or_abort(404)?;
+                // A nested resource's own record page names the child. Elsewhere, a related
+                // child needs an explicit subject.
+                let Some(key) = page_key(&owner, &context) else {
+                    return Err(if registered {
+                        unavailable()
+                    } else {
+                        laravel::abort(404)
+                    });
+                };
                 let user = A::caller(&context).await?.or_abort(404)?;
                 owner
                     .find_viewable(&user, key, false)

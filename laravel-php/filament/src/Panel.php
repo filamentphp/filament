@@ -336,9 +336,29 @@ class Panel
         array_push($this->pages, ...array_merge(...array_values($this->pluginPages)));
 
         // Register literal paths before record parameters, regardless of declaration order.
-        $recordPages = [];
+        $parameterPages = [];
 
         foreach ($this->resources as $resource) {
+            if (($registration = $resource->resolveParentRegistration()) !== null) {
+                $parent = $registration->getParentResource($this);
+
+                if (! $this->hasRegisteredResource($parent)) {
+                    throw new LogicException("Register the parent of resource [{$resource->getSlug()}] on panel [{$this->id}].");
+                }
+
+                if ($parent->getSource() !== null) {
+                    throw new LogicException("The parent of resource [{$resource->getSlug()}] must be backed by an Eloquent model.");
+                }
+
+                $resource->getRoutePath($this);
+
+                if ($resource->getSource() === null) {
+                    $registration->getRelationship(app($parent->getModel()));
+                } elseif (! $resource->getSource()->requestsInEveryCallback('parentRecord')) {
+                    throw new LogicException("Request `\$parentRecord` in each callback of the data source behind resource [{$resource->getSlug()}], and limit the service request to that parent's records.");
+                }
+            }
+
             app(Realtime::class)->registerResource($this, $resource);
 
             if ($checks = $resource->getParticipantAuthorizationCallbacks()) {
@@ -354,25 +374,27 @@ class Panel
             }
 
             foreach ($resource->getPages() as $name => $page) {
-                $page = (clone $page)->registerOnResource($resource, $name);
+                $page = (clone $page)->registerOnResource($resource, $name, $this);
 
-                if (! str_contains($page->getSlug(), '{record}')) {
+                if (! str_contains($page->getSlug(), '{')) {
                     $this->pages[] = $page;
 
                     continue;
                 }
 
-                foreach ($recordPages as $other) {
+                foreach ($parameterPages as $other) {
                     if ($page->overlaps($other)) {
                         throw new LogicException("Resource page [{$page->getSlug()}] overlaps [{$other->getSlug()}].");
                     }
                 }
 
-                $recordPages[] = $page;
+                $parameterPages[] = $page;
             }
         }
 
-        array_push($this->pages, ...$recordPages);
+        // Pages without a record come first, so their literal segments win over a record key.
+        $isRecordPage = static fn (Page $page): bool => str_contains($page->getSlug(), '{record}');
+        array_push($this->pages, ...array_filter($parameterPages, static fn (Page $page): bool => ! $isRecordPage($page)), ...array_filter($parameterPages, $isRecordPage));
 
         foreach ($this->pages as $page) {
             if (isset($slugs[$page->getSlug()])) {
@@ -519,7 +541,7 @@ class Panel
             }
         }
 
-        $first ??= array_find($this->pages, static fn (Page $page): bool => (! ($page instanceof ResourcePage) || ($page->getName() === 'index' && $page->getResource()->canViewAny())) && $page->canAccess())
+        $first ??= array_find($this->pages, static fn (Page $page): bool => (! ($page instanceof ResourcePage) || ($page->getName() === 'index' && ! $page->getResource()->isNested() && $page->getResource()->canViewAny())) && $page->canAccess())
             ?? ($this->getTenantProfilePage()?->canView() ? $this->getTenantProfilePage() : null)
             ?? abort(403);
         $tenant = $request->attributes->get('filament.tenant');
@@ -565,8 +587,12 @@ class Panel
         return $page;
     }
 
-    /** @internal */
-    public function canAccessPageDestination(Page $page, ?string $key, string $query = '', ?Model $record = null): bool
+    /**
+     * @param  array<string, string>  $parents
+     *
+     * @internal
+     */
+    public function canAccessPageDestination(Page $page, ?string $key, string $query = '', ?Model $record = null, array $parents = []): bool
     {
         if ($key !== null && ! self::isValidRecordRouteKey($key)) {
             return false;
@@ -580,6 +606,7 @@ class Panel
                 : "filament.{$this->id}.pages.{$page->getSlug()}",
             'page' => $page->getSlug(),
             'record' => $key,
+            'parents' => $parents,
             'query' => $parameters,
         ], static function (Context $context, Page $page) use ($record, $key): bool {
             if (! $page instanceof ResourcePage) {
@@ -635,6 +662,18 @@ class Panel
             $parameters['record'] = $key;
         }
 
+        foreach ($resource->getParentRouteParameters($this) as $parameter => $parent) {
+            $value = $parameters[$parameter] ?? $this->getCurrentParentRecord($parent) ?? throw new LogicException("Supply the [{$parameter}] parent for page [{$name}] of resource [{$resource->getSlug()}].");
+            // Parents are always models, so a parent is a record or its route key.
+            $key = $value instanceof Model ? $value->getRouteKey() : $value;
+
+            if ((! is_int($key) && ! is_string($key)) || in_array($key, ['', '.', '..'], true) || strpbrk((string) $key, '/\\') !== false) {
+                throw new LogicException("Supply a key for the [{$parameter}] parent of resource [{$resource->getSlug()}].");
+            }
+
+            $parameters[$parameter] = $key;
+        }
+
         if ($this->hasTenancy()) {
             $tenant ??= request()->attributes->get('filament.tenant');
             $model = $this->getTenantModel();
@@ -649,6 +688,43 @@ class Panel
         }
 
         return route("filament.{$this->id}.resources.{$resource->getSlug()}.{$name}", $parameters, $isAbsolute);
+    }
+
+    /**
+     * The resource that owns the current request's page, data, API or embedded table route.
+     *
+     * @internal
+     */
+    public function getCurrentResource(): ?Resource
+    {
+        $route = request()->route();
+
+        if ($route?->parameter('filamentPanel') !== $this->id) {
+            return null;
+        }
+
+        return match (true) {
+            is_string($slug = $route->defaults['filamentPage'] ?? null) => ($page = array_find($this->pages, static fn (Page $page): bool => $page->getSlug() === $slug)) instanceof ResourcePage ? $page->getResource() : null,
+            is_string($slug = $route->defaults['filamentResource'] ?? $route->defaults['filamentResourceData'] ?? null) => $this->resources[$slug] ?? null,
+            ($route->defaults['filamentResourceTable'] ?? false) && is_string($slug = $route->defaults['filamentSchema'] ?? null) => $this->resources[$slug] ?? null,
+            default => null,
+        };
+    }
+
+    /**
+     * The current request's verified record of a parent resource, or its key on the parent's own record page, so links stay under the same parent.
+     *
+     * @internal
+     */
+    public function getCurrentParentRecord(Resource $parent): Model | string | null
+    {
+        for ($resource = $this->getCurrentResource(); ($registration = $resource?->resolveParentRegistration()) !== null; $resource = $registration->getParentResource($this)) {
+            if ($registration->getParentResource($this) === $parent) {
+                return $resource->getParentRecord();
+            }
+        }
+
+        return $parent->getCurrentRecordPageKey();
     }
 
     /** @internal */
@@ -746,6 +822,12 @@ class Panel
     public function getPage(string $slug): Page
     {
         $page = $this->getRegisteredPage($slug);
+
+        // A nested page needs an accessible parent before anything else about it.
+        if ($page instanceof ResourcePage) {
+            $page->getResource()->getParentRecord();
+        }
+
         $this->getPageAuthorizationResponse($page)->authorize();
 
         if ($page instanceof RecordPage) {

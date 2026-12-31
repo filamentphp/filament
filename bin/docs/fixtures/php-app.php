@@ -57,6 +57,10 @@ namespace App\Models {
 
     class Comment extends Model {}
 
+    class Course extends Model {}
+
+    class Lesson extends Model {}
+
     /**
      * @property int $price
      * @property int $stock
@@ -125,6 +129,12 @@ namespace App\Filament\Resources\Products {
             return Attribute::make($this);
         }
     }
+}
+
+namespace App\Filament\Resources\Courses {
+    use Filament\Resources\Resource;
+
+    class CourseResource extends Resource {}
 }
 
 namespace App\Enums {

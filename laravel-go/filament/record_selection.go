@@ -3,6 +3,7 @@ package filament
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"maps"
 	"reflect"
 	"slices"
@@ -30,8 +31,8 @@ type RecordSelection[T any] struct {
 }
 
 type selectionOwner struct {
-	actor, panel, tenant string
-	connection           *sql.DB
+	actor, panel, tenant, parents string
+	connection                    *sql.DB
 }
 
 // SelectRecords selects the listed keys across all pages of a resource list.
@@ -208,7 +209,14 @@ func currentSelectionOwner(ctx context.Context) (selectionOwner, error) {
 		return selectionOwner{}, err
 	}
 
-	return selectionOwner{actor, panel, tenant, db.From(ctx).Pool()}, nil
+	// A selection under one nested resource parent never applies under another.
+	request, _ := parentRoute(ctx)
+	var parents string
+	if current := routeParents(request); len(current) > 0 {
+		parents = fmt.Sprint(current)
+	}
+
+	return selectionOwner{actor, panel, tenant, parents, db.From(ctx).Pool()}, nil
 }
 
 func (s *RecordSelection[T]) validate(ctx context.Context, resource *Resource[T], request ListOptions) (*resolvedList, error) {

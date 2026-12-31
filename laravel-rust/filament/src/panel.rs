@@ -499,8 +499,9 @@ impl<User, Tenant> Panel<User, Tenant> {
     /// # Panics
     ///
     /// Panics for duplicate slugs or record audience checks, invalid API route segments, unknown or duplicate API lists,
-    /// attribute schemas for columns from another model, or if the same resource instance is
-    /// registered both with and without tenant scoping.
+    /// attribute schemas for columns from another model, invalid parent route parameters or
+    /// relationships of a nested resource, or if the same resource instance is registered both
+    /// with and without tenant scoping.
     #[cfg(feature = "database")]
     #[must_use]
     pub fn resources(
@@ -744,11 +745,13 @@ impl Settings {
                 let mut first = panel.navigation(&context).await?.first_page();
                 if first.is_none() {
                     for page in &panel.pages {
-                        if page
-                            .resource
-                            .as_ref()
-                            .is_none_or(|resource| resource.name == "index")
-                            && page.can_access(&context).await?
+                        if page.resource.as_ref().is_none_or(|resource| {
+                            #[cfg(feature = "database")]
+                            if !resource.ancestors.is_empty() {
+                                return false;
+                            }
+                            resource.name == "index"
+                        }) && page.can_access(&context).await?
                         {
                             first = Some(page);
                             break;
@@ -969,6 +972,10 @@ impl Settings {
     /// location, such as `panel "admin", page "settings", form "settings", field "owner": ...`.
     /// Every page and form is checked, even a duplicate, and each line appears once, in
     /// definition order.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "every startup check reports through one ordered list"
+    )]
     async fn problems<User: 'static>(
         &self,
         filesystems: &Filesystems,
@@ -1021,6 +1028,20 @@ impl Settings {
         #[cfg(feature = "database")]
         if let Some(problem) = accounts.and_then(Accounts::profile_problem) {
             problems.push(format!("{panel}: {problem}"));
+        }
+        #[cfg(feature = "database")]
+        for resource in &self.resources {
+            if let Some(ancestor) = resource.ancestors.last()
+                && !self.resources.iter().any(|registered| {
+                    Arc::ptr_eq(&registered.identity, &ancestor.resource.identity)
+                        && registered.route_path == ancestor.resource.route_path
+                })
+            {
+                problems.push(format!(
+                    "{panel}, resource \"{}\": register its parent resource \"{}\" on the panel, with the slug it had when as_parent() was called",
+                    resource.slug, ancestor.resource.slug
+                ));
+            }
         }
         if accounts.is_some_and(|accounts| accounts.revealable_passwords.is_expression()) {
             problems.push(format!(
@@ -1285,6 +1306,16 @@ impl Context {
         page: &Page,
     ) -> laravel::Result<Self> {
         let context = Self::page_context(request, panel, page);
+        // A nested page needs an accessible parent before anything else about it.
+        #[cfg(feature = "database")]
+        if let Some(resource) = &page.resource {
+            crate::resources::resolve_parent_page(
+                &context,
+                resource,
+                page.slug().contains("{record}"),
+            )
+            .await?;
+        }
         let (context, access) = page.bind(context).await?;
         access.authorize()?;
         Ok(context)
@@ -1296,7 +1327,7 @@ impl Context {
             || page
                 .resource
                 .as_ref()
-                .is_some_and(|resource| resource.creating)
+                .is_some_and(|resource| resource.creating || !resource.ancestors.is_empty())
             || ((request.extension::<Participant>().is_some()
                 || panel
                     .resources
@@ -1572,20 +1603,36 @@ fn register_slug<'a>(slugs: &mut BTreeSet<&'a str>, slug: &'a str) -> Result<(),
     if !slugs.insert(slug) {
         return Err("another page in the panel has the same slug".to_owned());
     }
-    // Laravel gives static routes priority. Two templates must not match the same path.
+    // Laravel gives static routes priority. Two templates must not match the same path unless one
+    // is at least as specific at every segment where they differ, such as a nested create page
+    // beside a record page. Neither wins when each has a literal where the other has a parameter.
     if slug.contains('{')
         && let Some(other) = slugs.iter().copied().find(|other| {
             *other != slug
                 && other.contains('{')
                 && other.split('/').count() == slug.split('/').count()
-                && other.split('/').zip(slug.split('/')).all(|(left, right)| {
-                    left == right || left.starts_with('{') || right.starts_with('{')
-                })
+                && overlaps(other, slug)
         })
     {
         return Err(format!("dynamic route overlaps page \"{other}\""));
     }
     Ok(())
+}
+
+/// Whether two templates with the same number of segments match a path without one being at
+/// least as specific at every segment where they differ and more specific at one.
+fn overlaps(left: &str, right: &str) -> bool {
+    let (mut left_wins, mut right_wins) = (false, false);
+    for (left, right) in left.split('/').zip(right.split('/')) {
+        match (left.starts_with('{'), right.starts_with('{')) {
+            // Different literals never match the same path.
+            (false, false) if left != right => return false,
+            (true, false) => right_wins = true,
+            (false, true) => left_wins = true,
+            _ => {}
+        }
+    }
+    left_wins == right_wins
 }
 
 /// `path` with a leading `/` and without a trailing one, or `/` when it's empty.

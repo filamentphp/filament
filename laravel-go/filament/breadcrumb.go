@@ -1,6 +1,7 @@
 package filament
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -61,6 +62,15 @@ func (p *Page) resolveBreadcrumbs(ctx context.Context, title, recordTitle string
 		return p.breadcrumbs.resolve(ctx, nil)
 	}
 	label := p.breadcrumb
+	// A nested resource that manages its records on one page leads back to its parent.
+	if p.manageRecords && p.resource != nil && p.resource.parentRegistration() != nil {
+		breadcrumbs, err := parentBreadcrumbs(ctx, p.resource)
+		if err != nil {
+			return nil, err
+		}
+
+		return append(breadcrumbs, Breadcrumb{Label: cmp.Or(label, p.resourceBreadcrumb)}), nil
+	}
 	// A resource that manages its records on one page has no trail to it.
 	if p.resource == nil || p.manageRecords {
 		if label == "" {
@@ -83,21 +93,31 @@ func (p *Page) resolveBreadcrumbs(ctx context.Context, title, recordTitle string
 			label = title
 		}
 	}
-	resource := Breadcrumb{Label: p.resourceBreadcrumb}
-	allowed, err := canAccessIndex(newContext(ctx, nil))
-	if err != nil && !errors.Is(err, auth.ErrUnauthenticated) {
+	breadcrumbs, err := parentBreadcrumbs(ctx, p.resource)
+	if err != nil {
 		return nil, err
 	}
-	if allowed {
-		resource.URL, err = p.resource.URL().Absolute(false).Build(ctx)
-		if err != nil {
+	resource := Breadcrumb{Label: p.resourceBreadcrumb}
+	if p.resource.parentRegistration() != nil {
+		if resource.URL, err = accessibleListURL(ctx, p.resource, false); err != nil {
 			return nil, err
+		}
+	} else {
+		allowed, err := canAccessIndex(newContext(ctx, nil))
+		if err != nil && !errors.Is(err, auth.ErrUnauthenticated) {
+			return nil, err
+		}
+		if allowed {
+			resource.URL, err = p.resource.URL().Absolute(false).Build(ctx)
+			if err != nil {
+				return nil, err
+			}
 		}
 	}
 
 	if p.bindsRecord() && !p.editRecord && p.resource.recordTitleAttribute() != "" {
-		return []Breadcrumb{resource, {Label: recordTitle}, {Label: label}}, nil
+		return append(breadcrumbs, resource, Breadcrumb{Label: recordTitle}, Breadcrumb{Label: label}), nil
 	}
 
-	return []Breadcrumb{resource, {Label: label}}, nil
+	return append(breadcrumbs, resource, Breadcrumb{Label: label}), nil
 }

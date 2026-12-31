@@ -127,7 +127,7 @@ fn edit_form<A: Authenticatable, M: Model + Serialize>(
             let user = context.request().user::<A>().await?.or_abort(401)?;
             let record = context.mount_owner().subject::<M>()?.or_abort(404)?;
             resource
-                .resolve(&user, &M::META.key.get(&record).to_string())
+                .resolve(&user, &M::META.key.get(&record).to_string(), false)
                 .await
         }
     });
@@ -191,7 +191,7 @@ pub(super) async fn can_request<A: Authenticatable, M: Model + Serialize>(
     key: &str,
 ) -> laravel::Result<bool> {
     let check = async {
-        let model = resource.resolve(user, key).await?;
+        let model = resource.resolve(user, key, false).await?;
         let review = required.review(resource);
         select(fields, review.values(user, &model).await?)?;
         if !required.direct(user, Some(&model), Some(key)).await? {
@@ -254,7 +254,7 @@ impl<M: Model + Serialize, A: Model + Authenticatable> Edit<M, A> {
         let snapshot: Snapshot = serde_json::from_str(&self.row.snapshot)?;
         let record = self
             .resource
-            .resolve(user, snapshot.target().or_abort(404)?)
+            .resolve(user, snapshot.target().or_abort(404)?, false)
             .await?;
         let mut draft = self.check(context, user, &record, &snapshot).await?;
         let mut baseline = draft.clone();

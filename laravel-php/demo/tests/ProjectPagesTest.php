@@ -111,3 +111,42 @@ it('registers a workspace and edits only its own profile', function (): void {
     expect($east->refresh()->name)->toBe('East studio');
     page($this, '/workspace/north/profile')->response->assertNotFound();
 });
+
+it('manages tasks only under a project in the current workspace', function (): void {
+    $admin = User::where('email', 'admin@example.com')->sole();
+    $north = $admin->organizations()->where('slug', 'north')->sole();
+    $east = User::where('email', 'test@example.com')->sole()->organizations()->forceCreate(['slug' => 'east']);
+    $launch = Project::query()->forceCreate(['name' => 'Launch', 'owner' => (string) $admin->id, 'organization_id' => $north->id]);
+    $other = Project::query()->forceCreate(['name' => 'Elsewhere', 'owner' => (string) $admin->id, 'organization_id' => $east->id]);
+    $draft = $other->tasks()->forceCreate(['name' => 'Draft']);
+
+    page($this->actingAs($admin), "/workspace/north/projects/{$launch->id}/edit")
+        ->assertOk()
+        ->assertActionExists('tasks', static fn (array $props): bool => $props['url'] === url("/workspace/north/projects/{$launch->id}/tasks"));
+    page($this, "/workspace/north/projects/{$launch->id}/tasks/create")
+        ->fillForm(['name' => 'Publish'])
+        ->submitForm()
+        ->assertHasNoFormErrors();
+    expect($launch->tasks()->sole()->name)->toBe('Publish');
+
+    $publish = $launch->tasks()->sole();
+    page($this, "/workspace/north/projects/{$launch->id}/tasks")
+        ->assertOk()
+        ->assertActionExists('createTask', static fn (array $props): bool => $props['url'] === url("/workspace/north/projects/{$launch->id}/tasks/create"));
+
+    // The task pages lead back to the project's tasks page, which lists them.
+    $page = $this->get("/workspace/north/projects/{$launch->id}/tasks/{$publish->id}/edit")->assertOk()->viewData('page')['props']['page'];
+    expect($page['title'])->toBe('Edit Publish - Launch')
+        ->and(array_slice($page['breadcrumbs'], 1, 2))->toBe([
+            ['label' => 'Launch', 'url' => "/workspace/north/projects/{$launch->id}"],
+            ['label' => 'Tasks', 'url' => "/workspace/north/projects/{$launch->id}/tasks"],
+        ]);
+
+    // The wrong project, a missing project and a project the user can no longer reach.
+    page($this, "/workspace/north/projects/{$launch->id}/tasks/{$draft->id}/edit")->response->assertNotFound();
+    page($this, "/workspace/north/projects/{$other->id}/tasks")->response->assertNotFound();
+    page($this, '/workspace/north/projects/999/tasks')->response->assertNotFound();
+
+    $north->forceFill(['user_id' => $east->user_id])->save();
+    page($this, "/workspace/north/projects/{$launch->id}/tasks")->response->assertNotFound();
+});
