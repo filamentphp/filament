@@ -172,6 +172,14 @@ async fn seed() -> laravel::Result<()> {
             values! {id: 2, name: "Beta"},
         ])
         .await?;
+    // PostgreSQL doesn't advance its sequence past these explicit fixture keys.
+    let connection = db::default_connection()?;
+    if connection.driver() == db::Driver::Postgres {
+        connection
+            .query("SELECT setval(pg_get_serial_sequence('teams', 'id'), 2)")
+            .statement()
+            .await?;
+    }
     for member in case["members"].as_array().unwrap() {
         db::table("users")
             .insert(values! {
