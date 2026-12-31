@@ -1129,6 +1129,33 @@ describe('cloning', function (): void {
         expect($builder->isCloneable())->toBeTrue();
     });
 
+    it('hides the clone action of an item when its block has reached `maxItems()`', function (): void {
+        Schema::make(Livewire::make())
+            ->statePath('data')
+            ->components([
+                $builder = Builder::make('content')
+                    ->cloneable()
+                    ->blocks([
+                        Builder\Block::make('heading')->schema([TextInput::make('text')])->maxItems(1),
+                        Builder\Block::make('image')->schema([TextInput::make('url')])->maxItems(2),
+                        Builder\Block::make('paragraph')->schema([TextInput::make('text')]),
+                    ]),
+            ])
+            ->fill(['content' => [
+                ['type' => 'heading', 'data' => ['text' => 'Alpha']],
+                ['type' => 'image', 'data' => ['url' => 'beta.png']],
+                ['type' => 'paragraph', 'data' => ['text' => 'Gamma']],
+            ]]);
+
+        [$headingKey, $imageKey, $paragraphKey] = array_keys($builder->getRawState());
+
+        $cloneAction = $builder->getAction('clone');
+
+        expect($cloneAction(['item' => $headingKey])->isVisible())->toBeFalse()
+            ->and($cloneAction(['item' => $imageKey])->isVisible())->toBeTrue()
+            ->and($cloneAction(['item' => $paragraphKey])->isVisible())->toBeTrue();
+    });
+
     it('returns `false` for `isCloneable()` when disabled', function (): void {
         Schema::make(Livewire::make())
             ->statePath('data')
