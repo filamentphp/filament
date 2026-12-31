@@ -126,6 +126,7 @@ jobs:
           # Compiling the linter and loading the test package must fit the hosted runner.
           GOFLAGS: -p=1
           GOMAXPROCS: 2
+          GOMEMLIMIT: 3GiB
         run: |
           tools="$PWD/tools/go.mod"
           for module in filament demo demo/packages/billing; do
