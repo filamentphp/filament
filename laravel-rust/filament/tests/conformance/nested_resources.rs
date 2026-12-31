@@ -169,6 +169,14 @@ async fn app(searchable: bool) -> laravel::Result<(Application, Value)> {
                 })
                 .await?;
         }
+        // PostgreSQL doesn't move a sequence past explicit keys, so the cases' next key would be taken.
+        let connection = db::default_connection()?;
+        if connection.driver() == db::Driver::Postgres {
+            connection
+                .query("SELECT setval(pg_get_serial_sequence('lessons', 'id'), (SELECT MAX(id) FROM lessons))")
+                .statement()
+                .await?;
+        }
         Ok::<_, laravel::Error>(())
     })
     .await?;
