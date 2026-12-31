@@ -842,6 +842,33 @@ describe('reordering', function (): void {
             ->toBe([$secondMedia->fresh()->uuid, $firstMedia->fresh()->uuid]);
     });
 
+    it('saves the position of new uploads between existing media', function (): void {
+        Media::observe(MediaObserver::class);
+
+        $record = MediaPost::factory()->create();
+
+        foreach (['first', 'second'] as $name) {
+            $record->addMediaFromString($name)
+                ->usingName($name)
+                ->usingFileName("{$name}.jpg")
+                ->toMediaCollection('avatars');
+        }
+
+        [$firstMedia, $secondMedia] = $record->fresh()->getMedia('avatars')->all();
+
+        livewire(ReorderableSpatieMediaLibraryFileUploadForm::class, ['record' => $record->fresh()])
+            ->set('data.avatar.new-cover', UploadedFile::fake()->image('new-cover.jpg'))
+            ->set('data.avatar.new-middle', UploadedFile::fake()->image('new-middle.jpg'))
+            ->call('callSchemaComponentMethod', 'form.avatar', 'reorderUploadedFiles', [
+                'fileKeys' => ['new-cover', $secondMedia->uuid, 'new-middle', $firstMedia->uuid],
+            ])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        expect($record->fresh()->getMedia('avatars')->pluck('name')->all())
+            ->toBe(['new-cover', 'second', 'new-middle', 'first']);
+    });
+
     it('ignores filter-excluded media submitted in reverse order while reordering permitted media', function (): void {
         $record = MediaPost::factory()->create();
 
