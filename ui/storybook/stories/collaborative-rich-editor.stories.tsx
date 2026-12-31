@@ -315,7 +315,7 @@ function Prototype({ room: name }: { room: string }) {
             // of the product's save: only the price is stored.
             case 'product':
                 if (request.method !== 'submit') break
-                setPrice(String(request.state.price))
+                setPrice(String(request.state.price as string))
                 return {
                     ...done(
                         t('priceSaved'),

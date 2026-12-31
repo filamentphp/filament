@@ -118,7 +118,7 @@ export function sharedDescription(
         setOnline(index: number, online: boolean) {
             const { provider } = participants[index]
             if (online) {
-                provider.connect()
+                void provider.connect()
             } else {
                 provider.disconnect()
             }
