@@ -31,6 +31,21 @@ it('renders nested array values as JSON instead of crashing', function (): void 
         ->assertSeeText('{"mode":"dark"}');
 });
 
+it('renders boolean values as `true` and `false`', function (): void {
+    $html = KeyValueEntry::make('settings')
+        ->container(Schema::make(Livewire::make()))
+        ->state([
+            'has_notifications' => true,
+            'is_public' => false,
+            'items_per_page' => 0,
+        ])
+        ->toHtml();
+
+    preg_match_all('/<td>\s*(.*?)\s*<\/td>/s', $html, $matches);
+
+    expect($matches[1])->toBe(['true', 'false', '0']);
+});
+
 it('escapes keys and plain values while preserving explicitly trusted values', function (): void {
     $html = KeyValueEntry::make('metadata')
         ->container(Schema::make(Livewire::make()))
