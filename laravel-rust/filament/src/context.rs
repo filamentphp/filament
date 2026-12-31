@@ -261,6 +261,15 @@ pub struct Context {
     request: Arc<Request>,
     arguments: Arc<Map<String, Value>>,
     submit_result: Option<Arc<Value>>,
+    /// Names sent by the modal before its form omitted hidden and disabled fields.
+    #[cfg(feature = "database")]
+    pub(crate) submitted_fields: Option<Arc<HashSet<String>>>,
+    /// The join row of a table row that lists each link separately, for its record actions.
+    #[cfg(feature = "database")]
+    pub(crate) pivot_link: Option<u64>,
+    /// Pivot values a direct call passed without a form field.
+    #[cfg(feature = "database")]
+    pub(crate) direct_pivot: Option<Arc<Value>>,
     pub(crate) surface_owner_key: Option<Arc<str>>,
     pub(crate) surface_path: Arc<[(String, String)]>,
     pub(crate) from_dynamic_schema: bool,
@@ -402,6 +411,12 @@ impl Context {
             request,
             arguments: Arc::default(),
             submit_result: None,
+            #[cfg(feature = "database")]
+            submitted_fields: None,
+            #[cfg(feature = "database")]
+            pivot_link: None,
+            #[cfg(feature = "database")]
+            direct_pivot: None,
             surface_owner_key: None,
             surface_path: Arc::default(),
             from_dynamic_schema: false,
@@ -593,6 +608,12 @@ impl Context {
             mount_owner: Some(Arc::new(self.clone())),
             saved: Arc::clone(&self.saved),
             terminal_action: Arc::clone(&self.terminal_action),
+            // A related record action's modal writes to the row's link and rejects pivot values
+            // that the modal sent for hidden fields.
+            #[cfg(feature = "database")]
+            submitted_fields: self.submitted_fields.clone(),
+            #[cfg(feature = "database")]
+            pivot_link: self.row_link(),
             ..Self::new(Arc::clone(&self.request), Arc::clone(&self.panel))
         }
     }
@@ -642,6 +663,17 @@ impl Context {
             replacement: None,
             ..self.clone()
         }
+    }
+
+    /// The link that a related record action changes: the row's own link in a table that lists
+    /// each link separately, or the link an enclosing context identified.
+    #[cfg(feature = "database")]
+    pub(crate) fn row_link(&self) -> Option<u64> {
+        self.record_action
+            .as_ref()
+            .filter(|_| self.entry_scope.table_uses_link_keys)
+            .and_then(|request| request.key.parse().ok())
+            .or(self.pivot_link)
     }
 
     pub(crate) fn with_entry_scope(mut self, scope: &EntryScope) -> Self {

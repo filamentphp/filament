@@ -256,7 +256,9 @@ func (s *resolvedList) applySearch[T any](ctx context.Context, query *model.Buil
 				if err != nil {
 					return err
 				}
-				if target.operation != "" {
+				// A pivot value is matched on each link, like a related column.
+				aggregate := target.operation != "" && target.operation != "pivot"
+				if aggregate {
 					value, err := target.scalar()
 					if err != nil {
 						return err
@@ -271,7 +273,7 @@ func (s *resolvedList) applySearch[T any](ctx context.Context, query *model.Buil
 				} else {
 					matches = matches.WhereContains(column, word)
 				}
-				if target.operation == "" {
+				if !aggregate {
 					exists = append(exists, matches.SelectRaw("1"))
 				} else {
 					alternatives = append(alternatives, matches.Select(key))

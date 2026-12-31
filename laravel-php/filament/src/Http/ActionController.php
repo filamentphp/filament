@@ -84,6 +84,9 @@ class ActionController
         }
 
         $fields = new stdClass;
+        $pivot = null;
+        // A related write may send values for the link to the parent in `data.meta.pivot`.
+        $isRelated = $operation !== null && $action->getParentRelationship() !== null;
 
         if ($operation === null) {
             if (! ($meta->input ?? null) instanceof stdClass) {
@@ -107,8 +110,18 @@ class ActionController
                 unset($data->id);
             }
 
-            abort_if(array_diff_key((array) $data, ['type' => true, 'attributes' => true]) !== [], 400);
+            abort_if(array_diff_key((array) $data, ['type' => true, 'attributes' => true, ...($isRelated ? ['meta' => true] : [])]) !== [], 400);
             $fields = $data->attributes;
+
+            if (property_exists($data, 'meta')) {
+                $recordMeta = $data->meta;
+                $pivot = $recordMeta instanceof stdClass && array_diff_key((array) $recordMeta, ['pivot' => true]) === [] ? ($recordMeta->pivot ?? null) : null;
+
+                if (! $pivot instanceof stdClass) {
+                    abort(400);
+                }
+            }
+
             unset($document->data);
         }
 
@@ -156,6 +169,24 @@ class ActionController
             $input[$field] = static::toArrays($value);
         }
 
+        if ($isRelated && array_key_exists('pivot', $input)) {
+            return self::response(['meta' => ['outcome' => 'rejected'], 'errors' => [[
+                'status' => '422', 'detail' => Localization::get('filament-actions::action.validation.unexpected_input'), 'source' => ['pointer' => '/data/attributes/pivot'],
+            ]]], 422);
+        }
+
+        if ($pivot !== null) {
+            $input['pivot'] = [];
+
+            foreach (get_object_vars($pivot) as $field => $value) {
+                if (! is_string($field) || is_numeric($field) || blank($field)) {
+                    abort(400);
+                }
+
+                $input['pivot'][$field] = static::toArrays($value);
+            }
+        }
+
         return self::run($action, app(Context::class, ['request' => $request]), $resource, $slug, $api, $operation, $recordKey, $input, $identifier, $requestId, $approvalId);
     }
 
@@ -194,7 +225,11 @@ class ActionController
                     $error = ['status' => '422', 'detail' => $message];
 
                     if ($name !== null) {
-                        $error['source'] = ['pointer' => ($operation === null ? '/meta/input/' : '/data/attributes/') . strtr($name, ['~' => '~0', '/' => '~1'])];
+                        $error['source'] = ['pointer' => match (true) {
+                            $operation === null => '/meta/input/' . strtr($name, ['~' => '~0', '/' => '~1']),
+                            str_starts_with($name, 'pivot.') => '/data/meta/pivot/' . strtr(substr($name, 6), ['~' => '~0', '/' => '~1']),
+                            default => '/data/attributes/' . strtr($name, ['~' => '~0', '/' => '~1']),
+                        }];
                     }
 
                     $errors[] = $error;

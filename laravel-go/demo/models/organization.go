@@ -14,7 +14,15 @@ type Organization struct {
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 
-	User *User `json:"user,omitzero" model:"belongs_to"`
+	User    *User    `json:"user,omitzero" model:"belongs_to"`
+	Members []Member `json:"members,omitzero" model:"belongs_to_many"`
+}
+
+type Member struct {
+	User
+	Join struct {
+		Role string `json:"role"`
+	} `json:"join" model:"join"`
 }
 
 var _ filament.HasCurrentTenantLabel = Organization{}

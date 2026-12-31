@@ -53,6 +53,15 @@ impl Toggle {
         super::from_attribute(case, Self::new)
     }
 
+    /// Creates a toggle for a value stored on the link to the owner of a related record action,
+    /// as [`from_pivot_attribute`](super::from_pivot_attribute) describes. Its state path is
+    /// `pivot.` and the attribute's name.
+    #[cfg(feature = "database")]
+    #[must_use]
+    pub fn from_pivot_attribute(case: impl Attributes) -> Self {
+        super::from_pivot_attribute(case, Self::new)
+    }
+
     /// Sets whether the toggle starts on when the form has no value: a `bool`, a closure that
     /// works it out from the [`Context`], or an [`Expression`](crate::expression::Expression).
     #[must_use]

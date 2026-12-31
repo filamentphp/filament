@@ -5,7 +5,9 @@ use laravel::db;
 use laravel::model::Users;
 use laravel::testing::prelude::*;
 
-use super::{Editor, Member, Team, app, common, editor, fixture, members, migrations, seed};
+use super::{
+    Editor, Member, Team, app, common, editor, fixture, members, migrations, pivot_actions, seed,
+};
 
 const MEDIA_TYPE: &str = "application/vnd.api+json";
 
@@ -162,6 +164,86 @@ async fn tenant_and_parent_both_scope_the_retry_and_its_result() {
         read("12/teams/7").await.assert_ok().assert_json_path("meta.outcome", "success");
         post(12, 12).await.assert_status(201);
         assert_eq!(Member::query().count().await?, 2);
+        Ok::<_, laravel::Error>(())
+    }).await.unwrap();
+}
+
+#[laravel::test]
+async fn nested_writes_set_roles_through_the_pivot_meta() {
+    let teams = Resource::<_, Editor>::new(Team::query);
+    let (create, edit) = pivot_actions(false);
+    let members = members()
+        .parent_resource(teams.as_parent().relationship(Team::members))
+        .attributes([Attribute::new(Member::name)])
+        .actions([&create, &edit])
+        .api(Api::new().create(true).update(true));
+    let app = app(Panel::new("staff").resources([members]).resources([teams]));
+    app.scope(async || {
+        seed().await?;
+        let pivot = &fixture()["pivot"];
+        let write = async |user, method: &str, path: &str, data: serde_json::Value| {
+            let mut document = json!({"type":"members"});
+            document.as_object_mut().unwrap().extend(data.as_object().unwrap().clone());
+            let url = format!("/api/staff/teams/{path}");
+            let request = if method == "POST" { app.post(url) } else { app.patch(url) };
+            request
+                .acting_as(&editor(user))
+                .header("Content-Type", MEDIA_TYPE)
+                .body(json!({"data":document}).to_string())
+                .await
+        };
+        let first_key = |values: &serde_json::Value| {
+            values.as_object().unwrap().keys().next().unwrap().clone()
+        };
+        for values in pivot["invalid"].as_array().unwrap() {
+            write(1, "POST", "7/members", json!({"attributes":{"name":"Ada"}, "meta":{"pivot":values}}))
+                .await
+                .assert_status(422)
+                .assert_json_path("errors.0.source.pointer", format!("/data/meta/pivot/{}", first_key(values)));
+        }
+        write(1, "POST", "7/members", json!({"attributes":{"name":"Ada", "pivot":pivot["create"]}}))
+            .await
+            .assert_status(422)
+            .assert_json_path("errors.0.source.pointer", "/data/attributes/pivot");
+        write(1, "POST", "7/members", json!({"attributes":{"name":"Ada", "role":pivot["create"]["role"]}}))
+            .await
+            .assert_status(422)
+            .assert_json_path("errors.0.source.pointer", "/data/attributes/role");
+        write(1, "POST", "7/members", json!({"attributes":{"name":"Ada"}, "meta":{"pivot":pivot["create"], "role":"manager"}}))
+            .await
+            .assert_status(400);
+        assert_eq!(Member::query().count().await?, 0);
+        write(1, "POST", "7/members", json!({"attributes":{"name":"Ada"}, "meta":{"pivot":pivot["create"]}}))
+            .await
+            .assert_status(201);
+        let member = Team::find_or_fail(7).await?.members().query().first_or_fail().await?;
+        let role = |key: &str| pivot[key]["role"].as_str().unwrap().to_owned();
+        db::table("member_team")
+            .insert(db::values! {team_id: 12_u64, member_id: member.id, role: role("create")})
+            .await?;
+        let id = member.id.to_string();
+        for values in pivot["invalid"].as_array().unwrap() {
+            write(1, "PATCH", &format!("12/members/{id}"), json!({"id":id, "attributes":{"name":"Bea"}, "meta":{"pivot":values}}))
+                .await
+                .assert_status(422)
+                .assert_json_path("errors.0.source.pointer", format!("/data/meta/pivot/{}", first_key(values)));
+        }
+        assert_eq!(Member::find_or_fail(member.id).await?.name, "Ada");
+        write(1, "PATCH", &format!("12/members/{id}"), json!({"id":id, "attributes":{"name":"Bea"}, "meta":{"pivot":pivot["edit"]}}))
+            .await
+            .assert_ok();
+        write(1, "PATCH", &format!("7/members/{id}"), json!({"id":id, "attributes":{"name":"Cy"}}))
+            .await
+            .assert_ok();
+        write(9, "PATCH", &format!("7/members/{id}"), json!({"id":id, "attributes":{"name":"Dee"}, "meta":{"pivot":pivot["edit"]}}))
+            .await
+            .assert_status(422)
+            .assert_json_path("errors.0.source.pointer", "/data/meta/pivot/role")
+            .assert_json_path("errors.0.detail", "Role locked.");
+        assert_eq!(Member::find_or_fail(member.id).await?.name, "Cy");
+        let rows = || db::table("member_team").order_by(db::col("team_id").asc());
+        assert_eq!(rows().pluck::<u64>("team_id").await?, [7, 12]);
+        assert_eq!(rows().pluck::<String>("role").await?, [role("create"), role("edit")]);
         Ok::<_, laravel::Error>(())
     }).await.unwrap();
 }

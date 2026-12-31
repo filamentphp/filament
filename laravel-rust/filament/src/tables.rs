@@ -44,6 +44,8 @@ pub use layout::{Grid, IntoLayoutSetting, Layout, Panel, RowLoop, Split, Stack, 
 pub use record_actions::RecordActionsPosition;
 pub(crate) use record_actions::{RecordActionRequest, RecordActionSchema};
 pub use search::{IntoSearchable, IntoTableSearchable};
+#[cfg(feature = "database")]
+pub(crate) use table::TablePivot;
 pub(crate) use table::{ActionTable, TableRequest};
 #[cfg(feature = "database")]
 pub(crate) use table::{Caller, Picker, PickerSource, Reordering, ResolveAccess};

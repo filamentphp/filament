@@ -459,7 +459,7 @@ func (f *FieldBase[Self]) Label[V string | func(ctx *Context) (string, error) | 
 
 // AttributeCase returns the case the field was built from, such as by
 // forms.NewTextInputFromAttribute, or nil for a field made with a name.
-func (f *FieldBase[Self]) AttributeCase() HasAttribute { return f.attributeCase }
+func (f *FieldBase[Self]) AttributeCase() HasAttribute { return publicAttributeCase(f.attributeCase) }
 
 // fromAttribute copies the label and rules as Label and Rules would, so later
 // calls replace the label and add rules.

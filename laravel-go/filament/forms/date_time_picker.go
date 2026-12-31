@@ -85,6 +85,13 @@ func NewDateTimePickerFromAttribute(attributeCase filament.HasAttribute) *DateTi
 	return filament.FromAttribute(attributeCase, NewDateTimePicker)
 }
 
+// NewDateTimePickerFromPivotAttribute returns a date and time picker for a value on the link
+// to the parent record, named pivot.{name}, with its attribute's label and
+// rules, as [filament.FromPivotAttribute] describes.
+func NewDateTimePickerFromPivotAttribute(attributeCase filament.HasAttribute) *DateTimePicker {
+	return filament.FromPivotAttribute(attributeCase, NewDateTimePicker)
+}
+
 func (p *picker[Self]) init(self Self, name, kind string) {
 	*p = picker[Self]{
 		FieldBase: filament.NewFieldBase(self, kind, name), Affixes: NewAffixes(self),

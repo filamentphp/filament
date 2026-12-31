@@ -167,6 +167,15 @@ class Select extends Field implements Association
         return $field->options($attribute->getOptions() ?? static fn (Context $context) => $attribute->getOptions($context->getSubjectType()));
     }
 
+    public static function fromPivotAttribute(HasAttribute $case): static
+    {
+        $field = parent::fromPivotAttribute($case);
+        $name = $case->getAttribute()->getName();
+
+        // The form's subject is the related record, so the field can't infer options from a cast on the pivot model.
+        return $field->options($case->getAttribute()->getOptions() ?? throw new LogicException("Define the options of pivot attribute [{$name}] on the attribute."));
+    }
+
     /** @param array<array-key, string | Htmlable | UnitEnum | array<array-key, string | Htmlable | UnitEnum | SelectOption> | SelectOption> | Arrayable<*, *> | class-string<UnitEnum> | Expression<mixed> | Closure | null $options */
     public function options(array | Arrayable | string | Expression | Closure | null $options): static
     {

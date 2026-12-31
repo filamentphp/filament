@@ -31,6 +31,17 @@ impl<A> TextColumn<A> {
         }
     }
 
+    /// Shows the value of the attribute that `case` describes on the link to a relationship
+    /// table's owner, such as a member's role on a team, with the attribute's label. It's shown
+    /// only when the attribute's view decision allows it on the owner.
+    #[cfg(feature = "database")]
+    #[must_use]
+    pub fn from_pivot_attribute(case: impl Attributes) -> Self {
+        Self {
+            column: Column::custom_from_pivot_attribute(case, "text-column"),
+        }
+    }
+
     fn text(&mut self) -> &mut TextSettings {
         self.column.cell.text.get_or_insert_default()
     }

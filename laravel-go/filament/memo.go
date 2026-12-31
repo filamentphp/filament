@@ -31,6 +31,8 @@ type memo struct {
 	// remembered holds what fields.Remember loaded, with the form values it
 	// loaded them for.
 	remembered map[any]rememberedValue
+	// rowLink is the link a table row that lists each link separately identified.
+	rowLink *rowLink
 }
 
 type memoKey struct{}

@@ -11,6 +11,7 @@ use serde::de::IgnoredAny;
 
 use super::action::{Feedback, HandlerKind, ResourceAbility};
 use super::parent_relationship::parent_methods;
+use super::pivot_attributes::with_direct_input;
 use super::resource_action::{ActionAccess, ActionRecord, Prebuilt, Source, page_key};
 use super::save_record::{ActionForm, Data, hook, save_action_methods};
 use super::{Action, EditData, FormFill, Placement, RegisteredAction};
@@ -267,6 +268,7 @@ impl<M: Model + Serialize> EditAction<M> {
                     let record = record.clone();
                     async move { Ok(record) }
                 }));
+                let context = &with_direct_input(context, &input);
                 let saved = form.submit_once(context, &form.key, &input).await?;
                 Ok((*saved.subject::<M>()?.or_abort(500)?).clone())
             },

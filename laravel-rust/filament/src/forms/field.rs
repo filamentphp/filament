@@ -1201,7 +1201,27 @@ impl FieldBase {
 /// `from_attribute()` calls it with its own `new()`, as Filament's own fields do.
 pub fn from_attribute<F: Field>(case: impl Attributes, new: impl FnOnce(FieldName) -> F) -> F {
     let attribute = case.attribute();
-    let mut field = new(attribute.field_name());
+    let field = new(attribute.field_name());
+    configure_from_attribute(field, attribute)
+}
+
+/// Builds a field for a value stored on the link to the owner of a related record action, such as
+/// a member's role on a team, as [`from_attribute`] does. The field's state path is `pivot.` and
+/// the attribute's name. Its view and update decisions read the owner as their subject, and the
+/// field stays hidden without one. The action must allow the attribute with
+/// `allow_pivot_attributes()`.
+#[cfg(feature = "database")]
+pub fn from_pivot_attribute<F: Field>(
+    case: impl Attributes,
+    new: impl FnOnce(FieldName) -> F,
+) -> F {
+    let mut attribute = case.attribute();
+    attribute.pivot = true;
+    let field = new(FieldName::from(format!("pivot.{}", attribute.name())));
+    configure_from_attribute(field, attribute)
+}
+
+fn configure_from_attribute<F: Field>(mut field: F, attribute: Attribute) -> F {
     let base = field.base_mut();
 
     if let Some(label) = &attribute.label {

@@ -52,6 +52,11 @@ var FixedItemDefaults func(field any, fixed bool)
 // filament sets it.
 var AttributeOptions func(attribute any) any
 
+// PivotOptions returns the options set on a pivot attribute, as
+// AttributeOptions does, or nil when it sets none, since a related record's
+// form can't infer them from the join model.
+var PivotOptions func(attribute any) any
+
 // DisplayOptions provides fixed attribute options or the subject field type's
 // choices to read-only entries without resolving form settings.
 var DisplayOptions func(attribute any, subject reflect.Type) any

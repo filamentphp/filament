@@ -7,6 +7,7 @@ namespace App\Models {
     use Illuminate\Notifications\Notifiable;
 
     /**
+     * @property int $id
      * @property string $name
      * @property string $email
      */
@@ -33,6 +34,7 @@ namespace App\Models {
     /**
      * @property string $name
      * @property string $status
+     * @property int $owner_id
      * @property-read Collection<int, User> $members
      */
     class Project extends Model

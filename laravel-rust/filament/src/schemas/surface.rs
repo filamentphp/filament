@@ -256,6 +256,17 @@ impl Surfaces {
                         serde_json::from_value(request).map_err(|_| invalid_arguments())?;
                     let mut request = MethodRequest::from(request);
                     request.require()?;
+                    #[cfg(feature = "database")]
+                    let owner = if mode == MethodMode::Apply {
+                        let mut owner = owner;
+                        owner.submitted_fields = request
+                            .state
+                            .as_ref()
+                            .map(|state| Arc::new(state.keys().cloned().collect()));
+                        owner
+                    } else {
+                        owner
+                    };
                     let mut mounted = owner.mounted(name);
                     // Resolving an action schema turns argument-dependent defaults into literals.
                     mounted.from_dynamic_schema |=

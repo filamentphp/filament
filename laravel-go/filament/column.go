@@ -112,7 +112,9 @@ func (c *ColumnBase[Self]) ToggledHiddenByDefault[V bool | func(*Context) (bool,
 
 // AttributeCase returns the case the column was built from, such as by
 // tables.NewTextColumnFromAttribute, or nil for a column made with a name.
-func (c *ColumnBase[Self]) AttributeCase() HasAttribute { return c.settings.attributeCase }
+func (c *ColumnBase[Self]) AttributeCase() HasAttribute {
+	return publicAttributeCase(c.settings.attributeCase)
+}
 
 // Sortable allows sorting by this binding or by the given model columns in order.
 func (c *ColumnBase[Self]) Sortable[V bool | []string | func(context.Context) (bool, error)](condition V) Self {

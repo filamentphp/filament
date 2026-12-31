@@ -419,6 +419,19 @@ macro_rules! save_action_methods {
             "Runs once validation succeeds."
         );
 
+        /// Replaces the attributes that may be written to the link to the owner of a many-to-many
+        /// relationship. Their rules, options and access decisions on the owner apply even with a
+        /// custom schema or write.
+        #[must_use]
+        pub fn allow_pivot_attributes(
+            mut self,
+            attributes: impl IntoIterator<Item = impl crate::Attributes>,
+        ) -> Self {
+            Arc::make_mut(&mut self.action);
+            self.mapping.pivot = super::PivotAttributes::new(attributes);
+            self
+        }
+
         save_action_methods!(@form);
     };
 
@@ -548,6 +561,7 @@ macro_rules! save_action_methods {
             mut mapping: crate::persistence::ModelPersistence<M>,
         ) -> Form {
             let mut action = self.form.clone();
+            let pivot_attributes = mapping.pivot.clone();
             if self.action.parent_relationship.is_some()
                 || resource.and_then(Resource::action_parent).is_some()
             {
@@ -561,6 +575,7 @@ macro_rules! save_action_methods {
                     let child = child(&context);
                     let source = Arc::clone(&source);
                     let binding = binding.clone();
+                    let pivot_attributes = pivot_attributes.clone();
                     Box::pin(async move {
                         let child = child?;
                         let user = A::caller(&context).await?.or_abort(401)?;
@@ -571,7 +586,7 @@ macro_rules! save_action_methods {
                         };
                         let parent = records.parent(&source, binding.as_deref())?.or_abort(404)?;
                         let owner = (parent.resolve)(&user, false).await?.owner;
-                        Ok(context.for_action_parent(owner))
+                        Ok(context.for_pivot_owner(owner, pivot_attributes))
                     })
                 }));
                 mapping.parent = Some(Arc::new(move |context, record, operation| {

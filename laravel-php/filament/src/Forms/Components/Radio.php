@@ -68,6 +68,14 @@ class Radio extends Field
         return $field->setOptions($attribute->getOptions() ?? static fn (Context $context) => $attribute->getOptions($context->getSubjectType()));
     }
 
+    public static function fromPivotAttribute(HasAttribute $case): static
+    {
+        $field = parent::fromPivotAttribute($case);
+        $name = $case->getAttribute()->getName();
+
+        return $field->setOptions($case->getAttribute()->getOptions() ?? throw new LogicException("Define the options of pivot attribute [{$name}] on the attribute."));
+    }
+
     /** @param array<array-key, string | Htmlable | SelectOption | UnitEnum> | Arrayable<*, covariant string | Htmlable | SelectOption | UnitEnum> | class-string<UnitEnum> | Expression<mixed> | Closure | null $options */
     public function options(array | Arrayable | string | Expression | Closure | null $options): static
     {

@@ -1466,6 +1466,10 @@ func (e *entry) settings() (hidden, disabled Prop[bool]) {
 // attributeCase returns the case a field or entry was built from, whose
 // decisions apply to it, or nil.
 func (e *entry) attributeCase() HasAttribute {
+	if e.field != nil {
+		// A pivot field's case keeps its decisions on the parent.
+		return e.field.attributeCase
+	}
 	if attributed, ok := e.component.(interface{ AttributeCase() HasAttribute }); ok {
 		return attributed.AttributeCase()
 	}

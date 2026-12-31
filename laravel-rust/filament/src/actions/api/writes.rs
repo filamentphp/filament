@@ -65,7 +65,7 @@ impl crate::resources::source::SourceResource {
                 } else {
                     error
                 };
-                return rejected(failure(error, "/data/attributes", None), false);
+                return rejected(failure(error, "/data/attributes", None, false), false);
             }
         }
         Ok(response(
@@ -164,6 +164,7 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
         let request = context.request();
         let action = self.actions.definition(operation.action()).or_abort(404)?;
         let parent = action.parent(self, context, request.route("parent"))?;
+        let related = parent.is_some();
         let (action, required, attempt) = self.api_write(access, operation, parent)?;
         if input.identifier.is_none()
             && let (Some(rules), Some(id)) = (&required, &input.approval_id)
@@ -198,8 +199,14 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
             Pending::run(pending.as_ref(), run).await
         })
         .await;
-        self.write_response(access, operation, pending.as_deref(), result)
-            .await
+        self.write_response(
+            access,
+            operation,
+            pending.as_deref(),
+            result,
+            related,
+        )
+        .await
     }
 
     async fn write_response(
@@ -208,6 +215,7 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
         operation: Write,
         pending: Option<&Pending>,
         result: laravel::Result<Option<M>>,
+        related: bool,
     ) -> laravel::Result<Response> {
         let result = match result {
             Err(error) => {
@@ -240,7 +248,10 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
             Ok(saved) => saved,
             Err(error) => {
                 let fields = (operation == Write::Delete).then(BTreeMap::new);
-                return rejected(failure(error, "/data/attributes", fields.as_ref()), false);
+                return rejected(
+                    failure(error, "/data/attributes", fields.as_ref(), related),
+                    false,
+                );
             }
         };
         let mut body = json!({"meta":{"outcome":"success"}});
@@ -272,6 +283,7 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
     ) -> laravel::Result<Option<M>> {
         let Document {
             input,
+            pivot,
             identifier,
             approval_id,
             ..
@@ -289,7 +301,7 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
             self.authorize_create(access).await?;
             authorize_action(context, None).await?;
             return self
-                .save_api_attributes(access, context, action, None, input)
+                .save_api_attributes(access, context, action, None, input, pivot)
                 .await
                 .map(Some);
         }
@@ -366,7 +378,7 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
             self.authorize_edit(access, &record).await?;
             authorize_action(context, Some(record.clone())).await?;
             check_read(&record)?;
-            self.save_api_attributes(access, context, action, Some(record), input)
+            self.save_api_attributes(access, context, action, Some(record), input, pivot.clone())
                 .await
                 .map(Some)
         })

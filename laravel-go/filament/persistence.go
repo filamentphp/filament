@@ -1800,7 +1800,8 @@ func (t *tree) persistenceFieldValue(ctx context.Context, index int, state *Form
 	if replacement, ok := here.replacements[entry.owner]; ok {
 		record = replacement
 	}
-	if record == nil {
+	if record == nil || isPivotAttribute(field.attributeCase) {
+		// A pivot value fills from the link, not from the record.
 		return nil, false, nil
 	}
 	association := associationOf(field.Field)
@@ -1935,6 +1936,10 @@ func (p *ModelPersistence[T]) configured(ctx *Context, record *T, values *FormSt
 			path := container
 			if field, ok := component.(Field); ok {
 				settings := field.base()
+				if isPivotAttribute(settings.attributeCase) {
+					// The related create or edit action writes it on the link.
+					continue
+				}
 				path = join(container, settings.name)
 				relationship = settings.relationship
 				association := associationOf(field)

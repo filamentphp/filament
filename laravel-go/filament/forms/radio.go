@@ -61,6 +61,24 @@ func NewRadioFromAttribute(attributeCase filament.HasAttribute) *Radio {
 	return field
 }
 
+// NewRadioFromPivotAttribute returns a radio group for a value on the link to
+// the parent record, named pivot.{name}, with its attribute's label, rules and
+// options, as [filament.FromPivotAttribute] describes. The attribute must set
+// its options with [filament.Attribute.Options], without groups.
+func NewRadioFromPivotAttribute(attributeCase filament.HasAttribute) *Radio {
+	field := filament.FromPivotAttribute(attributeCase, NewRadio)
+	switch options := pivotOptions(attributeCase).(type) {
+	case []SelectOption:
+		field.Options(options)
+	case func(*filament.Context) ([]SelectOption, error):
+		field.Options(options)
+	case filament.Expression[[]SelectOption]:
+		field.Options(options)
+	}
+
+	return field
+}
+
 // Options replaces any earlier options, including [Radio.Boolean]. It accepts
 // value and label pairs or the same options as [Select.Options], without
 // groups or empty values.

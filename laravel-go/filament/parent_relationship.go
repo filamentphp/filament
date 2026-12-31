@@ -3,7 +3,11 @@ package filament
 import (
 	"context"
 	"fmt"
+	"maps"
 	"reflect"
+	"slices"
+	"strings"
+	"time"
 
 	"github.com/filamentphp/filament-laravel-go/internal/fields"
 	"github.com/filamentphp/filament-laravel-go/internal/keys"
@@ -24,6 +28,23 @@ type parentRelationship struct {
 	read            *relatedRead
 	member          func(context.Context, any, any, bool) error
 	reauthorize     func(context.Context, any) error
+	// pivot is set for a many-to-many relationship.
+	pivot         *pivotLinks
+	attachWith    func(context.Context, any, any, db.Values) error
+	updateJoinRow func(context.Context, any, any, db.Values) error
+}
+
+type pivotLinks struct {
+	// join is the relationship's join model, or nil without one.
+	join                        reflect.Type
+	table                       string
+	parentColumn, relatedColumn string
+	// id is whether the join model has a key that identifies each link.
+	id bool
+	// find returns, by column, the links between the parent's local value and
+	// a child key that the relationship holds, or only link, and with id, each
+	// link's key as filament_link_key. Without link it returns at most two.
+	find func(ctx context.Context, local, key any, link string, columns []string, lock bool) ([]map[string]any, error)
 }
 
 type parentRun struct {
@@ -103,6 +124,14 @@ func (r *modelRecords[T]) actionRelationship(name string) *parentRelationship {
 			_, err := model.AttachMissingTo(ctx, parent.(*T), name, key)
 
 			return err
+		},
+		attachWith: func(ctx context.Context, parent, key any, values db.Values) error {
+			// tenantquery:allow model.AttachWith: The scoped parent is locked and the newly created child and link are checked before commit.
+			return model.AttachWith(ctx, parent.(*T), map[any]db.Values{key: values}, name)
+		},
+		updateJoinRow: func(ctx context.Context, parent, key any, values db.Values) error {
+			// tenantquery:allow model.UpdateJoinRow: The scoped parent is locked and holds just this one link to the checked child.
+			return model.UpdateJoinRow(ctx, parent.(*T), key, values, name)
 		},
 	}
 }
@@ -195,8 +224,169 @@ func (r *modelRecords[T]) bindParent(parent *parentRelationship) *parentRelation
 
 		return err
 	}
+	if read.linked {
+		parent.pivot = r.pivotLinks(read, scope)
+	}
 
 	return parent
+}
+
+func (r *modelRecords[T]) pivotLinks(read *relatedRead, scope func(*model.Builder[T]) *model.Builder[T]) *pivotLinks {
+	parentColumn, relatedColumn := strings.TrimPrefix(read.pivotParent, read.pivot+"."), strings.TrimPrefix(read.pivotRelated, read.pivot+".")
+	links := &pivotLinks{join: read.join, table: read.pivot, parentColumn: parentColumn, relatedColumn: relatedColumn}
+	if read.join != nil {
+		links.id = slices.ContainsFunc(db.Fields(read.join), func(field db.Field) bool { return field.Column == "id" })
+	}
+	links.find = func(ctx context.Context, local, key any, link string, columns []string, lock bool) ([]map[string]any, error) {
+		query, err := r.query(ctx, key)
+		if err != nil {
+			return nil, err
+		}
+		ownership, err := scopedOwnership[T](ctx)
+		if err != nil {
+			return nil, err
+		}
+		related := modelTable[T]() + "." + r.key.Column
+		query = ownership.scope(query).Join(read.pivot, read.pivotRelated, "=", related).WhereEq(read.pivotParent, local).WhereEq(related, key)
+		if scope != nil {
+			query = query.Scope(scope)
+		}
+		if link != "" {
+			query = query.WhereEq(read.pivot+".id", link)
+		}
+		if lock {
+			query = query.LockForUpdate()
+		}
+		// Scan only the requested links' columns, typed by the join model.
+		var selected []string
+		var scan []reflect.StructField
+		if links.id {
+			field, _ := read.join.FieldByName("ID")
+			for _, candidate := range db.Fields(read.join) {
+				if candidate.Column == "id" {
+					field = read.join.FieldByIndex(candidate.Index)
+				}
+			}
+			selected = append(selected, read.pivot+".id as filament_link_key")
+			scan = append(scan, reflect.StructField{Name: "Link", Type: field.Type, Tag: `db:"filament_link_key"`})
+		} else {
+			selected = append(selected, read.pivotRelated+" as filament_related_key")
+			scan = append(scan, reflect.StructField{Name: "Related", Type: reflect.TypeFor[any](), Tag: `db:"filament_related_key"`})
+		}
+		for index, column := range columns {
+			field := NewAttribute(column).fieldType(reflect.New(read.join).Interface())
+			if field.Kind() != reflect.Pointer {
+				field = reflect.PointerTo(field)
+			}
+			alias := fmt.Sprintf("filament_pivot_%d", index)
+			selected = append(selected, read.pivot+"."+column+" as "+alias)
+			scan = append(scan, reflect.StructField{Name: fmt.Sprintf("Column%d", index), Type: field, Tag: reflect.StructTag(fmt.Sprintf("db:%q", alias))})
+		}
+		rows := reflect.New(reflect.SliceOf(reflect.StructOf(scan)))
+		limited := query.Select(selected...)
+		if link == "" {
+			limited = limited.Limit(2)
+		}
+		if err := limited.GetInto(ctx, rows.Interface()); err != nil {
+			return nil, err
+		}
+		found := make([]map[string]any, rows.Elem().Len())
+		for index := range found {
+			row := rows.Elem().Index(index)
+			found[index] = map[string]any{}
+			if links.id {
+				found[index]["filament_link_key"] = row.Field(0).Interface()
+			}
+			for position, column := range columns {
+				found[index][column] = displayValue(row.Field(position + 1))
+			}
+		}
+
+		return found, nil
+	}
+
+	return links
+}
+
+// pivotLink returns, by column, the one link to the parent that a related
+// record action changes, or nil when the record has several and the row
+// didn't identify one.
+func (p *parentRelationship) pivotLink(ctx context.Context, owner, record any, columns []string, lock bool) (map[string]any, error) {
+	key := p.childKey(record)
+	rows, err := p.pivot.find(ctx, p.local(owner), key, rowLinkOf(ctx, key), columns, lock)
+	if err != nil {
+		return nil, err
+	}
+	switch len(rows) {
+	case 0:
+		return nil, auth.DenyAsNotFound()
+	case 1:
+		return rows[0], nil
+	}
+
+	return nil, nil
+}
+
+// savePivot writes values on the link between owner and record. A create
+// attaches the record, unless a custom write already did.
+func (p *parentRelationship) savePivot(ctx *Context, owner, record any, values db.Values, create bool) error {
+	key := p.childKey(record)
+	if create {
+		rows, err := p.pivot.find(ctx, p.local(owner), key, "", nil, true)
+		if err != nil {
+			return err
+		}
+		if len(rows) == 0 {
+			return p.attachWith(ctx, owner, key, values)
+		}
+	}
+	if len(values) == 0 {
+		return nil
+	}
+	link, err := p.pivotLink(ctx, owner, record, nil, true)
+	if err != nil {
+		return err
+	}
+	// Never update every link between the same records.
+	if link == nil {
+		return ErrActionFailed
+	}
+	if !p.pivot.id {
+		return p.updateJoinRow(ctx, owner, key, values)
+	}
+	if slices.ContainsFunc(db.Fields(p.pivot.join), func(field db.Field) bool { return field.Column == "updated_at" }) && values["updated_at"] == nil {
+		values = maps.Clone(values)
+		values["updated_at"] = time.Now()
+	}
+	// tenantquery:allow db.Table: The link's key comes from the scoped, locked relationship query.
+	_, err = db.Table(p.pivot.table).WhereEq("id", link["filament_link_key"]).Update(ctx, values)
+
+	return err
+}
+
+type rowLink struct{ model, link string }
+
+// rowLinkOf returns the key of the link that a table row listing each link
+// separately identified for the related record key, or "".
+func rowLinkOf(ctx context.Context, key any) string {
+	identity, err := keys.Model(key)
+	if err != nil {
+		return ""
+	}
+	for memo := memoOf(ctx); memo != nil; memo = memoOf(memo.owner) {
+		if memo.rowLink != nil {
+			if memo.rowLink.model == identity {
+				return memo.rowLink.link
+			}
+
+			return ""
+		}
+		if memo.owner == nil {
+			break
+		}
+	}
+
+	return ""
 }
 
 func (p *parentRelationship) resolve(ctx context.Context, lock bool) (any, error) {

@@ -104,6 +104,8 @@ type relatedRead struct {
 	linked                           bool
 	pivot, pivotParent, pivotRelated string
 	parentKeyType                    reflect.Type
+	// join is the join model of a relationship that holds one beside each record.
+	join reflect.Type
 }
 
 func (r *Resource[T]) relatedReads(ctx context.Context) (map[string]*relatedRead, error) {
@@ -160,7 +162,12 @@ func (r Relationship) resolve(parent reflect.Type, key db.Field, display bool) (
 
 			return nil, fmt.Errorf("filament: %s.%s relates to %s, not %s; on the parent's page, set the child model with Model[%s]()", parent, field.Name, child, parent, child.Name())
 		}
-		if options["of_many"] != "" || field.Type.Kind() != reflect.Pointer && field.Type.Kind() != reflect.Slice || field.Type.Elem() != r.model {
+		var join reflect.Type
+		if !display && kind == "belongs_to_many" && field.Type.Kind() == reflect.Slice {
+			// A join model declares the columns on each link, such as a member's role.
+			join = joinModel(field.Type.Elem(), r.model)
+		}
+		if options["of_many"] != "" || field.Type.Kind() != reflect.Pointer && field.Type.Kind() != reflect.Slice || field.Type.Elem() != r.model && join == nil {
 			break
 		}
 		var local, remote string
@@ -177,7 +184,7 @@ func (r Relationship) resolve(parent reflect.Type, key db.Field, display bool) (
 			pivot := cmp.Or(options["table"], strings.Join(names, "_"))
 
 			return &relatedRead{
-				Relationship: r, many: true, linked: true, local: key, remote: r.key, scope: options["scope"],
+				Relationship: r, many: true, linked: true, local: key, remote: r.key, scope: options["scope"], join: join,
 				pivot: pivot, pivotParent: pivot + "." + cmp.Or(options["parent_column"], parentName+"_id"),
 				pivotRelated:  pivot + "." + cmp.Or(options["related_column"], relatedName+"_id"),
 				parentKeyType: parent.FieldByIndex(key.Index).Type,

@@ -32,6 +32,8 @@ pub mod imports;
 #[cfg(feature = "database")]
 mod parent_relationship;
 #[cfg(feature = "database")]
+pub(crate) mod pivot_attributes;
+#[cfg(feature = "database")]
 mod receipts;
 #[cfg(feature = "database")]
 mod records;
@@ -43,10 +45,10 @@ mod resource_action;
 mod reviewer;
 #[cfg(feature = "database")]
 mod save_record;
-#[cfg(feature = "agents")]
-mod task;
 #[cfg(feature = "database")]
 mod source;
+#[cfg(feature = "agents")]
+mod task;
 #[cfg(feature = "database")]
 pub(crate) use crate::persistence::model::WriteHooks;
 #[cfg(feature = "database")]
@@ -95,6 +97,8 @@ pub(crate) use handle::{Placement, UiHandler};
 pub use import_action::ImportAction;
 #[cfg(feature = "database")]
 pub(crate) use parent_relationship::{Membership, ParentRelationship};
+#[cfg(feature = "database")]
+pub(crate) use pivot_attributes::PivotAttributes;
 #[cfg(feature = "database")]
 pub(crate) use receipts::Pending;
 #[cfg(feature = "database")]

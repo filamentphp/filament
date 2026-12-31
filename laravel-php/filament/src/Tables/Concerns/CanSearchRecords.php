@@ -178,7 +178,8 @@ trait CanSearchRecords
                 continue;
             }
 
-            if ($column->getAttribute() === null && ! $column->canViewAttribute()) {
+            // A visible pivot column passed its owner's check.
+            if ($column->getAttribute() === null && ! $column->isPivotAttribute() && ! $column->canViewAttribute()) {
                 continue;
             }
 

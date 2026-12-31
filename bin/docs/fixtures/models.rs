@@ -1,11 +1,12 @@
 use filament::persistence::Operation;
 use filament::{Attribute, Attributes, Context};
-use laravel::auth::{Authenticatable, RememberToken, TwoFactorCredentials, policy};
+use laravel::auth::{Access, Authenticatable, RememberToken, TwoFactorCredentials, policy};
 use laravel::crypt::Encrypted;
 use laravel::hash::PasswordHash;
 use laravel::mail::Address;
-use laravel::model::{BelongsTo, BelongsToMany, HasMany, HasOne, model};
+use laravel::model::{BelongsTo, BelongsToMany, HasMany, HasOne, join_row, model};
 use laravel::time::Timestamp;
+use laravel::validation::Rule;
 
 #[model]
 #[derive(Authenticatable)]
@@ -44,6 +45,7 @@ pub struct Organization {
 pub struct Project {
     pub id: u64,
     pub organization_id: u64,
+    pub owner_id: u64,
     pub sponsor_id: Option<u64>,
     pub name: String,
     pub status: String,
@@ -60,6 +62,38 @@ pub struct Project {
     pub tasks: HasMany<Task>,
     #[has_one]
     pub brief: HasOne<Option<ProjectBrief>>,
+    #[belongs_to_many]
+    pub members: BelongsToMany<User, Membership>,
+}
+
+#[join_row(table = "project_user")]
+pub struct Membership {
+    pub role: Option<String>,
+}
+
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize, laravel::Enum)]
+pub enum MembershipAttribute {
+    Role,
+}
+
+impl Attributes for MembershipAttribute {
+    fn attribute(self) -> Attribute {
+        let owns_project = |context: Context| async move {
+            let project = context.subject::<Project>()?;
+            let user = context.request().user::<User>().await?;
+            Ok(Access::from(
+                project
+                    .zip(user)
+                    .is_some_and(|(project, user)| project.owner_id == user.id),
+            ))
+        };
+        Attribute::new("role")
+            .label("Role")
+            .rules([Rule::required()])
+            .options([("manager", "Manager"), ("contributor", "Contributor")])
+            .authorize_view(owns_project)
+            .authorize_update(owns_project)
+    }
 }
 
 #[model]

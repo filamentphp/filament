@@ -1632,10 +1632,13 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
                 }
             }
         }
-        // Computed columns can have a mapped sort but no selected field to authorize.
+        // Computed columns can have a mapped sort but no selected field to authorize. The
+        // owner decides whether a pivot column shows at all.
         for column in self.sort_columns() {
             let cell = &column.cell;
-            if cell.is_editable() && !cell.bound() && !cell.can_view_column().await? {
+            if (cell.is_editable() && !cell.bound() || cell.is_pivot())
+                && !cell.can_view_column().await?
+            {
                 list.deny_column(column);
             }
         }

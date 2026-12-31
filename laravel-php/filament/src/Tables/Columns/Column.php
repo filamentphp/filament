@@ -80,21 +80,36 @@ abstract class Column
 
     public static function fromAttribute(HasAttribute $case): static
     {
-        $attribute = $case->getAttribute();
-        $column = static::make($attribute->getName());
-        $column->attributeCase = $case;
+        $column = static::make($case->getAttribute()->getName())->configureFromAttribute($case);
         $column->attribute->attributeCase($case);
 
+        return $column;
+    }
+
+    /** A column for a value stored on the link to the relation manager's owner, such as a member's role on a team. */
+    public static function fromPivotAttribute(HasAttribute $case): static
+    {
+        $column = static::make('pivot.' . $case->getAttribute()->getName())->configureFromAttribute($case);
+        $column->isPivotAttribute = true;
+
+        return $column;
+    }
+
+    private function configureFromAttribute(HasAttribute $case): static
+    {
+        $attribute = $case->getAttribute();
+        $this->attributeCase = $case;
+
         if (($label = $attribute->getLabel()) !== null) {
-            $column->label($label);
+            $this->label($label);
         }
 
         // An attribute's sort callback takes form context, which sorting a list doesn't have.
         if ($attribute->getSortableCondition() === true) {
-            $column->sortable();
+            $this->sortable();
         }
 
-        return $column;
+        return $this;
     }
 
     public function __clone(): void
@@ -114,7 +129,8 @@ abstract class Column
 
     public function getLabel(Context $context): string
     {
-        return $context->evaluate($this->label, parameters: ['column' => $this]) ?? static::generateDefaultLabel(Str::beforeLast($this->getName(), '.'));
+        // A related column is labelled after its relationship. A pivot column is labelled after its own attribute.
+        return $context->evaluate($this->label, parameters: ['column' => $this]) ?? static::generateDefaultLabel($this->isPivotAttribute ? $this->getName() : Str::beforeLast($this->getName(), '.'));
     }
 
     /**

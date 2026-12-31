@@ -13,3 +13,10 @@ func NewHidden(name string) *Hidden { return filament.NewHidden(name) }
 func NewHiddenFromAttribute(attributeCase filament.HasAttribute) *Hidden {
 	return filament.FromAttribute(attributeCase, NewHidden)
 }
+
+// NewHiddenFromPivotAttribute returns a hidden field for a value on the link
+// to the parent record, named pivot.{name}, with its attribute's label and
+// rules, as [filament.FromPivotAttribute] describes.
+func NewHiddenFromPivotAttribute(attributeCase filament.HasAttribute) *Hidden {
+	return filament.FromPivotAttribute(attributeCase, NewHidden)
+}

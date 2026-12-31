@@ -1481,6 +1481,10 @@ class Action extends ActionTrigger
             abort(404);
         }
 
+        if (isset($subject) && $this->parentRelationship !== null) {
+            ParentRelationship::keepLink($subject, $record);
+        }
+
         return $record;
     }
 

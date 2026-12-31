@@ -1,9 +1,13 @@
 #[cfg(feature = "database")]
 use std::any::TypeId;
 use std::collections::BTreeSet;
+#[cfg(feature = "database")]
+use std::collections::HashSet;
 use std::fmt;
 use std::marker::PhantomData;
 use std::sync::Arc;
+#[cfg(feature = "database")]
+use std::sync::{LazyLock, Mutex, PoisonError};
 
 use laravel::str::Str;
 #[cfg(feature = "database")]
@@ -140,6 +144,7 @@ impl<A> Column<A> {
                 text: None,
                 editable: None,
                 attribute_case: None,
+                pivot_visible: false,
             },
             sortable: None,
             sort: None,
@@ -160,16 +165,39 @@ impl<A> Column<A> {
     }
 
     pub(super) fn with_attribute(attribute: Attribute, kind: impl Into<String>) -> Self {
-        let mut column = Self::custom(attribute.column_name(), kind);
+        Self::custom(attribute.column_name(), kind).bind_attribute(attribute)
+    }
+
+    /// Takes the attribute's label and fixed `sortable()` setting, and keeps the attribute.
+    fn bind_attribute(mut self, attribute: Attribute) -> Self {
         if let Some(label) = &attribute.label {
-            column = column.label(label.clone());
+            self = self.label(label.clone());
         }
         // An attribute's sort callback takes the form's context, which sorting a list doesn't have.
         if attribute.sortable.value() == Some(&true) {
-            column = column.sortable(true);
+            self = self.sortable(true);
         }
-        column.cell.attribute_case = Some(Arc::new(attribute));
-        column
+        self.cell.attribute_case = Some(Arc::new(attribute));
+        self
+    }
+
+    /// Binds the value of the attribute that `case` describes on the link to a relationship table's
+    /// owner, such as a member's role on a team, to the registered React component `kind`. The
+    /// column's name is `pivot.` and the attribute's name. It's shown only when the attribute's
+    /// view decision allows it on the owner, and only in a many-to-many relationship table.
+    ///
+    /// # Panics
+    /// Panics for a blank type or label.
+    #[cfg(feature = "database")]
+    #[must_use]
+    pub fn custom_from_pivot_attribute(case: impl Attributes, kind: impl Into<String>) -> Self {
+        let mut attribute = case.attribute();
+        attribute.pivot = true;
+        // The default label comes from the attribute's name, not the `pivot` prefix.
+        let label = default_label(attribute.name());
+        Self::custom(pivot_name(attribute.name()), kind)
+            .label(label)
+            .bind_attribute(attribute)
     }
 
     /// The attribute definition [`Column::custom_from_attribute`] built the column from, or
@@ -290,6 +318,8 @@ impl<A> fmt::Debug for Column<A> {
 pub(crate) struct Cell {
     pub name: AttributeName,
     pub(crate) attribute_case: Option<Arc<Attribute>>,
+    /// Whether a relationship table's owner allows viewing this pivot column.
+    pub(crate) pivot_visible: bool,
     pub(super) text: Option<Box<TextSettings>>,
     pub(super) editable: Option<Box<EditableColumn>>,
     pub(super) placement: Option<Box<Placement>>,
@@ -310,7 +340,16 @@ impl Cell {
         self.editable.is_some()
     }
 
+    pub(crate) fn is_pivot(&self) -> bool {
+        self.attribute_case
+            .as_ref()
+            .is_some_and(|attribute| attribute.pivot)
+    }
+
     pub(crate) async fn can_view_column(&self) -> laravel::Result<bool> {
+        if self.is_pivot() {
+            return Ok(self.pivot_visible);
+        }
         match &self.attribute_case {
             Some(attribute) => Ok(attribute
                 .view_authorization_response(None::<&()>)
@@ -327,6 +366,9 @@ impl Cell {
     ) -> laravel::Result<bool> {
         if self.bound() && !record.attributes.contains_key(self.name.name) {
             return Ok(false);
+        }
+        if self.is_pivot() {
+            return Ok(self.pivot_visible);
         }
         match &self.attribute_case {
             Some(attribute) => Ok(attribute.view_access(context).await?.allowed()),
@@ -679,3 +721,17 @@ columns!(A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8);
 columns!(A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8, J 9);
 columns!(A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8, J 9, K 10);
 columns!(A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8, J 9, K 10, L 11);
+
+/// The `'static` name of the pivot column for `attribute`, kept once per attribute name.
+#[cfg(feature = "database")]
+fn pivot_name(attribute: &str) -> &'static str {
+    static NAMES: LazyLock<Mutex<HashSet<&'static str>>> = LazyLock::new(Mutex::default);
+    let name = format!("pivot.{attribute}");
+    let mut names = NAMES.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(name) = names.get(name.as_str()) {
+        return name;
+    }
+    let name: &'static str = Box::leak(name.into_boxed_str());
+    names.insert(name);
+    name
+}

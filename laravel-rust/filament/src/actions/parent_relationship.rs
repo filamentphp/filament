@@ -8,9 +8,10 @@ use laravel::auth::Authenticatable;
 use laravel::db::Builder;
 use laravel::event::{Dispatcher, Event};
 use laravel::model::{AnyRelation, Created, Inverse, ManyToMany, Model, Relation};
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 use super::approval::parse_key;
+use super::pivot_attributes::{PivotLink, link_values};
 use super::resource_action::{ActionRecord, page_key};
 use super::{Action, ActionFailed, CreateAction, ResourceAbility};
 use crate::forms::CallbackFuture;
@@ -23,7 +24,8 @@ use crate::{Context, Subject};
 
 type Bind<M> = dyn Fn(&Context, Option<&str>) -> laravel::Result<Parent<M>> + Send + Sync;
 type Resolve<M> = dyn Fn(&dyn Any, bool) -> CallbackFuture<Membership<M>> + Send + Sync;
-type Attach<M> = Box<dyn FnOnce(<M as Model>::Key) -> CallbackFuture<()> + Send + Sync>;
+type Attach<M> =
+    Box<dyn FnOnce(<M as Model>::Key, Map<String, Value>) -> CallbackFuture<()> + Send + Sync>;
 
 pub(crate) struct ParentRelationship<M: Model>(
     Box<Bind<M>>,
@@ -351,6 +353,8 @@ pub(crate) struct Membership<M: Model> {
     pub(crate) query: Builder<M>,
     pub(crate) foreign: Option<(String, Value)>,
     pub(crate) attach: Option<Attach<M>>,
+    /// The link to the owner of a many-to-many relationship.
+    pub(crate) pivot: Option<PivotLink<M>>,
     lock: bool,
 }
 
@@ -366,14 +370,26 @@ impl<M: Model> Membership<M> {
             reason = "membership of a scoped owner intersected with the scoped child key before reading"
         )]
         let query = native.query(&parent);
+        let pivot = native
+            .join_table()
+            .is_some()
+            .then(|| PivotLink::new(native, &parent));
         let owner = Arc::new(parent);
-        let (foreign, attach) = if native.join_table().is_some() {
+        let (foreign, attach) = if let Some(link) = pivot.clone() {
             let parent = Arc::clone(&owner);
-            let attach: Attach<M> = Box::new(move |key| {
+            let attach: Attach<M> = Box::new(move |key, values| {
                 Box::pin(async move {
-                    ManyToMany::<P, M>::__new(native, &parent)
-                        .attach_missing(PivotKeys(&[key]))
-                        .await?;
+                    let relationship = ManyToMany::<P, M>::__new(native, &parent);
+                    if values.is_empty() {
+                        relationship.attach_missing(PivotKeys(&[key])).await?;
+                    } else if link.exists(key.clone()).await? {
+                        // An inverse field or `using()` callback may already have created the link.
+                        link.update(key, None, &values).await?;
+                    } else {
+                        relationship
+                            .attach((PivotKeys(&[key]), link_values(&values)?))
+                            .await?;
+                    }
                     Ok(())
                 })
             });
@@ -391,6 +407,7 @@ impl<M: Model> Membership<M> {
             query: context.scope_query(query)?,
             foreign,
             attach,
+            pivot,
             lock,
         })
     }

@@ -31,4 +31,5 @@ var All = []db.Migration{
 	{Name: "2026_12_26_000000_create_filament_discussion_origins", Run: collaboration.AddOrigins},
 	{Name: "2026_12_28_000001_add_two_factor_to_users", Run: addTwoFactorToUsers},
 	{Name: "2026_12_30_000000_create_project_project_template", Run: createProjectProjectTemplate},
+	{Name: "2026_12_30_000001_create_organization_user_table", Run: createOrganizationUserTable},
 }

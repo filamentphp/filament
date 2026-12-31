@@ -7,7 +7,7 @@ use std::future::Future;
 use std::sync::Arc;
 
 use laravel::auth::Access;
-use laravel::db::{self, Builder, Values, col};
+use laravel::db::{self, Builder, col};
 use laravel::model::{AnyRelation, Column, ManyToMany, Model, Relation};
 use laravel::stream::TryStreamExt;
 use laravel::validation::InvalidInput;
@@ -18,6 +18,7 @@ use super::{
     CallbackFuture, Context, MAX_LABELS, OptionDisabling, Prop, SearchFn, Select, SelectOption,
     SelectOptionLabel, SelectOptionPage, SelectSearch,
 };
+use crate::actions::pivot_attributes::{pivot_values, valid_pivot_column};
 use crate::context::PersistenceMode;
 use crate::models::PivotKeys;
 use crate::persistence::{ModelPersistence, model::ActionForm};
@@ -1033,27 +1034,10 @@ async fn sync_pivot<M: Model, N: Model>(
         )
     };
     let data = data.as_object().ok_or_else(invalid)?;
-    let mut values = Values::new();
-    for (name, value) in data {
-        if !name.starts_with(|first: char| first == '_' || first.is_ascii_alphabetic())
-            || !name
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
-            || name.eq_ignore_ascii_case(table.parent_column)
-            || name.eq_ignore_ascii_case(table.related_column)
-        {
-            return Err(invalid());
-        }
-        values = match value {
-            Value::String(text) => values.set(name, text.clone()),
-            Value::Bool(value) => values.set(name, *value),
-            Value::Number(value) if value.is_i64() => values.set(name, value.as_i64()),
-            Value::Number(value) if value.is_u64() => values.set(name, value.as_u64()),
-            Value::Number(value) => values.set(name, value.as_f64()),
-            Value::Null => values.set(name, None::<String>),
-            _ => return Err(invalid()),
-        };
+    if !data.keys().all(|name| valid_pivot_column(table, name)) {
+        return Err(invalid());
     }
+    let values = pivot_values(data).map_err(|_| invalid())?;
     // A full sync would also remove links outside the field's scope or authorization.
     let relation = ManyToMany::<M, N>::__new(native, &record);
     let removed: Vec<N::Key> = linked

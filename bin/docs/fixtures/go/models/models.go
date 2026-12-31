@@ -76,6 +76,15 @@ type Project struct {
 	SponsorID      int64
 	Sponsor        *Organization `model:"belongs_to"`
 	Tasks          []Task        `model:"has_many"`
+	OwnerID        int64
+	Members        []Membership `model:"belongs_to_many"`
+}
+
+type Membership struct {
+	User
+	Join struct {
+		Role string
+	} `model:"join"`
 }
 
 type ProjectBrief struct {

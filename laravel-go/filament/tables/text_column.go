@@ -30,6 +30,16 @@ func NewTextColumnFromAttribute(attributeCase filament.HasAttribute) *TextColumn
 	return filament.FromAttribute(attributeCase, NewTextColumn)
 }
 
+// NewTextColumnFromPivotAttribute shows a value on each row's link to the
+// relation manager's owner, such as a member's role on a team, named
+// pivot.{name}, with its attribute's label and sortability. The attribute's
+// view check gets the owner as its subject. Without access, or outside a
+// many-to-many relation manager, the column is hidden and can't be sorted or
+// searched.
+func NewTextColumnFromPivotAttribute(attributeCase filament.HasAttribute) *TextColumn {
+	return filament.FromPivotAttribute(attributeCase, NewTextColumn)
+}
+
 // Badge displays each value as a badge.
 func (c *TextColumn) Badge[V bool | func(*filament.Context) (bool, error) | filament.Expression[bool]](badge V) *TextColumn {
 	c.badge = filament.NewProp[bool](badge)

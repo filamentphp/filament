@@ -17,6 +17,15 @@
     "limit": 1,
     "pages": [["4"], ["5"]],
     "valid": ["4", "5"],
+    "pivot": {
+        "firstTeam": { "recordId": ["4", "5"], "role": "manager" },
+        "secondTeam": { "recordId": ["4"], "role": "contributor" },
+        "invalid": [
+            { "recordId": ["4", "5"], "role": "owner" },
+            { "recordId": ["4", "5"], "role": null },
+            { "recordId": ["4", "5"] }
+        ]
+    },
     "invalid": [
         ["4", "1"],
         ["4", "2"],

@@ -157,6 +157,157 @@ If a change would remove the current tenant's ownership of the parent or a selec
 
 Detaching removes only the link. It doesn't require permission to delete the user. If the user no longer belongs to the project, the action reports that the record is no longer related.
 
+## Attaching with pivot attributes
+
+A user may manage one project and contribute to another. Add `withPivot('role')` to the `members` relationship and describe the role as an [attribute](../resources/attributes):
+
+```php
+namespace App\Enums;
+
+use App\Models\Project;
+use App\Models\User;
+use Filament\Attribute;
+use Filament\Contracts\HasAttribute;
+use Illuminate\Auth\Access\Response;
+
+enum MembershipAttribute: string implements HasAttribute
+{
+    case Role = 'role';
+
+    public function getAttribute(): Attribute
+    {
+        $ownsProject = static fn (User $user, ?Project $record): Response => $record?->owner_id === $user->id ? Response::allow() : Response::deny();
+
+        return Attribute::make($this)
+            ->label('Role')
+            ->rules(['required', 'string'])
+            ->options(['manager' => 'Manager', 'contributor' => 'Contributor'])
+            ->authorizeView($ownsProject)
+            ->authorizeUpdate($ownsProject);
+    }
+}
+```
+
+Pass the attribute to `allowPivotAttributes()` and add its field alongside the record select. Filament checks the attribute's view and update access on the parent project, not on the user:
+
+```php
+use App\Enums\MembershipAttribute;
+use App\Models\Project;
+use App\Models\User;
+use Filament\Actions\AttachAction;
+use Filament\Forms\Components\Select;
+use Illuminate\Support\Facades\Gate;
+
+$attach = AttachAction::make()
+    ->relationship('members', 'name')
+    ->authorizeOptionUsing(static fn (Project $subject, User $record) => Gate::inspect('attachMember', [$subject, $record]))
+    ->allowPivotAttributes([MembershipAttribute::Role]);
+
+$attach->schema([
+    $attach->getRecordSelect(),
+    Select::fromAttribute(MembershipAttribute::Role),
+]);
+```
+
+Define the role options on the attribute. A caller who can't assign roles can still attach a user without one, so check that permission in `authorizeOptionUsing()` if every member needs a role.
+
+Call `multiple()` before `getRecordSelect()` to apply the same validated role to every selected user. For an [API action](../resources/api#exposing-a-record-action), send `role` beside `recordId` in `meta.input`, or in the data given to `run()`. A custom `using()` callback reads the role from `$data['role']`.
+
+## Creating with pivot attributes
+
+Allow the same attributes on a related [create action](create) and add a field for each one with `fromPivotAttribute()`. Filament attaches the new user to the project with the validated role in the same transaction:
+
+```php
+use App\Enums\MembershipAttribute;
+use Filament\Actions\CreateAction;
+use Filament\Forms\Components\Select;
+use Filament\Forms\Components\TextInput;
+use Filament\Resources\RelationManagers\RelationManager;
+use Filament\Tables\Table;
+
+RelationManager::make('members')
+    ->table(Table::make()
+        ->headerActions([
+            CreateAction::make()
+                ->allowPivotAttributes([MembershipAttribute::Role])
+                ->schema([
+                    TextInput::make('name')
+                        ->required(),
+                    Select::fromPivotAttribute(MembershipAttribute::Role),
+                ]),
+        ]));
+```
+
+Filament writes only the attributes passed to `allowPivotAttributes()`, and only on a `BelongsToMany` relationship. A pivot field whose attribute the action doesn't allow throws an exception.
+
+## Editing with pivot attributes
+
+Allow the same attributes on a related [edit action](edit). Editing fills the role from the user's link to the project and saves it on that link, and an omitted role keeps its current value:
+
+```php
+use App\Enums\MembershipAttribute;
+use Filament\Actions\EditAction;
+use Filament\Forms\Components\Select;
+use Filament\Resources\RelationManagers\RelationManager;
+use Filament\Tables\Table;
+
+RelationManager::make('members')
+    ->table(Table::make()
+        ->recordActions([
+            EditAction::make()
+                ->allowPivotAttributes([MembershipAttribute::Role])
+                ->schema([
+                    Select::fromPivotAttribute(MembershipAttribute::Role),
+                ]),
+        ]));
+```
+
+If the caller can't view the role, the field is hidden and Filament rejects a submitted value. If they can't update it, the field is disabled. The caller also needs permission to edit the user.
+
+In a table that [allows duplicate records](../resources/managing-relationships#allowing-duplicate-records), the edit action changes the row's link. If a user has several links to the project and the row doesn't identify one, the action fails without writing.
+
+On either action, pass `pivot.role` in the data given to `run()`. After a custom `using()` callback saves the user, Filament writes the role on their link.
+
+## Sending pivot attributes through the API
+
+For a [related API write](#exposing-related-actions-through-the-api), allow the pivot attributes on the create and edit actions of the resource registered under the parent:
+
+```php
+use App\Enums\MembershipAttribute;
+use App\Models\Project;
+use App\Models\User;
+use Filament\Actions\CreateAction;
+use Filament\Actions\EditAction;
+use Filament\Resources\Api;
+use Filament\Resources\Resource;
+
+$projects = Resource::make(Project::class);
+$members = Resource::make(User::class)
+    ->parentResource($projects->asParent()->relationship('members'))
+    ->actions([
+        CreateAction::make()
+            ->allowPivotAttributes([MembershipAttribute::Role]),
+        EditAction::make()
+            ->allowPivotAttributes([MembershipAttribute::Role]),
+    ])
+    ->api(static fn (Api $api) => $api->create()->update());
+```
+
+Send pivot values in `data.meta.pivot`, not in `data.attributes`:
+
+```json
+{
+    "data": {
+        "type": "members",
+        "id": "7",
+        "attributes": { "name": "Ada Lovelace" },
+        "meta": { "pivot": { "role": "manager" } }
+    }
+}
+```
+
+Send this body to `PATCH /api/staff/projects/42/members/7`, or leave out `data.id` and send it to `POST /api/staff/projects/42/members`. Errors point to the value, such as `/data/meta/pivot/role`. An edit that sends pivot values for a user linked to the project more than once fails without writing.
+
 ## Associating and dissociating records
 
 Use `AssociateAction` and `DissociateAction` for a `HasMany` relationship. Associating sets the foreign key on the related record. Dissociating sets it to `null`, so the column must be nullable:

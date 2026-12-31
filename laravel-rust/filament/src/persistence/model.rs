@@ -19,7 +19,7 @@ use serde_json::{Map, Value};
 
 use super::PersistentForm;
 use super::edit::{EditSnapshot, StructureConflict, item, singular_path};
-use crate::actions::{ActionFailed, Membership, Pending};
+use crate::actions::{ActionFailed, Membership, Pending, PivotAttributes};
 #[cfg(feature = "agents")]
 use crate::collaboration::audience::record_target;
 use crate::context::PersistenceMode;
@@ -367,6 +367,8 @@ pub struct ModelPersistence<M: Model> {
     /// relationships' validation errors are keyed under.
     values_path: String,
     collection: bool,
+    /// The attributes a related record action may write to the link to its owner.
+    pub(crate) pivot: PivotAttributes,
 }
 
 impl<M: Model> ModelPersistence<M> {
@@ -405,6 +407,7 @@ impl<M: Model> ModelPersistence<M> {
             position: None,
             values_path: String::new(),
             collection: false,
+            pivot: PivotAttributes::default(),
         }
     }
 
@@ -1320,15 +1323,23 @@ impl<M: Model> ModelPersistence<M> {
                     if let Some(owner) = TenantOwnership::<M>::for_model(&context)? {
                         owner.check(&record, false).await?;
                     }
-                    mapping
+                    let mut values = mapping
                         .load(
                             context.form_parent(),
                             (*record).clone(),
                             String::new(),
                             None,
                         )
-                        .await
-                        .map(Value::Object)
+                        .await?;
+                    if !mapping.pivot.is_empty()
+                        && let Some(resolve) = &mapping.parent
+                        && let Some(pivot) = mapping
+                            .pivot_fill(&context, resolve, (*record).clone())
+                            .await?
+                    {
+                        values.insert("pivot".to_owned(), Value::Object(pivot));
+                    }
+                    Ok(Value::Object(values))
                 })
             }),
             save: Arc::new(move |context, tree, submitted, conditions| {
@@ -1619,6 +1630,35 @@ impl<M: Model> ModelPersistence<M> {
         })
     }
 
+    /// The pivot values the caller may view, from the one link a related edit changes.
+    async fn pivot_fill(
+        &self,
+        context: &Context,
+        resolve: &Parent<M>,
+        record: M,
+    ) -> laravel::Result<Option<Map<String, Value>>> {
+        let key = M::META.key.get(&record).clone();
+        let member = resolve(context.clone(), Some(record), Operation::Read).await?;
+        let link = member.pivot.as_ref().ok_or_else(|| {
+            laravel::Error::msg("pivot attributes require a many-to-many relationship")
+        })?;
+        // A save re-reads the link for its conflict check, so lock it until the link is updated.
+        let locking = context.edit.as_ref().is_some_and(|edit| edit.locking);
+        let Some(row) = link.row(key, context.pivot_link, locking).await? else {
+            return Ok(None);
+        };
+        let column_value = |name: &str| row.get(name).cloned().unwrap_or_default();
+        let owner = context.for_action_parent(Arc::clone(&member.owner));
+        let mut values = Map::new();
+        for attribute in self.pivot.iter() {
+            if attribute.view_access(&owner).await?.allowed() {
+                let name = attribute.name();
+                values.insert(name.to_owned(), column_value(name));
+            }
+        }
+        Ok((!values.is_empty()).then_some(values))
+    }
+
     #[expect(
         clippy::too_many_lines,
         reason = "hooks, attributes, related writes and deletion share one write in order"
@@ -1642,6 +1682,18 @@ impl<M: Model> ModelPersistence<M> {
             } else {
                 Operation::Create
             };
+            // Pivot values belong to the link to the owner, not to the related record.
+            let mut values = values;
+            let pivot_input = if mapping.parent.is_some() {
+                let fields = mapping
+                    .plans
+                    .first()
+                    .map_or(&[][..], |plan| plan.pivot_fields.as_slice());
+                with_direct_pivot(values.remove("pivot"), parent.direct_pivot.as_deref(), fields)
+            } else {
+                None
+            };
+            let pivot_link = parent.pivot_link;
             let parent = if let Some(resolve) = &mapping.parent {
                 let owner = resolve(parent.clone(), record.clone(), Operation::Read)
                     .await?
@@ -1707,6 +1759,33 @@ impl<M: Model> ModelPersistence<M> {
             let membership = match &mapping.parent {
                 Some(resolve) => Some(resolve(context.clone(), record.clone(), operation).await?),
                 None => None,
+            };
+            let fields = mapping
+                .plans
+                .first()
+                .map_or(&[][..], |plan| plan.pivot_fields.as_slice());
+            let pivot = match &membership {
+                Some(member) => {
+                    mapping
+                        .pivot
+                        .for_save(
+                            &context.for_action_parent(Arc::clone(&member.owner)),
+                            member.pivot.as_ref().map(|link| link.table),
+                            fields,
+                            pivot_input,
+                            operation == Operation::Update,
+                        )
+                        .await?
+                }
+                // Outside a related record action, nothing could save a pivot field's value.
+                None => {
+                    if let Some(name) = fields.first() {
+                        return Err(laravel::Error::msg(format!(
+                            "allow pivot attribute [pivot.{name}] on the action using `allow_pivot_attributes()`"
+                        )));
+                    }
+                    Map::new()
+                }
             };
             let parent_key = membership
                 .as_ref()
@@ -1964,10 +2043,17 @@ impl<M: Model> ModelPersistence<M> {
                 link.association.sync(&here, &path, value).await?;
             }
             // An inverse select may have replaced all links, including the required parent.
-            if operation == Operation::Create
-                && let Some(attach) = membership.and_then(|member| member.attach)
-            {
-                attach(M::META.key.get(&record).clone()).await?;
+            if let Some(member) = membership {
+                let key = M::META.key.get(&record).clone();
+                if operation == Operation::Create
+                    && let Some(attach) = member.attach
+                {
+                    attach(key, pivot).await?;
+                } else if !pivot.is_empty()
+                    && let Some(link) = &member.pivot
+                {
+                    link.update(key, pivot_link, &pivot).await?;
+                }
             }
             let after = match operation {
                 Operation::Create => &mapping.after_create,
@@ -2705,12 +2791,42 @@ impl ActionForm {
     }
 }
 
+/// The pivot values of a related save: the form's own, plus the values a direct call passed for
+/// attributes without a field in the form. A field that hides or disables its value keeps it
+/// out, as it does for the record's own attributes.
+fn with_direct_pivot(
+    submitted: Option<Value>,
+    direct: Option<&Value>,
+    fields: &[String],
+) -> Option<Value> {
+    let Some(direct) = direct else {
+        return submitted;
+    };
+    let Value::Object(direct) = direct else {
+        // Validation rejects a direct `pivot` value that isn't an object.
+        return submitted.or_else(|| Some(direct.clone()));
+    };
+    let mut values = match submitted {
+        Some(Value::Object(values)) => values,
+        None => Map::new(),
+        submitted => return submitted,
+    };
+    for (name, value) in direct {
+        if !fields.contains(name) && !values.contains_key(name) {
+            values.insert(name.clone(), value.clone());
+        }
+    }
+    (!values.is_empty()).then_some(Value::Object(values))
+}
+
 #[derive(Clone, Default)]
 struct Plan {
     entries: Vec<Planned>,
     container: Vec<String>,
     selector: Option<Value>,
     item: Option<(String, usize)>,
+    /// The attribute names of submitted pivot fields, which the action saves on the link.
+    pivot_fields: Vec<String>,
 }
 
 impl Plan {
@@ -2757,11 +2873,22 @@ impl Plan {
         inherited_hidden: bool,
     ) -> Self {
         let mut planned = Vec::new();
+        let mut pivot_fields = Vec::new();
         for index in roots {
             let entry = &tree.entries[*index];
             // A collection's slots belong to this record. Its rows are either
             // part of the attribute or planned separately by `relationship_children`.
             if entry.item.is_some() {
+                continue;
+            }
+            // The related record action saves a pivot value on the link, not on the record. A
+            // hidden field is listed too, so an attribute the action doesn't allow still fails.
+            if let Some(attribute) = entry
+                .field()
+                .and_then(|field| field.base().attribute_case())
+                .filter(|attribute| attribute.pivot)
+            {
+                pivot_fields.push(attribute.name().to_owned());
                 continue;
             }
             if entry.field().is_some()
@@ -2826,22 +2953,22 @@ impl Plan {
                 });
             }
             if relationship.is_none() || entry.field().is_some() {
-                planned.extend(
-                    Self::from_tree(
-                        tree,
-                        &entry.children,
-                        prefix,
-                        submitted,
-                        conditions,
-                        hidden,
-                        inherited_hidden,
-                    )
-                    .entries,
+                let children = Self::from_tree(
+                    tree,
+                    &entry.children,
+                    prefix,
+                    submitted,
+                    conditions,
+                    hidden,
+                    inherited_hidden,
                 );
+                planned.extend(children.entries);
+                pivot_fields.extend(children.pivot_fields);
             }
         }
         Self {
             entries: planned,
+            pivot_fields,
             container: prefix
                 .split('.')
                 .filter(|level| !level.is_empty())

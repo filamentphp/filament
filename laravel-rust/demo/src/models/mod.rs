@@ -8,7 +8,7 @@ mod project_template;
 mod task;
 mod user;
 
-pub use organization::Organization;
+pub use organization::{Membership, Organization};
 pub use post::{Post, PostFactory, PostPolicy};
 pub use post_note::PostNote;
 pub use product::Product;

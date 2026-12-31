@@ -197,6 +197,11 @@ class ActionApi
             $mapped[$this->input[$name]] = $value;
         }
 
+        // Reject forbidden pivot input before the form drops hidden fields.
+        if ($action instanceof AttachAction && $record instanceof Model) {
+            $action->getWritablePivotAttributes($record, $mapped);
+        }
+
         $values = [];
 
         if ($schema instanceof Schema) {

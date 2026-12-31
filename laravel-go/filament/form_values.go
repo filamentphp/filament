@@ -1526,7 +1526,9 @@ func (f *formSettings) filledValues(ctx context.Context, key string) (map[string
 	if f.saveAction != nil {
 		fillUsing = f.saveAction.fillUsing
 		override := f.saveAction.fill != nil || fillUsing != nil
-		if f.persistence != nil && f.persistence.load != nil && (override || f.saveAction.mutateRecordDataUsing != nil) {
+		// Pivot values come from the link, not from a field of the record.
+		pivot := f.saveAction.resourceAction != nil && len(f.saveAction.resourceAction.pivotAttributes) != 0
+		if f.persistence != nil && f.persistence.load != nil && (override || pivot || f.saveAction.mutateRecordDataUsing != nil) {
 			// An override replaces the draft, not the evidence for conflict checks.
 			values, err := f.persistence.load(newContext(ctx, nil))
 			if err != nil || !override {

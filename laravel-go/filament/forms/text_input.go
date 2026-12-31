@@ -33,3 +33,10 @@ func NewTextInput(name string) *TextInput { return filament.NewTextInput(name) }
 func NewTextInputFromAttribute(attributeCase filament.HasAttribute) *TextInput {
 	return filament.FromAttribute(attributeCase, NewTextInput)
 }
+
+// NewTextInputFromPivotAttribute returns a text input for a value on the link
+// to the parent record, named pivot.{name}, with its attribute's label and
+// rules, as [filament.FromPivotAttribute] describes.
+func NewTextInputFromPivotAttribute(attributeCase filament.HasAttribute) *TextInput {
+	return filament.FromPivotAttribute(attributeCase, NewTextInput)
+}

@@ -426,6 +426,7 @@ var pivotColumn = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]*$`)
 type optionRelationship struct {
 	name, foreignKey, parentColumn, relatedColumn, scope string
 	table                                                string
+	join                                                 any
 	columns                                              []string
 	primaryKey                                           string
 	key                                                  db.Field
@@ -465,13 +466,27 @@ func describeRelationship[Parent, Related any](name string, picker *fields.Recor
 				if element.Kind() != reflect.Struct || element.NumField() != 2 {
 					return metadata, errors.New("filament: unexpected related model")
 				}
-				embedded, ok := element.FieldByName(related.Name())
-				if !ok || !embedded.Anonymous || embedded.Type != related || element.Field(1-embedded.Index[0]).Tag.Get("model") != "join" {
+				embedded, join := element.Field(0), element.Field(1)
+				if join.Anonymous && join.Type == related {
+					embedded, join = join, embedded
+				}
+				if !embedded.Anonymous || embedded.Type != related || join.Tag.Get("model") != "join" {
 					return metadata, errors.New("filament: unexpected join model")
 				}
+				metadata.join = reflect.New(join.Type).Interface()
 			}
 			metadata.parentColumn = cmp.Or(options["parent_column"], db.ColumnName(parent.Name())+"_id")
 			metadata.relatedColumn = cmp.Or(options["related_column"], db.ColumnName(related.Name())+"_id")
+			if picker != nil {
+				reserved := map[string]bool{"id": true, "recordid": true, strings.ToLower(metadata.parentColumn): true, strings.ToLower(metadata.relatedColumn): true}
+				for _, attribute := range picker.PivotAttributes.([]*filament.Attribute) {
+					column := attribute.Name()
+					if !pivotColumn.MatchString(column) || reserved[strings.ToLower(column)] || attribute.Type(metadata.join) == nil {
+						return metadata, fmt.Errorf("filament: AllowPivotAttributes requires distinct non-key columns declared on the join model, got %q", column)
+					}
+					reserved[strings.ToLower(column)] = true
+				}
+			}
 			metadata.table = options["table"]
 			if metadata.table == "" {
 				names := []string{db.ColumnName(parent.Name()), db.ColumnName(related.Name())}

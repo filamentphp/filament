@@ -43,6 +43,10 @@ On a narrow screen, open the menu with Enter. Tab and Shift+Tab cycle through th
 
 Open `/app/project-templates` and click **Name** to sort the shared templates. Any signed-in user can see this list. Only administrators can open `/app/organizations`, which lists the workspaces they own.
 
+Choose **Attach** next to **north** and add **Demo Colleague** as a manager. Add the same person to **south** as a manager too. The role belongs to each membership and doesn't grant access to the workspace.
+
+Choose **View** next to **south** to see its **Members** table with each member's role. Click **Edit** on **Demo Colleague** and change the role to contributor. The edit form changes only the role, not the shared account's name. **Demo Colleague** stays a manager in **north**. Use **Attach** at the top of the page to add another member.
+
 Select **north** or **south** to open that workspace’s project list. Click **New project** and try **Create** with an empty name to see the validation error. Enter a name and brief, then click **Create & create another**. The name clears and the brief stays in the form. Enter another name and click **Create** to open the new project in the editor.
 
 Choose **Project list** and open a row to view the project name and creation date. Administrators can click **Edit** to change the name and brief.

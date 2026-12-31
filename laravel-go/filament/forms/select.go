@@ -155,6 +155,36 @@ func NewSelectFromAttribute(attributeCase filament.HasAttribute) *Select {
 	return field
 }
 
+// NewSelectFromPivotAttribute returns a select for a value on the link to the
+// parent record, named pivot.{name}, with its attribute's label, rules and
+// options, as [filament.FromPivotAttribute] describes. The attribute must set
+// its options with [filament.Attribute.Options].
+func NewSelectFromPivotAttribute(attributeCase filament.HasAttribute) *Select {
+	field := filament.FromPivotAttribute(attributeCase, NewSelect)
+	switch options := pivotOptions(attributeCase).(type) {
+	case []SelectOption:
+		field.Options(options)
+	case func(*filament.Context) ([]SelectOption, error):
+		field.Options(options)
+	case filament.Expression[[]SelectOption]:
+		field.Options(options)
+	}
+
+	return field
+}
+
+// The form's subject is the related record, so a pivot field can't infer
+// options from a field of the join model.
+func pivotOptions(attributeCase filament.HasAttribute) any {
+	attribute := attributeCase.Attribute()
+	options := fields.PivotOptions(attribute)
+	if options == nil {
+		panic(fmt.Sprintf("filament: define the options of pivot attribute %q on the attribute", attribute.Name()))
+	}
+
+	return options
+}
+
 // Options sets the options: a list, a callback that loads them from
 // ctx each time the form renders, or an [filament.Expression] that the browser follows as
 // the user changes the form, such as a list for each country:

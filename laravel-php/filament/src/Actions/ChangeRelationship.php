@@ -9,8 +9,11 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 /** @internal */
 class ChangeRelationship
 {
-    /** @param BelongsToMany<Model, Model> | HasMany<Model, Model> $relationship */
-    public function __invoke(BelongsToMany | HasMany $relationship, Model $record, int | string $key, bool $linking): bool
+    /**
+     * @param  BelongsToMany<Model, Model> | HasMany<Model, Model>  $relationship
+     * @param  array<string, mixed>  $pivotData
+     */
+    public function __invoke(BelongsToMany | HasMany $relationship, Model $record, int | string $key, bool $linking, array $pivotData): bool
     {
         if ($relationship instanceof HasMany) {
             $record->setAttribute($relationship->getForeignKeyName(), $linking ? $relationship->getParentKey() : null);
@@ -22,7 +25,7 @@ class ChangeRelationship
             // `attach()` returns void. Count only links visible through the original relationship.
             $links = (clone $relationship->getQuery())->where($relationship->getQualifiedRelatedKeyName(), $key);
             $before = $links->count();
-            $relationship->attach($key);
+            $relationship->attach($key, $pivotData);
 
             return $links->count() === $before + 1;
         }

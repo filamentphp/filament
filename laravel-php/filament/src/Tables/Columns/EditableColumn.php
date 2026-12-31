@@ -5,6 +5,7 @@ namespace Filament\Tables\Columns;
 use BackedEnum;
 use Closure;
 use Filament\Context;
+use Filament\Contracts\HasAttribute;
 use Filament\Expression;
 use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Form;
@@ -20,6 +21,7 @@ use Illuminate\Auth\Access\Response;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
+use LogicException;
 
 abstract class EditableColumn extends Column
 {
@@ -41,6 +43,11 @@ abstract class EditableColumn extends Column
 
     /** @return class-string<Field> */
     abstract protected function getFieldClass(): string;
+
+    public static function fromPivotAttribute(HasAttribute $case): static
+    {
+        throw new LogicException('Edit pivot attributes with an edit action that allows them.');
+    }
 
     /** @param bool | Expression<bool> | Closure $condition */
     public function disabled(bool | Expression | Closure $condition = true): static

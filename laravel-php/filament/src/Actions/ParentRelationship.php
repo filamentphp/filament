@@ -124,6 +124,16 @@ class ParentRelationship
         return $relation;
     }
 
+    // A table that lists each link separately identifies the row's link to the parent by its pivot key.
+    public static function keepLink(Model $row, Model $fresh): void
+    {
+        $link = $row->getRawOriginal('filament_link_key');
+
+        if (is_int($link) || is_string($link)) {
+            $fresh->setRawAttributes([...$fresh->getAttributes(), 'filament_link_key' => $link], sync: true);
+        }
+    }
+
     /** @param HasMany<Model, Model> | BelongsToMany<Model, Model> $relationship */
     public static function refreshMember(Context $context, ActionRecords $child, mixed $key, HasMany | BelongsToMany $relationship): Model
     {

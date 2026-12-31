@@ -77,6 +77,8 @@ use grouping::GroupingSettings;
 pub(crate) use picker::{Picker, PickerSource};
 #[cfg(feature = "database")]
 use relationship::Relationship;
+#[cfg(feature = "database")]
+pub(crate) use relationship::TablePivot;
 pub(crate) use reordering::Reordering;
 use reordering::{Movement, ReorderingSettings};
 #[cfg(feature = "database")]
@@ -2326,6 +2328,10 @@ impl<A> Table<A> {
             inputs,
             summaries,
         } = records;
+        let pivot = match self.relationship_pivot() {
+            Some(pivot) if !models.is_empty() => pivot.read(&models, &query.link_keys).await?,
+            _ => Vec::new(),
+        };
         let showing_rows = !arguments.controls_only && arguments.movement.is_none();
         let interactive = !picking && showing_rows && arguments.active_reordering().is_none();
         let view = if interactive
@@ -2370,14 +2376,19 @@ impl<A> Table<A> {
         } else {
             None
         };
+        let mut pivot = pivot.into_iter();
         let rows = page
             .records
             .into_iter()
-            .map(|record| Record {
-                key: record.key.to_string(),
-                read_identifier: record.read_identifier,
-                attributes: record.attributes,
-                group: record.group,
+            .map(|record| {
+                let mut attributes = record.attributes;
+                attributes.extend(pivot.next().unwrap_or_default());
+                Record {
+                    key: record.key.to_string(),
+                    read_identifier: record.read_identifier,
+                    attributes,
+                    group: record.group,
+                }
             })
             .collect();
         let records = Records {

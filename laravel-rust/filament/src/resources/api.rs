@@ -14,7 +14,7 @@ use laravel::db::Direction;
 use laravel::http::{IntoResponse, Json, Request, Response};
 use laravel::model::Model;
 use laravel::routing::Router;
-use laravel::validation::{InvalidInput, Rules, ValidationError};
+use laravel::validation::InvalidInput;
 use laravel_http::routing::parse_params;
 use percent_encoding::percent_decode_str;
 use serde::Serialize;
@@ -36,7 +36,7 @@ use crate::panel::inspection::ResourceExposure;
 use crate::persistence::ModelPersistence;
 use crate::persistence::model::ColumnBinding;
 use crate::tables::ResolveAccess;
-use crate::{Context, Schema};
+use crate::{Context, Schema, attribute};
 
 pub(crate) const MEDIA_TYPE: &str = "application/vnd.api+json";
 
@@ -489,11 +489,16 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
         context: &Context,
         action: &Action,
         record: Option<M>,
-        input: Map<String, Value>,
+        mut input: Map<String, Value>,
+        pivot: Option<Map<String, Value>>,
     ) -> laravel::Result<M> {
         let mut mapping = self
             .validate_api_attributes(access, context, record.as_ref(), &input)
             .await?;
+        // The save validates values for the link to the parent against that link.
+        if let Some(pivot) = pivot {
+            input.insert("pivot".to_owned(), Value::Object(pivot));
+        }
         if let Some(parent) = action.parent(self, context, context.request().route("parent"))? {
             let owner = context.resource_by_identity::<M, A>(&self.identity)?;
             let resolve = self.api.as_ref().or_abort(404)?.access;
@@ -548,46 +553,17 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
         }
 
         let context = context.with_state(input.clone());
-        let mut rules = Rules::new();
-        for (name, (binding, case)) in writable {
+        let mut attributes = Vec::new();
+        for (&name, (binding, case)) in &writable {
             if let Some(value) = input.get(name) {
-                mapping.bind_attribute(name, &binding, value)?;
-                if !value.is_null()
-                    && let Some(options) = case.as_ref().and_then(|case| case.option_list())
-                {
-                    let options = options.resolve(&context).await?;
-                    if !options
-                        .iter()
-                        .filter(|option| !option.is_disabled())
-                        .flat_map(|option| {
-                            option
-                                .options()
-                                .unwrap_or_else(|| std::slice::from_ref(option))
-                        })
-                        .any(|option| !option.is_disabled() && option.key() == value)
-                    {
-                        return Err(InvalidInput::new()
-                            .with(
-                                name,
-                                crate::localization::get(
-                                    "filament-forms::validation.select.invalid_option",
-                                ),
-                            )
-                            .into());
-                    }
-                }
+                mapping.bind_attribute(name, binding, value)?;
             }
-            if let Some(case) = case {
-                rules = rules
-                    .field(name, case.resolve_rules(&context).await?)
-                    .nullable(name);
+            if let Some(case) = case.as_deref() {
+                attributes.push(case);
             }
         }
-        match rules.validate(input).await {
-            Ok(()) => Ok(mapping),
-            Err(ValidationError::Invalid(errors)) => Err(errors.into()),
-            Err(ValidationError::Failed(error)) => Err(error),
-        }
+        attribute::validate_input(&context, &attributes, input).await?;
+        Ok(mapping)
     }
 
     /// The declared attributes the caller may write, in declaration order. An update with a

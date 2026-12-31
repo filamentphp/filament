@@ -33,6 +33,8 @@ type resourceAction struct {
 	failure     string
 	file        *fileBinding
 	picker      *fields.RecordSelect
+	// pivotAttributes are the values on the link to the parent that a related create or edit may write.
+	pivotAttributes []*Attribute
 	// builtIn names the constructor of the built-in operation, for inspection.
 	builtIn string
 	// ability is the resource authorization the built-in operation checks.

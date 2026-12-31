@@ -5,6 +5,7 @@ namespace Filament\Persistence;
 use Closure;
 use Filament\Actions\ActionRecords;
 use Filament\Actions\ActionTrigger;
+use Filament\Actions\ParentRelationship;
 use Filament\Context;
 use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Form;
@@ -489,6 +490,11 @@ class ModelPersistence
         try {
             return $this->transaction($context, $connection, function () use ($context, $record, $submit): array {
                 $fresh = $this->editRecords?->resolveActionRecord($this->recordKey($record), $this->editRecords->scopedQuery(), lock: true) ?? $context->newQuery($record)->whereKey($record->getKey())->lockForUpdate()->firstOrFail();
+
+                if ($fresh instanceof Model) {
+                    ParentRelationship::keepLink($record, $fresh);
+                }
+
                 $writing = $context->writingSubjects();
                 $writing->replaceSubject($fresh);
                 $writing->publishSubjects();
@@ -1637,6 +1643,9 @@ class ModelPersistence
                 ];
             } elseif ($component instanceof Field && ($association = $component->getAssociation()) !== null) {
                 $associations[$path] = ['field' => $association, 'context' => $entry->context($source, $source->state)];
+            } elseif ($component instanceof Field && $component->isPivotAttribute()) {
+                // The related record action saves pivot values on the link.
+                continue;
             } elseif ($component instanceof Field) {
                 $column = $component->getAttribute();
 
@@ -1805,6 +1814,9 @@ class ModelPersistence
                         }
                     }
                 }
+            } elseif ($component instanceof Field && $component->isPivotAttribute()) {
+                // The related record action loads and saves pivot values on the link.
+                continue;
             } elseif ($component instanceof Field) {
                 if (($items = $component->getItemSchema()) !== null) {
                     $this->mapping(schema: $items, insideAttributeCollection: true);

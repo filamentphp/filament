@@ -43,6 +43,7 @@ type Context struct {
 	actionReplacement *actionReplacement
 	actionFeedback    *actionOutcome
 	actionFields      []Component
+	actionInputPaths  []string
 
 	// Old is, in an after-state-updated hook, the field's value before the
 	// change: the value the server last saw, or nil when the browser didn't

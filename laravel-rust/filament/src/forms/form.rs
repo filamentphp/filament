@@ -543,6 +543,8 @@ impl Form {
     ) -> laravel::Result<Context> {
         #[cfg(feature = "database")]
         let page_record = context.subject.clone();
+        #[cfg(feature = "database")]
+        let pivot_link = context.row_link();
         let mut context = context.with_subject(None).with_entry_scope(&EntryScope {
             read_only_table: context.entry_scope.read_only_table,
             ..EntryScope::default()
@@ -554,6 +556,7 @@ impl Form {
         #[cfg(feature = "database")]
         {
             context.form_columns = None;
+            context.pivot_link = pivot_link;
             if let Some(view) = &self.view {
                 context.subject = page_record;
                 if opening && let Some(hook) = &view.before {
@@ -1090,13 +1093,14 @@ impl Form {
         &self,
         context: &Context,
         input: &Map<String, Value>,
-    ) -> laravel::Result<Value> {
+    ) -> laravel::Result<(Value, Arc<Tree>)> {
         let form = self
             .bound(context, "input")
             .await?
             .with_subject(context.subject.clone());
-        let (bound, state, _) = self.resolve_bound(form, "input", input).await?;
-        self.validated_input(&bound, "input", &state, input).await
+        let (bound, state, tree) = self.resolve_bound(form, "input", input).await?;
+        let values = self.validated_input(&bound, "input", &state, input).await?;
+        Ok((values, tree))
     }
 
     pub(crate) async fn filter_input(
@@ -1331,14 +1335,13 @@ impl Form {
                 && input.get(path).is_some_and(|sent| {
                     !crate::expression::same(sent, &field.flat(state.get(path)))
                 })
-                && let Err(denial) = attribute
-                    .update_access(&tree.at(context, index))
-                    .await?
-                    .authorize()
+                && let Some(message) = crate::attribute::denial_message(
+                    attribute.update_access(&tree.at(context, index)).await?,
+                )
             {
                 invalid
                     .fields
-                    .insert(path.to_owned(), Value::String(denial.to_string()));
+                    .insert(path.to_owned(), Value::String(message));
                 skipped.insert(index);
                 continue;
             }

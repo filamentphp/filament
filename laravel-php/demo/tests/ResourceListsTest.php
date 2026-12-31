@@ -1,7 +1,10 @@
 <?php
 
 use App\Models\User;
+use Filament\Actions\Testing\TestAction;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
+
+use function Filament\Testing\page;
 
 uses(DatabaseMigrations::class);
 
@@ -53,4 +56,42 @@ it('shares templates with members but only lists an administrator’s own organi
     $this->postJson('/app/organizations', [
         'component' => 'organizations', 'method' => 'openRecord', 'arguments' => ['key' => $records[1]['key']],
     ])->assertOk()->assertJsonPath('result', url('/workspace/south/projects/list'));
+});
+
+it('keeps membership roles separate from workspace access', function (): void {
+    $this->seed();
+    $admin = User::where('email', 'admin@example.com')->sole();
+    $colleague = User::where('email', 'colleague@example.com')->sole();
+    $workspaces = page($this->actingAs($admin), '/app/organizations');
+
+    foreach (['north' => 'manager', 'south' => 'manager'] as $slug => $role) {
+        $workspace = $admin->organizations()->where('slug', $slug)->sole();
+        $workspaces->callAction(TestAction::make('attach')->table($workspace), data: ['recordId' => (string) $colleague->id, 'role' => $role])
+            ->assertHasNoActionErrors();
+        $this->assertDatabaseHas('organization_user', ['organization_id' => $workspace->getKey(), 'user_id' => $colleague->id, 'role' => $role]);
+    }
+
+    $this->actingAs($colleague)->get('/workspace/north/projects')->assertNotFound();
+
+    $north = $admin->organizations()->where('slug', 'north')->sole();
+    $south = $admin->organizations()->where('slug', 'south')->sole();
+    $edit = TestAction::make('edit')->table($colleague);
+
+    // The edit form changes only the membership, never the shared account's name.
+    page($this->actingAs($admin), "/app/organizations/{$south->getKey()}")
+        ->assertTableColumnStateSet('pivot.role', 'manager', $colleague)
+        ->mountAction($edit)
+        ->assertSchemaStateSet(['pivot.role' => 'manager'])
+        ->assertFormFieldExists('pivot.role')
+        ->assertFormFieldDoesNotExist('name')
+        ->unmountAction()
+        ->callAction($edit, data: ['pivot.role' => 'contributor'])
+        ->assertHasNoActionErrors()
+        ->callAction('attach', data: ['recordId' => (string) $admin->id, 'role' => 'manager'])
+        ->assertHasNoActionErrors();
+
+    $this->assertDatabaseHas('organization_user', ['organization_id' => $north->getKey(), 'user_id' => $colleague->id, 'role' => 'manager'])
+        ->assertDatabaseHas('organization_user', ['organization_id' => $south->getKey(), 'user_id' => $colleague->id, 'role' => 'contributor'])
+        ->assertDatabaseHas('organization_user', ['organization_id' => $south->getKey(), 'user_id' => $admin->id, 'role' => 'manager']);
+    expect($colleague->refresh()->name)->toBe('Demo Colleague');
 });

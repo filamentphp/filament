@@ -83,6 +83,27 @@ impl Radio {
         }
     }
 
+    /// Creates a radio group for a value stored on the link to the owner of a related record action,
+    /// as [`from_pivot_attribute`](super::from_pivot_attribute) describes, with the attribute's
+    /// options. Its state path is `pivot.` and the attribute's name.
+    ///
+    /// # Panics
+    /// Panics unless the attribute defines its options, since the field's subject is the related
+    /// record, not the link.
+    #[cfg(feature = "database")]
+    #[must_use]
+    pub fn from_pivot_attribute(case: impl Attributes) -> Self {
+        let field = super::from_pivot_attribute(case, Self::new);
+        let attribute = field.field.attribute_case().expect("a pivot attribute");
+        let options = attribute.option_list().cloned().unwrap_or_else(|| {
+            panic!(
+                "define the options of pivot attribute [{}] on the attribute",
+                attribute.name()
+            )
+        });
+        field.options(options)
+    }
+
     /// Sets the choices as `(value, label)` pairs or individual [`SelectOption`]s. Replaces
     /// [`boolean()`](Self::boolean) and submits the option's own value after validating its text.
     #[must_use]

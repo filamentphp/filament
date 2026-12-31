@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -14,6 +15,9 @@ import (
 	"go.laravel.com/auth"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
+	"go.laravel.com/validation"
+	"go.laravel.com/validation/rule"
+	"go.laravel.com/webtest"
 )
 
 func TestRelatedRecordActionsRequireCurrentMembershipOfTheSelectedParent(t *testing.T) {
@@ -438,4 +442,550 @@ func TestRelatedRecordActionsScopeCreateRetriesToParentAndTenant(t *testing.T) {
 		client.PostJSON(url, request).AssertOK()
 	}
 	client.AssertDatabaseCount("link_members", 3).AssertDatabaseCount("team_links", 3).AssertDatabaseHas("link_members", db.Values{"name": "Bea", "team_id": 2})
+}
+
+type teamRole struct{}
+
+func (teamRole) Attribute() *filament.Attribute {
+	return filament.NewAttribute("role").Rules([]validation.Rule{rule.Required, rule.String}).
+		Options([]filament.SelectOption{filament.NewSelectOption("manager", "Manager"), filament.NewSelectOption("contributor", "Contributor")}).
+		AuthorizeView(func(ctx *filament.Context) error { return auth.Allow(auth.ID(ctx) != "2") }).
+		AuthorizeUpdate(func(ctx *filament.Context) error {
+			team, err := ctx.Subject[linkTeam]()
+			if err != nil {
+				return err
+			}
+			if auth.ID(ctx) == "3" && team != nil && team.ID == 7 {
+				return auth.Deny("Role locked.")
+			}
+
+			return nil
+		})
+}
+
+type relatedPivotCase struct {
+	Parent, OtherParent int64
+	Pivot               struct {
+		Create, Edit map[string]any
+		Invalid      []map[string]any
+	}
+}
+
+func relatedPivotExample(t *testing.T) relatedPivotCase {
+	t.Helper()
+	data, err := os.ReadFile("../../conformance/related-record-actions.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var example relatedPivotCase
+	if err := json.Unmarshal(data, &example); err != nil {
+		t.Fatal(err)
+	}
+
+	return example
+}
+
+func pivotInput(name string, values map[string]any) map[string]any {
+	input := map[string]any{"name": name}
+	for key, value := range values {
+		input["pivot."+key] = value
+	}
+
+	return input
+}
+
+func pivotMembers(t *testing.T, schema bool) (*filament.Resource[linkTeam], *filament.Resource[linkMember]) {
+	t.Helper()
+	create := actions.NewCreateAction().AllowPivotAttributes(teamRole{})
+	edit := actions.NewEditAction().AllowPivotAttributes(teamRole{})
+	if schema {
+		create.Schema(filament.NewSchema(forms.NewTextInput("name").Required(true), forms.NewSelectFromPivotAttribute(teamRole{})))
+		edit.Schema(filament.NewSchema(forms.NewTextInput("name").Required(true), forms.NewSelectFromPivotAttribute(teamRole{})))
+	}
+	teams := filament.NewResource[linkTeam]().Slug("teams")
+	members := filament.NewResource[linkMember]().Slug("members").ParentResource(teams.AsParent().Relationship("Memberships")).
+		Form(filament.NewSchema(forms.NewTextInput("name").Required(true))).
+		Attributes([]filament.ResourceAttribute{filament.NewAttribute("name")}).
+		Actions(create, edit)
+
+	return teams, members
+}
+
+func pivotHeaderActions(t *testing.T, teams *filament.Resource[linkTeam], members *filament.Resource[linkMember], member *linkMember) {
+	t.Helper()
+	create, err := actions.Lookup(members, "create")
+	if err != nil {
+		t.Fatal(err)
+	}
+	edit, err := actions.Lookup(members, "edit")
+	if err != nil {
+		t.Fatal(err)
+	}
+	subject := filament.NewSubject[linkMember]().ResolveUsing(func(*filament.Context) (*linkMember, error) { return member, nil })
+	teams.Pages(map[string]*filament.Page{"view": filament.NewResourcePage("/{record}").HeaderActions(create, edit.Subject(subject))})
+}
+
+func teamRoles(t *testing.T, ctx context.Context) []db.Values {
+	t.Helper()
+	rows, err := db.Table("team_links").OrderBy("id").Select("team_id", "member_id", "role").Get[struct {
+		TeamID, MemberID int64
+		Role             *string
+	}](ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	values := make([]db.Values, len(rows))
+	for index, row := range rows {
+		values[index] = db.Values{"team_id": row.TeamID, "member_id": row.MemberID, "role": row.Role}
+	}
+
+	return values
+}
+
+func TestRelatedRecordActionsKeepAMembersRoleSeparateOnEachTeamWhenCreatingAndEditing(t *testing.T) {
+	example := relatedPivotExample(t)
+	teams, members := pivotMembers(t, true)
+	member := &linkMember{ID: 1, Name: "Ada"}
+	pivotHeaderActions(t, teams, members, member)
+	client := newClient(t, filament.NewPanel("admin").Resources(teams, members)).ActingAs(&projectUser{ID: 1})
+	ctx := client.Context()
+	if err := db.Table("link_teams").Insert(ctx, db.Values{"id": example.Parent}, db.Values{"id": example.OtherParent}); err != nil {
+		t.Fatal(err)
+	}
+	if err := model.Create(ctx, member); err != nil {
+		t.Fatal(err)
+	}
+	if err := model.AttachWith(ctx, &linkTeam{ID: example.OtherParent}, map[int64]db.Values{member.ID: example.Pivot.Create}, "memberships"); err != nil {
+		t.Fatal(err)
+	}
+
+	url := client.Get(fmt.Sprintf("/admin/teams/%d", example.OtherParent)).AssertOK().Prop[string]("page.methodsUrl")
+	open := client.PostJSON(url, relationshipRequest("edit", "prepareSurface", nil)).AssertOK().
+		AssertJSONPath("result.schema.0.props.state", map[string]any{"name": "Ada", "pivot.role": example.Pivot.Create["role"]})
+	client.PostJSON(url, saveEditAction("headerActions.edit", editActionBaseline(t, open), pivotInput("Bea", example.Pivot.Edit))).
+		AssertOK().AssertJSONPath("result.completion.close", true)
+
+	url = client.Get(fmt.Sprintf("/admin/teams/%d", example.Parent)).AssertOK().Prop[string]("page.methodsUrl")
+	client.PostJSON(url, relationshipRequest("create", "applySurface", call("form", "submit", nil, pivotInput("Cy", example.Pivot.Create)))).
+		AssertOK().AssertJSONPath("result.completion.close", true)
+	create, err := actions.Lookup(members, "create")
+	if err != nil {
+		t.Fatal(err)
+	}
+	created, err := create.ForParent(example.OtherParent).RunCreate(ctx, members, pivotInput("Dee", example.Pivot.Edit))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cy, err := model.Query[linkMember]().WhereEq("name", "Cy").Sole(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertJSONEqual(t, teamRoles(t, ctx), []db.Values{
+		{"team_id": example.OtherParent, "member_id": member.ID, "role": example.Pivot.Edit["role"]},
+		{"team_id": example.Parent, "member_id": cy.ID, "role": example.Pivot.Create["role"]},
+		{"team_id": example.OtherParent, "member_id": created.ID, "role": example.Pivot.Edit["role"]},
+	})
+	client.AssertDatabaseHas("link_members", db.Values{"id": member.ID, "name": "Bea"})
+}
+
+func pivotErrors(t *testing.T, response *webtest.Response) map[string]any {
+	t.Helper()
+
+	return response.AssertOK().JSON[struct {
+		Result struct {
+			Errors map[string]any `json:"errors"`
+		} `json:"result"`
+	}]().Result.Errors
+}
+
+func TestRelatedRecordActionsRejectAnInvalidRoleWithoutSavingTheMemberOrItsLink(t *testing.T) {
+	example := relatedPivotExample(t)
+	teams, members := pivotMembers(t, false)
+	client := newClient(t, filament.NewPanel("admin").Resources(teams, members)).ActingAs(&projectUser{ID: 1})
+	ctx := client.Context()
+	if err := db.Table("link_teams").Insert(ctx, db.Values{"id": 7}, db.Values{"id": 12}); err != nil {
+		t.Fatal(err)
+	}
+	member := &linkMember{ID: 1, Name: "Ada"}
+	if err := model.Create(ctx, member); err != nil {
+		t.Fatal(err)
+	}
+	if err := model.AttachWith(ctx, &linkTeam{ID: 7}, map[int64]db.Values{member.ID: {"role": "manager"}}, "memberships"); err != nil {
+		t.Fatal(err)
+	}
+	create, err := actions.Lookup(members, "create")
+	if err != nil {
+		t.Fatal(err)
+	}
+	edit, err := actions.Lookup(members, "edit")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, values := range example.Pivot.Invalid {
+		input := pivotInput("Bea", values)
+		_, err := create.ForParent(7).RunCreate(ctx, members, input)
+		assertStatus(t, err, 422)
+		_, err = edit.ForParent(7).RunEdit(ctx, members, member.ID, input)
+		assertStatus(t, err, 422)
+	}
+	failing := actions.NewEditAction().Relationship[linkTeam]("Memberships", &linkTeam{ID: 7}).Record[linkMember](member).
+		Schema(filament.NewSchema(forms.NewTextInput("name"))).
+		AllowPivotAttributes(teamRole{}).
+		After(func(*filament.Context) error { return filament.ErrActionFailed })
+	if _, err := failing.RunRecord[linkMember](ctx, pivotInput("Bea", map[string]any{"role": "contributor"})); !errors.Is(err, filament.ErrActionFailed) {
+		t.Fatalf("got %v, want the After failure", err)
+	}
+	client.AssertDatabaseCount("link_members", 1).AssertDatabaseHas("link_members", db.Values{"id": member.ID, "name": "Ada"}).
+		AssertDatabaseCount("team_links", 1).AssertDatabaseHas("team_links", db.Values{"member_id": member.ID, "role": "manager"})
+}
+
+func TestRelatedRecordActionsHideOrLockTheRoleForACallerWhoMayNotSeeOrChangeIt(t *testing.T) {
+	for name, user := range map[string]int64{"cannot view": 2, "cannot update": 3} {
+		t.Run(name, func(t *testing.T) {
+			teams, members := pivotMembers(t, true)
+			member := &linkMember{ID: 1, Name: "Ada"}
+			pivotHeaderActions(t, teams, members, member)
+			client := newClient(t, filament.NewPanel("admin").Resources(teams, members)).ActingAs(&projectUser{ID: user})
+			ctx := client.Context()
+			if err := db.Table("link_teams").Insert(ctx, db.Values{"id": 7}, db.Values{"id": 12}); err != nil {
+				t.Fatal(err)
+			}
+			if err := model.Create(ctx, member); err != nil {
+				t.Fatal(err)
+			}
+			if err := model.AttachWith(ctx, &linkTeam{ID: 7}, map[int64]db.Values{member.ID: {"role": "manager"}}, "memberships"); err != nil {
+				t.Fatal(err)
+			}
+			flag, state := "props.disabled", map[string]any{"name": "Ada", "pivot.role": "manager"}
+			if user == 2 {
+				flag, state = "hidden", map[string]any{"name": "Ada"}
+			}
+			url := client.Get("/admin/teams/7").AssertOK().Prop[string]("page.methodsUrl")
+			client.PostJSON(url, relationshipRequest("create", "prepareSurface", nil)).AssertOK().AssertJSONPath("result.schema.0.schema.1."+flag, true)
+			submitCreate := func(state map[string]any) *webtest.Response {
+				return client.PostJSON(url, relationshipRequest("create", "applySurface", call("form", "submit", nil, state)))
+			}
+			if errors := pivotErrors(t, submitCreate(pivotInput("Bea", map[string]any{"role": "contributor"}))); errors["pivot.role"] == nil {
+				t.Fatalf("got %v, want a rejected role on create", errors)
+			}
+			open := client.PostJSON(url, relationshipRequest("edit", "prepareSurface", nil)).AssertOK().
+				AssertJSONPath("result.schema.0.schema.1."+flag, true).AssertJSONPath("result.schema.0.props.state", state)
+			baseline := editActionBaseline(t, open)
+			if errors := pivotErrors(t, client.PostJSON(url, saveEditAction("headerActions.edit", baseline, pivotInput("Bea", map[string]any{"role": "contributor"})))); errors["pivot.role"] == nil {
+				t.Fatalf("got %v, want a rejected role on edit", errors)
+			}
+			client.AssertDatabaseCount("link_members", 1).AssertDatabaseHas("link_members", db.Values{"name": "Ada"}).
+				AssertDatabaseCount("team_links", 1).AssertDatabaseHas("team_links", db.Values{"role": "manager"})
+			edit, err := actions.Lookup(members, "edit")
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = edit.ForParent(7).RunEdit(ctx, members, member.ID, pivotInput("Bea", map[string]any{"role": "contributor"}))
+			assertStatus(t, err, 422)
+
+			echo := map[string]any{"name": "Cy"}
+			if user == 3 {
+				echo["pivot.role"] = "manager"
+			}
+			client.PostJSON(url, saveEditAction("headerActions.edit", baseline, echo)).AssertOK().AssertJSONPath("result.completion.close", true)
+			submitCreate(map[string]any{"name": "Dee"}).AssertOK().AssertJSONPath("result.completion.close", true)
+			client.AssertDatabaseHas("link_members", db.Values{"id": member.ID, "name": "Cy"})
+			roles := teamRoles(t, ctx)
+			if len(roles) != 2 || *roles[0]["role"].(*string) != "manager" || roles[1]["role"].(*string) != nil {
+				t.Fatalf("got %v, want the kept role and a new link without one", roles)
+			}
+		})
+	}
+}
+
+func TestRelatedRecordActionsWriteRolesThroughThePivotMetaOfTheNestedAPI(t *testing.T) {
+	example := relatedPivotExample(t)
+	teams, members := pivotMembers(t, false)
+	members.API(filament.NewAPI().Create(true).Update(true))
+	client := newClient(t, filament.NewPanel("staff").Resources(members, teams)).ActingAs(&projectUser{ID: 1})
+	ctx := client.Context()
+	if err := db.Table("link_teams").Insert(ctx, db.Values{"id": 7}, db.Values{"id": 12}); err != nil {
+		t.Fatal(err)
+	}
+	write := func(method, path string, data map[string]any) *webtest.Response {
+		data["type"] = "members"
+		body, err := json.Marshal(map[string]any{"data": data})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return client.Do(writeRequest(method, "/api/staff/teams/"+path, string(body)))
+	}
+	firstKey := func(values map[string]any) string {
+		for key := range values {
+			return key
+		}
+
+		return ""
+	}
+	for _, values := range example.Pivot.Invalid {
+		write("POST", "7/members", map[string]any{"attributes": map[string]any{"name": "Ada"}, "meta": map[string]any{"pivot": values}}).
+			AssertStatus(422).AssertJSONPath("errors.0.source.pointer", "/data/meta/pivot/"+firstKey(values))
+	}
+	write("POST", "7/members", map[string]any{"attributes": map[string]any{"name": "Ada", "pivot": example.Pivot.Create}}).
+		AssertStatus(422).AssertJSONPath("errors.0.source.pointer", "/data/attributes/pivot")
+	write("POST", "7/members", map[string]any{"attributes": map[string]any{"name": "Ada", "role": example.Pivot.Create["role"]}}).
+		AssertStatus(422).AssertJSONPath("errors.0.source.pointer", "/data/attributes/role")
+	write("POST", "7/members", map[string]any{"attributes": map[string]any{"name": "Ada"}, "meta": map[string]any{"pivot": example.Pivot.Create, "role": "manager"}}).
+		AssertStatus(400)
+	client.AssertDatabaseCount("link_members", 0)
+
+	write("POST", "7/members", map[string]any{"attributes": map[string]any{"name": "Ada"}, "meta": map[string]any{"pivot": example.Pivot.Create}}).AssertCreated()
+	member, err := model.Related[linkMember](&linkTeam{ID: 7}, "memberships").Sole(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := model.AttachWith(ctx, &linkTeam{ID: 12}, map[int64]db.Values{member.ID: example.Pivot.Create}, "memberships"); err != nil {
+		t.Fatal(err)
+	}
+	id := fmt.Sprint(member.ID)
+	for _, values := range example.Pivot.Invalid {
+		write("PATCH", "12/members/"+id, map[string]any{"id": id, "attributes": map[string]any{"name": "Bea"}, "meta": map[string]any{"pivot": values}}).
+			AssertStatus(422).AssertJSONPath("errors.0.source.pointer", "/data/meta/pivot/"+firstKey(values))
+	}
+	client.AssertDatabaseHas("link_members", db.Values{"id": member.ID, "name": "Ada"})
+	write("PATCH", "12/members/"+id, map[string]any{"id": id, "attributes": map[string]any{"name": "Bea"}, "meta": map[string]any{"pivot": example.Pivot.Edit}}).AssertOK()
+	write("PATCH", "7/members/"+id, map[string]any{"id": id, "attributes": map[string]any{"name": "Cy"}}).AssertOK()
+
+	client = client.ActingAs(&projectUser{ID: 3})
+	write("PATCH", "7/members/"+id, map[string]any{"id": id, "attributes": map[string]any{"name": "Dee"}, "meta": map[string]any{"pivot": example.Pivot.Edit}}).
+		AssertStatus(422).AssertJSONPath("errors.0.source.pointer", "/data/meta/pivot/role").AssertJSONPath("errors.0.detail", "Role locked.")
+	client.AssertDatabaseHas("link_members", db.Values{"id": member.ID, "name": "Cy"}).
+		AssertDatabaseHas("team_links", db.Values{"team_id": 7, "member_id": member.ID, "role": example.Pivot.Create["role"]}).
+		AssertDatabaseHas("team_links", db.Values{"team_id": 12, "member_id": member.ID, "role": example.Pivot.Edit["role"]})
+}
+
+func TestRelatedRecordActionsOnlyWritePivotValuesThatTheActionAllowsOnAManyToManyRelationship(t *testing.T) {
+	teams := filament.NewResource[linkTeam]().Slug("teams")
+	create := actions.NewCreateAction()
+	members := filament.NewResource[linkMember]().Slug("members").ParentResource(teams.AsParent().Relationship("Memberships")).
+		Form(filament.NewSchema(forms.NewTextInput("name"))).Actions(create)
+	client := newClient(t, filament.NewPanel("admin").Resources(teams, members)).ActingAs(&projectUser{ID: 1})
+	ctx := client.Context()
+	if err := model.Create(ctx, &linkTeam{ID: 7}); err != nil {
+		t.Fatal(err)
+	}
+	_, err := create.ForParent(7).RunCreate(ctx, members, pivotInput("Ada", map[string]any{"role": "manager"}))
+	assertStatus(t, err, 422)
+
+	// A field never grants a write by itself.
+	field := actions.NewCreateAction().Relationship[linkTeam]("Memberships", &linkTeam{ID: 7}).
+		Schema(filament.NewSchema(forms.NewTextInput("name"), forms.NewSelectFromPivotAttribute(teamRole{})))
+	if _, err := field.RunRecord[linkMember](ctx, pivotInput("Ada", map[string]any{"role": "manager"})); err == nil || !strings.Contains(err.Error(), "AllowPivotAttributes") {
+		t.Fatalf("got %v, want the field's attribute to be allowed on the action", err)
+	}
+	for relationship, message := range map[string]string{"Reports": "many-to-many", "Members": "join model"} {
+		standalone := actions.NewCreateAction().Relationship[linkTeam](relationship, &linkTeam{ID: 7}).
+			Schema(filament.NewSchema(forms.NewTextInput("name"))).
+			AllowPivotAttributes(teamRole{})
+		if _, err := standalone.RunRecord[linkMember](ctx, map[string]any{"name": "Ada"}); err == nil || !strings.Contains(err.Error(), message) {
+			t.Fatalf("got %v for %s, want %q", err, relationship, message)
+		}
+	}
+	client.AssertDatabaseCount("link_members", 0).AssertDatabaseCount("team_links", 0)
+}
+
+type teamRoleWithLead struct{}
+
+func (teamRoleWithLead) Attribute() *filament.Attribute {
+	return filament.NewAttribute("role").Rules([]validation.Rule{rule.Required, rule.String}).
+		Options([]filament.SelectOption{filament.NewSelectOption("manager", "Manager"), filament.NewSelectOption("contributor", "Contributor"), filament.NewSelectOption("lead", "Lead")})
+}
+
+func TestRelatedRecordActionsCompareTheRoleWithTheLinkWhenAnotherEditSavedFirst(t *testing.T) {
+	edit := actions.NewEditAction().AllowPivotAttributes(teamRoleWithLead{}).
+		Schema(filament.NewSchema(forms.NewTextInput("name").Required(true), forms.NewSelectFromPivotAttribute(teamRoleWithLead{})))
+	teams := filament.NewResource[linkTeam]().Slug("teams")
+	members := filament.NewResource[linkMember]().Slug("members").ParentResource(teams.AsParent().Relationship("Memberships")).
+		Form(filament.NewSchema(forms.NewTextInput("name").Required(true))).Actions(edit)
+	member := &linkMember{ID: 1, Name: "Ada"}
+	registered, err := actions.Lookup(members, "edit")
+	if err != nil {
+		t.Fatal(err)
+	}
+	subject := filament.NewSubject[linkMember]().ResolveUsing(func(*filament.Context) (*linkMember, error) { return member, nil })
+	teams.Pages(map[string]*filament.Page{"view": filament.NewResourcePage("/{record}").HeaderActions(registered.Subject(subject))})
+	client := newClient(t, filament.NewPanel("admin").Resources(teams, members)).ActingAs(&projectUser{ID: 1})
+	ctx := client.Context()
+	if err := db.Table("link_teams").Insert(ctx, db.Values{"id": 7}); err != nil {
+		t.Fatal(err)
+	}
+	if err := model.Create(ctx, member); err != nil {
+		t.Fatal(err)
+	}
+	if err := model.AttachWith(ctx, &linkTeam{ID: 7}, map[int64]db.Values{member.ID: {"role": "manager"}}, "memberships"); err != nil {
+		t.Fatal(err)
+	}
+	url := client.Get("/admin/teams/7").AssertOK().Prop[string]("page.methodsUrl")
+	open := func() string {
+		return editActionBaseline(t, client.PostJSON(url, relationshipRequest("edit", "prepareSurface", nil)))
+	}
+	save := func(baseline string, state map[string]any) *webtest.Response {
+		return client.PostJSON(url, saveEditAction("headerActions.edit", baseline, state)).AssertOK()
+	}
+
+	// As with the member's name, a role the draft didn't change keeps the saved one.
+	stale := open()
+	save(open(), map[string]any{"name": "Ada", "pivot.role": "contributor"}).AssertJSONPath("result.completion.close", true)
+	save(stale, map[string]any{"name": "Bea", "pivot.role": "manager"}).AssertJSONPath("result.completion.close", true)
+	client.AssertDatabaseHas("link_members", db.Values{"id": member.ID, "name": "Bea"}).
+		AssertDatabaseHas("team_links", db.Values{"team_id": 7, "member_id": member.ID, "role": "contributor"})
+
+	// A different change to the same role conflicts, and nothing is written.
+	stale = open()
+	save(open(), map[string]any{"name": "Bea", "pivot.role": "manager"}).AssertJSONPath("result.completion.close", true)
+	save(stale, map[string]any{"name": "Cy", "pivot.role": "lead"}).
+		AssertJSONPath("result.conflict.fields.0.path", "pivot.role").AssertJSONMissingPath("result.conflict.fields.1").
+		AssertJSONMissingPath("result.completion")
+	client.AssertDatabaseHas("link_members", db.Values{"id": member.ID, "name": "Bea"}).
+		AssertDatabaseHas("team_links", db.Values{"team_id": 7, "member_id": member.ID, "role": "manager"})
+}
+
+func TestPivotFieldsFailUnlessTheirCreateOrEditActionAllowsTheAttribute(t *testing.T) {
+	// A pivot field outside a related create or edit action is a configuration error.
+	newPage(t, forms.NewForm("form").Schema(filament.NewSchema(forms.NewToggleFromPivotAttribute(teamRole{})))).
+		Get(editPage).AssertServerError()
+
+	attach := actions.NewAttachAction().Relationship[linkTeam, linkMember]("Memberships", "name").AuthorizeOptionUsing(canLinkMember).
+		AllowPivotAttributes(teamRole{})
+	attach.Schema(filament.NewSchema(attach.GetRecordSelect(), forms.NewSelectFromPivotAttribute(teamRole{})))
+	teams := filament.NewResource[linkTeam]().Slug("teams").Actions(attach)
+	edit := actions.NewEditAction().Schema(filament.NewSchema(forms.NewTextInput("name"), forms.NewSelectFromPivotAttribute(teamRole{})))
+	members := filament.NewResource[linkMember]().Slug("members").ParentResource(teams.AsParent().Relationship("Memberships")).
+		Form(filament.NewSchema(forms.NewTextInput("name"))).Actions(edit)
+	member := &linkMember{ID: 1, Name: "Ada", Allowed: true}
+	registered, err := actions.Lookup(members, "edit")
+	if err != nil {
+		t.Fatal(err)
+	}
+	subject := filament.NewSubject[linkMember]().ResolveUsing(func(*filament.Context) (*linkMember, error) { return member, nil })
+	teams.Pages(map[string]*filament.Page{"view": filament.NewResourcePage("/{record}").HeaderActions(registered.Subject(subject))})
+	client := newClient(t, filament.NewPanel("admin").Resources(teams, members)).ActingAs(&projectUser{ID: 1})
+	ctx := client.Context()
+	if err := model.Create(ctx, &linkTeam{ID: 7}); err != nil {
+		t.Fatal(err)
+	}
+	if err := model.Create(ctx, member); err != nil {
+		t.Fatal(err)
+	}
+	if err := model.AttachWith(ctx, &linkTeam{ID: 7}, map[int64]db.Values{member.ID: {"role": "manager"}}, "memberships"); err != nil {
+		t.Fatal(err)
+	}
+	// Opening an edit form whose action doesn't allow the attribute fails rather than hiding the field.
+	url := client.Get("/admin/teams/7").AssertOK().Prop[string]("page.methodsUrl")
+	client.PostJSON(url, relationshipRequest("edit", "prepareSurface", nil)).AssertServerError()
+	// Attaching takes pivot values beside the record select, never from a pivot field.
+	if err := model.Create(ctx, &linkMember{ID: 2, Name: "Bea", Allowed: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := attach.RunRelationship(ctx, teams, 7, map[string]any{"recordId": "2", "role": "manager"}); err == nil || !strings.Contains(err.Error(), "AllowPivotAttributes") {
+		t.Fatalf("got %v, want the attach form's pivot field rejected", err)
+	}
+	client.AssertDatabaseCount("team_links", 1)
+}
+
+type teamEditor struct{}
+
+func (teamEditor) Attribute() *filament.Attribute { return filament.NewAttribute("editor") }
+
+func TestRelatedRecordActionsFillAndSaveAToggleBuiltFromAPivotAttribute(t *testing.T) {
+	edit := actions.NewEditAction().AllowPivotAttributes(teamEditor{}).
+		Schema(filament.NewSchema(forms.NewToggleFromPivotAttribute(teamEditor{})))
+	teams := filament.NewResource[linkTeam]().Slug("teams")
+	members := filament.NewResource[linkMember]().Slug("members").ParentResource(teams.AsParent().Relationship("Memberships")).
+		Form(filament.NewSchema(forms.NewTextInput("name"))).Actions(edit)
+	member := &linkMember{ID: 1, Name: "Ada"}
+	registered, err := actions.Lookup(members, "edit")
+	if err != nil {
+		t.Fatal(err)
+	}
+	subject := filament.NewSubject[linkMember]().ResolveUsing(func(*filament.Context) (*linkMember, error) { return member, nil })
+	teams.Pages(map[string]*filament.Page{"view": filament.NewResourcePage("/{record}").HeaderActions(registered.Subject(subject))})
+	client := newClient(t, filament.NewPanel("admin").Resources(teams, members)).ActingAs(&projectUser{ID: 1})
+	ctx := client.Context()
+	if err := db.Table("link_teams").Insert(ctx, db.Values{"id": 7}); err != nil {
+		t.Fatal(err)
+	}
+	if err := model.Create(ctx, member); err != nil {
+		t.Fatal(err)
+	}
+	if err := model.AttachWith(ctx, &linkTeam{ID: 7}, map[int64]db.Values{member.ID: {"editor": false}}, "memberships"); err != nil {
+		t.Fatal(err)
+	}
+	url := client.Get("/admin/teams/7").AssertOK().Prop[string]("page.methodsUrl")
+	open := client.PostJSON(url, relationshipRequest("edit", "prepareSurface", nil)).AssertOK().
+		AssertJSONPath("result.schema.0.schema.0.props.label", "Editor").
+		AssertJSONPath("result.schema.0.props.state", map[string]any{"pivot.editor": false})
+	client.PostJSON(url, saveEditAction("headerActions.edit", editActionBaseline(t, open), map[string]any{"pivot.editor": true})).
+		AssertOK().AssertJSONPath("result.completion.close", true)
+	client.AssertDatabaseHas("team_links", db.Values{"team_id": 7, "member_id": member.ID, "editor": true}).
+		AssertDatabaseHas("link_members", db.Values{"id": member.ID, "name": "Ada"})
+}
+
+func TestRelatedRecordActionsCreateAMemberWithTheDefaultRoleThatALockedFieldEchoes(t *testing.T) {
+	create := actions.NewCreateAction().AllowPivotAttributes(teamRole{}).
+		Schema(filament.NewSchema(forms.NewTextInput("name").Required(true), forms.NewSelectFromPivotAttribute(teamRole{}).Default("contributor")))
+	teams := filament.NewResource[linkTeam]().Slug("teams")
+	members := filament.NewResource[linkMember]().Slug("members").ParentResource(teams.AsParent().Relationship("Memberships")).
+		Form(filament.NewSchema(forms.NewTextInput("name"))).Actions(create)
+	registered, err := actions.Lookup(members, "create")
+	if err != nil {
+		t.Fatal(err)
+	}
+	teams.Pages(map[string]*filament.Page{"view": filament.NewResourcePage("/{record}").HeaderActions(registered)})
+	// The caller may view the role on team 7 but not change it.
+	client := newClient(t, filament.NewPanel("admin").Resources(teams, members)).ActingAs(&projectUser{ID: 3})
+	if err := db.Table("link_teams").Insert(client.Context(), db.Values{"id": 7}); err != nil {
+		t.Fatal(err)
+	}
+	url := client.Get("/admin/teams/7").AssertOK().Prop[string]("page.methodsUrl")
+	client.PostJSON(url, relationshipRequest("create", "prepareSurface", nil)).AssertOK().
+		AssertJSONPath("result.schema.0.schema.1.props.disabled", true).
+		AssertJSONPath("result.schema.0.props.state", map[string]any{"name": "", "pivot.role": "contributor"})
+	client.PostJSON(url, relationshipRequest("create", "applySurface", call("form", "submit", nil, pivotInput("Ada", map[string]any{"role": "contributor"})))).
+		AssertOK().AssertJSONMissingPath("result.errors").AssertJSONPath("result.completion.close", true)
+	// As when attaching, a caller who can't assign the role adds the member without one.
+	client.AssertDatabaseHas("link_members", db.Values{"name": "Ada"})
+	if roles := teamRoles(t, client.Context()); len(roles) != 1 || roles[0]["role"].(*string) != nil {
+		t.Fatalf("got %v, want a link without a role", roles)
+	}
+}
+
+func TestRelatedRecordActionsOnlyRestoreDirectPivotValuesThatHaveNoField(t *testing.T) {
+	hidden := func() *filament.Schema {
+		return filament.NewSchema(forms.NewTextInput("name"), forms.NewToggleFromPivotAttribute(teamEditor{}).Hidden(true))
+	}
+	teams := filament.NewResource[linkTeam]().Slug("teams")
+	members := filament.NewResource[linkMember]().Slug("members").ParentResource(teams.AsParent().Relationship("Memberships")).
+		Form(filament.NewSchema(forms.NewTextInput("name"))).
+		Actions(actions.NewCreateAction().AllowPivotAttributes(teamEditor{}).Schema(hidden()), actions.NewEditAction().AllowPivotAttributes(teamEditor{}).Schema(hidden()))
+	client := newClient(t, filament.NewPanel("admin").Resources(teams, members)).ActingAs(&projectUser{ID: 1})
+	ctx := client.Context()
+	if err := db.Table("link_teams").Insert(ctx, db.Values{"id": 7}); err != nil {
+		t.Fatal(err)
+	}
+	create, err := actions.Lookup(members, "create")
+	if err != nil {
+		t.Fatal(err)
+	}
+	edit, err := actions.Lookup(members, "edit")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A hidden field drops its value on a direct run, as it does for the member's own attributes.
+	created, err := create.ForParent(7).RunCreate(ctx, members, pivotInput("Ada", map[string]any{"editor": true}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	client.AssertDatabaseHas("team_links", db.Values{"member_id": created.ID, "editor": false})
+	if _, err := edit.ForParent(7).RunEdit(ctx, members, created.ID, pivotInput("Bea", map[string]any{"editor": true})); err != nil {
+		t.Fatal(err)
+	}
+	client.AssertDatabaseHas("link_members", db.Values{"id": created.ID, "name": "Bea"}).
+		AssertDatabaseCount("team_links", 1).AssertDatabaseHas("team_links", db.Values{"member_id": created.ID, "editor": false})
 }

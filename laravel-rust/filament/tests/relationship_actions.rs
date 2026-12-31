@@ -11,18 +11,19 @@ use filament::actions::{
     Action, ActionApi, ActionFailed, ActionReceipts, AssociateAction, AttachAction, CreateAction,
     DeleteAction, DetachAction, DissociateAction, EditAction, ViewAction,
 };
-use filament::forms::TextInput;
+use filament::forms::{Select, SelectOption, TextInput};
 use filament::resources::pages::{CreateRecord, EditRecord, ListRecords};
 use filament::resources::{RecordList, Resource};
 use filament::schemas::{Method, Modal, Section};
 use filament::tables::{Table, TextColumn};
-use filament::{Color, Context, HasTenants, Page, Panel, Schema, Subject};
+use filament::{Attribute, Attributes, Color, Context, HasTenants, Page, Panel, Schema, Subject};
 use laravel::auth::Access;
 use laravel::db::{self, col, values};
 use laravel::hash::PasswordHash;
 use laravel::http::{Next, Request, Response, middleware};
-use laravel::model::{BelongsTo, BelongsToMany, Changes, HasMany, Hooks, Users, model};
+use laravel::model::{BelongsTo, BelongsToMany, Changes, HasMany, Hooks, Users, join_row, model};
 use laravel::testing::prelude::*;
+use laravel::validation::Rule;
 use laravel::{auth, lang};
 use serde_json::{Map, Value};
 
@@ -56,7 +57,7 @@ struct Team {
     id: u64,
     name: String,
     #[belongs_to_many]
-    members: BelongsToMany<User>,
+    members: BelongsToMany<User, Membership>,
     #[belongs_to_many(filter = col("team_user.role").eq("editor") & User::active.eq(true))]
     editors: BelongsToMany<User>,
     #[belongs_to_many(filter = col("team_user.role").ne("reader"))]
@@ -71,6 +72,66 @@ struct User {
     name: String,
     active: bool,
     allowed: bool,
+}
+
+#[join_row(table = "team_user")]
+struct Membership {
+    #[default]
+    role: String,
+}
+
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize, laravel::Enum)]
+enum MembershipAttribute {
+    Role,
+    PrivateRole,
+    LockedRole,
+    Team,
+    Member,
+    Id,
+    Picker,
+    Nested,
+    Undeclared,
+}
+
+impl Attributes for MembershipAttribute {
+    fn attribute(self) -> Attribute {
+        match self {
+            Self::Role => Attribute::new("role")
+                .rules([Rule::required()])
+                .options([
+                    SelectOption::new("manager", "Manager"),
+                    SelectOption::new("contributor", "Contributor"),
+                    SelectOption::new("owner", "Owner").disabled(true),
+                ])
+                .authorize_view(|context: Context| async move {
+                    let team = context.subject::<Team>()?.unwrap();
+                    Ok(Access::from(
+                        team.id != 1 || context.get("restricted") != "view",
+                    ))
+                })
+                .authorize_update(|context: Context| async move {
+                    let team = context.subject::<Team>()?.unwrap();
+                    Ok(if team.id == 1 && context.get("restricted") == "update" {
+                        Access::deny("Role locked.")
+                    } else {
+                        Access::allow()
+                    })
+                }),
+            Self::PrivateRole => Attribute::new("role")
+                .options([("manager", "Manager")])
+                .authorize_view(Access::deny("Role hidden."))
+                .authorize_update(Access::allow()),
+            Self::LockedRole => Attribute::new("role")
+                .options([("manager", "Manager")])
+                .authorize_update(Access::from(false)),
+            Self::Team => Attribute::new("TEAM_ID"),
+            Self::Member => Attribute::new("user_id"),
+            Self::Id => Attribute::new("id"),
+            Self::Picker => Attribute::new("recordId"),
+            Self::Nested => Attribute::new("role.value"),
+            Self::Undeclared => Attribute::new("title"),
+        }
+    }
 }
 
 #[model(hooks)]
@@ -1275,6 +1336,245 @@ async fn direct_calls_and_the_api_reject_ineligible_keys_and_preserve_existing_l
 }
 
 #[laravel::test]
+async fn the_api_and_direct_calls_attach_each_role_only_to_the_selected_teams_links() {
+    let attach = attach()
+        .authorize_option_using(|_, user| async move { Ok(user.allowed) })
+        .allow_pivot_attributes([MembershipAttribute::Role]);
+    let direct = attach.clone().key("direct");
+    let picker = attach.get_record_select();
+    let attach = attach
+        .schema([picker, Select::from_attribute(MembershipAttribute::Role)])
+        .api(true);
+    let teams = Arc::new(teams().api(true).actions([&attach, &direct]));
+    let app = app(Panel::new("admin").resources([Arc::clone(&teams)]));
+    app.scope(async || {
+        seed().await?;
+        let pivot = &fixture()["pivot"];
+        let api = async |input: &Value| {
+            app.post("/api/admin/teams/1/actions/attach")
+                .acting_as(&editor())
+                .header("Content-Type", "application/vnd.api+json")
+                .body(json!({"meta":{"input":input}}).to_string())
+                .await
+        };
+        for input in pivot["invalid"].as_array().unwrap() {
+            api(input)
+                .await
+                .assert_status(422)
+                .assert_json_path("errors.0.source.pointer", "/meta/input/role");
+        }
+        assert_eq!(db::table("team_user").count().await?, 1);
+        api(&pivot["firstTeam"]).await.assert_ok();
+        let input = pivot["secondTeam"].as_object().unwrap().clone();
+        assert!(direct.run(&teams, &editor(), 2, input.clone()).await?);
+        assert_eq!(
+            attach
+                .run(&teams, &editor(), 1, input)
+                .await
+                .unwrap_err()
+                .status(),
+            422
+        );
+        let roles = db::table("team_user")
+            .order_by(col("team_id").asc())
+            .order_by(col("user_id").asc())
+            .pluck::<String>("role")
+            .await?;
+        assert_eq!(roles, ["reader", "manager", "manager", "contributor"]);
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+}
+
+#[laravel::test]
+async fn a_forged_hidden_or_disabled_role_cannot_silently_create_a_link() {
+    for attribute in [
+        MembershipAttribute::PrivateRole,
+        MembershipAttribute::LockedRole,
+    ] {
+        let attach = attach().allow_pivot_attributes([attribute]);
+        let picker = attach.get_record_select();
+        let attach = attach
+            .schema([picker, Select::from_attribute(attribute)])
+            .api(true);
+        let teams = teams().api(true).actions([&attach]);
+        let view = Page::route("/{record}").content([teams.action("attach").unwrap()]);
+        let teams = Arc::new(teams.pages([("view", view)]));
+        let app = app(Panel::new("admin")
+            .middleware(set_locale)
+            .resources([Arc::clone(&teams)]));
+        app.scope(async || {
+            seed().await?;
+            let input = &fixture()["pivot"]["firstTeam"];
+            app.post("/api/admin/teams/1/actions/attach")
+                .acting_as(&editor())
+                .header("x-locale", "ar")
+                .header("Content-Type", "application/vnd.api+json")
+                .body(json!({"meta":{"input":input}}).to_string())
+                .await
+                .assert_status(422)
+                .assert_json_path(
+                    "errors.0.detail",
+                    if matches!(attribute, MembershipAttribute::PrivateRole) {
+                        "Role hidden."
+                    } else {
+                        "هذا الإجراء غير مصرح به."
+                    },
+                )
+                .assert_json_path("errors.0.source.pointer", "/meta/input/role");
+            let opened = send(
+                &app,
+                common::call(
+                    "attach",
+                    "prepareSurface",
+                    json!({"surface":"modal"}),
+                    json!({}),
+                ),
+            )
+            .await;
+            let field = &opened["result"]["schema"][0]["schema"][1];
+            if matches!(attribute, MembershipAttribute::PrivateRole) {
+                assert_eq!(field["hidden"], true, "{opened}");
+            } else {
+                assert_eq!(field["props"]["disabled"], true, "{opened}");
+            }
+            let mut request = submit("attach", input["recordId"].clone());
+            request["arguments"]["request"]["state"] = input.clone();
+            app.post(PAGE)
+                .acting_as(&editor())
+                .header("x-locale", "ar")
+                .json(request)
+                .await
+                .assert_ok()
+                .assert_json_path("result.errors.role", "هذا الإجراء غير مصرح به.");
+            let data = input.as_object().unwrap().clone();
+            assert_eq!(
+                attach
+                    .run(&teams, &editor(), 1, data)
+                    .await
+                    .unwrap_err()
+                    .status(),
+                422
+            );
+            assert_eq!(db::table("team_user").count().await?, 1);
+            if matches!(attribute, MembershipAttribute::LockedRole) {
+                let mut echo = submit("attach", json!(["4"]));
+                echo["arguments"]["request"]["state"]["role"] = Value::Null;
+                send(&app, echo).await;
+                assert_eq!(
+                    db::table("team_user").pluck::<String>("role").await?,
+                    ["reader", "reader"]
+                );
+            }
+            Ok::<_, laravel::Error>(())
+        })
+        .await
+        .unwrap();
+    }
+}
+
+#[laravel::test]
+async fn an_attach_rechecks_access_before_custom_writes_and_keeps_helper_fields_out_of_the_join() {
+    let attach = attach().allow_pivot_attributes([MembershipAttribute::Role]);
+    let picker = attach.get_record_select();
+    let attach = attach
+        .schema((picker, TextInput::new("role"), TextInput::new("note")))
+        .before(|context| async move {
+            context.set("restricted", context.get("note"));
+            context.set("role", "owner");
+            Ok(())
+        });
+    let custom = attach
+        .clone()
+        .key("custom")
+        .using(|context, user| async move {
+            assert_eq!(context.get("note"), "approved");
+            assert_eq!(context.get("role"), "manager");
+            context
+                .subject::<Team>()?
+                .unwrap()
+                .members()
+                .attach(user.id)
+                .await
+        });
+    let teams = teams().actions([&attach, &custom]);
+    let view = Page::route("/{record}").content([
+        teams.action("attach").unwrap(),
+        teams.action("custom").unwrap(),
+    ]);
+    let teams = Arc::new(teams.pages([("view", view)]));
+    let app = app(Panel::new("admin").resources([Arc::clone(&teams)]));
+    app.scope(async || {
+        seed().await?;
+        let pivot = &fixture()["pivot"];
+        for input in pivot["invalid"].as_array().unwrap() {
+            let data = input.as_object().unwrap().clone();
+            assert_eq!(
+                custom
+                    .run(&teams, &editor(), 1, data)
+                    .await
+                    .unwrap_err()
+                    .status(),
+                422
+            );
+        }
+        for restriction in ["view", "update"] {
+            let mut request = submit("custom", pivot["firstTeam"]["recordId"].clone());
+            let state = &mut request["arguments"]["request"]["state"];
+            state["role"] = pivot["firstTeam"]["role"].clone();
+            state["note"] = json!(restriction);
+            let denied = send(&app, request).await;
+            assert!(denied["result"]["errors"]["role"].is_string(), "{denied}");
+            if restriction == "update" {
+                assert_eq!(denied["result"]["errors"]["role"], "Role locked.");
+            }
+        }
+        assert_eq!(db::table("team_user").count().await?, 1);
+        let mut request = submit("custom", json!(["4"]));
+        request["arguments"]["request"]["state"]["role"] = json!("manager");
+        request["arguments"]["request"]["state"]["note"] = json!("approved");
+        send(&app, request).await;
+        let mut request = submit("attach", json!(["5"]));
+        request["arguments"]["request"]["state"]["role"] = json!("manager");
+        request["arguments"]["request"]["state"]["note"] = json!("approved");
+        send(&app, request).await;
+        assert_eq!(
+            db::table("team_user")
+                .order_by(col("user_id").asc())
+                .pluck::<String>("role")
+                .await?,
+            ["reader", "reader", "manager"]
+        );
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+}
+
+#[test]
+fn pivot_declarations_cannot_target_keys_nested_paths_undeclared_columns_or_the_same_column_twice()
+{
+    for invalid in [
+        MembershipAttribute::Id,
+        MembershipAttribute::Picker,
+        MembershipAttribute::Member,
+        MembershipAttribute::Team,
+        MembershipAttribute::Nested,
+        MembershipAttribute::Undeclared,
+        MembershipAttribute::Role,
+    ] {
+        assert!(
+            std::panic::catch_unwind(|| {
+                let attach = attach().allow_pivot_attributes([MembershipAttribute::Role, invalid]);
+                teams().actions([&attach])
+            })
+            .is_err()
+        );
+    }
+}
+
+#[laravel::test]
 async fn reported_feedback_survives_after_hooks_and_api_projection_without_rejecting_writes() {
     let attach = attach()
         .using(|context, _| async move { context.failure("Not saved") })
@@ -1432,7 +1732,12 @@ async fn custom_pickers_reject_disabled_keys_and_a_custom_write_can_veto_the_bat
 
 #[laravel::test]
 async fn duplicates_are_addressed_by_join_row_and_unlinking_has_its_own_policy() {
-    let attach = attach().multiple(false).allow_duplicates(true);
+    let attach = attach()
+        .multiple(false)
+        .allow_duplicates(true)
+        .allow_pivot_attributes([MembershipAttribute::Role]);
+    let picker = attach.get_record_select();
+    let attach = attach.schema([picker, Select::from_attribute(MembershipAttribute::Role)]);
     let detach = DetachAction::new()
         .relationship(Team::members, "name")
         .authorize_option_using(|_, user| async move { Ok(user.id == 1) })
@@ -1440,7 +1745,16 @@ async fn duplicates_are_addressed_by_join_row_and_unlinking_has_its_own_policy()
     let app = page(teams().actions([&attach, &detach]), &["attach", "detach"]);
     app.scope(async || {
         seed().await?;
-        send(&app, submit("attach", json!("1"))).await;
+        let mut request = submit("attach", json!("1"));
+        request["arguments"]["request"]["state"]["role"] = json!("manager");
+        send(&app, request).await;
+        assert_eq!(
+            db::table("team_user")
+                .order_by(col("id").asc())
+                .pluck::<String>("role")
+                .await?,
+            ["reader", "manager"]
+        );
         Team::find_or_fail(2).await?.members().attach(1).await?;
         Team::find_or_fail(1).await?.members().attach(4).await?;
         let ids = db::table("team_user")

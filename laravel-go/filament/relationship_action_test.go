@@ -18,16 +18,40 @@ import (
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/model"
 	"go.laravel.com/schema"
+	"go.laravel.com/validation"
+	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
 )
 
 type linkTeam struct {
 	ID             int64
-	Members        []linkMember `model:"belongs_to_many,table=team_links,parent_column=team_id,related_column=member_id"`
-	Editors        []linkMember `model:"belongs_to_many,table=team_links,parent_column=team_id,related_column=member_id,scope=Editors"`
-	ActiveMembers  []linkMember `model:"belongs_to_many,table=team_links,parent_column=team_id,related_column=member_id,scope=ActiveMembers"`
-	PendingEditors []linkMember `model:"belongs_to_many,table=team_links,parent_column=team_id,related_column=member_id,scope=PendingEditors"`
-	Reports        []linkMember `model:"has_many,foreign_key=team_id"`
+	Members        []linkMember     `model:"belongs_to_many,table=team_links,parent_column=team_id,related_column=member_id"`
+	Memberships    []teamMembership `model:"belongs_to_many,table=team_links,parent_column=team_id,related_column=member_id"`
+	Editors        []linkMember     `model:"belongs_to_many,table=team_links,parent_column=team_id,related_column=member_id,scope=Editors"`
+	ActiveMembers  []linkMember     `model:"belongs_to_many,table=team_links,parent_column=team_id,related_column=member_id,scope=ActiveMembers"`
+	PendingEditors []linkMember     `model:"belongs_to_many,table=team_links,parent_column=team_id,related_column=member_id,scope=PendingEditors"`
+	Reports        []linkMember     `model:"has_many,foreign_key=team_id"`
+}
+
+type LinkMember = linkMember
+
+type teamMembership struct {
+	LinkMember
+	Join struct {
+		ID, TeamID, MemberID int64
+		Role                 *string
+		Editor               bool
+	} `model:"join"`
+}
+
+type membershipRole struct {
+	view, update func(*filament.Context) error
+}
+
+func (a membershipRole) Attribute() *filament.Attribute {
+	return filament.NewAttribute("role").Rules([]validation.Rule{rule.Required}).
+		Options([]filament.SelectOption{{Value: "manager"}, {Value: "contributor"}, {Value: "owner", Disabled: true}}).
+		AuthorizeView(a.view).AuthorizeUpdate(a.update)
 }
 
 type linkMember struct {
@@ -77,6 +101,7 @@ var relationshipActionMigration = db.Migration{Name: "2026_12_28_000000_create_r
 		table.ID()
 		table.Integer("team_id")
 		table.Integer("member_id")
+		table.String("role").Nullable()
 		table.Boolean("editor").Default(false)
 	})
 }}
@@ -88,6 +113,10 @@ type relationshipActionCase struct {
 	Pages, Invalid                               [][]string
 	Valid                                        []string
 	Search, Stale                                string
+	Pivot                                        struct {
+		FirstTeam, SecondTeam map[string]any
+		Invalid               []map[string]any
+	}
 }
 
 func relationshipActionExample(t *testing.T) relationshipActionCase {
@@ -129,6 +158,172 @@ func canLinkMember(ctx *filament.Context, record *linkMember) error {
 
 func relationshipRequest(verb, method string, request map[string]any) map[string]any {
 	return call("headerActions."+verb, method, map[string]any{"surface": "modal", "key": "modal", "request": request}, nil)
+}
+
+func TestRelationshipActionWritesOnlyAllowedPivotAttributesForEachSelectedMember(t *testing.T) {
+	example := relationshipActionExample(t)
+	role := membershipRole{}
+	attach := actions.NewAttachAction().Relationship[linkTeam, linkMember]("Memberships", "name").AuthorizeOptionUsing(canLinkMember).
+		Multiple(true).AllowPivotAttributes(writeAttribute("editor")).AllowPivotAttributes(role).API(true)
+	attach.Schema(filament.NewSchema(attach.GetRecordSelect(), forms.NewSelectFromAttribute(role), forms.NewToggle("editor")))
+	teams := filament.NewResource[linkTeam]().Slug("teams").Actions(attach).Attributes([]filament.ResourceAttribute{}).API(true)
+	client := newClient(t, filament.NewPanel("admin").Resources(teams)).ActingAs(&projectUser{ID: 1})
+	example.seed(t, client)
+	ctx := client.Context()
+	const endpoint = "/api/admin/teams/1/actions/attach"
+	client.Do(actionPost(t, endpoint, map[string]any{"input": example.Pivot.Invalid[0]})).AssertStatus(422).AssertJSONPath("errors.0.source.pointer", "/meta/input/role")
+	example.Pivot.FirstTeam["editor"] = true
+	client.Do(actionPost(t, endpoint, map[string]any{"input": example.Pivot.FirstTeam})).AssertOK()
+	if _, err := attach.RunRelationship(ctx, teams, 2, example.Pivot.SecondTeam); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := attach.RunRelationship(ctx, teams, 1, example.Pivot.SecondTeam); web.StatusOf(err) != 422 {
+		t.Fatalf("got %v, want duplicate rejected", err)
+	}
+	client.AssertDatabaseCount("team_links", 4).
+		AssertDatabaseHas("team_links", db.Values{"team_id": 1, "member_id": 1, "role": nil}).
+		AssertDatabaseHas("team_links", db.Values{"team_id": 1, "member_id": 4, "role": "manager", "editor": false}).
+		AssertDatabaseHas("team_links", db.Values{"team_id": 1, "member_id": 5, "role": "manager", "editor": false}).
+		AssertDatabaseHas("team_links", db.Values{"team_id": 2, "member_id": 4, "role": "contributor"})
+}
+
+func TestRelationshipActionRejectsSuppliedPivotInputEvenWhenTheFormHidesIt(t *testing.T) {
+	example := relationshipActionExample(t)
+	hidden := true
+	role := membershipRole{
+		view:   func(*filament.Context) error { return auth.Allow(!hidden) },
+		update: func(*filament.Context) error { return auth.Allow(hidden) },
+	}
+	attach := actions.NewAttachAction().Relationship[linkTeam, linkMember]("Memberships", "name").AuthorizeOptionUsing(canLinkMember).
+		Multiple(true).AllowPivotAttributes(role).API(true)
+	attach.Schema(filament.NewSchema(attach.GetRecordSelect(), forms.NewSelectFromAttribute(role)))
+	teams := filament.NewResource[linkTeam]().Slug("teams").Actions(attach).Attributes([]filament.ResourceAttribute{}).API(true)
+	button, err := actions.Lookup(teams, "attach")
+	if err != nil {
+		t.Fatal(err)
+	}
+	teams.Pages(map[string]*filament.Page{"view": filament.NewResourcePage("/{record}").HeaderActions(button)})
+	client := newClient(t, filament.NewPanel("admin").Resources(teams)).ActingAs(&projectUser{ID: 1})
+	example.seed(t, client)
+	for _, state := range []string{"hidden", "props.disabled"} {
+		hidden = state == "hidden"
+		client.Do(actionPost(t, "/api/admin/teams/1/actions/attach", map[string]any{"input": example.Pivot.FirstTeam})).
+			AssertStatus(422).AssertJSONPath("errors.0.source.pointer", "/meta/input/role")
+		if _, err := attach.RunRelationship(client.Context(), teams, 1, example.Pivot.FirstTeam); web.StatusOf(err) != 422 {
+			t.Fatalf("got %v, want rejected %s role", err, state)
+		}
+		url := client.Get("/admin/teams/1").AssertOK().Prop[string]("page.methodsUrl")
+		client.PostJSON(url, relationshipRequest("attach", "prepareSurface", nil)).AssertOK().AssertJSONPath("result.schema.0.schema.1."+state, true)
+		client.PostJSON(url, relationshipRequest("attach", "applySurface", call("form", "submit", nil, example.Pivot.FirstTeam))).
+			AssertOK().AssertJSONPath("result.errors.role", "This action is unauthorized.")
+		client.AssertDatabaseCount("team_links", 1)
+	}
+
+	// The disabled select may echo its unchanged initial value.
+	hidden = false
+	url := client.Get("/admin/teams/1").AssertOK().Prop[string]("page.methodsUrl")
+	echo := map[string]any{"recordId": example.Valid, "role": nil}
+	client.PostJSON(url, relationshipRequest("attach", "applySurface", call("form", "submit", nil, echo))).
+		AssertOK().AssertJSONMissingPath("result.errors")
+	client.AssertDatabaseCount("team_links", 3).AssertDatabaseHas("team_links", db.Values{"member_id": 4, "role": nil})
+}
+
+func TestRelationshipActionValidatesDirectPivotInputWithoutAFormField(t *testing.T) {
+	example := relationshipActionExample(t)
+	attach := actions.NewAttachAction().Relationship[linkTeam, linkMember]("Memberships", "name").AuthorizeOptionUsing(canLinkMember).
+		Multiple(true).AllowPivotAttributes(membershipRole{})
+	teams := filament.NewResource[linkTeam]().Actions(attach)
+	client := newClient(t).ActingAs(&projectUser{ID: 1})
+	example.seed(t, client)
+	for _, input := range example.Pivot.Invalid {
+		if _, err := attach.RunRelationship(client.Context(), teams, 1, input); web.StatusOf(err) != 422 {
+			t.Fatalf("got %v for %v, want invalid role", err, input)
+		}
+	}
+	example.Pivot.SecondTeam["team_id"] = 1
+	if _, err := attach.RunRelationship(client.Context(), teams, 2, example.Pivot.SecondTeam); err != nil {
+		t.Fatal(err)
+	}
+	client.AssertDatabaseCount("team_links", 2).AssertDatabaseHas("team_links", db.Values{"team_id": 2, "member_id": 4, "role": "contributor"})
+}
+
+func TestRelationshipActionRechecksPivotAccessAndInputBeforeAnyCustomWrite(t *testing.T) {
+	example := relationshipActionExample(t)
+	var view, update, revoke error
+	role := membershipRole{
+		view: func(*filament.Context) error { return view },
+		update: func(ctx *filament.Context) error {
+			team, err := ctx.Subject[linkTeam]()
+			if err != nil {
+				return err
+			}
+			if team.ID == 1 {
+				return update
+			}
+
+			return nil
+		},
+	}
+	var written []int64
+	attach := actions.NewAttachAction().Relationship[linkTeam, linkMember]("Memberships", "name").AuthorizeOptionUsing(canLinkMember).
+		Multiple(true).AllowPivotAttributes(role).Before(func(ctx *filament.Context) error {
+		update = revoke
+		ctx.Set("role", "owner")
+		return nil
+	}).Using(func(ctx *filament.Context, member *linkMember) error {
+		if ctx.Get("role") != "manager" || ctx.Get("note") != "invited" {
+			t.Error("custom write lost the submitted role or helper field")
+		}
+		ctx.Set("role", "contributor")
+		written = append(written, member.ID)
+		return nil
+	})
+	// The action must enforce the attribute even with ordinary, unconstrained fields.
+	attach.Schema(filament.NewSchema(attach.GetRecordSelect(), forms.NewTextInput("role"), forms.NewTextInput("note")))
+	teams := filament.NewResource[linkTeam]().Actions(attach)
+	client := newClient(t).ActingAs(&projectUser{ID: 1})
+	example.seed(t, client)
+	ctx := client.Context()
+	for _, input := range example.Pivot.Invalid {
+		if _, err := attach.RunRelationship(ctx, teams, 1, input); web.StatusOf(err) != 422 {
+			t.Fatalf("got %v for %v, want invalid role", err, input)
+		}
+	}
+	input := example.Pivot.FirstTeam
+	input["note"] = "invited"
+	view = auth.Allow(false)
+	if _, err := attach.RunRelationship(ctx, teams, 1, input); web.StatusOf(err) != 422 {
+		t.Fatalf("got %v, want denied view", err)
+	}
+	view, revoke = nil, auth.Deny("Role locked.")
+	_, err := attach.RunRelationship(ctx, teams, 1, input)
+	if invalid, ok := errors.AsType[*web.InputError](err); !ok || strings.Join(invalid.Fields.Messages("role"), "") != "Role locked." {
+		t.Fatalf("got %v, want role denial after Before", err)
+	}
+	view = errors.New("policy unavailable")
+	if _, err := attach.RunRelationship(ctx, teams, 1, input); !errors.Is(err, view) {
+		t.Fatalf("got %v, want policy failure", err)
+	}
+	view = nil
+	if _, err := attach.RunRelationship(ctx, teams, 2, input); err != nil {
+		t.Fatal(err)
+	}
+	assertJSONEqual(t, written, []int64{4, 5})
+	client.AssertDatabaseCount("team_links", 1)
+}
+
+func TestRelationshipActionRejectsKeyDuplicateAndUndeclaredPivotColumns(t *testing.T) {
+	for _, name := range []string{"id", "recordId", "team_id", "member_id", "role", "other", "join.role"} {
+		t.Run(name, func(t *testing.T) {
+			defer func() {
+				if err, ok := recover().(error); !ok || !strings.Contains(err.Error(), "AllowPivotAttributes") {
+					t.Fatalf("got %v, want invalid pivot column", err)
+				}
+			}()
+			filament.NewResource[linkTeam]().Actions(actions.NewAttachAction().Relationship[linkTeam, linkMember]("Memberships", "name").
+				AuthorizeOptionUsing(canLinkMember).AllowPivotAttributes(membershipRole{}, writeAttribute(name)))
+		})
+	}
 }
 
 func TestRelationshipActionPagesOnlyEligibleOptionsAndRechecksEverySubmission(t *testing.T) {

@@ -320,10 +320,15 @@ func (t *tree) appendRecordActions(ctx context.Context, request *methodRequest, 
 			return err
 		}
 		if table.usesLinkKeys() {
+			link := key
 			// Receipt targets identify the model, never a link with the same key.
 			key, err = keys.Model(selected.rows[position].Key)
 			if err != nil {
 				return err
+			}
+			// A related record action changes this row's link, not every link to the record.
+			if memo := memoOf(ctx); memo != nil {
+				memo.rowLink = &rowLink{model: key, link: link}
 			}
 		}
 	}

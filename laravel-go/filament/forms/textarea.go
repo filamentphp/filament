@@ -45,6 +45,13 @@ func NewTextareaFromAttribute(attributeCase filament.HasAttribute) *Textarea {
 	return filament.FromAttribute(attributeCase, NewTextarea)
 }
 
+// NewTextareaFromPivotAttribute returns a textarea for a value on the link
+// to the parent record, named pivot.{name}, with its attribute's label and
+// rules, as [filament.FromPivotAttribute] describes.
+func NewTextareaFromPivotAttribute(attributeCase filament.HasAttribute) *Textarea {
+	return filament.FromPivotAttribute(attributeCase, NewTextarea)
+}
+
 // Default sets the text the field starts with when the form has none.
 func (t *Textarea) Default[V string | func(ctx *filament.Context) (string, error) | filament.Expression[string]](value V) *Textarea {
 	t.value = filament.NewProp[string](value)

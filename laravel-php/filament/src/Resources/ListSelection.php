@@ -54,6 +54,9 @@ class ListSelection
     /** @var array<string, array{string, string, string, ?Closure}> */
     public array $aggregates = [];
 
+    /** @var array<string, true> */
+    public array $pivotColumns = [];
+
     private string $cursorScope;
 
     /** @internal */

@@ -13,3 +13,10 @@ func NewCheckbox(name string) *Checkbox { return filament.NewCheckbox(name) }
 func NewCheckboxFromAttribute(attributeCase filament.HasAttribute) *Checkbox {
 	return filament.FromAttribute(attributeCase, NewCheckbox)
 }
+
+// NewCheckboxFromPivotAttribute returns a checkbox for a value on the link
+// to the parent record, named pivot.{name}, with its attribute's label and
+// rules, as [filament.FromPivotAttribute] describes.
+func NewCheckboxFromPivotAttribute(attributeCase filament.HasAttribute) *Checkbox {
+	return filament.FromPivotAttribute(attributeCase, NewCheckbox)
+}

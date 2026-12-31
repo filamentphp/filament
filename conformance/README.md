@@ -1,6 +1,6 @@
 # Filament conformance cases
 
-The [related record actions](related-record-actions.json) create, edit and delete a team's reports (has-many) and members (many-to-many). Check the link separately from the saved name. Reject edits and deletes through `otherParent` and after the link is removed. Deleting a member deletes the record itself.
+The [related record actions](related-record-actions.json) create, edit and delete a team's reports (has-many) and members (many-to-many). Check the link separately from the saved name. Reject edits and deletes through `otherParent` and after the link is removed. Deleting a member deletes the record itself. For members, `pivot` sets a role on the new link through the form state `pivot.role` and the nested API's `data.meta.pivot`. Edit the same member on `otherParent` to the other role and check both links separately. Reject each `invalid` value on create and edit without saving the member or its link, and point API errors at `/data/meta/pivot/{name}`. Reject a role in `data.attributes`.
 
 The [broadcast notification cases](broadcast-notifications.json) deliver one message to the same recipient in sequence. Check the signals for each step on the recipient's private channel, fetch each popup by its signal ID and check the cumulative unread count. The signals must not include message content. Another user must not be able to join or read the recipient's channel.
 
@@ -108,7 +108,7 @@ The [record page cases](record-pages.json) add a `statement` record page, a `con
 
 The [shared schema cases](shared-schema.json) build a project resource's form, create action schema and infolist from one function that takes the operation. It disables `budget` unless creating and hides `status` when viewing. Each host opens the create, edit and view pages, then the same three dialogs from the list page of a resource without those pages, and checks each field's state.
 
-The [relation manager cases](relation-managers.json) list Atlas's tasks on the record and on a separate page. The resource query excludes `Excluded`. The table lists and counts `Private`, but its record policy prevents opening it or running row actions. A second owner tests filter isolation. The many-to-many table sorts by name descending with two links per page, including ties across page boundaries and a link to the same task from another owner.
+The [relation manager cases](relation-managers.json) list Atlas's tasks on the record and on a separate page. The resource query excludes `Excluded`. The table lists and counts `Private`, but its record policy prevents opening it or running row actions. A second owner tests filter isolation. The many-to-many table sorts by name descending with two links per page, including ties across page boundaries and a link to the same task from another owner. Each link's `roles` value appears in its own row of a table that allows duplicates, and editing one row changes only that link. Without duplicates, each task shows the role of its first link by pivot key when the key is declared. Editing the role of a task linked more than once without a row identifying the link is refused and writes nothing. When the owner may not view the role, the table withholds the column and its values and refuses to sort or search by it.
 
 The [rich editor import cases](rich-editor.json) check how each `RichContentRenderer` converts stored HTML to safe HTML. Browser requests use the compact document format in the [editor HTTP cases](cases/rich-editor).
 
@@ -142,7 +142,7 @@ The [record dialog cases](record-dialogs.json) register a Manage page for projec
 
 The [delete action cases](delete-action.json) check the confirmation dialog, the current tenant's list URL and the remaining projects after each deletion.
 
-The [relationship action cases](relationship-actions.json) page through eligible members, reject a visible member who cannot be linked, and check that an invalid selection leaves the whole batch unchanged. Unlinking a stale selection reports that the record is no longer related.
+The [relationship action cases](relationship-actions.json) page through eligible members, reject a visible member who cannot be linked, and check that an invalid selection or role leaves the whole batch unchanged. Attach the same member to two teams with different roles and check each membership separately. Unlinking a stale selection reports that the record is no longer related.
 
 The [background action cases](accepted-actions.json) distinguish acceptance from the result reported by a native queue worker. Check the pending receipt before running the job, then check the outcome and permitted data without repeating the action. Revoking access must prevent later reads.
 

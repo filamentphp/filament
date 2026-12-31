@@ -184,6 +184,190 @@ If a change would remove the current tenant's ownership of the parent or a selec
 
 Detaching removes only the link. It doesn't require permission to delete the user. If the user no longer belongs to the project, the action reports that the record is no longer related.
 
+## Attaching with pivot attributes
+
+A user may manage one project and contribute to another. Declare `role` on the join struct of the `Members` relationship and describe the role as an [attribute](../resources/attributes):
+
+```go
+import (
+	"app/models"
+	"github.com/filamentphp/filament-laravel-go"
+	"go.laravel.com/auth"
+	"go.laravel.com/validation"
+	"go.laravel.com/validation/rule"
+)
+
+type Project struct {
+	ID      int64
+	OwnerID int64
+	Members []Membership `model:"belongs_to_many"`
+}
+
+type Membership struct {
+	models.User
+	Join struct {
+		Role string
+	} `model:"join"`
+}
+
+type MembershipAttribute string
+
+const MembershipRole MembershipAttribute = "role"
+
+var _ filament.HasAttribute = MembershipRole
+
+func (a MembershipAttribute) Attribute() *filament.Attribute {
+	return filament.NewAttribute(string(a)).
+		Label("Role").
+		Rules([]validation.Rule{rule.Required, rule.String}).
+		Options([][2]string{{"manager", "Manager"}, {"contributor", "Contributor"}}).
+		AuthorizeView(canManageRoles).
+		AuthorizeUpdate(canManageRoles)
+}
+
+func canManageRoles(ctx *filament.Context) error {
+	project, err := ctx.Subject[Project]()
+	if err != nil {
+		return err
+	}
+	user := auth.User[models.User](ctx)
+
+	return auth.Allow(project != nil && user != nil && project.OwnerID == user.ID)
+}
+```
+
+Pass the attribute to `AllowPivotAttributes()` and add its field alongside the record select. Filament checks the attribute's view and update access on the parent project, not on the user:
+
+```go
+import (
+	"app/models"
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"go.laravel.com/auth"
+)
+
+var attach = actions.NewAttachAction().
+	Relationship[models.Project, models.User]("Members", "name").
+	AuthorizeOptionUsing(func(ctx *filament.Context, user *models.User) error {
+		return auth.Allow(user.HasVerifiedEmail())
+	}).
+	AllowPivotAttributes(models.MembershipRole)
+
+attach.Schema(filament.NewSchema(
+	attach.GetRecordSelect(),
+	forms.NewSelectFromAttribute(models.MembershipRole),
+))
+```
+
+Define the role options on the attribute. A caller who can't assign roles can still attach a user without one, so check that permission in `AuthorizeOptionUsing()` if every member needs a role.
+
+Call `Multiple(true)` before `GetRecordSelect()` to apply the same validated role to every selected user. For an [API action](../resources/api#exposing-a-record-action), send `role` beside `recordId` in `meta.input`, or in the data given to `RunRelationship()`. A custom `Using()` callback reads the role with `ctx.Get("role")`.
+
+## Creating with pivot attributes
+
+Allow the same attributes on a related [create action](create) and add a field for each one with `forms.NewSelectFromPivotAttribute()`. Filament attaches the new user to the project with the validated role in the same transaction:
+
+```go
+import (
+	"app/models"
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/tables"
+)
+
+var members = filament.NewRelationManager[models.Project, models.User]("Members").
+	Table(tables.NewTable().
+		Columns(
+			tables.NewTextColumn("name"),
+		).
+		HeaderActions(actions.NewCreateAction().
+			AllowPivotAttributes(models.MembershipRole).
+			Schema(filament.NewSchema(
+				forms.NewTextInput("name").
+					Required(true),
+				forms.NewSelectFromPivotAttribute(models.MembershipRole),
+			))))
+```
+
+The `forms` package also has `NewRadioFromPivotAttribute()`, `NewTextInputFromPivotAttribute()`, `NewTextareaFromPivotAttribute()`, `NewCheckboxFromPivotAttribute()`, `NewToggleFromPivotAttribute()`, `NewHiddenFromPivotAttribute()`, `NewDatePickerFromPivotAttribute()`, `NewDateTimePickerFromPivotAttribute()` and `NewTimePickerFromPivotAttribute()`, and a [custom field](../forms/custom-fields) can call `filament.FromPivotAttribute()`.
+
+Filament writes only the attributes passed to `AllowPivotAttributes()`, and only on a `belongs_to_many` relationship. A pivot field whose attribute the action doesn't allow returns an error.
+
+## Editing with pivot attributes
+
+Allow the same attributes on a related [edit action](edit). Editing fills the role from the user's link to the project and saves it on that link, and an omitted role keeps its current value:
+
+```go
+import (
+	"app/models"
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/tables"
+)
+
+var members = filament.NewRelationManager[models.Project, models.User]("Members").
+	Table(tables.NewTable().
+		Columns(
+			tables.NewTextColumn("name"),
+			tables.NewTextColumnFromPivotAttribute(models.MembershipRole),
+		).
+		RecordActions(actions.NewEditAction().
+			AllowPivotAttributes(models.MembershipRole).
+			Schema(filament.NewSchema(
+				forms.NewSelectFromPivotAttribute(models.MembershipRole),
+			))))
+```
+
+If the caller can't view the role, the field is hidden and Filament rejects a submitted value. If they can't update it, the field is disabled. The caller also needs permission to edit the user.
+
+In a table that [allows duplicate records](../resources/managing-relationships#allowing-duplicate-records), the edit action changes the row's link. If a user has several links to the project and the row doesn't identify one, the action fails without writing.
+
+On either action, pass `pivot.role` in the data given to `RunRecord()`, `RunCreate()` or `RunEdit()`. After a custom `Using()` callback saves the user, Filament writes the role on their link.
+
+## Sending pivot attributes through the API
+
+For a [related API write](#exposing-related-actions-through-the-api), allow the pivot attributes on the create and edit actions of the resource registered under the parent:
+
+```go
+import (
+	"app/models"
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+)
+
+var projects = filament.NewResource[models.Project]()
+
+var members = filament.NewResource[models.User]().
+	ParentResource(projects.AsParent().Relationship("Members")).
+	Actions(
+		actions.NewCreateAction().
+			AllowPivotAttributes(models.MembershipRole),
+		actions.NewEditAction().
+			AllowPivotAttributes(models.MembershipRole),
+	).
+	API(filament.NewAPI().
+		Create(true).
+		Update(true))
+```
+
+Send pivot values in `data.meta.pivot`, not in `data.attributes`:
+
+```json
+{
+    "data": {
+        "type": "members",
+        "id": "7",
+        "attributes": { "name": "Ada Lovelace" },
+        "meta": { "pivot": { "role": "manager" } }
+    }
+}
+```
+
+Send this body to `PATCH /api/staff/projects/42/members/7`, or leave out `data.id` and send it to `POST /api/staff/projects/42/members`. Errors point to the value, such as `/data/meta/pivot/role`. An edit that sends pivot values for a user linked to the project more than once fails without writing.
+
 ## Associating and dissociating records
 
 Use `actions.NewAssociateAction()` and `actions.NewDissociateAction()` for a `has_many` relationship. Associating sets the foreign key on the related record. Dissociating sets it to `NULL`, so the column must be nullable:

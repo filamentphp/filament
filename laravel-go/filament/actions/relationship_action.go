@@ -35,6 +35,7 @@ type RelationshipAction[Parent, Related any] struct {
 	authorize                              func(*filament.Context, *Related) error
 	modify                                 func(*filament.Context, *model.Builder[Related], *string) *model.Builder[Related]
 	configure                              func(*forms.Select) *forms.Select
+	pivotAttributes                        []*filament.Attribute
 	columns                                filament.Prop[[]string]
 	multiple, preload, duplicates, another filament.Prop[bool]
 	insensitive                            *filament.Prop[bool]
@@ -151,6 +152,19 @@ func (a *RelationshipAction[Parent, Related]) Multiple[V bool | func(*filament.C
 func (a *RelationshipAction[Parent, Related]) PreloadRecordSelect[V bool | func(*filament.Context) (bool, error)](condition V) *RelationshipAction[Parent, Related] {
 	a.requireLink()
 	a.preload = filament.NewProp[bool](condition)
+
+	return a
+}
+
+// AllowPivotAttributes replaces the join-row attributes an attach action may write.
+func (a *RelationshipAction[Parent, Related]) AllowPivotAttributes(attributes ...filament.HasAttribute) *RelationshipAction[Parent, Related] {
+	if a.verb != "attach" {
+		panic("filament: AllowPivotAttributes requires an attach action")
+	}
+	a.pivotAttributes = make([]*filament.Attribute, len(attributes))
+	for index, attribute := range attributes {
+		a.pivotAttributes[index] = filament.NewAttributeFromAttribute(attribute)
+	}
 
 	return a
 }
@@ -278,7 +292,7 @@ func (a *RelationshipAction[Parent, Related]) picker() *fields.RecordSelect {
 	if a.configure != nil {
 		field = cmp.Or(a.configure(field), field)
 	}
-	settings := &fields.RecordSelect{Verb: a.verb, Field: field, Columns: a.columns, Duplicates: a.duplicates, Another: a.another}
+	settings := &fields.RecordSelect{Verb: a.verb, Field: field, Columns: a.columns, Duplicates: a.duplicates, Another: a.another, PivotAttributes: a.pivotAttributes}
 	fields.ConfigureRecordSelect(settings)
 	field.Relationship[Parent, Related](a.name, a.attribute.Resolve).AuthorizeOptionUsing(a.authorize)
 	if a.modify != nil {

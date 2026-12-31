@@ -7,7 +7,8 @@ mod regressions;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use filament::actions::Action;
+use filament::actions::{Action, ActionFailed, EditAction};
+use filament::forms::{Select, TextInput};
 use filament::infolists::TextEntry;
 use filament::resources::filters::TextFilter;
 use filament::resources::pages::{ContentTabPosition, ManageRelatedRecords, ViewRecord};
@@ -16,12 +17,15 @@ use filament::resources::{RecordList, Resource};
 use filament::schemas::{Method, Tab};
 use filament::tables::summarizers::{Count, Summarizer};
 use filament::tables::{PaginationMode, Table, TextColumn};
-use filament::{Context, Panel};
-use laravel::auth;
-use laravel::db::{self, Builder, values};
+use filament::{Attribute, Attributes, Context, Page, Panel};
+use laravel::auth::{self, Access};
+use laravel::db::{self, Builder, col, values};
 use laravel::hash::PasswordHash;
-use laravel::model::{BelongsToMany, HasMany, HasOne, Users, model};
+use laravel::model::{
+    BelongsToMany, HasMany, HasOne, MorphKey, MorphToMany, Users, join_row, model, morph,
+};
 use laravel::testing::prelude::*;
+use laravel::validation::Rule;
 use serde_json::Value;
 
 db::migrations!(fn migrations = "tests/fixtures/relation_managers");
@@ -46,8 +50,14 @@ struct Project {
     name: String,
     #[has_many]
     tasks: HasMany<Task>,
-    #[belongs_to_many(table = "links")]
-    links: BelongsToMany<Task>,
+    #[belongs_to_many]
+    links: BelongsToMany<Task, Assignment>,
+}
+
+#[join_row(table = "links")]
+struct Assignment {
+    id: u64,
+    role: Option<String>,
 }
 
 #[model]
@@ -856,5 +866,392 @@ async fn every_duplicate_link_shows_related_columns_aggregates_and_group_heading
         assert_eq!(record["cells"][2]["props"]["state"], 1);
         assert_eq!(record["group"]["title"], "Atlas");
     }
+    Ok(())
+}
+
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize, laravel::Enum)]
+enum AssignmentAttribute {
+    Role,
+}
+
+impl Attributes for AssignmentAttribute {
+    fn attribute(self) -> Attribute {
+        Attribute::new("role")
+            .rules([Rule::required()])
+            .options([("manager", "Manager"), ("contributor", "Contributor")])
+            .authorize_view(|context: Context| async move {
+                let project = context.subject::<Project>()?;
+                Ok(Access::from(project.is_some_and(|project| project.id == 1)))
+            })
+    }
+}
+
+async fn seed_roles() -> laravel::Result<()> {
+    seed().await?;
+    for (link, role) in fixture()["roles"].as_object().unwrap() {
+        db::table("links")
+            .filter(col("id").eq(link.parse::<u64>().unwrap()))
+            .update(values! {role: role.as_str().unwrap()})
+            .await?;
+    }
+    Ok(())
+}
+
+fn role_page(duplicates: bool) -> ManageRelatedRecords<Editor> {
+    ManageRelatedRecords::route("/{record}/tasks")
+        .relationship(Project::links)
+        .table(move |table| {
+            let role = TextColumn::from_pivot_attribute(AssignmentAttribute::Role);
+            let role = if duplicates {
+                role.sortable(true).searchable(true)
+            } else {
+                role
+            };
+            table
+                .allow_duplicates(duplicates)
+                .columns((TextColumn::new(Task::name), role))
+        })
+}
+
+fn roles(records: &Value) -> Vec<(String, Value)> {
+    records
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|record| {
+            let key = record["key"].as_str().unwrap().to_owned();
+            (key, record["cells"][1]["props"]["state"].clone())
+        })
+        .collect()
+}
+
+#[laravel::test]
+async fn each_links_role_shows_only_when_the_owner_allows_it() -> laravel::Result<()> {
+    let tasks = tasks();
+    let page = role_page(true).related_resource(&tasks);
+    let app = app(projects().pages([("tasks", page.into())]), tasks);
+    app.scope(seed_roles).await?;
+    let case = fixture();
+    let read = async |project: u64, arguments: Value| {
+        app.post(format!("/admin/projects/{project}/tasks"))
+            .acting_as(&editor())
+            .json(common::call("tasks", "getRecords", arguments, json!({})))
+            .await
+    };
+    let page = app
+        .get(RELATED)
+        .acting_as(&editor())
+        .await
+        .assert_ok()
+        .assert_inertia();
+    let table = page.prop("page.schema.0.props").unwrap();
+    let names: Vec<_> = table["columns"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|column| column["name"].clone())
+        .collect();
+    assert_eq!(names, [json!("name"), json!("pivot.role")]);
+    for (key, role) in roles(&table["records"]) {
+        assert_eq!(role, case["roles"][&key], "{key}");
+    }
+    let sorted = read(1, json!({"sort":"pivot.role", "direction":"desc"}))
+        .await
+        .assert_ok()
+        .json();
+    let sorted = roles(&sorted["result"]["records"]);
+    assert_eq!(sorted.len(), 5);
+    let sorted_roles: Vec<_> = sorted.iter().map(|(_, role)| role.clone()).collect();
+    assert_eq!(
+        sorted_roles,
+        [
+            "manager",
+            "manager",
+            "manager",
+            "contributor",
+            "contributor"
+        ]
+    );
+    let searched = read(1, json!({"search":"contrib"}))
+        .await
+        .assert_ok()
+        .json();
+    let mut searched: Vec<_> = roles(&searched["result"]["records"])
+        .into_iter()
+        .map(|(key, _)| key)
+        .collect();
+    searched.sort();
+    assert_eq!(searched, ["21", "25"]);
+    let orion = app
+        .get("/admin/projects/2/tasks")
+        .acting_as(&editor())
+        .await
+        .assert_ok()
+        .assert_dont_see("ontributor")
+        .assert_inertia();
+    let table = orion.prop("page.schema.0.props").unwrap();
+    assert_eq!(table["columns"].as_array().unwrap().len(), 1);
+    assert_eq!(table["columns"][0]["name"], "name");
+    assert_eq!(table["records"][0]["cells"].as_array().unwrap().len(), 1);
+    read(2, json!({"sort":"pivot.role"}))
+        .await
+        .assert_status(422);
+    read(2, json!({"search":"contrib"}))
+        .await
+        .assert_status(422);
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_task_that_appears_once_shows_its_first_links_role() -> laravel::Result<()> {
+    let tasks = tasks();
+    let page = role_page(false).related_resource(&tasks);
+    let app = app(projects().pages([("tasks", page.into())]), tasks);
+    app.scope(seed_roles).await?;
+    let roles_by_link = &fixture()["roles"];
+    let page = app
+        .get(RELATED)
+        .acting_as(&editor())
+        .await
+        .assert_ok()
+        .assert_inertia();
+    let mut shown = roles(&page.prop("page.schema.0.props.records").unwrap());
+    shown.sort_by(|first, second| first.0.cmp(&second.0));
+    assert_eq!(
+        shown,
+        [
+            ("11".to_owned(), roles_by_link["25"].clone()),
+            ("13".to_owned(), roles_by_link["21"].clone()),
+        ]
+    );
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_duplicate_row_edits_its_own_links_role_and_an_ambiguous_link_is_refused()
+-> laravel::Result<()> {
+    let edit = EditAction::<Task>::new()
+        .allow_pivot_attributes([AssignmentAttribute::Role])
+        .schema((
+            TextInput::new(Task::name).required(true),
+            Select::from_pivot_attribute(AssignmentAttribute::Role),
+        ));
+    let tasks = tasks();
+    let page = ManageRelatedRecords::route("/{record}/tasks")
+        .relationship(Project::links)
+        .related_resource(&tasks)
+        .table(move |table| table.allow_duplicates(true).record_actions([edit.clone()]));
+    let run = Action::new("run").action(Method::write(|context, _: Value| async move {
+        let standalone = EditAction::<Task>::new()
+            .relationship(Project::links, |_| async { Project::find_or_fail(1).await })
+            .record(|_| async { Task::find_or_fail(11).await })
+            .allow_pivot_attributes([AssignmentAttribute::Role])
+            .schema([TextInput::new(Task::name)]);
+        let input = |value: Value| value.as_object().unwrap().clone();
+        let ambiguous = standalone
+            .clone()
+            .run_standalone(
+                &context,
+                input(json!({"name":"Ambiguous", "pivot.role":"manager"})),
+            )
+            .await;
+        assert!(ambiguous.unwrap_err().is::<ActionFailed>());
+        assert_eq!(Task::find_or_fail(11).await?.name, "Reviewed");
+        standalone
+            .run_standalone(&context, input(json!({"name":"Renamed"})))
+            .await
+    }));
+    let panel = Panel::new("admin")
+        .resources([projects().pages([("tasks", page.into())])])
+        .resources([tasks])
+        .pages([Page::new("direct").content([run])]);
+    let app = panel_app(panel);
+    app.scope(seed_roles).await?;
+    let request = |method: &str, arguments: Value| {
+        let mut request = row_action("tasks", "29", "edit");
+        request["method"] = json!(method);
+        request["arguments"] = arguments;
+        request["arguments"]["surface"] = json!("modal");
+        request
+    };
+    let opened = app
+        .post(RELATED)
+        .acting_as(&editor())
+        .json(request("prepareSurface", json!({})))
+        .await
+        .assert_ok()
+        .json();
+    let props = &opened["result"]["schema"][0]["props"];
+    assert_eq!(
+        props["state"],
+        json!({"name":"Review", "pivot.role":fixture()["roles"]["29"]}),
+        "{opened}"
+    );
+    let form = common::call(
+        "form",
+        "submit",
+        json!({}),
+        json!({"name":"Reviewed", "pivot.role":"contributor"}),
+    );
+    let mut form = form;
+    form["editBaseline"] = props["editBaseline"].clone();
+    app.post(RELATED)
+        .acting_as(&editor())
+        .json(request(
+            "applySurface",
+            json!({"key":"modal", "request":form}),
+        ))
+        .await
+        .assert_ok()
+        .assert_json_path("result.completion.close", true);
+    let roles = async || {
+        app.scope(async || {
+            let rows = || {
+                db::table("links")
+                    .filter(col("task_id").eq(11))
+                    .order_by(col("id").asc())
+            };
+            let links = rows().pluck::<u64>("id").await?;
+            let roles = rows().pluck::<String>("role").await?;
+            Ok::<_, laravel::Error>(links.into_iter().zip(roles).collect::<Vec<_>>())
+        })
+        .await
+    };
+    let expected = [
+        (25, "contributor"),
+        (27, "contributor"),
+        (29, "contributor"),
+        (31, "manager"),
+    ]
+    .map(|(link, role)| (link, role.to_owned()));
+    assert_eq!(roles().await?, expected);
+    app.scope(async || {
+        assert_eq!(Task::find_or_fail(11).await?.name, "Reviewed");
+        Ok::<_, laravel::Error>(())
+    })
+    .await?;
+    app.post("/admin/direct")
+        .acting_as(&editor())
+        .json(common::call("run", "action", json!({}), json!({})))
+        .await
+        .assert_ok();
+    app.scope(async || {
+        assert_eq!(Task::find_or_fail(11).await?.name, "Renamed");
+        Ok::<_, laravel::Error>(())
+    })
+    .await?;
+    assert_eq!(roles().await?, expected);
+    Ok(())
+}
+
+#[morph]
+enum Taggable {
+    Post(Post),
+    Video(Video),
+}
+
+#[join_row(table = "taggables")]
+struct Tagging {
+    taggable: MorphKey<Taggable>,
+    note: Option<String>,
+}
+
+#[model(morph = "post")]
+struct Post {
+    id: u64,
+    name: String,
+    #[morph_to_many(Tagging::taggable)]
+    tags: MorphToMany<Tag, Tagging>,
+}
+
+#[model(morph = "video")]
+struct Video {
+    id: u64,
+    name: String,
+    #[morph_to_many(Tagging::taggable)]
+    tags: MorphToMany<Tag, Tagging>,
+}
+
+#[model]
+struct Tag {
+    id: u64,
+    name: String,
+}
+
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize, laravel::Enum)]
+enum TaggingAttribute {
+    Note,
+}
+
+impl Attributes for TaggingAttribute {
+    fn attribute(self) -> Attribute {
+        Attribute::new("note")
+    }
+}
+
+#[laravel::test]
+async fn a_polymorphic_owner_shows_sorts_and_searches_only_its_own_links() -> laravel::Result<()> {
+    let tags = Resource::<Tag, Editor>::new(Tag::query);
+    let page = ManageRelatedRecords::route("/{record}/tags")
+        .relationship(Post::tags)
+        .related_resource(&tags)
+        .table(|table| {
+            table.columns((
+                TextColumn::new(Tag::name),
+                TextColumn::from_pivot_attribute(TaggingAttribute::Note)
+                    .sortable(true)
+                    .searchable(true),
+            ))
+        });
+    let posts = Resource::<Post, Editor>::new(Post::query).pages([("tags", page.into())]);
+    let app = panel_app(Panel::new("admin").resources([posts]).resources([tags]));
+    app.scope(async || {
+        for owners in ["posts", "videos"] {
+            db::table(owners).insert(values! {id: 1, name: owners}).await?;
+        }
+        for (id, name) in [(5, "Five"), (6, "Six")] {
+            db::table("tags").insert(values! {id: id, name: name}).await?;
+        }
+        // Video #1's links come first, so a query that ignored the owner type would read them.
+        for (taggable_type, tag_id, note) in [
+            ("video", 5, "a video"),
+            ("video", 6, "b video"),
+            ("post", 5, "b post"),
+            ("post", 6, "a post"),
+        ] {
+            db::table("taggables")
+                .insert(values! {
+                    tag_id: tag_id, taggable_type: taggable_type, taggable_id: 1, note: note
+                })
+                .await?;
+        }
+        Ok::<_, laravel::Error>(())
+    })
+    .await?;
+    let read = async |arguments: Value| {
+        let response = app
+            .post("/admin/posts/1/tags")
+            .acting_as(&editor())
+            .json(common::call("tags", "getRecords", arguments, json!({})))
+            .await
+            .assert_ok()
+            .json();
+        roles(&response["result"]["records"])
+    };
+    let note = |tag: &str, note: &str| (tag.to_owned(), json!(note));
+    let page = app
+        .get("/admin/posts/1/tags")
+        .acting_as(&editor())
+        .await
+        .assert_ok()
+        .assert_dont_see("video")
+        .assert_inertia();
+    let mut shown = roles(&page.prop("page.schema.0.props.records").unwrap());
+    shown.sort_by(|first, second| first.0.cmp(&second.0));
+    assert_eq!(shown, [note("5", "b post"), note("6", "a post")]);
+    let sorted = read(json!({"sort":"pivot.note", "direction":"asc"})).await;
+    assert_eq!(sorted, [note("6", "a post"), note("5", "b post")]);
+    assert!(read(json!({"search":"video"})).await.is_empty());
+    assert_eq!(read(json!({"search":"b post"})).await, [note("5", "b post")]);
     Ok(())
 }

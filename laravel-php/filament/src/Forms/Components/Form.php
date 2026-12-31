@@ -33,6 +33,7 @@ use Filament\Schemas\ResolvedComponent;
 use Filament\Schemas\Slot;
 use Filament\Schemas\Tree;
 use Filament\Subject\DisplaySubject;
+use Filament\Subject\SubjectScope;
 use Filament\Upload;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Database\Connection;
@@ -69,6 +70,12 @@ class Form extends Component
     protected ?Closure $claimSubmissionUsing = null;
 
     protected ?Closure $formHook = null;
+
+    /** @var list<string> */
+    protected array $pivotAttributes = [];
+
+    /** @var Closure(Context): ?object | null */
+    protected ?Closure $pivotOwnerUsing = null;
 
     protected ?ModelPersistence $persistence = null;
 
@@ -243,6 +250,23 @@ class Form extends Component
     {
         $this->validate();
         $context = parent::bindSubjectContext($context->withEntryScope(null)->withCollectionFields(new ArrayObject), $address);
+        $context->pivotAttributes = $this->pivotAttributes;
+        $scope = $context->getSubjectScope();
+
+        // A related record's form reads values on the link to its owner, such as a pivot field, through the parent subject.
+        if ($this->pivotOwnerUsing !== null && $scope !== null && $scope->parent === null && ($owner = ($this->pivotOwnerUsing)($context)) !== null) {
+            // Other forms may share the resolved scope, so bind a copy with the owner as its parent.
+            $bound = new SubjectScope($scope->type, $scope->instance, new SubjectScope($owner::class, $owner), $scope->resource, $scope->display, $scope->displayModel);
+            $bound->revision = $scope->revision;
+            $bound->resolution = $scope->resolution;
+
+            // Rebinding the form later in the request must find the copy, including a subject saved into it.
+            if (($context->subjects[$address]['scope'] ?? null) === $scope) {
+                $context->subjects[$address] = ['scope' => $bound] + $context->subjects[$address];
+            }
+
+            $context = $context->withSubjectScope($bound);
+        }
 
         if ($this->shouldProtectAgainstConflicts() && $this->persistence === null && $context->getSubject() === null) {
             throw new LogicException('A protected manual form must resolve an existing subject.');
@@ -343,6 +367,20 @@ class Form extends Component
     public function submitUsing(Closure $callback): static
     {
         $this->submitUsing = $callback;
+
+        return $this;
+    }
+
+    /**
+     * @internal
+     *
+     * @param  list<string>  $attributes  The names of the pivot attributes that the form's fields may show.
+     * @param  Closure(Context): ?object | null  $owner  Resolves the parent record whose link to the subject holds their values.
+     */
+    public function pivotAttributes(array $attributes, ?Closure $owner): static
+    {
+        $this->pivotAttributes = $attributes;
+        $this->pivotOwnerUsing = $owner;
 
         return $this;
     }

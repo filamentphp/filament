@@ -6,6 +6,7 @@ use Closure;
 use Filament\Actions\ActionFailed;
 use Filament\Actions\ActionInterrupted;
 use Filament\Actions\ActionReceipt;
+use Filament\Actions\ActionRecords;
 use Filament\Actions\ActionResult;
 use Filament\Actions\ParentRelationship;
 use Filament\Actions\SaveRecord;
@@ -21,20 +22,26 @@ use Filament\Persistence\AfterSaveException;
 use Filament\Persistence\SaveRejectedException;
 use Filament\Resources\Record;
 use Filament\Schema;
+use Filament\Schemas\ResolvedComponent;
 use Filament\Schemas\Tree;
 use Filament\Subject\SubjectScope;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Connection;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use LogicException;
 use Throwable;
 
 trait SavesRecords
 {
     use BelongsToParentRecord;
+    use HasPivotAttributes;
     use HasSource;
 
     protected ?Closure $mutateDataUsing = null;
@@ -167,6 +174,7 @@ trait SavesRecords
         $model = $this->records?->getRecordType() ?? fn (Context $context): string => $this->forForm($context)->records($context)->getRecordType();
 
         return Form::make($key)->subject($model)->schema($this->formSchema())->successNotification(null)
+            ->pivotAttributes(array_map(strval(...), array_keys($this->pivotAttributes)), $this->pivotAttributes === [] ? null : fn (Context $context): ?Model => $this->forForm($context)->pivotOwner($context))
             ->submitActionUsing($this->submitForm(...), function (string $hook, Context $context): void {
                 $callback = match ($hook) {
                     'beforeFormFilled' => $this->beforeFormFilled,
@@ -273,15 +281,39 @@ trait SavesRecords
             return $this->saveRecord($context, $this->submission, $parameters, $started);
         }
 
-        $form = $this->makeForm('form')->submitActionUsing(function (Context $context, FormState $source, Tree $tree, array $submitted) use ($parameters, &$started): Model | Record {
-            return $this->saveRecord($context, app(SaveRecord::class, ['source' => $source, 'tree' => $tree, 'submitted' => $submitted]), [...$parameters, 'data' => $context->state->all()], $started);
+        // `run()` accepts pivot values without a form field, as attaching does. A hidden field drops its value, so remember what was sent.
+        $input = $this->formData($parameters['data']);
+        $pivot = $this->parentRelationship === null ? null : (Arr::undot($input)['pivot'] ?? null);
+        $inputPaths = array_map(strval(...), array_keys(Arr::dot($input)));
+        $form = $this->makeForm('form')->submitActionUsing(function (Context $context, FormState $source, Tree $tree, array $submitted) use ($parameters, $pivot, $inputPaths, &$started): Model | Record {
+            $data = $context->state->all();
+            $fields = array_map(static fn (ResolvedComponent $entry): string => $entry->path, $tree->fields());
+
+            // Restore only values without a field. A hidden or disabled field keeps its value out, as with the record's own attributes.
+            if (is_array($pivot)) {
+                $values = is_array($data['pivot'] ?? null) ? $data['pivot'] : [];
+
+                foreach ($pivot as $name => $value) {
+                    if (! in_array("pivot.{$name}", $fields, true)) {
+                        $values[$name] = $value;
+                    }
+                }
+
+                if ($values !== []) {
+                    $data['pivot'] = $values;
+                }
+            } elseif ($pivot !== null && ! array_key_exists('pivot', $data)) {
+                $data['pivot'] = $pivot;
+            }
+
+            return $this->saveRecord($context, app(SaveRecord::class, ['source' => $source, 'tree' => $tree, 'submitted' => $submitted]), [...$parameters, 'data' => $data], $started, $inputPaths);
         });
 
         if ($this->checkedRecord !== null) {
             $form->subject($this->checkedRecord);
         }
 
-        $record = $form->submitOnce($context, 'form', $this->formData($parameters['data']));
+        $record = $form->submitOnce($context, 'form', $input);
 
         if (! $record instanceof Model && ! $record instanceof Record) {
             throw new LogicException('The action requires a saved record.');
@@ -376,8 +408,11 @@ trait SavesRecords
         return $fields;
     }
 
-    /** @param array<string, mixed> $parameters */
-    private function saveRecord(Context $context, SaveRecord $submission, array $parameters, bool &$started): Model | Record
+    /**
+     * @param  array<string, mixed>  $parameters
+     * @param  list<string> | null  $inputPaths  The paths sent to `run()`, which a hidden field drops from the form state.
+     */
+    private function saveRecord(Context $context, SaveRecord $submission, array $parameters, bool &$started, ?array $inputPaths = null): Model | Record
     {
         $records = $this->records($context);
         $key = $this->checkedRecord instanceof Model ? $this->checkedRecord->getKey() : null;
@@ -393,6 +428,14 @@ trait SavesRecords
             foreach ($this->sourceFields($submission->tree, $record, $data) as $path => $name) {
                 $parameters['data'][$name] = Arr::get($data, $path);
             }
+        }
+
+        // Pivot values belong to the link to the parent, not to the related record.
+        $pivotInput = null;
+
+        if ($this->parentRelationship !== null && is_array($parameters['data']) && array_key_exists('pivot', $parameters['data'])) {
+            $pivotInput = $parameters['data']['pivot'];
+            unset($parameters['data']['pivot']);
         }
 
         if ($this->mutateDataUsing !== null) {
@@ -414,10 +457,11 @@ trait SavesRecords
         $prototype = $records->scopedQuery()->getModel();
         $connection = $prototype->getConnection();
         $this->evaluate($this->before, $context, $parameters);
+        $pivotData = $this->parentRelationship === null ? [] : $this->pivotDataForSave($context, $records, $submission, $pivotInput, $inputPaths);
         $started = true;
 
         try {
-            $result = $this->runInTransaction(function () use ($submission, $records, $prototype, $context, $parameters, $connection, $key): Model {
+            $result = $this->runInTransaction(function () use ($submission, $records, $prototype, $context, $parameters, $pivotData, $connection, $key): Model {
                 if ($this->formReceipt !== null) {
                     // Laravel runs nested `afterCommit()` callbacks first. Mark the upload as saved
                     // before a failing model callback can trigger the form's upload cleanup.
@@ -450,7 +494,9 @@ trait SavesRecords
 
                 // An inverse field or `using()` callback may already have created the link.
                 if ($relationship instanceof BelongsToMany && $this->checkedRecord === null && ! $relationship->newPivotStatementForId($record)->exists()) {
-                    $relationship->attach($record);
+                    $relationship->attach($record, $pivotData);
+                } elseif ($relationship instanceof BelongsToMany && $pivotData !== []) {
+                    $this->updatePivotLink($relationship, $record, $pivotData);
                 }
 
                 $savedKey = $record->getKey();
@@ -479,5 +525,110 @@ trait SavesRecords
         }
 
         return $submission->record;
+    }
+
+    private function pivotOwner(Context $context): ?Model
+    {
+        if ($this->parentRelationship === null) {
+            throw new LogicException('Pivot attributes require a many-to-many relationship.');
+        }
+
+        try {
+            return $this->parentRelationship->resolve($this->records($context))->getParent();
+        } catch (AuthorizationException | ModelNotFoundException) {
+            return null;
+        }
+    }
+
+    /**
+     * @param  list<string> | null  $inputPaths
+     * @return array<string, mixed>
+     */
+    private function pivotDataForSave(Context $context, ActionRecords $records, SaveRecord $submission, mixed $input, ?array $inputPaths): array
+    {
+        $relationship = $this->parentRelationship?->resolve($records);
+
+        foreach ($submission->tree->fields() as $entry) {
+            $field = $entry->component;
+
+            // A field never grants a write by itself.
+            if ($field instanceof Field && $field->isPivotAttribute() && ! isset($this->pivotAttributes[Str::after($field->getName(), 'pivot.')])) {
+                throw new LogicException("Allow pivot attribute [{$field->getName()}] on the action using `allowPivotAttributes()`.");
+            }
+        }
+
+        if ($this->pivotAttributes !== [] && ! $relationship instanceof BelongsToMany) {
+            throw new LogicException('Pivot attributes require a many-to-many relationship.');
+        }
+
+        if ($input !== null && ! is_array($input)) {
+            throw ValidationException::withMessages(['pivot' => Localization::get('filament-actions::action.validation.unexpected_input')]);
+        }
+
+        $unexpected = array_diff_key($input ?? [], $this->pivotAttributes);
+
+        if ($unexpected !== []) {
+            throw ValidationException::withMessages(array_fill_keys(array_map(static fn (int | string $name): string => "pivot.{$name}", array_keys($unexpected)), Localization::get('filament-actions::action.validation.unexpected_input')));
+        }
+
+        if (! $relationship instanceof BelongsToMany) {
+            return [];
+        }
+
+        $paths = $inputPaths ?? array_map(strval(...), array_keys((array) ($context->wireRequest->state ?? [])));
+
+        return $this->validatedPivotData($context, $relationship, $input === null ? [] : ['pivot' => $input], $paths, partial: $this->checkedRecord !== null);
+    }
+
+    /**
+     * Returns the link a related record action changes, or `null` if the record has several and the row didn't identify one.
+     *
+     * @param  BelongsToMany<Model, Model>  $relationship
+     */
+    private function pivotLink(BelongsToMany $relationship, Model $record, bool $lock = false): ?Model
+    {
+        $query = $relationship->newPivotStatementForId($record);
+        $link = $record->getRawOriginal('filament_link_key');
+
+        // A table that lists each link separately identifies the row's link by its pivot key.
+        if (is_int($link) || is_string($link)) {
+            $query->where($relationship->getTable() . '.' . $relationship->newPivot()->getKeyName(), $link);
+        }
+
+        if ($lock) {
+            $query->lockForUpdate();
+        }
+
+        $rows = $query->limit(2)->get()->all();
+
+        if ($rows === []) {
+            throw new ModelNotFoundException;
+        }
+
+        return count($rows) === 1 ? $relationship->newExistingPivot((array) $rows[0]) : null;
+    }
+
+    /**
+     * @param  BelongsToMany<Model, Model>  $relationship
+     * @param  array<string, mixed>  $values
+     */
+    private function updatePivotLink(BelongsToMany $relationship, Model $record, array $values): void
+    {
+        // Never update every link between the same records.
+        $pivot = $this->pivotLink($relationship, $record, lock: true) ?? throw new ActionFailed(Localization::get('filament-actions::edit.single.notifications.failed.title'));
+        $pivot->forceFill($values);
+
+        if (! $pivot->isDirty()) {
+            return;
+        }
+
+        if ($pivot->getAttribute($pivot->getKeyName()) !== null) {
+            $pivot->save() ?: throw new SaveRejectedException('The pivot model rejected the update.');
+
+            return;
+        }
+
+        // Without a pivot key, the model would save every link between the same records, including those outside the relationship's scope.
+        $relationship->newPivotStatementForId($record)->update($pivot->getDirty());
     }
 }

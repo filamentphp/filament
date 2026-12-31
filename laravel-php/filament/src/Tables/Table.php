@@ -1576,6 +1576,8 @@ class Table extends Component
         }
 
         $declared = [];
+        $pivotColumns = array_filter($columns, static fn (Column $column): bool => $column->isPivotAttribute());
+        $requested = array_diff_key($requested, $pivotColumns);
         $readable = $resource?->readableTableAttributes($model, $registeredTable, $registeredList, $requested, $aggregates, $declared) ?? $this->visibleAttributes($model, $requested);
         $related = [];
 
@@ -1614,6 +1616,16 @@ class Table extends Component
 
                 return clone $aggregate;
             };
+        }
+
+        // Access to a pivot value depends on the owner, so it's the same for every row. A hidden column can't be read, sorted or searched.
+        foreach ($pivotColumns as $name => $column) {
+            if (! $this->canViewPivotColumn($column)) {
+                continue;
+            }
+
+            $readable[$name] = Attribute::make($name);
+            $related[$name] = fn (bool $sort = false): Builder => $this->pivotValueQuery($context, $query, Str::after($name, 'pivot.'));
         }
 
         return [$readable, $related, $aggregates, $declared];
@@ -1683,7 +1695,7 @@ class Table extends Component
                     $needsBoundAttributes = $needsBoundAttributes || $column->needsBoundAttributes();
                     $paths = $column->getRequiredAttributes($context) ?? [];
 
-                    if ($column->readsRelationship() || $column->hasAggregate()) {
+                    if (($column->readsRelationship() || $column->hasAggregate()) && ! $column->isPivotAttribute()) {
                         $paths[] = $name;
                     }
 
@@ -1745,6 +1757,15 @@ class Table extends Component
 
                 if (($relationships !== null && ! in_array($relationship, $relationships, true)) || (isset($inputs->aggregates[$name]) && ! $this->canReadRelatedValue($query, $inputs->aggregates[$name], $resource))) {
                     unset($inputs->attributes[$name], $inputs->aggregates[$name]);
+                }
+            }
+
+            // A visible pivot column reads its row's link through an aliased subquery.
+            foreach ($manager->visible ?? [] as $name => $column) {
+                if ($column->isPivotAttribute() && isset($selection->search->related[$name])) {
+                    $selection->columnInputs[$name][$name] = true;
+                    $inputs->attributes[$name] = Attribute::make($name);
+                    $inputs->pivotColumns[$name] = true;
                 }
             }
 
@@ -1816,7 +1837,7 @@ class Table extends Component
 
             if ($reordering && ! $reordering->paginated) {
                 $this->applyListOrder($query, $inputs, $inputs->direction);
-                $aliases = $this->selectDisplayAttributes($query, $inputs);
+                $aliases = $this->selectDisplayAttributes($query, $inputs, $inputs->search->related ?? []);
                 $rows = array_map(fn (Model $model): Record => $this->toRecord($model, $inputs->attributes, $aliases), $query->get()->all());
 
                 return [array_values($rows), ['page' => 1, 'perPage' => $selection->perPage, 'total' => count($rows)], $selection, $models, $resource, $source, $manager];

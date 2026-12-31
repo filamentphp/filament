@@ -6,11 +6,13 @@ use Closure;
 use Filament\Context;
 use Filament\Panel;
 use Filament\Resources\Resource;
+use Filament\Tables\Columns\Column;
 use Filament\Tables\Enums\PaginationMode;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\Relation;
+use Illuminate\Support\Str;
 use LogicException;
 
 trait HasRelationship
@@ -88,6 +90,57 @@ trait HasRelationship
         }
 
         return $this;
+    }
+
+    /** @internal Whether the caller may view a pivot column, which depends only on the owner. */
+    public function canViewPivotColumn(Column $column): bool
+    {
+        $relationship = $this->tableRelationship;
+        $name = Str::after($column->getName(), 'pivot.');
+
+        if (! $relationship instanceof BelongsToMany) {
+            return false;
+        }
+
+        if (! $relationship->hasPivotColumn($name)) {
+            throw new LogicException("Declare pivot column [{$name}] using `withPivot()`.");
+        }
+
+        return $column->getAttributeCase()?->getAttribute()->getViewAuthorizationResponse($relationship->getParent())->allowed() ?? false;
+    }
+
+    /**
+     * Reads a pivot value from the row's link. A row that stands for several links shows the first.
+     *
+     * @param  Builder<Model>  $query
+     * @return Builder<Model>
+     */
+    private function pivotValueQuery(Context $context, Builder $query, string $column): Builder
+    {
+        $relationship = $this->tableRelationship;
+
+        if (! $relationship instanceof BelongsToMany) {
+            throw new LogicException('A pivot column needs a many-to-many relationship.');
+        }
+
+        $pivotKey = $relationship->newPivot()->getKeyName();
+        $key = $relationship->qualifyPivotColumn($pivotKey);
+        $model = (clone $query->getModel())->setTable($relationship->getTable());
+        // @phpstan-ignore filament.directQuery (The pivot query keeps the owner's links and the relationship's pivot constraints. The outer table query scopes the related records.)
+        $links = $model->newModelQuery();
+        $links->setQuery($relationship->newPivotQuery());
+        $links->select($relationship->qualifyPivotColumn($column));
+        $links->whereColumn($relationship->getQualifiedRelatedPivotKeyName(), $query->qualifyColumn($relationship->getRelatedKeyName()));
+
+        if ($this->allowsDuplicates($context)) {
+            $links->whereColumn($key, 'filament_links.filament_link_key');
+        } elseif ($relationship->hasPivotColumn($pivotKey)) {
+            $links->orderBy($key);
+        }
+
+        $links->limit(1);
+
+        return $links;
     }
 
     /** @param Builder<Model> $query */

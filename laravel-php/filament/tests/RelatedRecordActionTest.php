@@ -4,10 +4,13 @@ namespace Filament\Tests\RelatedRecords;
 
 use Filament\Actions\ActionFailed;
 use Filament\Actions\Approval;
+use Filament\Actions\AttachAction;
 use Filament\Actions\CreateAction;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
 use Filament\Agents\ResourceTools;
+use Filament\Attribute as AttributeDefinition;
+use Filament\Contracts\HasAttribute;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Http\JsonApi;
@@ -21,6 +24,7 @@ use Filament\Resources\Pages\Page;
 use Filament\Resources\Resource;
 use Filament\Schema;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Auth\Access\Response;
 use Illuminate\Auth\GenericUser;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -30,6 +34,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\ValidationException;
 use LogicException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
@@ -39,7 +44,7 @@ class Team extends Model
 
     public function members(): BelongsToMany
     {
-        return $this->belongsToMany(Member::class);
+        return $this->belongsToMany(Member::class)->withPivot('id', 'role');
     }
 
     public function reports(): HasMany
@@ -70,6 +75,20 @@ class Member extends Model
 
 class Organization extends Model {}
 
+enum MembershipAttribute: string implements HasAttribute
+{
+    case Role = 'role';
+
+    public function getAttribute(): AttributeDefinition
+    {
+        return AttributeDefinition::make($this)
+            ->rules(['required', 'string'])
+            ->options(['manager' => 'Manager', 'contributor' => 'Contributor', 'viewer' => 'Viewer'])
+            ->authorizeView(static fn (GenericUser $user): Response => $user->id === 2 ? Response::deny() : Response::allow())
+            ->authorizeUpdate(static fn (GenericUser $user, ?Team $record): Response => $user->id === 3 && $record?->id === 7 ? Response::deny('Role locked.') : Response::allow());
+    }
+}
+
 class Manager extends GenericUser implements HasTenants
 {
     public function canAccessTenant(Model $tenant): bool
@@ -88,7 +107,7 @@ beforeEach(function (): void {
     $this->case = json_decode(file_get_contents(__DIR__ . '/../../../conformance/related-record-actions.json'), true, flags: JSON_THROW_ON_ERROR);
     DB::statement('create table teams (id integer primary key)');
     DB::statement('create table members (id integer primary key, name text, team_id integer)');
-    DB::statement('create table member_team (team_id integer, member_id integer references members(id) on delete cascade)');
+    DB::statement('create table member_team (id integer primary key, team_id integer, member_id integer references members(id) on delete cascade, role text)');
     DB::table('teams')->insert([['id' => $this->case['parent']], ['id' => $this->case['otherParent']]]);
     $this->teams = Resource::make(Team::class);
     $this->members = Resource::make(Member::class)->form(Schema::start([TextInput::make('name')->required()]));
@@ -530,4 +549,245 @@ it('only returns a related action receipt under its original parent', function (
     $this->get('/api/staff/teams/7/members/actions/create/results/new-member')->assertOk()->assertJsonPath('meta.outcome', 'success');
     $this->get('/api/staff/teams/12/members/actions/create/results/new-member')->assertNotFound();
     $this->get('/api/staff/members/actions/create/results/new-member')->assertNotFound();
+});
+
+it('keeps a member’s role separate on each team when creating and editing', function (): void {
+    $pivot = $this->case['pivot'];
+    $this->members->parentResource($this->teams)->actions([
+        CreateAction::make()
+            ->allowPivotAttributes([MembershipAttribute::Role])
+            ->schema([TextInput::make('name')->required(), Select::fromPivotAttribute(MembershipAttribute::Role)]),
+        EditAction::make()
+            ->allowPivotAttributes([MembershipAttribute::Role])
+            ->schema([TextInput::make('name')->required(), Select::fromPivotAttribute(MembershipAttribute::Role)]),
+    ]);
+    $member = Member::forceCreate(['name' => 'Ada']);
+    Team::findOrFail($this->case['otherParent'])->members()->attach($member, ['role' => $pivot['create']['role']]);
+    $this->teams->pages(['view' => Page::route('/{record}')->headerActions([
+        $this->members->getAction('create'),
+        $this->members->getAction('edit')->subject($member),
+    ])]);
+    Panel::make('admin')->resources([$this->teams, $this->members])->register();
+
+    $url = $this->get('/admin/teams/' . $this->case['otherParent'], ['X-Inertia' => 'true'])->assertOk()->json('props.page.methodsUrl');
+    $open = $this->postJson($url, ['component' => 'headerActions.edit', 'method' => 'prepareSurface', 'arguments' => ['surface' => 'modal']])->assertOk()
+        ->assertJsonPath('result.schema.0.props.state', ['name' => 'Ada', 'pivot.role' => $pivot['create']['role']]);
+    $this->postJson($url, ['component' => 'headerActions.edit', 'method' => 'applySurface', 'arguments' => ['surface' => 'modal', 'key' => 'modal', 'request' => [
+        'component' => 'form', 'method' => 'submit', 'state' => ['name' => 'Bea', 'pivot.role' => $pivot['edit']['role']], 'arguments' => (object) [], 'editBaseline' => $open->json('result.schema.0.props.editBaseline'),
+    ]]])->assertOk()->assertJsonPath('result.completion.close', true);
+
+    $url = $this->get('/admin/teams/' . $this->case['parent'], ['X-Inertia' => 'true'])->assertOk()->json('props.page.methodsUrl');
+    $this->postJson($url, ['component' => 'headerActions.create', 'method' => 'applySurface', 'arguments' => ['surface' => 'modal', 'key' => 'modal', 'request' => [
+        'component' => 'form', 'method' => 'submit', 'state' => ['name' => 'Cy', 'pivot.role' => $pivot['create']['role']], 'arguments' => (object) [],
+    ]]])->assertOk()->assertJsonPath('result.completion.close', true);
+    $created = $this->members->getAction('create')->forParent($this->case['otherParent'])->run(data: ['name' => 'Dee', 'pivot.role' => $pivot['edit']['role']]);
+
+    expect(DB::table('member_team')->orderBy('id')->get(['team_id', 'member_id', 'role'])->map(static fn (object $row): array => (array) $row)->all())->toBe([
+        ['team_id' => $this->case['otherParent'], 'member_id' => $member->id, 'role' => $pivot['edit']['role']],
+        ['team_id' => $this->case['parent'], 'member_id' => Member::where('name', 'Cy')->sole()->id, 'role' => $pivot['create']['role']],
+        ['team_id' => $this->case['otherParent'], 'member_id' => $created->id, 'role' => $pivot['edit']['role']],
+    ])->and($member->refresh()->name)->toBe('Bea');
+});
+
+it('rejects an invalid role without saving the member or its link', function (): void {
+    $this->members->parentResource($this->teams)->actions([
+        CreateAction::make()
+            ->allowPivotAttributes([MembershipAttribute::Role]),
+        EditAction::make()
+            ->allowPivotAttributes([MembershipAttribute::Role]),
+    ]);
+    $member = Member::forceCreate(['name' => 'Ada']);
+    Team::findOrFail(7)->members()->attach($member, ['role' => 'manager']);
+    $create = $this->members->getAction('create')->forParent(7);
+    $edit = $this->members->getAction('edit')->forParent(7);
+
+    foreach ($this->case['pivot']['invalid'] as $values) {
+        $input = ['name' => 'Bea', ...array_combine(array_map(static fn (string $name): string => "pivot.{$name}", array_keys($values)), $values)];
+        expect(static fn () => $create->run(data: $input))->toThrow(ValidationException::class)
+            ->and(static fn () => $edit->run($member->id, $input))->toThrow(ValidationException::class);
+    }
+
+    $failing = EditAction::make()->relationship(Team::findOrFail(7)->members())->record($member)
+        ->allowPivotAttributes([MembershipAttribute::Role])
+        ->after(static fn () => throw new ActionFailed('Rejected'));
+    expect(static fn () => $failing->run(data: ['name' => 'Bea', 'pivot.role' => 'contributor']))->toThrow(ActionFailed::class);
+
+    expect(Member::pluck('name')->all())->toBe(['Ada'])
+        ->and(DB::table('member_team')->pluck('role')->all())->toBe(['manager']);
+});
+
+it('hides or locks the role for a caller who may not see or change it', function (int $userId): void {
+    $this->actingAs(new GenericUser(['id' => $userId]));
+    $schema = [TextInput::make('name')->required(), Select::fromPivotAttribute(MembershipAttribute::Role)];
+    $this->members->parentResource($this->teams)->actions([
+        CreateAction::make()
+            ->allowPivotAttributes([MembershipAttribute::Role])
+            ->schema($schema),
+        EditAction::make()
+            ->allowPivotAttributes([MembershipAttribute::Role])
+            ->schema($schema),
+    ]);
+    $member = Member::forceCreate(['name' => 'Ada']);
+    Team::findOrFail(7)->members()->attach($member, ['role' => 'manager']);
+    $this->teams->pages(['view' => Page::route('/{record}')->headerActions([
+        $this->members->getAction('create'),
+        $this->members->getAction('edit')->subject($member),
+    ])]);
+    Panel::make('admin')->resources([$this->teams, $this->members])->register();
+    $url = $this->get('/admin/teams/7', ['X-Inertia' => 'true'])->assertOk()->json('props.page.methodsUrl');
+    $submit = static fn (string $action, array $state, ?string $baseline = null): array => ['component' => "headerActions.{$action}", 'method' => 'applySurface', 'arguments' => ['surface' => 'modal', 'key' => 'modal', 'request' => [
+        'component' => 'form', 'method' => 'submit', 'state' => $state, 'arguments' => (object) [], ...($baseline === null ? [] : ['editBaseline' => $baseline]),
+    ]]];
+
+    $this->postJson($url, ['component' => 'headerActions.create', 'method' => 'prepareSurface', 'arguments' => ['surface' => 'modal']])->assertOk()
+        ->assertJsonPath('result.schema.0.schema.1.' . ($userId === 2 ? 'hidden' : 'props.disabled'), true);
+    $this->postJson($url, $submit('create', ['name' => 'Bea', 'pivot.role' => 'contributor']))->assertOk()->assertJsonStructure(['result' => ['errors' => ['pivot.role']]]);
+    $open = $this->postJson($url, ['component' => 'headerActions.edit', 'method' => 'prepareSurface', 'arguments' => ['surface' => 'modal']])->assertOk()
+        ->assertJsonPath('result.schema.0.schema.1.' . ($userId === 2 ? 'hidden' : 'props.disabled'), true)
+        ->assertJsonPath('result.schema.0.props.state', ['name' => 'Ada', ...($userId === 2 ? [] : ['pivot.role' => 'manager'])]);
+    $baseline = $open->json('result.schema.0.props.editBaseline');
+    $this->postJson($url, $submit('edit', ['name' => 'Bea', 'pivot.role' => 'contributor'], $baseline))->assertOk()->assertJsonStructure(['result' => ['errors' => ['pivot.role']]]);
+    expect(Member::pluck('name')->all())->toBe(['Ada'])
+        ->and(DB::table('member_team')->pluck('role')->all())->toBe(['manager'])
+        ->and(fn () => $this->members->getAction('edit')->forParent(7)->run($member->id, ['name' => 'Bea', 'pivot.role' => 'contributor']))->toThrow(ValidationException::class);
+
+    $this->postJson($url, $submit('edit', ['name' => 'Cy', ...($userId === 2 ? [] : ['pivot.role' => 'manager'])], $baseline))->assertOk()->assertJsonPath('result.completion.close', true);
+    $this->postJson($url, $submit('create', ['name' => 'Dee']))->assertOk()->assertJsonPath('result.completion.close', true);
+    expect($member->refresh()->name)->toBe('Cy')
+        ->and(DB::table('member_team')->orderBy('id')->pluck('role')->all())->toBe(['manager', null]);
+})->with(['cannot view' => 2, 'cannot update' => 3]);
+
+it('writes roles through `data.meta.pivot` on the nested API', function (): void {
+    $this->members->parentResource($this->teams)->attributes([Attribute::make('name')])->actions([
+        CreateAction::make()
+            ->allowPivotAttributes([MembershipAttribute::Role]),
+        EditAction::make()
+            ->allowPivotAttributes([MembershipAttribute::Role]),
+    ])->api(static fn (Api $api) => $api->create()->update());
+    Panel::make('staff')->resources([$this->members, $this->teams])->register();
+    $write = fn (string $method, string $path, array $data) => $this->call($method, '/api/staff/teams/' . $path, server: ['CONTENT_TYPE' => JsonApi::MEDIA_TYPE], content: json_encode(['data' => ['type' => 'members', ...$data]]));
+    $pivot = $this->case['pivot'];
+
+    foreach ($pivot['invalid'] as $values) {
+        $write('POST', '7/members', ['attributes' => ['name' => 'Ada'], 'meta' => ['pivot' => $values]])->assertUnprocessable()
+            ->assertJsonPath('errors.0.source.pointer', '/data/meta/pivot/' . array_key_first($values));
+    }
+
+    $write('POST', '7/members', ['attributes' => ['name' => 'Ada', 'pivot' => $pivot['create']]])->assertUnprocessable()
+        ->assertJsonPath('errors.0.source.pointer', '/data/attributes/pivot');
+    $write('POST', '7/members', ['attributes' => ['name' => 'Ada', ...$pivot['create']]])->assertUnprocessable()
+        ->assertJsonPath('errors.0.source.pointer', '/data/attributes/role');
+    $write('POST', '7/members', ['attributes' => ['name' => 'Ada'], 'meta' => ['pivot' => $pivot['create'], 'role' => 'manager']])->assertBadRequest();
+    expect(Member::count())->toBe(0);
+
+    $write('POST', '7/members', ['attributes' => ['name' => 'Ada'], 'meta' => ['pivot' => $pivot['create']]])->assertCreated();
+    $member = Team::findOrFail(7)->members()->sole();
+    Team::findOrFail(12)->members()->attach($member, $pivot['create']);
+
+    foreach ($pivot['invalid'] as $values) {
+        $write('PATCH', "12/members/{$member->id}", ['id' => (string) $member->id, 'attributes' => ['name' => 'Bea'], 'meta' => ['pivot' => $values]])->assertUnprocessable()
+            ->assertJsonPath('errors.0.source.pointer', '/data/meta/pivot/' . array_key_first($values));
+    }
+
+    expect($member->refresh()->name)->toBe('Ada');
+    $write('PATCH', "12/members/{$member->id}", ['id' => (string) $member->id, 'attributes' => ['name' => 'Bea'], 'meta' => ['pivot' => $pivot['edit']]])->assertOk();
+    $write('PATCH', "7/members/{$member->id}", ['id' => (string) $member->id, 'attributes' => ['name' => 'Cy']])->assertOk();
+
+    $this->actingAs(new GenericUser(['id' => 3]));
+    $write('PATCH', "7/members/{$member->id}", ['id' => (string) $member->id, 'attributes' => ['name' => 'Dee'], 'meta' => ['pivot' => $pivot['edit']]])->assertUnprocessable()
+        ->assertJsonPath('errors.0.source.pointer', '/data/meta/pivot/role')
+        ->assertJsonPath('errors.0.detail', 'Role locked.');
+
+    expect($member->refresh()->name)->toBe('Cy')
+        ->and(DB::table('member_team')->orderBy('team_id')->pluck('role', 'team_id')->all())->toBe([7 => $pivot['create']['role'], 12 => $pivot['edit']['role']]);
+});
+
+it('only writes pivot values that the action allows on a many-to-many relationship', function (): void {
+    $schema = [TextInput::make('name'), Select::fromPivotAttribute(MembershipAttribute::Role)];
+    $this->members->parentResource($this->teams)->actions([
+        CreateAction::make()
+            ->schema($schema),
+        EditAction::make()
+            ->allowPivotAttributes([MembershipAttribute::Role]),
+    ]);
+    $member = Member::forceCreate(['name' => 'Ada']);
+    Team::findOrFail(7)->members()->attach($member, ['role' => 'manager']);
+    $attach = AttachAction::make()->relationship('members', 'name')
+        ->authorizeOptionUsing(static fn (): bool => true)
+        ->allowPivotAttributes([MembershipAttribute::Role]);
+    $attach->schema([$attach->getRecordSelect(), Select::fromPivotAttribute(MembershipAttribute::Role)]);
+    $this->teams->pages(['view' => Page::route('/{record}')->headerActions([$attach])]);
+    Panel::make('admin')->resources([$this->teams, $this->members])->register();
+    $url = $this->get('/admin/teams/12', ['X-Inertia' => 'true'])->assertOk()->json('props.page.methodsUrl');
+    $this->withoutExceptionHandling();
+    $actions = [
+        'no allowed attributes' => fn () => $this->members->getAction('create')->forParent(7)->run(data: ['name' => 'Bea']),
+        'attach' => fn () => $this->postJson($url, ['component' => 'headerActions.attach', 'method' => 'prepareSurface', 'arguments' => ['surface' => 'modal']]),
+        'not related' => static fn () => CreateAction::make()->model(Member::class)->schema($schema)->run(data: ['name' => 'Bea']),
+    ];
+
+    foreach ($actions as $action) {
+        expect($action)->toThrow(LogicException::class, 'Allow pivot attribute [pivot.role] on the action using `allowPivotAttributes()`.');
+    }
+
+    expect(fn () => $this->members->getAction('edit')->allowPivotAttributes([]))->toThrow(LogicException::class, 'Configure the pivot attributes on the action definition.');
+
+    $create = CreateAction::make()->relationship(Team::findOrFail(7)->reports())->allowPivotAttributes([MembershipAttribute::Role]);
+    expect(static fn () => $create->run(data: ['name' => 'Ada']))->toThrow(LogicException::class, 'many-to-many')
+        ->and(static fn () => CreateAction::make()->model(Member::class)->allowPivotAttributes([MembershipAttribute::Role])->run(data: ['name' => 'Ada']))->toThrow(LogicException::class, 'many-to-many')
+        ->and(Member::pluck('name')->all())->toBe(['Ada'])
+        ->and(DB::table('member_team')->count())->toBe(1);
+});
+
+it('keeps a direct role out when its field is hidden or disabled', function (string $state): void {
+    $schema = [TextInput::make('name'), Select::fromPivotAttribute(MembershipAttribute::Role)->{$state}()];
+    $this->members->parentResource($this->teams)->actions([
+        CreateAction::make()
+            ->allowPivotAttributes([MembershipAttribute::Role])
+            ->schema($schema),
+        EditAction::make()
+            ->allowPivotAttributes([MembershipAttribute::Role])
+            ->schema($schema),
+    ]);
+    $member = Member::forceCreate(['name' => 'Ada']);
+    Team::findOrFail(7)->members()->attach($member, ['role' => 'manager']);
+
+    // Without the role, the attribute's `required` rule rejects the new link.
+    expect(fn () => $this->members->getAction('create')->forParent(7)->run(data: ['name' => 'Bea', 'pivot.role' => 'manager']))->toThrow(ValidationException::class);
+    $this->members->getAction('edit')->forParent(7)->run($member->id, ['name' => 'Cy', 'pivot.role' => 'contributor']);
+
+    expect(Member::pluck('name')->all())->toBe(['Cy'])
+        ->and(DB::table('member_team')->pluck('role')->all())->toBe(['manager']);
+})->with(['hidden', 'disabled']);
+
+it('keeps a concurrent role change and reports a conflicting one when editing a member', function (): void {
+    $this->members->parentResource($this->teams)->actions([
+        EditAction::make()
+            ->allowPivotAttributes([MembershipAttribute::Role])
+            ->schema([TextInput::make('name')->required(), Select::fromPivotAttribute(MembershipAttribute::Role)]),
+    ]);
+    $member = Member::forceCreate(['name' => 'Ada']);
+    Team::findOrFail(7)->members()->attach($member, ['role' => 'manager']);
+    $this->teams->pages(['view' => Page::route('/{record}')->headerActions([$this->members->getAction('edit')->subject($member)])]);
+    Panel::make('admin')->resources([$this->teams, $this->members])->register();
+    $url = $this->get('/admin/teams/7', ['X-Inertia' => 'true'])->assertOk()->json('props.page.methodsUrl');
+    $open = fn (): string => $this->postJson($url, ['component' => 'headerActions.edit', 'method' => 'prepareSurface', 'arguments' => ['surface' => 'modal']])->assertOk()
+        ->json('result.schema.0.props.editBaseline');
+    $save = fn (string $baseline, array $state) => $this->postJson($url, ['component' => 'headerActions.edit', 'method' => 'applySurface', 'arguments' => ['surface' => 'modal', 'key' => 'modal', 'request' => [
+        'component' => 'form', 'method' => 'submit', 'state' => $state, 'arguments' => (object) [], 'editBaseline' => $baseline,
+    ]]])->assertOk();
+
+    // Another editor changes the role after the form opens. Renaming the member keeps their role, as with a record attribute.
+    $baseline = $open();
+    DB::table('member_team')->update(['role' => 'contributor']);
+    $save($baseline, ['name' => 'Bea', 'pivot.role' => 'manager'])->assertJsonPath('result.completion.close', true);
+    expect($member->refresh()->name)->toBe('Bea')
+        ->and(DB::table('member_team')->pluck('role')->all())->toBe(['contributor']);
+
+    $baseline = $open();
+    DB::table('member_team')->update(['role' => 'viewer']);
+    $save($baseline, ['name' => 'Cy', 'pivot.role' => 'manager'])->assertJsonPath('result.conflict.fields.0.path', 'pivot.role')
+        ->assertJsonMissingPath('result.completion');
+    expect($member->refresh()->name)->toBe('Bea')
+        ->and(DB::table('member_team')->pluck('role')->all())->toBe(['viewer']);
 });

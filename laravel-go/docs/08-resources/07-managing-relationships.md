@@ -176,6 +176,31 @@ Record selection, bulk actions and reordering are unavailable when duplicate lin
 
 <DynamicSetting language="go" methods="PersistFiltersInSession() AllowDuplicates()" expressions="none" />
 
+## Listing with pivot attributes
+
+Use `tables.NewTextColumnFromPivotAttribute()` to show a value stored on the link to the owner, such as the [role attribute](../actions/relationships#attaching-with-pivot-attributes) of a project's member:
+
+```go
+import (
+	"app/models"
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/tables"
+)
+
+var members = filament.NewRelationManager[models.Project, models.User]("Members").
+	Table(tables.NewTable().
+		Columns(
+			tables.NewTextColumn("name"),
+			tables.NewTextColumnFromPivotAttribute(models.MembershipRole).
+				Sortable(true).
+				Searchable(true),
+		))
+```
+
+If the caller can't view the role, the column is hidden for every row and the table can't be sorted or searched by it. To change it, use an [edit action](../actions/relationships#editing-with-pivot-attributes).
+
+If the table [allows duplicate records](#allowing-duplicate-records), each row shows the value from its own link. When a user is linked to the project more than once, the table shows the first link's role if the join struct declares `ID`.
+
 ## Using a relation page
 
 To display a table on its own page, register `NewManageRelatedRecords()` in `Pages()` on the owner resource. You don't need to register a relation manager as well:

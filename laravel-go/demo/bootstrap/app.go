@@ -27,6 +27,7 @@ import (
 	"app/filament/admin/pages"
 	apppanel "app/filament/app"
 	"app/filament/workspace"
+	"app/lang"
 	"app/models"
 	"app/resources"
 )
@@ -80,7 +81,8 @@ func Options() laravel.Options {
 			stack.Web.Append(auth.Session[models.User]{})
 			stack.Web.Append(inertia.Middleware{})
 		},
-		Views: resources.Views,
+		Views:        resources.Views,
+		Translations: lang.Files,
 
 		Drivers:    []db.Driver{sqlite.Driver, mysql.Driver, postgres.Driver},
 		Migrations: migrations.All,

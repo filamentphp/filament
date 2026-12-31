@@ -12,10 +12,13 @@ use laravel::validation::Rule;
 use laravel::{
     db::IntoExpr,
     model::{Column, Model},
+    validation::{InvalidInput, Rules, ValidationError},
 };
 use serde::Serialize;
 #[cfg(feature = "database")]
 use serde::de::DeserializeOwned;
+#[cfg(feature = "database")]
+use serde_json::{Map, Value};
 
 use crate::forms::{FieldName, SelectOption};
 #[cfg(feature = "database")]
@@ -132,6 +135,8 @@ pub struct Attribute {
     pub searchable: Prop<bool>,
     /// Optional explanatory text.
     pub description: Option<Prop<String>>,
+    /// Whether the value belongs to the link to the owner, so the owner decides access.
+    pub(crate) pivot: bool,
 }
 
 impl Attribute {
@@ -272,7 +277,7 @@ impl Attribute {
 
     /// Whether the view decision may deny anyone.
     pub(crate) fn restricts_view(&self) -> bool {
-        self.view.value().is_none_or(|decision| !decision.allowed())
+        self.pivot || self.view.value().is_none_or(|decision| !decision.allowed())
     }
 
     /// Whether the view or update decision may deny anyone.
@@ -302,12 +307,34 @@ impl Attribute {
 
     /// The view decision for the record a component's `context` binds as its subject.
     pub(crate) async fn view_access(&self, context: &Context) -> laravel::Result<Access> {
-        decide_in(&self.view, context).await
+        self.access_in(&self.view, context).await
     }
 
     /// The update decision for the record a component's `context` binds as its subject.
     pub(crate) async fn update_access(&self, context: &Context) -> laravel::Result<Access> {
-        decide_in(&self.update, context).await
+        self.access_in(&self.update, context).await
+    }
+
+    async fn access_in(
+        &self,
+        decision: &Prop<Access>,
+        context: &Context,
+    ) -> laravel::Result<Access> {
+        if !self.pivot {
+            return decide_in(decision, context).await;
+        }
+        // The related record alone never grants access to its link's values.
+        #[cfg(feature = "database")]
+        if let Some(owner) = context.pivot_owner(self.name())? {
+            return decision.resolve(&owner).await;
+        }
+        Ok(Access::from(false))
+    }
+
+    /// The view decision with `owner` as the subject, ignoring where a component is.
+    #[cfg(feature = "database")]
+    pub(crate) async fn owner_view_access(&self, owner: &Context) -> laravel::Result<Access> {
+        self.view.resolve(owner).await
     }
 
     /// Replaces inferred choices, even with an empty list.
@@ -448,6 +475,7 @@ impl From<&'static str> for Attribute {
             sortable: false.into(),
             searchable: false.into(),
             description: None,
+            pivot: false,
         }
     }
 }
@@ -469,5 +497,58 @@ where
 impl From<Access> for Prop<Access> {
     fn from(decision: Access) -> Self {
         Self::fixed(decision)
+    }
+}
+
+pub(crate) fn denial_message(access: Access) -> Option<String> {
+    if access == Access::from(false) {
+        return Some(crate::localization::get(
+            "filament-forms::validation.form.unauthorized",
+        ));
+    }
+    access.authorize().err().map(|denial| denial.to_string())
+}
+
+#[cfg(feature = "database")]
+pub(crate) async fn validate_input(
+    context: &Context,
+    attributes: &[&Attribute],
+    input: &Map<String, Value>,
+) -> laravel::Result<()> {
+    let mut rules = Rules::new();
+    for attribute in attributes {
+        let name = attribute.name();
+        if let Some(value) = input.get(name).filter(|value| !value.is_null())
+            && let Some(options) = attribute.option_list()
+        {
+            let options = options.resolve(context).await?;
+            if !options
+                .iter()
+                .filter(|option| !option.is_disabled())
+                .flat_map(|option| {
+                    option
+                        .options()
+                        .unwrap_or_else(|| std::slice::from_ref(option))
+                })
+                .any(|option| !option.is_disabled() && option.key() == value)
+            {
+                return Err(InvalidInput::new()
+                    .with(
+                        name,
+                        crate::localization::get(
+                            "filament-forms::validation.select.invalid_option",
+                        ),
+                    )
+                    .into());
+            }
+        }
+        rules = rules
+            .field(name, attribute.resolve_rules(context).await?)
+            .nullable(name);
+    }
+    match rules.validate(input).await {
+        Ok(()) => Ok(()),
+        Err(ValidationError::Invalid(errors)) => Err(errors.into()),
+        Err(ValidationError::Failed(error)) => Err(error),
     }
 }

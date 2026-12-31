@@ -10,7 +10,9 @@ use laravel::str::Str;
 use serde::Serialize;
 use serde_json::Value;
 
+use super::PivotAttributes;
 use super::api::Configuration;
+use super::pivot_attributes::link_values;
 use super::resource_action::{ActionAccess, ActionRecord, Prebuilt, Source};
 use super::save_record::Data;
 use super::{
@@ -25,7 +27,7 @@ use crate::props::Prop;
 use crate::resources::{AttributeName, Resource};
 use crate::schemas::{Method, Modal, ModalConfiguration};
 use crate::tree::lock;
-use crate::{Color, Context, Heroicon, Schema, Subject, Width};
+use crate::{Attributes, Color, Context, Heroicon, Schema, Subject, Width};
 
 /// Adds existing records to a belongs-to-many relationship.
 pub type AttachAction<M, N> = RelationshipAction<M, N, true, true>;
@@ -140,6 +142,7 @@ impl WriteResult for bool {
 #[derive(Clone)]
 struct Process<M: Model, N: Model> {
     select: RecordSelect<M, N>,
+    pivot_attributes: PivotAttributes,
     another: Prop<bool>,
     before: Option<Hook>,
     using: Option<Write<N>>,
@@ -179,11 +182,24 @@ impl<M: Model, N: Model> Process<M, N> {
             .select
             .selected(&context, data.get("recordId").unwrap_or(&Value::Null))
             .await?;
+        let values = link_values(
+            &self
+                .pivot_attributes
+                .validated(&context, &data, "", false)
+                .await?,
+        )?;
         for (record, pivot) in &selected {
             if let Some(write) = &self.using {
+                // Hooks and earlier writes may have changed the shared form state.
+                for attribute in self.pivot_attributes.iter() {
+                    let name = attribute.name();
+                    context.set(name, data.get(name).cloned().unwrap_or_default());
+                }
                 write(context.clone(), record.clone()).await?;
             } else {
-                self.select.write(&context, record.clone(), *pivot).await?;
+                self.select
+                    .write(&context, record.clone(), *pivot, &values)
+                    .await?;
             }
         }
         if let Some(after) = &self.after {
@@ -222,6 +238,7 @@ pub struct RelationshipAction<M: Model, N: Model, const LINK: bool, const PIVOT:
     customize: Option<Configure>,
     columns: Option<Columns>,
     duplicates: Prop<bool>,
+    pivot_attributes: PivotAttributes,
     another: Prop<bool>,
     before: Option<Hook>,
     using: Option<Write<N>>,
@@ -283,6 +300,7 @@ impl<M: Model, N: Model, const LINK: bool, const PIVOT: bool>
             insensitive: None,
             columns: None,
             duplicates: false.into(),
+            pivot_attributes: PivotAttributes::default(),
             another: LINK.into(),
             before: None,
             using: None,
@@ -522,12 +540,14 @@ impl<M: Model, N: Model, const LINK: bool, const PIVOT: bool>
 
     fn prepare(&self) -> Prepared<M, N> {
         let select = self.picker();
+        select.check_pivot_attributes(&self.pivot_attributes);
         let schema = self
             .schema
             .clone()
             .unwrap_or_else(|| Schema::new([select.field.clone()]));
         let process = Arc::new(Process {
             select,
+            pivot_attributes: self.pivot_attributes.clone(),
             another: self.another.clone(),
             before: self.before.clone(),
             using: self.using.clone(),
@@ -656,17 +676,28 @@ impl<M: Model, N: Model, const LINK: bool, const PIVOT: bool>
                     if !prepared.action.is_authorized(&context).await? {
                         return Err(laravel::abort(403));
                     }
-                    let input = Form::new("input")
+                    let pivot_attributes = &prepared.process.pivot_attributes;
+                    if !pivot_attributes.is_empty() {
+                        pivot_attributes.writable(&context, &data, "").await?;
+                    }
+                    let (input, tree) = Form::new("input")
                         .schema(prepared.schema.clone())
                         .action_input(&context, &data)
                         .await?;
+                    let mut input: Data = serde_json::from_value(input)?;
+                    // A direct call can supply a pivot attribute without a form field.
+                    // Never restore a value excluded by a field's submission rules.
+                    for attribute in pivot_attributes.iter() {
+                        let name = attribute.name();
+                        if let Some(value) = data.get(name)
+                            && tree.fields_at(name).next().is_none()
+                        {
+                            input.insert(name.to_owned(), value.clone());
+                        }
+                    }
                     prepared
                         .process
-                        .run_shared(
-                            context,
-                            serde_json::from_value(input)?,
-                            records.ownership()?,
-                        )
+                        .run_shared(context, input, records.ownership()?)
                         .await
                 },
             )
@@ -905,6 +936,17 @@ impl<M: Model, N: Model, const LINK: bool> RelationshipAction<M, N, LINK, true> 
 }
 
 impl<M: Model, N: Model> AttachAction<M, N> {
+    /// Replaces the attributes that may be written to each new join row.
+    /// Their rules, options and access decisions apply even with a custom schema or write.
+    #[must_use]
+    pub fn allow_pivot_attributes(
+        mut self,
+        attributes: impl IntoIterator<Item = impl Attributes>,
+    ) -> Self {
+        self.pivot_attributes = PivotAttributes::new(attributes);
+        self.changed()
+    }
+
     /// Enables the additional submit button that resets the form.
     #[must_use]
     pub fn attach_another(mut self, condition: impl Into<Prop<bool>>) -> Self {
@@ -950,9 +992,11 @@ impl<M: Model + Serialize, N: Model, A: Authenticatable, const LINK: bool, const
             if let Some(api) = &self.api {
                 let process = Arc::clone(&prepared.process);
                 let action = Arc::make_mut(&mut prepared.action);
+                let mut api = api.clone();
+                api.pivot_attributes = self.pivot_attributes.clone();
                 action.api = Some(Arc::new(Exposed::<M, A>::relationship(
                     action,
-                    api.clone(),
+                    api,
                     move |context, data, ownership| {
                         let process = Arc::clone(&process);
                         Box::pin(async move { process.run_shared(context, data, ownership).await })

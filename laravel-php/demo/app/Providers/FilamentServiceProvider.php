@@ -16,6 +16,7 @@ use App\Filament\EmptyStates;
 use App\Filament\FileUploads;
 use App\Filament\FollowUpCalls;
 use App\Filament\Icons;
+use App\Filament\MembershipAttribute;
 use App\Filament\Posts;
 use App\Filament\ProductResource;
 use App\Filament\Products;
@@ -37,6 +38,7 @@ use App\Models\ProjectTemplate;
 use App\Models\User;
 use Filament\Actions\Action;
 use Filament\Actions\Approvals;
+use Filament\Actions\AttachAction;
 use Filament\Actions\CreateAction;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
@@ -44,6 +46,7 @@ use Filament\Actions\ViewAction;
 use Filament\Auth\MultiFactor\App\AppAuthentication;
 use Filament\Facades\FilamentHistory;
 use Filament\Facades\FilamentRealtime;
+use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Heroicon;
 use Filament\History\Tracking;
@@ -71,6 +74,7 @@ use Filament\Resources\Resource;
 use Filament\Schema;
 use Filament\Schemas\Components\CollaborationCenter;
 use Filament\Schemas\Components\Inbox;
+use Filament\Schemas\Components\Modal;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
 use Filament\Tables\Columns\TextColumn;
@@ -78,6 +82,7 @@ use Filament\Tables\Table;
 use Illuminate\Container\Attributes\CurrentUser;
 use Illuminate\Container\Attributes\RouteParameter;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\Lang;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider;
 use Laravel\Fortify\Features;
@@ -157,6 +162,43 @@ class FilamentServiceProvider extends ServiceProvider
             ->form(Schema::make()->components([TextInput::make('name')->required()->maxLength(100)]))
             ->actions([CreateAction::make(), ViewAction::make(), EditAction::make(), DeleteAction::make()]);
 
+        $attach = AttachAction::make()
+            ->relationship('members', 'name')
+            ->authorizeOptionUsing(static fn (User $record): bool => $record->is_admin)
+            ->allowPivotAttributes([MembershipAttribute::Role])
+            ->preloadRecordSelect()
+            ->recordSelect(static fn (Select $select) => $select->hiddenLabel(false)->label(static fn (): string => Lang::string('Member')))
+            ->modal(static fn (Modal $modal) => $modal->heading(static fn (): string => Lang::string('Attach member')))
+            ->attachAnother(false);
+
+        $organizations = Resource::make(Organization::class)
+            ->infolist(Schema::make()->components([TextEntry::make('slug')->label('Workspace')]))
+            ->actions([
+                $attach->schema([
+                    $attach->getRecordSelect(),
+                    Select::fromAttribute(MembershipAttribute::Role),
+                ]),
+                ViewAction::make(),
+            ])
+            ->relations([
+                'members' => RelationManager::make('members')
+                    ->title(static fn (): string => Lang::string('Members'))
+                    ->readOnly(false)
+                    ->lazyLoaded(false)
+                    ->table(Table::make()
+                        ->columns([
+                            TextColumn::make('name')->label(static fn (): string => Lang::string('Name')),
+                            TextColumn::fromPivotAttribute(MembershipAttribute::Role),
+                        ])
+                        ->recordActions([
+                            EditAction::make()
+                                ->allowPivotAttributes([MembershipAttribute::Role])
+                                ->schema([
+                                    Select::fromPivotAttribute(MembershipAttribute::Role),
+                                ]),
+                        ])),
+            ]);
+
         Panel::make('app')
             ->brandName('App')
             ->sidebarFullyCollapsibleOnDesktop()
@@ -170,15 +212,19 @@ class FilamentServiceProvider extends ServiceProvider
                     ->pages(['index' => ManageRecords::route('/')
                         ->subheading('These templates are shared across all workspaces.')
                         ->headerActions([$sharedTemplates->getAction('create')])]),
-                Resource::make(Organization::class)
+                $organizations
                     ->modelLabel('workspace')
                     ->authorizeResourceUsing(static fn (User $user): bool => $user->is_admin)
                     ->modifyQueryUsing(static fn (Builder $query, User $user) => $query->where('user_id', $user->id))
                     ->table(Table::make()
                         ->columns([TextColumn::make('slug')->label('Workspace')->sortable()])
+                        ->recordActions([$organizations->getAction('attach'), $organizations->getAction('view')])
                         ->defaultSort('slug')
                         ->recordUrl(static fn (Record $record): string => $workspace->getResource('projects')->getUrl(tenant: Organization::query()->findOrFail($record->key))))
-                    ->pages(['index' => ListRecords::route('/')->subheading('Select a workspace to view its projects.')]),
+                    ->pages([
+                        'index' => ListRecords::route('/')->subheading('Select a workspace to view its projects.'),
+                        'view' => ViewRecord::route('/{record}')->headerActions([$organizations->getAction('attach')]),
+                    ]),
                 Resource::fromSource($countries)
                     ->table(Table::make()->columns([TextColumn::make('name'), TextColumn::make('region')])->poll('10s'))
                     ->pages(['index' => ListRecords::route('/')]),

@@ -129,9 +129,18 @@ class Context
     public ?EditSnapshot $editSnapshot = null;
 
     /**
+     * The names of the pivot attributes that a related record action allows its form's fields to show.
+     *
      * @internal
      *
-     * @var array{schema: Schema, save: Closure(ModelPersistence, Context): void} | null
+     * @var list<string>
+     */
+    public array $pivotAttributes = [];
+
+    /**
+     * @internal
+     *
+     * @var array{schema: Schema, save: Closure(ModelPersistence, Context): void, inputPaths: list<string>} | null
      */
     public ?array $actionForm = null;
 
