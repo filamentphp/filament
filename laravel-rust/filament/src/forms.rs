@@ -885,6 +885,7 @@ mod text_lengths;
 mod textarea;
 mod time_picker;
 mod toggle;
+mod toggle_buttons;
 
 use std::future::Future;
 use std::pin::Pin;
@@ -953,6 +954,7 @@ pub use text_input::{InputType, IntoNumericBound, TextInput};
 pub use textarea::Textarea;
 pub use time_picker::TimePicker;
 pub use toggle::Toggle;
+pub use toggle_buttons::ToggleButtons;
 
 pub(crate) type CallbackFuture<T> = Pin<Box<dyn Future<Output = laravel::Result<T>> + Send>>;
 

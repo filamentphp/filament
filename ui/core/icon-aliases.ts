@@ -170,6 +170,8 @@ export const iconAliases = {
         'heroicon-c-eye-slash',
     'forms::components.text-input.actions.increment': 'heroicon-c-plus',
     'forms::components.text-input.actions.show-password': 'heroicon-c-eye',
+    'forms::components.toggle-buttons.boolean.false': 'heroicon-m-x-mark',
+    'forms::components.toggle-buttons.boolean.true': 'heroicon-m-check',
     'forms::review': 'heroicon-o-arrows-right-left',
     'infolists::components.icon-entry.false': 'heroicon-o-x-circle',
     'infolists::components.icon-entry.true': 'heroicon-o-check-circle',

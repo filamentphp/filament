@@ -82,15 +82,19 @@ TextColumn::make('status')
 
 ## Using an enum for options
 
-Pass the enum class to `options()` to show its labels and descriptions in a radio, select or select filter:
+Pass the enum class to `options()` to show its labels and descriptions in a radio, select or select filter, and its labels, colors and icons in toggle buttons:
 
 ```php
 use App\Enums\ShippingStatus;
 use Filament\Forms\Components\Radio;
 use Filament\Forms\Components\Select;
+use Filament\Forms\Components\ToggleButtons;
 use Filament\Resources\Filters\SelectFilter;
 
 Radio::make('status')
+    ->options(ShippingStatus::class);
+
+ToggleButtons::make('status')
     ->options(ShippingStatus::class);
 
 Select::make('status')

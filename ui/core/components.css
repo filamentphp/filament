@@ -47,6 +47,7 @@
 @import './flex.css' layer(filament.components);
 @import './radio.css' layer(filament.components);
 @import './checkbox-list.css' layer(filament.components);
+@import './toggle-buttons.css' layer(filament.components);
 @import './simple-header.css' layer(filament.components);
 @import './multi-factor-authentication.css' layer(filament.components);
 @import './fieldset.css' layer(filament.components);

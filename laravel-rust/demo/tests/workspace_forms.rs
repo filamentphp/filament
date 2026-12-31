@@ -78,7 +78,7 @@ async fn publishing_filters_reviewers_and_checks_the_city_and_topics_against_the
             json!(["guides"]),
         )
         .equals(
-            "page.schema.0.schema.0.schema.4.props.optionLabels",
+            "page.schema.0.schema.0.schema.5.props.optionLabels",
             json!({ "1": "Ada Lovelace" }),
         );
     app.post("/admin/publishing")
@@ -89,7 +89,7 @@ async fn publishing_filters_reviewers_and_checks_the_city_and_topics_against_the
         .assert_ok()
         .assert_json_path("result", json!([{"value": "2", "label": "Alan Turing"}]));
 
-    let mut publication = json!({"status": "review", "country": "fr", "city": "london", "topics": ["releases"], "reviewer": "2"});
+    let mut publication = json!({"status": "review", "visibility": "secret", "country": "fr", "city": "london", "topics": ["releases"], "reviewer": "2"});
     let invalid = app
         .post("/admin/publishing")
         .json(submit("publishing", publication.clone()))
@@ -100,7 +100,9 @@ async fn publishing_filters_reviewers_and_checks_the_city_and_topics_against_the
         .json();
     assert!(errors["errors"]["city"].is_string());
     assert!(errors["errors"]["topics"].is_string());
+    assert!(errors["errors"]["visibility"].is_string());
 
+    publication["visibility"] = json!("unlisted");
     publication["city"] = json!("lyon");
     publication["topics"] = json!(["news"]);
     app.post("/admin/publishing")
@@ -133,7 +135,7 @@ async fn creating_and_renaming_a_reviewer_changes_only_this_sessions_options(app
     edit.assert_ok()
         .assert_session_has("reviewers.4", "Katherine Johnson")
         .assert_json_path(
-            "schema.4.props.optionLabels",
+            "schema.5.props.optionLabels",
             json!({"4":"Katherine Johnson"}),
         );
     let search = json!({

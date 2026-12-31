@@ -336,7 +336,7 @@ RelationManager::<User>::new(Project::members)
             ))]))
 ```
 
-`Select`, `Radio`, [`CheckboxList`](../forms/checkbox-list#saving-pivot-data-to-the-relationship), `TextInput`, `Textarea`, `Checkbox`, `Toggle`, `Hidden` and `DateTimePicker` have `from_pivot_attribute()`, and `filament::forms::from_pivot_attribute()` builds a [custom field](../forms/custom-fields) the same way. Selects, radios and checkbox lists take their options from the attribute. A checkbox list stores a list of values, so declare the column on the relationship's `#[join_row]` as `Option<Json<Vec<String>>>` and define the attribute with `Attribute::field()` from that field.
+`Select`, `Radio`, `ToggleButtons`, [`CheckboxList`](../forms/checkbox-list#saving-pivot-data-to-the-relationship), `TextInput`, `Textarea`, `Checkbox`, `Toggle`, `Hidden` and `DateTimePicker` have `from_pivot_attribute()`, and `filament::forms::from_pivot_attribute()` builds a [custom field](../forms/custom-fields) the same way. Selects, radios and checkbox lists take their options from the attribute. A checkbox list stores a list of values, so declare the column on the relationship's `#[join_row]` as `Option<Json<Vec<String>>>` and define the attribute with `Attribute::field()` from that field.
 
 Filament writes only the attributes passed to `allow_pivot_attributes()`, and only on a `BelongsToMany` relationship. A pivot field whose attribute the action doesn't allow returns an error.
 

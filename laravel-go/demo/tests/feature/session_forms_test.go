@@ -62,15 +62,15 @@ func TestPublishingChecksCountryOptionsAndResolvesTheSavedReviewer(t *testing.T)
 		"component": "publishing.reviewer", "method": "search", "arguments": map[string]any{"search": "HOP"},
 	}).AssertOK().AssertJSONPath("result", []map[string]any{{"value": "3", "label": "Grace Hopper"}})
 
-	state := map[string]any{"status": "published", "country": "fr", "city": "london", "topics": []string{"releases"}, "reviewer": "3"}
+	state := map[string]any{"status": "published", "visibility": "secret", "country": "fr", "city": "london", "topics": []string{"releases"}, "reviewer": "3"}
 	submission := map[string]any{"component": "publishing", "method": "submit", "state": state}
 	client.PostJSON("/admin/publishing", submission).AssertOK().
-		AssertJSONStructure(map[string]any{"errors": []string{"status", "city", "topics"}})
+		AssertJSONStructure(map[string]any{"errors": []string{"status", "visibility", "city", "topics"}})
 
-	state["status"], state["city"], state["topics"] = "review", "paris", []string{"news"}
+	state["status"], state["visibility"], state["city"], state["topics"] = "review", "unlisted", "paris", []string{"news"}
 	client.PostJSON("/admin/publishing", submission).AssertOK().AssertJSONMissingPath("errors")
 	client.Get("/admin/publishing").AssertProp("page.schema.0.schema.0.props.state", state).
-		AssertProp("page.schema.0.schema.0.schema.4.props.optionLabels.3", "Grace Hopper")
+		AssertProp("page.schema.0.schema.0.schema.5.props.optionLabels.3", "Grace Hopper")
 }
 
 func TestPublishingReviewerChangesBelongToTheCurrentBrowser(t *testing.T) {
@@ -85,7 +85,7 @@ func TestPublishingReviewerChangesBelongToTheCurrentBrowser(t *testing.T) {
 			"arguments": map[string]any{"surface": "modal", "key": test.key, "request": map[string]any{
 				"component": "form", "method": "submit", "arguments": map[string]any{}, "state": map[string]any{"name": test.name},
 			}},
-		}).AssertOK().AssertJSONPath("schema.4.props.optionLabels.4", test.name)
+		}).AssertOK().AssertJSONPath("schema.5.props.optionLabels.4", test.name)
 	}
 	search := map[string]any{
 		"component": "publishing.reviewer", "method": "search", "arguments": map[string]any{"search": "Vaughan"},

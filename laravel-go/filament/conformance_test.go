@@ -771,6 +771,7 @@ func conformanceFixture() *filament.Panel {
 		conformanceTypedRadios(),
 		conformanceCheckboxList(),
 		conformanceMemberRoles(),
+		conformanceToggleButtons(),
 		conformanceSelects(),
 		conformanceSelectActions(),
 		conformanceSelectLabels(),
@@ -2638,6 +2639,32 @@ func conformanceCheckboxList() *filament.Page {
 			SelectAllAction(func(action *filament.Action) *filament.Action { return action.Label("Select every status") }),
 		forms.NewCheckboxList("priorities").Options([]forms.SelectOption{forms.NewSelectOption(1, "Low"), forms.NewSelectOption(2, "High")}),
 		forms.NewCheckboxList("plain").Options([][2]string{{"a", "A"}, {"b", "B"}}).Required(true),
+	)})
+}
+
+func conformanceToggleButtons() *filament.Page {
+	return filament.NewPage("toggle-buttons").Content([]filament.Component{recordingConformanceFormWithFill("choices",
+		map[string]any{"shipping": shipped, "liked": false, "priority": 0, "technologies": []any{"laravel"}},
+		forms.NewToggleButtons("shipping").
+			Options(forms.SelectOptions(awaitingPickup, shipped)).
+			Colors(map[string]filament.Color{"pending": filament.ColorWarning}).
+			Tooltips(map[string]string{"sent": "Already with the carrier."}).
+			DisableOptionWhen(func(_ *filament.Context, value, _ string) (bool, error) { return value == "sent", nil }).
+			Required(true),
+		forms.NewToggleButtons("liked").Boolean().Grouped(true),
+		forms.NewToggleButtons("priority").
+			Options([]forms.SelectOption{forms.NewSelectOption(0, "Normal"), forms.NewSelectOption(1, "High")}).
+			Icons(map[string]string{"0": filament.HeroiconOutlinedMinus, "1": filament.HeroiconOutlinedArrowUp}).
+			HiddenButtonLabels(true).
+			Inline(true).
+			Size(filament.SizeSmall),
+		forms.NewToggleButtons("technologies").
+			Multiple(true).
+			Options([][2]string{{"tailwind", "Tailwind CSS"}, {"alpine", "Alpine.js"}, {"laravel", "Laravel"}}).
+			Columns(filament.Columns{"md": 2}).
+			GridDirection(filament.GridDirectionRow).
+			FullWidth(true).
+			Required(true),
 	)})
 }
 

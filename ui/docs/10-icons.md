@@ -327,6 +327,8 @@ The build fails if an alias is already defined. Components in your app pass icon
 | `forms::components.text-input.actions.hide-password` | `heroicon-c-eye-slash` | Button to hide the password in a text input |
 | `forms::components.text-input.actions.increment` | `heroicon-c-plus` | Button to increase the value of a numeric text input |
 | `forms::components.text-input.actions.show-password` | `heroicon-c-eye` | Button to show the password in a text input |
+| `forms::components.toggle-buttons.boolean.false` | `heroicon-m-x-mark` | False option of boolean toggle buttons |
+| `forms::components.toggle-buttons.boolean.true` | `heroicon-m-check` | True option of boolean toggle buttons |
 | `forms::review` | `heroicon-o-arrows-right-left` | Heading when reviewing changes to a form |
 | `infolists::components.icon-entry.false` | `heroicon-o-x-circle` | False value in a boolean icon entry |
 | `infolists::components.icon-entry.true` | `heroicon-o-check-circle` | True value in a boolean icon entry |

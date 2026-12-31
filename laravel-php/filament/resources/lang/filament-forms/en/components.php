@@ -752,4 +752,10 @@ return [
         'max_length' => 'Use at most :count characters.',
         'min_length' => 'Use at least :count characters.',
     ],
+    'toggle_buttons' => [
+        'boolean' => [
+            'false' => 'No',
+            'true' => 'Yes',
+        ],
+    ],
 ];

@@ -316,6 +316,36 @@ export const checkboxList = (
     extra: Extra = {},
 ) => component('checkbox-list', checkboxListProps(name, label, props), extra)
 
+export function toggleButtonsProps(
+    name: string,
+    label: string,
+    props: Partial<Props<'toggle-buttons'>> = {},
+): Props<'toggle-buttons'> {
+    return {
+        ...fieldDefaults,
+        name,
+        label,
+        options: [],
+        colors: {},
+        icons: {},
+        tooltips: {},
+        multiple: false,
+        inline: false,
+        grouped: false,
+        fullWidth: false,
+        hiddenButtonLabels: false,
+        size: 'md',
+        ...props,
+    }
+}
+
+export const toggleButtons = (
+    name: string,
+    label: string,
+    props: Partial<Props<'toggle-buttons'>> = {},
+    extra: Extra = {},
+) => component('toggle-buttons', toggleButtonsProps(name, label, props), extra)
+
 export function fileUploadProps(
     name: string,
     label: string,

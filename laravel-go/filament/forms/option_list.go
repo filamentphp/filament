@@ -6,19 +6,27 @@ import (
 
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/internal/fields"
+	"github.com/filamentphp/filament-laravel-go/internal/wire"
 )
 
-// optionList holds the settings [Radio] and [CheckboxList] share for a flat
-// list of options: their descriptions, their grid and the conditions that
+// optionList holds the settings [Radio], [CheckboxList] and [ToggleButtons]
+// share for a flat list of options: their grid and the conditions that
 // disable them.
 type optionList[Self any] struct {
 	self          Self
 	options       filament.Prop[[]SelectOption]
 	optionsError  error
-	descriptions  filament.Prop[map[string]any]
 	columns       filament.Columns
 	gridDirection filament.Prop[filament.GridDirection]
 	disabling     optionDisabling
+}
+
+// describedOptionList adds the descriptions [Radio] and [CheckboxList] show
+// below their options' labels.
+type describedOptionList[Self any] struct {
+	optionList[Self]
+
+	descriptions filament.Prop[map[string]any]
 }
 
 // setOptions replaces the options, checking every result of an expression
@@ -47,7 +55,7 @@ type optionDescriptionSetting interface {
 }
 
 // Descriptions sets supporting text keyed by option value.
-func (o *optionList[Self]) Descriptions[V optionDescriptionSetting](descriptions V) Self {
+func (o *describedOptionList[Self]) Descriptions[V optionDescriptionSetting](descriptions V) Self {
 	switch descriptions := any(descriptions).(type) {
 	case map[string]string:
 		o.descriptions = filament.NewProp[map[string]any](descriptionMap(descriptions))
@@ -67,14 +75,14 @@ func (o *optionList[Self]) Descriptions[V optionDescriptionSetting](descriptions
 }
 
 // Description returns a string, a [filament.HTMLString] or nil when absent.
-func (o *optionList[Self]) Description(ctx *filament.Context, value string) (any, error) {
+func (o *describedOptionList[Self]) Description(ctx *filament.Context, value string) (any, error) {
 	descriptions, err := o.optionDescriptions(ctx)
 
 	return descriptions[value], err
 }
 
 // HasDescription reports whether the option has a description, even an empty one.
-func (o *optionList[Self]) HasDescription(ctx *filament.Context, value string) (bool, error) {
+func (o *describedOptionList[Self]) HasDescription(ctx *filament.Context, value string) (bool, error) {
 	descriptions, err := o.optionDescriptions(ctx)
 	_, ok := descriptions[value]
 
@@ -142,23 +150,14 @@ func (o *optionList[Self]) MergeDisableOptionWhen[V disableOptionSetting](disabl
 	return o.self
 }
 
-// listProps returns the descriptions, columns and grid direction props.
+// listProps returns the columns and grid direction props.
 func (o *optionList[Self]) listProps(ctx *filament.Context) (map[string]any, error) {
 	direction, err := filament.OptionalChoiceProp(ctx, o.gridDirection, "", "grid direction", filament.GridDirectionColumn, filament.GridDirectionRow)
 	if err != nil {
 		return nil, err
 	}
 
-	props := map[string]any{
-		"descriptions": filament.MapProp(o.descriptions, func(descriptions map[string]any) any {
-			if descriptions == nil {
-				return map[string]any{}
-			}
-
-			return descriptions
-		}),
-		"gridDirection": direction,
-	}
+	props := map[string]any{"gridDirection": direction}
 	if len(o.columns) > 0 {
 		props["columns"] = o.columns
 	}
@@ -166,7 +165,25 @@ func (o *optionList[Self]) listProps(ctx *filament.Context) (map[string]any, err
 	return props, nil
 }
 
-func (o *optionList[Self]) optionDescriptions(ctx *filament.Context) (map[string]any, error) {
+// listProps adds the descriptions prop to the columns and grid direction.
+func (o *describedOptionList[Self]) listProps(ctx *filament.Context) (map[string]any, error) {
+	props, err := o.optionList.listProps(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	props["descriptions"] = filament.MapProp(o.descriptions, func(descriptions map[string]any) any {
+		if descriptions == nil {
+			return map[string]any{}
+		}
+
+		return descriptions
+	})
+
+	return props, nil
+}
+
+func (o *describedOptionList[Self]) optionDescriptions(ctx *filament.Context) (map[string]any, error) {
 	descriptions, err := o.descriptions.Resolve(ctx)
 	if err != nil || len(descriptions) > 0 {
 		return descriptions, err
@@ -184,6 +201,64 @@ func (o *optionList[Self]) optionDescriptions(ctx *filament.Context) (map[string
 	}
 
 	return descriptions, nil
+}
+
+// browserChoices converts filled numbers and bools in a list of choices to
+// text, as option values are, and a single value to a list of it, without
+// repeats. Nil and "" hold no choices.
+func browserChoices(value any) []any {
+	items, isList := value.([]any)
+	if !isList {
+		if value == nil || value == "" {
+			return []any{}
+		}
+		items = []any{value}
+	}
+
+	converted := make([]any, 0, len(items))
+	seen := map[string]bool{}
+	for _, item := range items {
+		item = wire.TextOf(item)
+		if text, isText := item.(string); isText {
+			if seen[text] {
+				continue
+			}
+			seen[text] = true
+		}
+		converted = append(converted, item)
+	}
+
+	return converted
+}
+
+// distinctChoices returns the texts of items, or false when one isn't text,
+// one repeats or there are more than limit, the number of enabled options,
+// since more values than that can't all be distinct choices.
+func distinctChoices(items []any, limit int) (map[string]bool, bool) {
+	if len(items) > limit {
+		return nil, false
+	}
+	chosen := make(map[string]bool, len(items))
+	for _, item := range items {
+		text, isText := item.(string)
+		if !isText || chosen[text] {
+			return nil, false
+		}
+		chosen[text] = true
+	}
+
+	return chosen, true
+}
+
+// allEnabled reports whether each chosen text is an enabled option.
+func allEnabled(chosen map[string]bool, enabled map[string]any) bool {
+	for text := range chosen {
+		if _, found := enabled[text]; !found {
+			return false
+		}
+	}
+
+	return true
 }
 
 // validateFlatOptions rejects groups and empty values, naming the field kind.

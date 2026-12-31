@@ -1,0 +1,97 @@
+.fi-fo-toggle-buttons {
+    @apply min-w-0;
+
+    & .fi-sr-only {
+        @apply sr-only;
+    }
+
+    &:not(.fi-btn-group) {
+        @apply gap-fi-action grid;
+
+        &.fi-inline {
+            @apply flex flex-wrap;
+
+            &.fi-width-full > .fi-fo-toggle-buttons-btn-ctn {
+                @apply grow;
+            }
+        }
+
+        &.fi-grid-direction-col {
+            grid-auto-flow: column;
+            grid-template-rows: repeat(
+                round(
+                    up,
+                    var(--option-count, 1) / var(--filament-grid-columns),
+                    1
+                ),
+                auto
+            );
+        }
+
+        & > .fi-fo-toggle-buttons-btn-ctn {
+            @apply flex min-w-0;
+        }
+
+        &.fi-width-full > .fi-fo-toggle-buttons-btn-ctn > .fi-btn {
+            @apply w-full;
+        }
+    }
+
+    /* Joined buttons share the group's outline and elevation, with square inner corners and one edge between neighbors. */
+    &.fi-btn-group {
+        @apply rounded-fi isolate w-max max-w-full;
+
+        outline: var(--fi-border-width) solid var(--fi-surface-ring-color);
+        box-shadow: var(--fi-control-shadow);
+
+        &.fi-width-full {
+            @apply w-full;
+        }
+
+        & > .fi-btn {
+            @apply grow rounded-none;
+
+            box-shadow: none;
+
+            &:not(:focus-visible) {
+                outline-color: transparent;
+            }
+
+            &:nth-child(1 of .fi-btn) {
+                @apply rounded-s-fi;
+            }
+
+            &:nth-last-child(1 of .fi-btn) {
+                @apply rounded-e-fi;
+            }
+
+            &:not(:nth-child(1 of .fi-btn)) {
+                border-inline-start: var(--fi-border-width) solid
+                    var(--fi-surface-ring-color);
+            }
+
+            /* A solid fill takes a divider in its own label color. */
+            &.fi-btn-solid:not(.fi-btn-secondary) {
+                box-shadow: var(--fi-button-edge-shadow);
+
+                &:not(:nth-child(1 of .fi-btn)) {
+                    border-inline-start-color: color-mix(
+                        in oklab,
+                        var(--fi-button-color) 25%,
+                        transparent
+                    );
+                }
+            }
+        }
+    }
+
+    & .fi-btn-secondary:is([data-pressed], [data-checked]) {
+        background-color: var(--fi-selected-fill);
+        box-shadow: inset 0 0 0 var(--fi-border-width) var(--fi-text-color);
+
+        &:hover:not(:disabled, [aria-disabled='true']) {
+            background-color: var(--fi-selected-fill);
+            box-shadow: inset 0 0 0 var(--fi-border-width) var(--fi-text-color);
+        }
+    }
+}

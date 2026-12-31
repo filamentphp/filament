@@ -10,7 +10,6 @@ import (
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/internal/fields"
 	"github.com/filamentphp/filament-laravel-go/internal/localization"
-	"github.com/filamentphp/filament-laravel-go/internal/wire"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
 )
@@ -19,7 +18,7 @@ import (
 // the checked options' values.
 type CheckboxList struct {
 	filament.FieldBase[*CheckboxList]
-	optionList[*CheckboxList]
+	describedOptionList[*CheckboxList]
 	relationshipField[*CheckboxList]
 
 	stateName        string
@@ -39,7 +38,7 @@ func NewCheckboxList(name string) *CheckboxList {
 	field := &CheckboxList{stateName: name}
 	field.FieldBase = filament.NewFieldBase(field, "checkbox-list", name)
 	field.optionList.self = field
-	field.relationshipField.self = field
+	field.relationshipField = relationshipField[*CheckboxList]{self: field}
 	fields.DescribeInputUsing(field, field.jsonSchema, field.requiresValue, nil)
 
 	return field
@@ -366,28 +365,7 @@ func (c *CheckboxList) LocalItemSupport() filament.LocalItemSupport {
 // are, and a single value to a list of it, without repeats. Nil starts with
 // nothing checked.
 func (c *CheckboxList) BrowserState(_ *filament.Context, value any) (any, error) {
-	items, isList := value.([]any)
-	if !isList {
-		if value == nil || value == "" {
-			return []any{}, nil
-		}
-		items = []any{value}
-	}
-
-	converted := make([]any, 0, len(items))
-	seen := map[string]bool{}
-	for _, item := range items {
-		item = wire.TextOf(item)
-		if text, isText := item.(string); isText {
-			if seen[text] {
-				continue
-			}
-			seen[text] = true
-		}
-		converted = append(converted, item)
-	}
-
-	return converted, nil
+	return browserChoices(value), nil
 }
 
 // SubmittedState submits an empty list for a list the browser holds as nil.
@@ -433,25 +411,15 @@ func (c *CheckboxList) ValidateState(ctx *filament.Context, value any, field fil
 	if err != nil {
 		return "", err
 	}
-	// More values than enabled options can't all be distinct choices.
-	if len(items) > len(enabled) {
+	chosen, distinct := distinctChoices(items, len(enabled))
+	if !distinct {
 		return invalid, nil
-	}
-	seen := make(map[string]bool, len(items))
-	for _, item := range items {
-		text, isText := item.(string)
-		if !isText || seen[text] {
-			return invalid, nil
-		}
-		seen[text] = true
 	}
 	if message, err := c.itemCount.error(ctx, field, len(items)); err != nil || message != "" {
 		return message, err
 	}
-	for text := range seen {
-		if _, found := enabled[text]; !found {
-			return invalid, nil
-		}
+	if !allEnabled(chosen, enabled) {
+		return invalid, nil
 	}
 
 	return "", nil

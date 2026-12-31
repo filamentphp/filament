@@ -1,0 +1,266 @@
+{
+    "description": "Toggle buttons send their options with colors, icons and tooltips keyed by option value, taking an enum's colors and icons unless the field sets a nonempty map, which replaces them, and send the boolean shortcut's colors and icon aliases, layout and size settings. A single choice holds one option value as text and a multiple choice holds a list. Validation rejects disabled and unknown values, a list for a single choice, and an empty `required()` choice. The handler receives enum cases, `true` and integer zero, which fill the buttons again.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/toggle-buttons",
+                "headers": { "X-Inertia": "true" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "type": "form",
+                                    "key": "choices",
+                                    "props": {
+                                        "$etc": true,
+                                        "state": {
+                                            "shipping": "sent",
+                                            "liked": "0",
+                                            "priority": "0",
+                                            "technologies": ["laravel"]
+                                        }
+                                    },
+                                    "schema": [
+                                        {
+                                            "$etc": true,
+                                            "type": "toggle-buttons",
+                                            "key": "choices.shipping",
+                                            "props": {
+                                                "$etc": true,
+                                                "name": "shipping",
+                                                "required": true,
+                                                "options": [
+                                                    {
+                                                        "value": "pending",
+                                                        "label": "Awaiting pickup"
+                                                    },
+                                                    {
+                                                        "value": "sent",
+                                                        "label": "Shipped",
+                                                        "disabled": true
+                                                    }
+                                                ],
+                                                "colors": {
+                                                    "pending": "warning"
+                                                },
+                                                "icons": {
+                                                    "sent": "heroicon-truck"
+                                                },
+                                                "tooltips": {
+                                                    "sent": "Already with the carrier."
+                                                },
+                                                "multiple": false,
+                                                "inline": false,
+                                                "grouped": false,
+                                                "fullWidth": false,
+                                                "hiddenButtonLabels": false,
+                                                "size": "md"
+                                            }
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "type": "toggle-buttons",
+                                            "key": "choices.liked",
+                                            "props": {
+                                                "$etc": true,
+                                                "required": false,
+                                                "options": [
+                                                    { "value": "1", "label": "Yes" },
+                                                    { "value": "0", "label": "No" }
+                                                ],
+                                                "colors": {
+                                                    "1": "success",
+                                                    "0": "danger"
+                                                },
+                                                "icons": {
+                                                    "1": "forms::components.toggle-buttons.boolean.true",
+                                                    "0": "forms::components.toggle-buttons.boolean.false"
+                                                },
+                                                "tooltips": {},
+                                                "grouped": true
+                                            }
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "type": "toggle-buttons",
+                                            "key": "choices.priority",
+                                            "props": {
+                                                "$etc": true,
+                                                "options": [
+                                                    { "value": "0", "label": "Normal" },
+                                                    { "value": "1", "label": "High" }
+                                                ],
+                                                "colors": {},
+                                                "icons": {
+                                                    "0": "heroicon-o-minus",
+                                                    "1": "heroicon-o-arrow-up"
+                                                },
+                                                "hiddenButtonLabels": true,
+                                                "inline": true,
+                                                "size": "sm"
+                                            }
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "type": "toggle-buttons",
+                                            "key": "choices.technologies",
+                                            "props": {
+                                                "$etc": true,
+                                                "required": true,
+                                                "multiple": true,
+                                                "options": [
+                                                    { "value": "tailwind", "label": "Tailwind CSS" },
+                                                    { "value": "alpine", "label": "Alpine.js" },
+                                                    { "value": "laravel", "label": "Laravel" }
+                                                ],
+                                                "columns": { "md": 2 },
+                                                "gridDirection": "row",
+                                                "fullWidth": true
+                                            }
+                                        },
+                                        "$any"
+                                    ]
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/toggle-buttons",
+                "json": {
+                    "component": "choices",
+                    "method": "submit",
+                    "state": {
+                        "shipping": "sent",
+                        "liked": "yes",
+                        "priority": ["0"],
+                        "technologies": ["laravel", "vue"]
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "errors": {
+                        "shipping": "The selected shipping is invalid.",
+                        "liked": "The selected liked is invalid.",
+                        "priority": "The selected priority is invalid.",
+                        "technologies": "The selected technologies is invalid."
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/toggle-buttons",
+                "json": {
+                    "component": "choices",
+                    "method": "submit",
+                    "state": {
+                        "shipping": null,
+                        "liked": null,
+                        "priority": null,
+                        "technologies": []
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "errors": {
+                        "shipping": "The shipping field is required.",
+                        "technologies": "The technologies field is required."
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/toggle-buttons",
+                "json": {
+                    "component": "choices",
+                    "method": "submit",
+                    "state": {
+                        "shipping": "pending",
+                        "liked": "1",
+                        "priority": "0",
+                        "technologies": ["laravel", "tailwind"]
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "result": null,
+                    "submitted": {
+                        "state": "$any",
+                        "schema": [
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            {
+                                "$etc": true,
+                                "props": {
+                                    "$etc": true,
+                                    "content": "liked: true, priority: 0, shipping: \"pending\", technologies.0: \"laravel\", technologies.1: \"tailwind\""
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/toggle-buttons",
+                "headers": { "X-Inertia": "true" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "props": {
+                                        "$etc": true,
+                                        "state": {
+                                            "shipping": "pending",
+                                            "liked": "1",
+                                            "priority": "0",
+                                            "technologies": ["laravel", "tailwind"]
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        }
+    ]
+}

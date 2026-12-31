@@ -48,6 +48,7 @@ Filament provides these fields:
 - [Checkbox list](checkbox-list)
 - [Toggle](toggle)
 - [Radio](radio)
+- [Toggle buttons](toggle-buttons)
 - [Select](select)
 - [Date-time picker](date-time-picker)
 - [Date range picker](date-range-picker)

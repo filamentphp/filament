@@ -642,6 +642,7 @@ export interface SchemaComponentProps {
     toggle: ToggleFieldProps
     radio: RadioFieldProps
     'checkbox-list': CheckboxListFieldProps
+    'toggle-buttons': ToggleButtonsFieldProps
     'file-upload': FileUploadFieldProps
     select: SelectFieldProps
     modalTableSelect: ModalTableSelectFieldProps
@@ -2542,7 +2543,33 @@ export interface CheckboxListFieldProps extends FieldProps {
     maxItems: SelectItemCount | null
 }
 
-/** One option of a select, radio group or checkbox list. */
+/**
+ * The `props` of a `toggle-buttons` component. Its state is one option value
+ * or `null`, or a list of values when `multiple`.
+ */
+export interface ToggleButtonsFieldProps extends FieldProps {
+    options: SelectOption[]
+    /** Button colors keyed by option value. Options without one use `primary`. */
+    colors: Record<string, Color>
+    /** Icon names or aliases keyed by option value. */
+    icons: Record<string, string>
+    /** Tooltips keyed by option value. A disabled option with a tooltip stays focusable to show it. */
+    tooltips: Record<string, string>
+    multiple: boolean
+    /** Shows the buttons in a row instead of `columns`. */
+    inline: boolean
+    /** Joins the buttons into one segmented row. */
+    grouped: boolean
+    /** Stretches the buttons across the field's width. */
+    fullWidth: boolean
+    /** Shows only icons, keeping each label as the button's accessible name. */
+    hiddenButtonLabels: boolean
+    size: 'xs' | 'sm' | 'md' | 'lg' | 'xl'
+    columns?: Responsive<ColumnCount>
+    gridDirection?: 'column' | 'row'
+}
+
+/** One option of a select, radio group, checkbox list or toggle buttons. */
 export interface SelectOption {
     value: string
     label: TextContent

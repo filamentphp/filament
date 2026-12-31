@@ -103,18 +103,18 @@ it('searches reviewers and saves only valid publication choices to the session',
         'component' => 'publishing.reviewer', 'method' => 'search', 'arguments' => ['search' => 'Grace'],
     ])->assertOk()->assertExactJson(['result' => [['value' => '3', 'label' => 'Grace Hopper']]]);
 
-    $data = ['status' => 'review', 'country' => 'fr', 'city' => 'paris', 'topics' => ['guides', 'news'], 'reviewer' => '3'];
+    $data = ['status' => 'review', 'visibility' => 'unlisted', 'country' => 'fr', 'city' => 'paris', 'topics' => ['guides', 'news'], 'reviewer' => '3'];
     $this->postJson('/admin/publishing', [
-        'component' => 'publishing', 'method' => 'submit', 'state' => [...$data, 'status' => 'published', 'city' => 'london', 'reviewer' => '99'],
+        'component' => 'publishing', 'method' => 'submit', 'state' => [...$data, 'status' => 'published', 'visibility' => 'secret', 'city' => 'london', 'reviewer' => '99'],
     ])->assertOk()->assertJsonPath('errors', [
-        'status' => 'The selected status is invalid.', 'city' => 'The selected city is invalid.', 'reviewer' => 'The selected reviewer is invalid.',
+        'status' => 'The selected status is invalid.', 'visibility' => 'The selected visibility is invalid.', 'city' => 'The selected city is invalid.', 'reviewer' => 'The selected reviewer is invalid.',
     ])->assertSessionMissing('publication');
 
     $this->postJson('/admin/publishing', ['component' => 'publishing', 'method' => 'submit', 'state' => $data])
         ->assertOk()->assertJsonMissingPath('errors')->assertSessionHas('publication', $data);
     $this->get('/admin/publishing', ['X-Inertia' => 'true', 'X-Inertia-Version' => $page->viewData('page')['version']])->assertOk()
         ->assertJsonPath('props.page.schema.0.schema.0.props.state', $data)
-        ->assertJsonPath('props.page.schema.0.schema.0.schema.4.props.optionLabels.3', 'Grace Hopper');
+        ->assertJsonPath('props.page.schema.0.schema.0.schema.5.props.optionLabels.3', 'Grace Hopper');
 });
 
 it('saves nested teams as ordered lists and reloads them with fresh item keys', function (): void {

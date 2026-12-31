@@ -1,16 +1,18 @@
 #[cfg(feature = "database")]
 mod relationship;
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::BTreeMap;
 use std::fmt;
 
 use serde_json::{Map, Value, json};
 
 use super::item_actions::{ActionCustomization, Customize, RepeaterActionCustomizer};
 use super::item_count::ItemCount;
-use super::option_builders::{grid_props, has_invalid_option, invalid_option, option_builders};
+use super::option_builders::{
+    browser_list, distinct_choices, grid_props, has_invalid_option, invalid_option, option_builders,
+};
 use super::option_disabling::OptionDisabling;
-use super::select::fixed_values;
+use super::select::{fixed_values, submitted_choices};
 use super::{
     BoxFuture, Field, FieldBase, FieldName, ResolvedField, SelectDefault, SelectOption,
     SelectOptionLabel, to_text,
@@ -371,25 +373,7 @@ impl Field for CheckboxList {
     /// text once. A single value becomes a list of it. Other items are left for validation to
     /// reject.
     fn browser_state<'a>(&'a self, _: &'a Context, value: Value) -> BoxFuture<'a, Value> {
-        Box::pin(async move {
-            let items = match value {
-                Value::Null => Vec::new(),
-                Value::String(text) if text.is_empty() => Vec::new(),
-                Value::Array(items) => items,
-                value => vec![value],
-            };
-            let mut seen = HashSet::new();
-            Ok(Value::Array(
-                items
-                    .into_iter()
-                    .map(to_text)
-                    .filter(|item| match item {
-                        Value::String(text) => seen.insert(text.clone()),
-                        _ => true,
-                    })
-                    .collect(),
-            ))
-        })
+        Box::pin(async move { Ok(browser_list(value, to_text)) })
     }
 
     /// A list the browser still holds as `null` submits an empty list.
@@ -414,24 +398,10 @@ impl Field for CheckboxList {
                 return Ok(Value::Array(items));
             }
 
-            // An enabled option wins a shared value, but a field submitted while disabled can
-            // hold a disabled option's value without validation.
-            let mut options = self.loaded_options(context).await?;
-            options.sort_by_key(|option| option.disabled);
-            let mut keys = HashMap::new();
-            for option in options {
-                keys.entry(option.value).or_insert(option.key);
-            }
-
-            Ok(Value::Array(
-                items
-                    .into_iter()
-                    .map(|item| match item.as_str().and_then(|text| keys.get(text)) {
-                        Some(key) => key.clone(),
-                        None => item,
-                    })
-                    .collect(),
-            ))
+            Ok(Value::Array(submitted_choices(
+                items,
+                self.loaded_options(context).await?,
+            )))
         })
     }
 
@@ -462,18 +432,9 @@ impl Field for CheckboxList {
             }
 
             let enabled = self.enabled_options(context).await?;
-
-            // More values than enabled options can't all be distinct choices.
-            if values.len() > enabled.len() {
+            let Some(seen) = distinct_choices(values, enabled.len()) else {
                 return invalid();
-            }
-
-            let mut seen = HashSet::new();
-            for item in values {
-                if !item.as_str().is_some_and(|text| seen.insert(text)) {
-                    return invalid();
-                }
-            }
+            };
 
             if let Some(error) = self.item_count.error(context, field, values.len()).await? {
                 return Ok(Some(error));

@@ -47,6 +47,7 @@ use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\TextInput\Mask;
 use Filament\Forms\Components\TimePicker;
 use Filament\Forms\Components\Toggle;
+use Filament\Forms\Components\ToggleButtons;
 use Filament\Forms\Enums\DateRangePreset;
 use Filament\Forms\FormState;
 use Filament\Forms\Get;
@@ -1044,7 +1045,7 @@ class ConformanceFixture
                     ->cards()->required(),
                 Radio::make('notify')->boolean()->inline(),
             ])]),
-            static::typedRadiosPage(), static::checkboxListPage(), static::memberRolesPage(),
+            static::typedRadiosPage(), static::checkboxListPage(), static::memberRolesPage(), static::toggleButtonsPage(),
             static::checkboxesPage(), static::togglesPage(), static::selectsPage(), static::selectActionsPage(), static::selectLabelsPage(), static::selectGroupsPage(), static::selectSiblingsPage(), static::selectCountsPage(), static::repeaterCountsPage(), static::selectDefaultsPage(), static::typedChoicesPage(), static::optionPredicatesPage(), static::fillCallbacksPage(),
             Page::make('file-upload')->content([Form::make('files')->schema([
                 FileUpload::make('cover')->upload($documents)->required(),
@@ -2813,6 +2814,32 @@ class ConformanceFixture
         DB::table('conformance_roles')->insert(array_map(static fn (int $id): array => ['id' => $id, 'name' => "Role {$id}", 'department' => 'sales', 'allowed' => true, 'active' => true], range(6, 103)));
         DB::table('conformance_members')->insert(['id' => 1, 'name' => 'Original', 'department' => 'support']);
         DB::table('conformance_member_role')->insert(array_map(static fn (int $role): array => ['member_id' => 1, 'role_id' => $role, 'source' => 'import'], [1, 4, 5]));
+    }
+
+    protected static function toggleButtonsPage(): Page
+    {
+        return Page::make('toggle-buttons')->content([static::recordingForm('choices', [
+            ToggleButtons::make('shipping')
+                ->options(ShippingStatus::class)
+                ->colors(['pending' => 'warning'])
+                ->tooltips(['sent' => 'Already with the carrier.'])
+                ->disableOptionWhen(static fn (string $value): bool => $value === 'sent')
+                ->required(),
+            ToggleButtons::make('liked')->boolean()->grouped(),
+            ToggleButtons::make('priority')
+                ->options([SelectOption::make(0, 'Normal'), SelectOption::make(1, 'High')])
+                ->icons([0 => 'heroicon-o-minus', 1 => 'heroicon-o-arrow-up'])
+                ->hiddenButtonLabels()
+                ->inline()
+                ->size(Size::Small),
+            ToggleButtons::make('technologies')
+                ->multiple()
+                ->options(['tailwind' => 'Tailwind CSS', 'alpine' => 'Alpine.js', 'laravel' => 'Laravel'])
+                ->columns(['md' => 2])
+                ->gridDirection(GridDirection::Row)
+                ->fullWidth()
+                ->required(),
+        ], ['shipping' => ShippingStatus::Shipped, 'liked' => false, 'priority' => 0, 'technologies' => ['laravel']])]);
     }
 
     protected static function typedChoicesPage(): Page

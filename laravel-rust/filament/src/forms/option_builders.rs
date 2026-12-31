@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use serde_json::Value;
 
 use super::SelectOption;
@@ -6,10 +8,12 @@ use crate::props::{Prop, Props};
 use crate::schemas::Responsive;
 use crate::{Context, GridDirection};
 
-/// Adds the settings that a radio group and a checkbox list share to `$field`: descriptions,
-/// option columns and grid direction, and disabled options. `$field` keeps them in its
-/// `descriptions`, `columns`, `grid_direction` and `disabling`, lists the options that carry
-/// descriptions in `described_options()` and the options it shows in `loaded_options()`.
+/// Adds the settings that a radio group, a checkbox list and toggle buttons share to `$field`:
+/// descriptions, option columns and grid direction, and disabled options. `$field` keeps them in
+/// its `descriptions`, `columns`, `grid_direction` and `disabling`, lists the options that carry
+/// descriptions in `described_options()` and the options it shows in `loaded_options()`. With
+/// `without_descriptions`, it adds all but the descriptions, so `$field` needs neither
+/// `descriptions` nor `described_options()`.
 macro_rules! option_builders {
     ($field:ty) => {
         impl $field {
@@ -64,7 +68,11 @@ macro_rules! option_builders {
             ) -> laravel::Result<bool> {
                 Ok(self.description(value, context).await?.is_some())
             }
-
+        }
+        option_builders!($field, without_descriptions);
+    };
+    ($field:ty, without_descriptions) => {
+        impl $field {
             /// Sets how many columns of options to show, as in [`Schema::columns`](crate::Schema::columns).
             ///
             /// # Panics
@@ -176,6 +184,44 @@ pub(super) async fn grid_props(
         props = props.prop("gridDirection", direction, context).await?;
     }
     Ok(props)
+}
+
+/// A list of chosen values as the browser holds it: `null` and empty text become an empty list
+/// and a single value a list of it, each item goes through `text` and each repeated text stays
+/// once. Other items are left for validation to reject.
+pub(super) fn browser_list(value: Value, text: impl Fn(Value) -> Value) -> Value {
+    let items = match value {
+        Value::Null => Vec::new(),
+        Value::String(text) if text.is_empty() => Vec::new(),
+        Value::Array(items) => items,
+        value => vec![value],
+    };
+    let mut seen = HashSet::new();
+    Value::Array(
+        items
+            .into_iter()
+            .map(text)
+            .filter(|item| match item {
+                Value::String(text) => seen.insert(text.clone()),
+                _ => true,
+            })
+            .collect(),
+    )
+}
+
+/// The texts of `values`, or `None` when one isn't text, one repeats, or there are more than
+/// `enabled` options to choose, since they can't all be distinct choices.
+pub(super) fn distinct_choices(values: &[Value], enabled: usize) -> Option<HashSet<&str>> {
+    if values.len() > enabled {
+        return None;
+    }
+    let mut seen = HashSet::new();
+    for item in values {
+        if !item.as_str().is_some_and(|text| seen.insert(text)) {
+            return None;
+        }
+    }
+    Some(seen)
 }
 
 /// Whether an option of a radio group or checkbox list is a group or has no value.

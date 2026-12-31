@@ -107,7 +107,7 @@ tables.NewTextColumn("status").
 
 ## Using an enum for options
 
-Call `Options(forms.SelectOptions(AwaitingPickup, Shipped))` on a [radio](../forms/radio), [select](../forms/select) or [select filter](../tables/filters) to show the labels and descriptions. The form submits the chosen constant and the filter matches its stored value.
+Call `Options(forms.SelectOptions(AwaitingPickup, Shipped))` on a [radio](../forms/radio), [select](../forms/select) or [select filter](../tables/filters) to show the labels and descriptions, or on [toggle buttons](../forms/toggle-buttons) to show the labels, colors and icons. The form submits the chosen constant and the filter matches its stored value.
 
 Fixed options and options returned by a callback keep their typed keys. `When()` and `Switch()` option expressions use string keys, including on submission.
 
@@ -131,6 +131,8 @@ func (a OrderAttribute) Attribute() *filament.Attribute {
 }
 
 forms.NewRadioFromAttribute(OrderStatus)
+
+forms.NewToggleButtonsFromAttribute(OrderStatus)
 
 forms.NewSelectFromAttribute(OrderStatus)
 

@@ -125,6 +125,7 @@ export type {
     CheckboxColumnProps,
     CheckboxFieldProps,
     CheckboxListFieldProps,
+    ToggleButtonsFieldProps,
     ToggleFieldProps,
     TextProps,
     TimelineEntry,
@@ -275,6 +276,7 @@ export { CheckboxField } from './checkbox'
 export { ToggleField } from './toggle'
 export { RadioField } from './radio'
 export { CheckboxListField } from './checkbox-list'
+export { ToggleButtonsField } from './toggle-buttons'
 export {
     FieldWrapper,
     type FieldWrapperProps,

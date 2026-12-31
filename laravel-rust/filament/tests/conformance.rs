@@ -58,7 +58,7 @@ use filament::forms::{
     Field, FieldBase, FileUpload, FileUploadPanelLayout, Form, Hidden, InputType, KeyValue, Mask,
     MentionProvider, Radio, Repeater, ResolvedField, RichContent, RichContentCustomBlock,
     RichEditor, RichEditorTool, Select, SelectOption, SelectOptionPage, SelectOptions, TextColor,
-    TextInput, Textarea, TimePicker, Toggle, ToolbarButtonGroup,
+    TextInput, Textarea, TimePicker, Toggle, ToggleButtons, ToolbarButtonGroup,
 };
 use filament::infolists::{RepeatableEntry, TextEntry};
 use filament::navigation::{NavigationGroup, NavigationItem};
@@ -90,6 +90,7 @@ use serde::de::IgnoredAny;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+use tables::ShippingStatus;
 use user::User;
 
 #[model]
@@ -548,6 +549,7 @@ fn fixture() -> Panel {
         ])]),
         typed_radios(),
         checkbox_list(),
+        toggle_buttons(),
         checkboxes(),
         toggles(),
         selects(),
@@ -1362,6 +1364,63 @@ fn checkbox_list() -> Page {
                     "statuses": [OrderStatus::Shipped],
                     "priorities": [2],
                     "plain": null,
+                })
+            }))
+        }
+    })])
+}
+
+/// Toggle buttons with an enum's colors and icons, the boolean shortcut, typed values, layout
+/// settings and a multiple choice, refilling with their last submission.
+fn toggle_buttons() -> Page {
+    let received: Arc<Mutex<Option<Value>>> = Arc::default();
+    let filled = Arc::clone(&received);
+
+    Page::new("toggle-buttons").content([recording_into(
+        "choices",
+        vec![
+            ToggleButtons::new("shipping")
+                .options(ShippingStatus::VARIANTS)
+                .colors([("pending", Color::Warning)])
+                .tooltips([("sent", "Already with the carrier.")])
+                .disable_option_when(|_, value, _| async move { Ok(value == "sent") })
+                .required(true)
+                .into(),
+            ToggleButtons::new("liked").boolean().grouped(true).into(),
+            ToggleButtons::new("priority")
+                .options([SelectOption::new(0, "Normal"), SelectOption::new(1, "High")])
+                .icons([
+                    ("0", Heroicon::OutlinedMinus),
+                    ("1", Heroicon::OutlinedArrowUp),
+                ])
+                .hidden_button_labels(true)
+                .inline(true)
+                .size(Size::Small)
+                .into(),
+            ToggleButtons::new("technologies")
+                .multiple(true)
+                .options([
+                    ("tailwind", "Tailwind CSS"),
+                    ("alpine", "Alpine.js"),
+                    ("laravel", "Laravel"),
+                ])
+                .columns([(Breakpoint::Md, 2)])
+                .grid_direction(GridDirection::Row)
+                .full_width(true)
+                .required(true)
+                .into(),
+        ],
+        received,
+    )
+    .fill_using(move |_| {
+        let values = filled.lock().expect("lock").clone();
+        async move {
+            Ok(values.unwrap_or_else(|| {
+                json!({
+                    "shipping": ShippingStatus::Shipped,
+                    "liked": false,
+                    "priority": 0,
+                    "technologies": ["laravel"],
                 })
             }))
         }

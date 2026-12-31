@@ -2,9 +2,9 @@ use std::collections::BTreeMap;
 
 use filament::actions::Action;
 use filament::expression::{state, when};
-use filament::forms::{Form, Select, SelectOption, SelectOptions, TextInput};
-use filament::schemas::Section;
-use filament::{Context, HtmlString, Page};
+use filament::forms::{Form, Select, SelectOption, SelectOptions, TextInput, ToggleButtons};
+use filament::schemas::{Component, Section};
+use filament::{Color, Context, Heroicon, HtmlString, Page};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -39,6 +39,7 @@ pub fn page() -> Page {
                     Ok(publication.unwrap_or_else(|| {
                         json!({
                             "status": "draft",
+                            "visibility": "public",
                             "country": "gb",
                             "city": "london",
                             "reviewer": "1",
@@ -50,18 +51,39 @@ pub fn page() -> Page {
                     Ok(())
                 })
                 .schema([
-                    Select::new("status").required(true).options([
+                    Component::from(Select::new("status").required(true).options([
                         SelectOption::new("draft", "Draft"),
                         SelectOption::new(
                             "review",
                             HtmlString::new("<strong>In review</strong> · Awaiting feedback"),
                         ),
                         SelectOption::new("published", "Published").disabled(true),
-                    ]),
+                    ])),
+                    ToggleButtons::new("visibility")
+                        .required(true)
+                        .inline(true)
+                        .options([
+                            ("public", "Public"),
+                            ("unlisted", "Unlisted"),
+                            ("private", "Private"),
+                        ])
+                        .colors([
+                            ("public", Color::Success),
+                            ("unlisted", Color::Warning),
+                            ("private", Color::Gray),
+                        ])
+                        .icons([
+                            ("public", Heroicon::OutlinedGlobeAlt),
+                            ("unlisted", Heroicon::OutlinedLink),
+                            ("private", Heroicon::OutlinedLockClosed),
+                        ])
+                        .tooltips([("unlisted", "Only people with the link can find it.")])
+                        .into(),
                     Select::new("country")
                         .required(true)
                         .live(true)
-                        .options([("gb", "United Kingdom"), ("fr", "France")]),
+                        .options([("gb", "United Kingdom"), ("fr", "France")])
+                        .into(),
                     Select::new("city")
                         .required(true)
                         .placeholder("Choose a city")
@@ -75,7 +97,8 @@ pub fn page() -> Page {
                                 SelectOption::new("london", "London"),
                                 SelectOption::new("edinburgh", "Edinburgh"),
                             ],
-                        )),
+                        ))
+                        .into(),
                     Select::new("topics")
                         .multiple(true)
                         .default(["guides"])
@@ -90,8 +113,9 @@ pub fn page() -> Page {
                                 Ok(value == "releases"
                                     && context.get_string("country").as_deref() == Some("fr"))
                             },
-                        ),
-                    reviewer(),
+                        )
+                        .into(),
+                    reviewer().into(),
                 ])])])
 }
 

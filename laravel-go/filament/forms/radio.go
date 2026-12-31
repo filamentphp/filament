@@ -10,7 +10,7 @@ import (
 // Radio lets the user choose one option from a flat list.
 type Radio struct {
 	filament.FieldBase[*Radio]
-	optionList[*Radio]
+	describedOptionList[*Radio]
 
 	stateName      string
 	value          func(*filament.Context) (any, error)

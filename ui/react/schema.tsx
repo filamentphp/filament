@@ -81,6 +81,7 @@ import { PanelIdContext } from './panel-id'
 import { nextRefreshSequence, poll } from './poll'
 import { RadioField } from './radio'
 import { CheckboxListField } from './checkbox-list'
+import { ToggleButtonsField } from './toggle-buttons'
 import { denied, subscribeToSubject } from './realtime'
 import { RepeatableItem } from './repeatable-table'
 import { KeyValueField, KeyValueInputField } from './key-value'
@@ -416,6 +417,9 @@ export const builtInRenderers: {
     'checkbox-list': ((props, { key, slots }) => (
         <CheckboxListField {...props} componentKey={key} slots={slots} />
     )) satisfies ComponentRenderer<SchemaComponentProps['checkbox-list']>,
+    'toggle-buttons': ((props, { slots }) => (
+        <ToggleButtonsField {...props} slots={slots} />
+    )) satisfies ComponentRenderer<SchemaComponentProps['toggle-buttons']>,
     'file-upload': Object.assign(
         ((props, { key, slots }) => (
             <SyncedField>

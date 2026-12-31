@@ -20,7 +20,7 @@ func Publishing() *filament.Page {
 				forms.NewForm("publishing").
 					SubmitActionLabel("Save publication").
 					FillUsing(fillFromSession("publication", map[string]any{
-						"status": "draft", "country": "gb", "city": "london", "reviewer": "1",
+						"status": "draft", "visibility": "public", "country": "gb", "city": "london", "reviewer": "1",
 					})).
 					SubmitUsing(saveToSession("publication")).
 					Schema([]filament.Component{
@@ -29,6 +29,11 @@ func Publishing() *filament.Page {
 							forms.NewSelectOption("review", filament.HTMLString("<strong>In review</strong> · Awaiting feedback")),
 							{Value: "published", Label: "Published", Disabled: true},
 						}),
+						forms.NewToggleButtons("visibility").Required(true).Inline(true).
+							Options([][2]string{{"public", "Public"}, {"unlisted", "Unlisted"}, {"private", "Private"}}).
+							Colors(map[string]filament.Color{"public": filament.ColorSuccess, "unlisted": filament.ColorWarning, "private": filament.ColorGray}).
+							Icons(map[string]string{"public": filament.HeroiconOutlinedGlobeAlt, "unlisted": filament.HeroiconOutlinedLink, "private": filament.HeroiconOutlinedLockClosed}).
+							Tooltips(map[string]string{"unlisted": "Only people with the link can find it."}),
 						forms.NewSelect("country").Required(true).Live(true).Options([][2]string{
 							{"gb", "United Kingdom"},
 							{"fr", "France"},

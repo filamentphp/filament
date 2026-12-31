@@ -611,6 +611,8 @@
     "filament-forms::components.text_input.actions.show_password.label": "Show password",
     "filament-forms::components.text_input.max_length": "Use at most :count characters.",
     "filament-forms::components.text_input.min_length": "Use at least :count characters.",
+    "filament-forms::components.toggle_buttons.boolean.false": "No",
+    "filament-forms::components.toggle_buttons.boolean.true": "Yes",
     "filament-forms::form.draft.actions.discard.label": "Discard draft",
     "filament-forms::form.draft.saved.description": "Your earlier changes were saved. This editor is no longer available. Copy your latest edits before discarding the draft.",
     "filament-forms::form.draft.saved.heading": "You made more changes while saving",

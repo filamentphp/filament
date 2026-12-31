@@ -62,6 +62,7 @@ Filament provides these fields:
 - [Toggle](toggle)
 - [Select](select)
 - [Radio](radio)
+- [Toggle buttons](toggle-buttons)
 - [Date-time picker](date-time-picker)
 - [Date range picker](date-range-picker)
 - [File upload](file-upload)

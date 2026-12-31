@@ -145,7 +145,7 @@ Table::new()
 TextEntry::from_attribute(OrderAttribute::Total);
 ```
 
-Fields get the attribute's label and rules, and selects, radios and checkbox lists get its options, including inferred ones. Callbacks run for each request, as they do when you pass them to the component yourself.
+Fields get the attribute's label and rules, and selects, radios, checkbox lists and toggle buttons get its options, including inferred ones. Callbacks run for each request, as they do when you pass them to the component yourself.
 
 Columns and entries get the attribute's label, and columns are sortable when the attribute's `sortable()` is `true`. A sorting callback isn't copied, so call `sortable()` on the column instead.
 

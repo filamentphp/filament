@@ -6455,6 +6455,85 @@
                     "properties": {
                         "type": {
                             "type": "string",
+                            "const": "toggle-buttons"
+                        },
+                        "key": {
+                            "type": "string",
+                            "description": "The absolute key that addresses the component's methods and partial renders: the keys of the keyed components around it and its own, such as `settings.billing.city`. A field's own key is its name unless it sets one."
+                        },
+                        "hidden": {
+                            "type": "boolean",
+                            "const": false
+                        },
+                        "realtime": {
+                            "$ref": "#/definitions/RealtimeSubscription"
+                        },
+                        "pollingInterval": {
+                            "$ref": "#/definitions/PollingInterval"
+                        },
+                        "lazyLoaded": {
+                            "$ref": "#/definitions/LazyLoading"
+                        },
+                        "hiddenWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
+                        },
+                        "itemsFrom": {
+                            "type": "string",
+                            "description": "In an item template only, the absolute path of the collection being previewed."
+                        },
+                        "props": {
+                            "$ref": "#/definitions/ToggleButtonsFieldProps"
+                        },
+                        "expressions": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/Expression"
+                            },
+                            "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
+                        },
+                        "schema": {},
+                        "surfaces": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/ModalSurfaceDefinition"
+                            }
+                        },
+                        "schemaLayout": {
+                            "$ref": "#/definitions/SchemaLayout"
+                        },
+                        "gridContainer": {
+                            "type": "boolean"
+                        },
+                        "columnSpan": {
+                            "$ref": "#/definitions/GridSetting%3C(ColumnCount%7C%22full%22)%3E"
+                        },
+                        "columnStart": {
+                            "$ref": "#/definitions/GridSetting%3CColumnCount%3E"
+                        },
+                        "columnOrder": {
+                            "$ref": "#/definitions/GridSetting%3CColumnOrder%3E"
+                        },
+                        "grow": {
+                            "type": "boolean",
+                            "description": "Whether this child grows in a flex layout. Defaults to true."
+                        },
+                        "growWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "A boolean expression controlling growth in the surrounding flex layout."
+                        }
+                    },
+                    "required": [
+                        "type",
+                        "props"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "type": {
+                            "type": "string",
                             "const": "file-upload"
                         },
                         "key": {
@@ -13484,7 +13563,7 @@
                 "label"
             ],
             "additionalProperties": false,
-            "description": "One option of a select, radio group or checkbox list."
+            "description": "One option of a select, radio group, checkbox list or toggle buttons."
         },
         "PreparedProps<ModalProps>": {
             "type": "object",
@@ -16828,6 +16907,205 @@
             "type": "integer",
             "minimum": 1
         },
+        "ToggleButtonsFieldProps": {
+            "type": "object",
+            "properties": {
+                "hint": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "hintIcon": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "A Heroicon name, or a custom icon's name."
+                },
+                "hintIconTooltip": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "hintColor": {
+                    "$ref": "#/definitions/Color",
+                    "description": "The color of the hint and its icon."
+                },
+                "name": {
+                    "type": "string"
+                },
+                "itemIdentity": {
+                    "type": "string",
+                    "description": "Untrusted selector at `<name>.<item>.{itemIdentity}`. `type` is reserved for repeatable block types."
+                },
+                "label": {
+                    "type": "string"
+                },
+                "helperText": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "required": {
+                    "type": "boolean"
+                },
+                "disabled": {
+                    "type": "boolean"
+                },
+                "live": {
+                    "anyOf": [
+                        {
+                            "type": "object",
+                            "properties": {
+                                "onBlur": {
+                                    "type": "boolean"
+                                },
+                                "debounce": {
+                                    "anyOf": [
+                                        {
+                                            "$ref": "#/definitions/LiveDebounce"
+                                        },
+                                        {
+                                            "type": "null"
+                                        }
+                                    ]
+                                }
+                            },
+                            "required": [
+                                "onBlur",
+                                "debounce"
+                            ],
+                            "additionalProperties": false
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "description": "How a live field sends its changes at once, through its form's `afterStateUpdated` method, which runs the pending hooks and renders the form again; `null` for a field that isn't live. `debounce` is in milliseconds, and `null` leaves it to the field."
+                },
+                "extraInputAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes",
+                    "description": "HTML attributes for the field's input element, by attribute name, sent only when there are some. `true` adds an attribute without a value. The field's own attributes win, except `class` and `aria-describedby`, which join, and event handler attributes are ignored."
+                },
+                "extraAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes",
+                    "description": "HTML attributes for the field's outer element, such as a text input's input wrapper."
+                },
+                "extraFieldWrapperAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes",
+                    "description": "HTML attributes for the field wrapper around the label and content."
+                },
+                "markedAsRequired": {
+                    "type": "boolean",
+                    "description": "Whether the label shows the required mark; follows `required` when absent."
+                },
+                "hiddenLabel": {
+                    "type": "boolean",
+                    "description": "Hides the label visually, keeping it for screen readers."
+                },
+                "inlineLabel": {
+                    "type": "boolean",
+                    "description": "Shows the label beside the content instead of above it."
+                },
+                "autofocus": {
+                    "type": "boolean",
+                    "description": "Focuses the field's control when the page loads."
+                },
+                "allowHtmlValidationMessages": {
+                    "type": "boolean",
+                    "description": "Renders the field's validation messages as HTML, which the browser sanitizes."
+                },
+                "options": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/SelectOption"
+                    }
+                },
+                "colors": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/Color"
+                    },
+                    "description": "Button colors keyed by option value. Options without one use `primary`."
+                },
+                "icons": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    },
+                    "description": "Icon names or aliases keyed by option value."
+                },
+                "tooltips": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    },
+                    "description": "Tooltips keyed by option value. A disabled option with a tooltip stays focusable to show it."
+                },
+                "multiple": {
+                    "type": "boolean"
+                },
+                "inline": {
+                    "type": "boolean",
+                    "description": "Shows the buttons in a row instead of `columns`."
+                },
+                "grouped": {
+                    "type": "boolean",
+                    "description": "Joins the buttons into one segmented row."
+                },
+                "fullWidth": {
+                    "type": "boolean",
+                    "description": "Stretches the buttons across the field's width."
+                },
+                "hiddenButtonLabels": {
+                    "type": "boolean",
+                    "description": "Shows only icons, keeping each label as the button's accessible name."
+                },
+                "size": {
+                    "type": "string",
+                    "enum": [
+                        "xs",
+                        "sm",
+                        "md",
+                        "lg",
+                        "xl"
+                    ]
+                },
+                "columns": {
+                    "$ref": "#/definitions/Responsive%3CColumnCount%3E"
+                },
+                "gridDirection": {
+                    "type": "string",
+                    "enum": [
+                        "column",
+                        "row"
+                    ]
+                }
+            },
+            "required": [
+                "colors",
+                "disabled",
+                "fullWidth",
+                "grouped",
+                "helperText",
+                "hiddenButtonLabels",
+                "icons",
+                "inline",
+                "label",
+                "live",
+                "multiple",
+                "name",
+                "options",
+                "required",
+                "size",
+                "tooltips"
+            ],
+            "additionalProperties": false,
+            "description": "The `props` of a `toggle-buttons` component. Its state is one option value or `null`, or a list of values when `multiple`."
+        },
         "FileUploadFieldProps": {
             "type": "object",
             "properties": {
@@ -18924,6 +19202,7 @@
                             "toggle",
                             "radio",
                             "checkbox-list",
+                            "toggle-buttons",
                             "file-upload",
                             "select",
                             "modalTableSelect",
@@ -20289,6 +20568,9 @@
                 "checkbox-list": {
                     "$ref": "#/definitions/CheckboxListFieldProps"
                 },
+                "toggle-buttons": {
+                    "$ref": "#/definitions/ToggleButtonsFieldProps"
+                },
                 "file-upload": {
                     "$ref": "#/definitions/FileUploadFieldProps"
                 },
@@ -20388,6 +20670,7 @@
                 "toggle",
                 "radio",
                 "checkbox-list",
+                "toggle-buttons",
                 "file-upload",
                 "select",
                 "modalTableSelect",

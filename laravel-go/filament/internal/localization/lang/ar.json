@@ -611,6 +611,8 @@
     "filament-forms::components.text_input.actions.show_password.label": "إظهار كلمة المرور",
     "filament-forms::components.text_input.max_length": "استخدم :count حرفًا على الأكثر.|استخدم حرفًا واحدًا على الأكثر.|استخدم حرفين على الأكثر.|استخدم :count أحرف على الأكثر.|استخدم :count حرفًا على الأكثر.|استخدم :count حرفًا على الأكثر.",
     "filament-forms::components.text_input.min_length": "استخدم :count حرفًا على الأقل.|استخدم حرفًا واحدًا على الأقل.|استخدم حرفين على الأقل.|استخدم :count أحرف على الأقل.|استخدم :count حرفًا على الأقل.|استخدم :count حرفًا على الأقل.",
+    "filament-forms::components.toggle_buttons.boolean.false": "لا",
+    "filament-forms::components.toggle_buttons.boolean.true": "نعم",
     "filament-forms::form.draft.actions.discard.label": "تجاهل المسودة",
     "filament-forms::form.draft.saved.description": "حُفظت تغييراتك السابقة. لم يعد هذا المحرّر متاحًا. انسخ آخر تعديلاتك قبل تجاهل المسودة.",
     "filament-forms::form.draft.saved.heading": "أجريت تغييرات إضافية أثناء الحفظ",
