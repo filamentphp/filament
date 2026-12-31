@@ -210,6 +210,8 @@ ExportColumn::new("destination")
 
 <DynamicSetting language="rust" methods="state() default()" expressions="server" />
 
+Filament writes booleans as `1` or `0`, except in [JSON lists](#exporting-lists).
+
 ### Limiting text and adding a prefix or suffix
 
 Use `limit()` to shorten text by character count or `words()` to limit the number of words. Filament applies limits after formatting, then adds `prefix()` and `suffix()` to nonblank values:

@@ -483,7 +483,7 @@ func exportText(value any) (string, error) {
 			return "1", nil
 		}
 
-		return "", nil
+		return "0", nil
 	}
 	switch typed := value.(type) {
 	case time.Time:
