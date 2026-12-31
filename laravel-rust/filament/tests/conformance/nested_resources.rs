@@ -1,7 +1,7 @@
 //! The nested resource cases in `conformance/nested-resources.json`: lessons under courses, and
 //! exercises under lessons.
 
-use filament::actions::{ActionReceipts, CreateAction, DeleteAction, EditAction};
+use filament::actions::{CreateAction, DeleteAction, EditAction};
 use filament::forms::TextInput;
 use filament::resources::pages::{CreateRecord, EditRecord, ListRecords, RecordPage, ViewRecord};
 use filament::resources::{Api, Attribute, Resource};
@@ -18,6 +18,7 @@ use serde_json::{Value, json};
 use super::common;
 
 db::migrations!(fn migrations = "tests/fixtures/nested_resources");
+db::migrations!(fn receipts = "tests/fixtures/action_receipts");
 
 const MEDIA_TYPE: &str = "application/vnd.api+json";
 
@@ -135,13 +136,11 @@ fn panel(searchable: bool) -> Panel {
 async fn app(searchable: bool) -> laravel::Result<(Application, Value)> {
     let app = common::configure([panel(searchable)])
         .with_migrations(migrations())
+        .with_migrations(receipts())
         .create();
     let cases = cases();
     let seeded = cases.clone();
     app.scope(async move || {
-        db::default_connection()?
-            .transaction(ActionReceipts::migrate)
-            .await?;
         for course in seeded["courses"].as_array().unwrap() {
             db::table("courses")
                 .insert(values! {
