@@ -2,6 +2,7 @@
 // app pages that use them import `@filament-hq/ui/components.css` from the app's own CSS.
 export { sendNotification, closeNotification } from './notification-queue'
 export { NotificationContent, Notifications } from './notifications'
+export type { NotificationActionHandlers } from './notification-actions'
 export { TranslationProvider, useTranslations } from './translations'
 export { RootHeadingLevel, useHeading } from './heading'
 export { Agent, AgentScope } from './agent'

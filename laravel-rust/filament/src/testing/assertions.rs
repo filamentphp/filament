@@ -23,9 +23,7 @@ impl TestNotification {
 
 impl From<Notification> for TestNotification {
     fn from(notification: Notification) -> Self {
-        let mut popup = notification.popup().expect("valid popup");
-        popup.as_object_mut().unwrap().remove("id");
-        Self(popup)
+        Self(notification.test_popup())
     }
 }
 
@@ -329,7 +327,8 @@ impl<C: MakesHttpRequests> TestPage<'_, C> {
         self
     }
 
-    /// Checks a popup by title or complete notification, excluding the ID.
+    /// Checks a popup by title or complete notification, excluding the ID. Check a notification
+    /// with actions by its title.
     pub fn assert_notified(self, notification: impl Into<TestNotification>) -> Self {
         let expected = notification.into();
         assert!(

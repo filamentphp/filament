@@ -28,7 +28,7 @@ impl Notification {
     ) -> laravel::Result<()> {
         let destination = destination.into();
         destination.validate::<User>().await?;
-        let popup = self.popup()?;
+        let popup = self.popup(&Context::current()).await?;
         let encrypter = Encrypter::from_config(&laravel::config().app)?;
         let users = users.recipients();
         let mut tokens = Vec::with_capacity(users.len());

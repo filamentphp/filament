@@ -259,7 +259,7 @@ impl ActionForm {
                 Preserve::Paths(paths) if paths.is_empty() => (None, None),
                 Preserve::Paths(paths) => (Some((*state.snapshot()).clone()), Some(paths)),
                 Preserve::Using(preserve) => (
-                    Some(preserve(context, (*state.snapshot()).clone()).await?),
+                    Some(preserve(context.clone(), (*state.snapshot()).clone()).await?),
                     None,
                 ),
             };
@@ -294,7 +294,8 @@ impl ActionForm {
         if let Some(notification) = notification {
             notification
                 .or_status(Status::Success)
-                .send(source.request())?;
+                .send_in(source.request(), &context)
+                .await?;
         }
         Ok(Value::Object(success))
     }

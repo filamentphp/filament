@@ -205,6 +205,58 @@ func notificationsConformancePage() *filament.Page {
 	})
 }
 
+func notificationButtonsConformancePage() *filament.Page {
+	run := func(result any) filament.Method {
+		return filament.NewWriteMethod(func(*filament.Context, struct{}) (any, error) { return result, nil })
+	}
+
+	return filament.NewPage("notification-buttons").
+		HeaderActions(
+			actions.NewAction("unship").
+				Action(run("Unshipped")).
+				SuccessNotificationTitle("Order unshipped").
+				SuccessRedirectURL("/admin/orders/5"),
+			actions.NewAction("cancel").
+				RequiresConfirmation(true).
+				Action(run(nil)),
+			actions.NewAction("restricted").
+				Hidden(true).
+				Action(run(nil)),
+		).
+		Content([]filament.Component{
+			actions.NewAction("archive").
+				HiddenTrigger(true).
+				Action(run("Archived")),
+			forms.NewForm("order").Schema([]filament.Component{
+				actions.NewAction("refund").Action(run("Refunded")),
+			}),
+			actions.NewAction("ship").Action(filament.NewWriteMethod(func(ctx *filament.Context, _ struct{}) (any, error) {
+				return nil, filament.NewNotification().
+					Title("Order shipped").
+					Actions(
+						actions.NewAction("view").
+							Label("View order").
+							Button().
+							URL("/admin/orders/5").
+							OpenURLInNewTab(true).
+							MarkAsRead(true),
+						actions.NewAction("unship").
+							Color(filament.ColorGray).
+							Page("/admin/notification-buttons").
+							Close(),
+						actions.NewAction("track").
+							Dispatch("trackOrder").
+							DispatchData(map[string]any{"order": 5}).
+							Close(),
+						actions.NewAction("audit").
+							URL("/admin/audit").
+							Hidden(true),
+					).
+					Send(ctx.Request())
+			})),
+		})
+}
+
 func outcomesConformancePage() *filament.Page {
 	return filament.NewPage("outcomes").Content([]filament.Component{
 		actions.NewAction("checkout").

@@ -74,7 +74,7 @@
     @apply rounded-fi text-fi-tight flex items-start gap-3 p-4 wrap-anywhere;
     color: var(--fi-text-color);
 
-    & a {
+    & a:not(.fi-btn) {
         @apply font-medium text-inherit underline underline-offset-2;
     }
 }
@@ -90,6 +90,9 @@
 }
 .fi-no-notification-body {
     @apply mt-1;
+}
+.fi-no-notification-actions {
+    @apply gap-x-fi-action mt-3 flex flex-wrap items-center gap-y-2;
 }
 .fi-no-notification-close-btn {
     @apply rounded-fi -m-2 flex size-9 shrink-0 cursor-pointer items-center justify-center border-0 bg-transparent p-0 text-inherit;

@@ -279,6 +279,7 @@ fn fixture() -> Panel {
         tabs::page(),
         wizard::page(),
         actions::page(),
+        actions::notification_buttons(),
         actions::notifications(),
         actions::outcomes(),
         Page::new("inbox").content([Inbox::new().sources([

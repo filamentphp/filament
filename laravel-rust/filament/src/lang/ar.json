@@ -738,6 +738,7 @@
     "filament-notifications::database.modal.loading": "جارٍ تحميل التنبيهات…",
     "filament-notifications::database.modal.unread_count": ":count إشعارًا غير مقروء|إشعار واحد غير مقروء|إشعاران غير مقروءين|:count إشعارات غير مقروءة|:count إشعارًا غير مقروء|:count إشعارًا غير مقروء",
     "filament-notifications::notification.actions.close.label": "إغلاق الإشعار",
+    "filament-notifications::notification.errors.action_unavailable": "لم يعد هذا الإجراء متاحًا.",
     "filament-notifications::notification.pending_announcement": "جارٍ التحميل",
     "filament-notifications::notification.region_label": "التنبيهات",
     "filament-panels::agent.access.allowed": "يمكن للمساعد قراءة: :items",

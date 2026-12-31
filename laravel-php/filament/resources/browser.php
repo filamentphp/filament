@@ -449,6 +449,7 @@ return [
     'filament-notifications::database.modal.loading',
     'filament-notifications::database.modal.unread_count',
     'filament-notifications::notification.actions.close.label',
+    'filament-notifications::notification.errors.action_unavailable',
     'filament-notifications::notification.pending_announcement',
     'filament-notifications::notification.region_label',
     'filament-panels::agent.access.allowed',

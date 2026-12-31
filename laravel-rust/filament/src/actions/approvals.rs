@@ -415,6 +415,7 @@ impl<M: Model + Serialize, A: Authenticatable + Model> Approvals<M, A> {
                 .title(error.to_string())
                 .danger()
                 .send(context.request())
+                .await
                 .map(|()| None),
             Err(error) => Err(error),
         }

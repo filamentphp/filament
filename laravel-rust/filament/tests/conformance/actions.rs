@@ -41,7 +41,8 @@ pub(super) fn notifications() -> Page {
                 .id("first")
                 .title("Saved")
                 .success()
-                .send(context.request())?;
+                .send(context.request())
+                .await?;
             Notification::new()
                 .id("second")
                 .title("Check")
@@ -49,9 +50,56 @@ pub(super) fn notifications() -> Page {
                 .icon("heroicon-bell")
                 .icon_color(Color::Primary)
                 .color(Color::Info)
-                .send(context.request())?;
+                .send(context.request())
+                .await?;
             Ok(true)
         }))])
+}
+
+pub(super) fn notification_buttons() -> Page {
+    Page::new("notification-buttons")
+        .header_actions([
+            Action::new("unship")
+                .action(Method::write(|_, _: IgnoredAny| async { Ok("Unshipped") }))
+                .success_notification_title("Order unshipped")
+                .success_redirect_url("/admin/orders/5"),
+            Action::new("cancel")
+                .requires_confirmation(true)
+                .action(Method::write(|_, _: IgnoredAny| async { Ok(()) })),
+            Action::new("restricted")
+                .hidden(true)
+                .action(Method::write(|_, _: IgnoredAny| async { Ok(()) })),
+        ])
+        .content((
+            Action::new("archive")
+                .hidden_trigger(true)
+                .action(Method::write(|_, _: IgnoredAny| async { Ok("Archived") })),
+            Form::new("order").schema([Action::new("refund")
+                .action(Method::write(|_, _: IgnoredAny| async { Ok("Refunded") }))]),
+            Action::new("ship").action(Method::write(|context, _: IgnoredAny| async move {
+                Notification::new()
+                    .title("Order shipped")
+                    .actions([
+                        Action::new("view")
+                            .label("View order")
+                            .button()
+                            .url("/admin/orders/5")
+                            .open_url_in_new_tab(true)
+                            .mark_as_read(true),
+                        Action::new("unship")
+                            .color(Color::Gray)
+                            .page("/admin/notification-buttons")
+                            .close(),
+                        Action::new("track")
+                            .dispatch("trackOrder")
+                            .dispatch_data(json!({"order": 5}))
+                            .close(),
+                        Action::new("audit").url("/admin/audit").hidden(true),
+                    ])
+                    .send(context.request())
+                    .await
+            })),
+        ))
 }
 
 pub(super) fn outcomes() -> Page {

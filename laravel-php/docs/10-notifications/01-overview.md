@@ -37,6 +37,91 @@ Notification::make('import')
 
 Use `success()`, `info()`, `warning()` or `danger()` to set the default icon and icon color, or pass the name to `status()`. `color()` sets the background separately.
 
+## Adding actions to notifications
+
+Notifications support [actions](../actions/overview), which render as small links below the content. Use `button()` or other [trigger styles](../actions/overview#choosing-a-trigger-style) to change how they look:
+
+```php
+use Filament\Actions\Action;
+use Filament\Notifications\Notification;
+
+Notification::make()
+    ->title('Order shipped')
+    ->success()
+    ->actions([
+        Action::make('view')
+            ->button()
+            ->url('/admin/orders/5'),
+        Action::make('unship')
+            ->color('gray')
+            ->page('/admin/orders/5'),
+    ])
+    ->send();
+```
+
+A notification action opens a URL, runs an action on a page or dispatches a browser event. It can't run its own `action()` handler or open a modal. Actions hidden with `hidden()` or `visible()` are left out when the notification is sent, so a condition on the current user describes the sender, not the recipient. Showing an action is never permission: the destination page or action checks access when it's used.
+
+### Opening URLs from notification actions
+
+Pass a URL to `url()`, optionally opening it in a new tab. Use `postToUrl()` to send a POST request to a URL on the same origin:
+
+```php
+use Filament\Actions\Action;
+
+Action::make('view')
+    ->url('/admin/orders/5', shouldOpenInNewTab: true);
+```
+
+Filament only follows `http`, `https`, `mailto` and `tel` URLs. Authorize the destination route.
+
+### Running a page action from a notification
+
+Use `page()` with a page's URL to run that page's action with the same key when the button is used. The page resolves its action for the current user and checks visibility, authorization and the record as its own button would, then shows the action's success notification and follows its redirect:
+
+```php
+use App\Models\Order;
+use App\Models\User;
+use Filament\Actions\Action;
+use Filament\Notifications\Notification;
+use Filament\Resources\Resource;
+
+function notifyShipped(Resource $orders, User $user, Order $order): void
+{
+    Notification::make()
+        ->title('Order shipped')
+        ->actions([
+            Action::make('unship')
+                ->page($orders->getUrl('edit', ['record' => $order])),
+        ])
+        ->sendToDatabase($user);
+}
+```
+
+The page action must not need a modal or a form. If more than one action on the page uses the key, pass the full key, such as `Action::make('headerActions.unship')`. To keep an action off the page itself, call `hiddenTrigger()` on it. A stored action stops working if the page or its action is removed; using it then shows an error.
+
+### Dispatching browser events from notification actions
+
+Use `dispatch()` to dispatch a browser event on `window`, with the data as the event's `detail`. Listen for it in your [frontend code](../../../ui/docs/notifications#handling-notification-events):
+
+```php
+use Filament\Actions\Action;
+
+Action::make('track')
+    ->dispatch('trackOrder', ['order' => 5]);
+```
+
+### Closing notifications from actions
+
+Use `close()` to close the pop-up after its action succeeds. For a [database notification](database-notifications), `close()` removes it from the list. A failed action keeps the notification open:
+
+```php
+use Filament\Actions\Action;
+
+Action::make('unship')
+    ->page('/admin/orders/5')
+    ->close();
+```
+
 ## Keeping a notification open
 
 Use `persistent()` to keep a message open until dismissed. Pass an ID to `make()` to replace an open popup with that ID. Otherwise each send generates a new ID.

@@ -4,6 +4,7 @@ namespace Filament;
 
 use BackedEnum;
 use Closure;
+use Filament\Actions\Action;
 use Filament\Agents\AgentContext;
 use Filament\Agents\Concerns\HasAgent;
 use Filament\Collaboration\PresenceSession;
@@ -591,6 +592,23 @@ class Page
             return ['result' => $request['method'] === 'filament:refreshSubject'
                 ? $tree->renderNode($entry, $context, $state, updates: $updates)
                 : app(Realtime::class)->authorize($updates['channel'], $request['arguments']['socketId'] ?? null)];
+        }
+
+        if (is_array($request) && $request['method'] === 'filament:notificationAction') {
+            // A notification button names an action on this page, which checks access as its own button would.
+            $entry = $tree->findAction($component);
+            $action = $entry?->component;
+
+            if (! $action instanceof Action || filled($form) || $tree->formFor($entry->key) !== null || $entry->isHidden($context, $state) || ! $action->canRunFromNotification()) {
+                abort(404);
+            }
+
+            $feedback = $action->getNotificationFeedback($entry->context($context, $state));
+
+            return [
+                ...$this->call($context, ['component' => $entry->key, 'method' => 'action', 'arguments' => [], 'state' => [], 'updated' => [], 'old' => []], $readOnly),
+                ...$feedback !== [] ? ['feedback' => $feedback] : [],
+            ];
         }
 
         // Dotted keys can share a prefix across forms. Resolve only the requested form.

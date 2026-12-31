@@ -314,3 +314,157 @@ test('live notifications catch up after reconnects and writes without replaying 
     assert.equal(await page.evaluate(() => window.disconnects), 1)
     await page.evaluate(() => window.leave())
 })
+
+test('stored notification actions change the notification only after they succeed', async (context) => {
+    const browser = await chromium.launch()
+    context.after(() => browser.close())
+    const page = await browser.newPage()
+    const bundle = await build({
+        stdin: {
+            resolveDir: 'ui',
+            loader: 'tsx',
+            contents: `
+                import { createRoot } from 'react-dom/client'
+                import { DatabaseNotifications, Notifications } from './react/index'
+                createRoot(document.getElementById('root')).render(<Notifications>
+                    <DatabaseNotifications scope="recipient" methodsUrl="/dashboard" unreadCount={1} />
+                </Notifications>)
+            `,
+        },
+        bundle: true,
+        write: false,
+        jsx: 'automatic',
+    })
+    const calls = []
+    let read = false
+    let removed = false
+    let orders = 0
+    await page.route('http://filament.test/orders/5', (route) => {
+        orders++
+        return route.fulfill({
+            contentType: 'text/html',
+            body: '<!doctype html><html lang="en"><title>Order</title></html>',
+        })
+    })
+    await page.route('http://filament.test/dashboard', async (route) => {
+        if (route.request().method() === 'GET')
+            return route.fulfill({
+                contentType: 'text/html',
+                body: '<!doctype html><html lang="en"><title>Dashboard</title><main id="root"></main></html>',
+            })
+        const request = route.request().postDataJSON()
+        if (request.method === 'filament:notificationAction') {
+            calls.push(request.component)
+            return route.fulfill({
+                json:
+                    request.component === 'refund'
+                        ? {
+                              result: null,
+                              outcome: 'failure',
+                              message: 'Refunds are closed for this order.',
+                          }
+                        : {
+                              result: null,
+                              feedback: {
+                                  successNotificationTitle: 'Order unshipped',
+                              },
+                          },
+            })
+        }
+        calls.push(request.method)
+        if (request.method === 'markNotificationAsRead') read = true
+        if (request.method === 'removeNotification') removed = true
+        return route.fulfill({
+            json: {
+                result: {
+                    items: removed
+                        ? []
+                        : [
+                              {
+                                  id: 'stored',
+                                  read,
+                                  createdAt: '2026-12-22T09:00:00Z',
+                                  content: {
+                                      title: 'Order shipped',
+                                      actions: [
+                                          {
+                                              name: 'view',
+                                              label: 'View order',
+                                              trigger: 'link',
+                                              size: 'sm',
+                                              url: '/orders/5',
+                                              markAsRead: true,
+                                          },
+                                          {
+                                              name: 'unship',
+                                              label: 'Unship',
+                                              trigger: 'link',
+                                              size: 'sm',
+                                              page: {
+                                                  url: '/dashboard',
+                                                  action: 'unship',
+                                              },
+                                              close: true,
+                                          },
+                                          {
+                                              name: 'refund',
+                                              label: 'Refund',
+                                              trigger: 'link',
+                                              size: 'sm',
+                                              page: {
+                                                  url: '/dashboard',
+                                                  action: 'refund',
+                                              },
+                                              close: true,
+                                          },
+                                      ],
+                                  },
+                              },
+                          ],
+                    hasMore: false,
+                    unreadCount: read || removed ? 0 : 1,
+                },
+            },
+        })
+    })
+    await page.goto('http://filament.test/dashboard')
+    await addTheme(page)
+    await page.addScriptTag({ content: bundle.outputFiles[0].text })
+    const bell = page.getByRole('button', { name: /^Notifications/ })
+    await bell.click()
+    const dialog = page.getByRole('dialog', { name: 'Notifications' })
+    await expect(dialog.getByText('Order shipped')).toBeVisible()
+    await assertAccessible(page)
+
+    await dialog.getByRole('button', { name: 'Refund' }).click()
+    await expect(
+        page.getByRole('listitem', {
+            name: 'Refunds are closed for this order.',
+        }),
+    ).toBeVisible()
+    await expect(dialog.getByText('Order shipped')).toBeVisible()
+    assert.deepEqual(calls, ['getNotifications', 'refund'])
+
+    await dialog.getByRole('button', { name: 'Unship' }).click()
+    await expect(dialog.getByText('No notifications')).toBeVisible()
+    await expect(
+        page.getByRole('listitem', { name: 'Order unshipped' }),
+    ).toBeVisible()
+    assert.deepEqual(calls, [
+        'getNotifications',
+        'refund',
+        'unship',
+        'removeNotification',
+    ])
+
+    removed = false
+    await page.keyboard.press('Escape')
+    await bell.click()
+    await dialog.getByRole('link', { name: 'View order' }).click()
+    await expect.poll(() => orders).toBe(1)
+    assert.deepEqual(calls.slice(-2), [
+        'getNotifications',
+        'markNotificationAsRead',
+    ])
+    assert.equal(read, true)
+})

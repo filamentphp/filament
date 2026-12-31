@@ -26,14 +26,14 @@ func (p *Panel) Broadcasting[V bool | func(*Context) (bool, error)](condition V)
 
 // Broadcast sends a popup to each recipient's open pages after commit.
 func (n *Notification) Broadcast[U auth.Authenticatable](ctx context.Context, users ...U) error {
-	if err := n.validate(); err != nil || len(users) == 0 {
+	message, err := n.resolve(ctx)
+	if err != nil || len(users) == 0 {
 		return err
 	}
 	scopes, err := n.scopes(ctx, users)
 	if err != nil {
 		return err
 	}
-	message := n.message
 
 	return signalNotifications(ctx, scopes, &message)
 }

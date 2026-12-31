@@ -87,6 +87,15 @@ class Action extends ActionTrigger
 
     protected string | Expression | Closure | null $url = null;
 
+    protected string | Closure | null $page = null;
+
+    /** @var array{event: string, data: array<string, mixed>} | null */
+    protected ?array $dispatch = null;
+
+    protected bool | Closure $shouldMarkAsRead = false;
+
+    protected bool | Closure $shouldMarkAsUnread = false;
+
     protected ?Method $action = null;
 
     /** @var class-string | null */
@@ -398,7 +407,7 @@ class Action extends ActionTrigger
 
     protected function hasOperation(): bool
     {
-        return $this->action !== null || $this->url !== null || $this->submitsForm !== null || $this->refreshForm !== null || $this->closesSurface;
+        return $this->action !== null || $this->url !== null || $this->page !== null || $this->dispatch !== null || $this->submitsForm !== null || $this->refreshForm !== null || $this->closesSurface;
     }
 
     protected function hasModal(): bool
@@ -550,12 +559,122 @@ class Action extends ActionTrigger
         return ($result === null ? $this : clone $result)->key($key);
     }
 
+    /** Closes the modal, or the notification after its button opens a URL, dispatches an event or runs a page action. */
     public function close(bool $condition = true): static
     {
-        $this->clearOperation();
+        $this->clearOperation(keepNavigation: true);
         $this->closesSurface = $condition;
 
         return $this;
+    }
+
+    /**
+     * Runs the action with this button's key, or the full key, on the page at the URL. Only notification buttons can run page actions.
+     *
+     * @param  string | Closure(mixed ...): ?string | null  $url
+     */
+    public function page(string | Closure | null $url): static
+    {
+        $this->clearOperation(keepClose: true);
+        $this->page = $url;
+
+        return $this;
+    }
+
+    /**
+     * Dispatches a browser event on `window`, with the data as its `detail`. Only notification buttons can dispatch events.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    public function dispatch(?string $event, array $data = []): static
+    {
+        if ($event === '') {
+            throw new LogicException('A dispatched event needs a name.');
+        }
+
+        $this->clearOperation(keepClose: true);
+        $this->dispatch = $event === null ? null : ['event' => $event, 'data' => $data];
+
+        return $this;
+    }
+
+    /** Marks a stored notification as read after its button is used. */
+    public function markAsRead(bool | Closure $condition = true): static
+    {
+        $this->shouldMarkAsRead = $condition;
+
+        return $this;
+    }
+
+    /** Marks a stored notification as unread after its button is used. */
+    public function markAsUnread(bool | Closure $condition = true): static
+    {
+        $this->shouldMarkAsUnread = $condition;
+
+        return $this;
+    }
+
+    /**
+     * @internal
+     *
+     * @return array<string, mixed>
+     */
+    public function getNotificationProps(Context $context): array
+    {
+        if ($this->action !== null || $this->submitsForm !== null || $this->refreshForm !== null || $this->hasModal() || $this->surfaces !== []) {
+            throw new LogicException("Notification button [{$this->key}] can open a URL, dispatch a browser event or run an action on a page, but can't run its own handler or open a modal.");
+        }
+
+        $marksAsRead = $this->evaluateBoolean($this->shouldMarkAsRead, $context);
+        $marksAsUnread = $this->evaluateBoolean($this->shouldMarkAsUnread, $context);
+
+        if ($marksAsRead && $marksAsUnread) {
+            throw new LogicException("Notification button [{$this->key}] can't mark the notification as both read and unread.");
+        }
+
+        $url = $this->url === null ? null : $context->evaluate($this->url, $this);
+        $page = $this->page === null ? null : $context->evaluate($this->page, $this);
+
+        $props = [
+            'name' => $this->getKey(),
+            ...$this->getTriggerProps($context),
+            ...(filled($url) ? ['url' => $url] : []),
+            ...(filled($page) ? ['page' => ['url' => $page, 'action' => $this->getKey()]] : []),
+            ...($this->dispatch !== null ? ['dispatch' => ['event' => $this->dispatch['event'], ...$this->dispatch['data'] !== [] ? ['data' => (object) $this->dispatch['data']] : []]] : []),
+            ...($this->closesSurface ? ['close' => true] : []),
+            ...($marksAsRead ? ['markAsRead' => true] : []),
+            ...($marksAsUnread ? ['markAsUnread' => true] : []),
+        ];
+
+        foreach (['openUrlInNewTab', 'postToUrl'] as $name) {
+            if (isset($this->flags[$name]) && $this->evaluateBoolean($this->flags[$name], $context, $name)) {
+                $props[$name] = true;
+            }
+        }
+
+        if ($context->getExpressions() !== [] || $this->url instanceof Expression) {
+            throw new LogicException("Notification button [{$this->key}] can't use expressions.");
+        }
+
+        return $props;
+    }
+
+    /** @internal */
+    public function canRunFromNotification(): bool
+    {
+        return ! $this->hasModal() && isset($this->getMethods()['action']);
+    }
+
+    /**
+     * @internal
+     *
+     * @return array<string, mixed>
+     */
+    public function getNotificationFeedback(Context $context): array
+    {
+        $names = ['successNotification', 'successNotificationTitle', 'successRedirectUrl', 'failureNotification', 'failureNotificationTitle', 'failureRedirectUrl'];
+
+        return array_filter(array_intersect_key($this->getProps($context), array_flip($names)), static fn (mixed $value): bool => $value !== null);
     }
 
     public function getParentForm(?string $primary): ?string
@@ -598,7 +717,7 @@ class Action extends ActionTrigger
         return $this;
     }
 
-    private function clearOperation(): void
+    private function clearOperation(bool $keepClose = false, bool $keepNavigation = false): void
     {
         if ($this instanceof BulkAction && $this->action !== null) {
             throw new LogicException('Register the record handler on the resource instead of replacing the bulk action.');
@@ -615,10 +734,18 @@ class Action extends ActionTrigger
         $this->handler = null;
         $this->action = null;
         $this->repeaterOperation = null;
-        $this->url = null;
         $this->submitsForm = null;
         $this->formComponentToSave = null;
-        $this->closesSurface = false;
+
+        if (! $keepNavigation) {
+            $this->url = null;
+            $this->page = null;
+            $this->dispatch = null;
+        }
+
+        if (! $keepClose) {
+            $this->closesSurface = false;
+        }
     }
 
     /** @internal */
@@ -1514,7 +1641,7 @@ class Action extends ActionTrigger
      */
     public function url(string | Expression | Closure | null $url, bool | Expression | Closure | null $shouldOpenInNewTab = null): static
     {
-        $this->clearOperation();
+        $this->clearOperation(keepClose: true);
         $this->url = $url;
 
         if ($shouldOpenInNewTab !== null) {
@@ -1550,6 +1677,14 @@ class Action extends ActionTrigger
             if (! array_is_list($only) || ! array_all($only, static fn (mixed $path): bool => is_string($path) && filled($path))) {
                 throw new LogicException('refreshForm() requires a list of non-empty state paths.');
             }
+        }
+
+        if ($this->page !== null || $this->dispatch !== null || $this->shouldMarkAsRead !== false || $this->shouldMarkAsUnread !== false) {
+            throw new LogicException('page(), dispatch(), markAsRead() and markAsUnread() only work on notification buttons.');
+        }
+
+        if ($this->closesSurface && $this->url !== null) {
+            throw new LogicException('close() cannot be combined with url() outside a notification.');
         }
 
         if (isset($this->options['resetFormAfterSubmit']) && $this->submitsForm === null) {
@@ -1642,7 +1777,7 @@ class Action extends ActionTrigger
             ...($hasModal ? ['surface' => 'modal'] : []),
             ...($this->shouldValidateParentForm() ? ['validateParentForm' => true] : []),
             ...($hasModal || str_contains($this->getKey() ?? '', '.') ? ['actionName' => $this->getKey()] : []),
-            ...($this->hasHiddenTrigger && $hasModal ? ['hiddenTrigger' => true] : []),
+            ...($this->hasHiddenTrigger && ($hasModal || $this->action !== null) ? ['hiddenTrigger' => true] : []),
             ...($conditional ? ['requiresConfirmation' => $this->evaluateBoolean($this->requiresConfirmation, $context, 'requiresConfirmation')] : []),
             ...($this->cancelParentActions !== false ? ['cancelParentActions' => $this->cancelParentActions] : []),
             ...($this->cancelParentActionsOnClose !== false ? ['cancelParentActionsOnClose' => $this->cancelParentActionsOnClose] : []),

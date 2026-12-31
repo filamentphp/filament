@@ -39,6 +39,19 @@ pub(crate) type AuthorizePage = for<'a> fn(&'a Context, &'a str, bool) -> BoxFut
 #[cfg(feature = "database")]
 pub(crate) type BindRecord = fn(Context) -> CallbackFuture<(Context, Access)>;
 
+/// The method a notification button calls to run an action on the page.
+const NOTIFICATION_ACTION: &str = "filament:notificationAction";
+
+/// The settings a notification button reports, so the browser can show what the page would.
+const NOTIFICATION_FEEDBACK: [&str; 6] = [
+    "successNotification",
+    "successNotificationTitle",
+    "successRedirectUrl",
+    "failureNotification",
+    "failureNotificationTitle",
+    "failureRedirectUrl",
+];
+
 #[derive(Clone, Debug)]
 pub(crate) struct ResourcePage {
     #[cfg(feature = "database")]
@@ -1319,10 +1332,34 @@ impl Page {
         mut request: MethodRequest,
         dispatch: Dispatch<'_>,
     ) -> laravel::Result<Option<Value>> {
+        let from_notification = request.method == NOTIFICATION_ACTION;
+        if from_notification {
+            if request.form.as_deref().is_some_and(|form| !form.is_empty()) {
+                return Ok(None);
+            }
+            // The button only names the action, so it runs as its own button would, without input.
+            request = MethodRequest::action_without_input(request.component);
+        }
         let mut scoped = context.clone();
         scoped.record_action = request.take_record_action()?;
         let context = &scoped;
         let tree = self.tree(context).await?;
+        let mut feedback = None;
+        if from_notification {
+            let Some((key, values)) =
+                Self::notification_action(&tree, context, &request.component).await?
+            else {
+                return Ok(None);
+            };
+            request.component = key;
+            feedback = values;
+        }
+        let with_feedback = |mut response: Value| {
+            if let Some(feedback) = &feedback {
+                response["feedback"] = feedback.clone();
+            }
+            response
+        };
         if matches!(
             request.method.as_str(),
             "filament:authorizeRealtime" | "filament:refreshSubject"
@@ -1364,7 +1401,7 @@ impl Page {
             return Self::dispatch(&tree, context, request, dispatch).await;
         }
         let error = match Self::dispatch(&tree, context, request, dispatch).await {
-            Ok(response) => return Ok(response),
+            Ok(response) => return Ok(response.map(with_feedback)),
             Err(error) => error,
         };
 
@@ -1394,6 +1431,45 @@ impl Page {
             response = json!({ "result": response });
         }
         Ok(Some(response))
+    }
+
+    /// The absolute key of the action a notification button names, and the feedback it reports,
+    /// or `None` when the page refuses to run it. The action checks access as its own button
+    /// would.
+    async fn notification_action(
+        tree: &Tree,
+        context: &Context,
+        name: &str,
+    ) -> laravel::Result<Option<(String, Option<Value>)>> {
+        let Some((index, node)) = tree.find_action(name) else {
+            return Ok(None);
+        };
+        if tree
+            .ancestors(index)
+            .iter()
+            .any(|ancestor| tree.entries[*ancestor].form().is_some())
+            || node.surfaces.has_modal()
+            || !node.methods.contains_key("action")
+            || !tree.usable(index, context, context.state(), false).await?
+        {
+            return Ok(None);
+        }
+
+        let props = tree.render(index, context, context.state()).await?.props;
+        let feedback: Map<String, Value> = NOTIFICATION_FEEDBACK
+            .iter()
+            .filter_map(|name| {
+                props
+                    .get(*name)
+                    .filter(|value| !value.is_null())
+                    .map(|value| ((*name).to_owned(), value.clone()))
+            })
+            .collect();
+        let key = tree.entries[index].key.clone().or_abort(404)?;
+        Ok(Some((
+            key,
+            (!feedback.is_empty()).then_some(Value::Object(feedback)),
+        )))
     }
 
     pub(crate) async fn dispatch(

@@ -3,11 +3,13 @@ use std::time::Duration;
 use filament::actions::{Action, ActionGroup};
 use filament::expression::state;
 use filament::forms::{Form, Repeater, TextInput};
+use filament::notifications::Notification;
 use filament::persistence::{ModelPersistence, Operation};
 use filament::schemas::{Component, Section, TableColumn, Text, Timeline};
 use filament::{Color, Context, Heroicon, Page, Subject};
+use laravel::OrAbort;
 
-use crate::models::{Project, ProjectBrief, Task};
+use crate::models::{Project, ProjectBrief, Task, User};
 
 pub fn page(shared_project_id: Option<u64>, history: Timeline) -> Page {
     let mut sections = Vec::new();
@@ -75,6 +77,17 @@ async fn project_form(
             let project = context.subject::<Project>()?.expect("saved project");
             context.request().session()?.put("project-id", project.id);
             Ok(())
+        })
+        .after_create(|context: Context, _| async move {
+            let project = context.subject::<Project>()?.expect("created project");
+            let user = context.request().user::<User>().await?.or_abort(401)?;
+            Notification::new()
+                .title("New project")
+                .icon(Heroicon::OutlinedFolder)
+                .body(format!("{} is ready for its tasks.", project.name))
+                .actions([Action::new("view").url("/admin/projects")])
+                .send_to_database(&user, &context)
+                .await
         });
 
     let selected = match session.get::<u64>("project-id") {

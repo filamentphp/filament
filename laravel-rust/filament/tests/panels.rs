@@ -191,7 +191,8 @@ async fn popups_cross_a_redirect_without_replaying_on_reload() {
                 .id("post")
                 .title("Published")
                 .persistent(true)
-                .send(&request)?;
+                .send(&request)
+                .await?;
         }
         Ok(next.run(request).await)
     }

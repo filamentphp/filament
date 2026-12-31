@@ -738,6 +738,7 @@
     "filament-notifications::database.modal.loading": "Loading notifications…",
     "filament-notifications::database.modal.unread_count": ":count unread",
     "filament-notifications::notification.actions.close.label": "Dismiss notification",
+    "filament-notifications::notification.errors.action_unavailable": "This action is no longer available.",
     "filament-notifications::notification.pending_announcement": "Loading",
     "filament-notifications::notification.region_label": "Notifications",
     "filament-panels::agent.access.allowed": "The assistant can read: :items",

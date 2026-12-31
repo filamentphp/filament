@@ -82,5 +82,5 @@ async fn request_password_reset<User: Authenticatable>(
         .title(crate::localization::get("filament-panels::auth/pages/password-reset/request-password-reset.notifications.sent.title"))
         .body(crate::localization::get("filament-panels::auth/pages/password-reset/request-password-reset.notifications.sent.body"))
         .success()
-        .send(context.request())
+        .send(context.request()).await
 }

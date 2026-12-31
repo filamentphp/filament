@@ -1,0 +1,223 @@
+{
+    "description": "Notification buttons open URLs, dispatch browser events or name an action on a page. The page runs its own action with its own access checks, refuses actions that need a modal or belong to a form and returns the action's feedback.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/notification-buttons",
+                "json": {
+                    "component": "ship",
+                    "method": "action"
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "notifications": [
+                        {
+                            "$etc": true,
+                            "title": "Order shipped",
+                            "actions": [
+                                {
+                                    "name": "view",
+                                    "label": "View order",
+                                    "disabled": false,
+                                    "trigger": "button",
+                                    "size": "sm",
+                                    "url": "/admin/orders/5",
+                                    "openUrlInNewTab": true,
+                                    "markAsRead": true
+                                },
+                                {
+                                    "name": "unship",
+                                    "label": "Unship",
+                                    "color": "gray",
+                                    "disabled": false,
+                                    "trigger": "link",
+                                    "size": "sm",
+                                    "page": {
+                                        "url": "/admin/notification-buttons",
+                                        "action": "unship"
+                                    },
+                                    "close": true
+                                },
+                                {
+                                    "name": "track",
+                                    "label": "Track",
+                                    "disabled": false,
+                                    "trigger": "link",
+                                    "size": "sm",
+                                    "dispatch": {
+                                        "event": "trackOrder",
+                                        "data": {
+                                            "order": 5
+                                        }
+                                    },
+                                    "close": true
+                                }
+                            ]
+                        }
+                    ]
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/notification-buttons",
+                "json": {
+                    "component": "unship",
+                    "method": "filament:notificationAction"
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": "Unshipped",
+                    "feedback": {
+                        "successNotificationTitle": "Order unshipped",
+                        "successRedirectUrl": "/admin/orders/5"
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/notification-buttons",
+                "json": {
+                    "component": "headerActions.unship",
+                    "method": "filament:notificationAction"
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "result": "Unshipped"
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/notification-buttons",
+                "json": {
+                    "component": "archive",
+                    "method": "filament:notificationAction"
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": "Archived"
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/notification-buttons",
+                "json": {
+                    "component": "cancel",
+                    "method": "filament:notificationAction"
+                }
+            },
+            "response": {
+                "status": 404
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/notification-buttons",
+                "json": {
+                    "component": "refund",
+                    "method": "filament:notificationAction"
+                }
+            },
+            "response": {
+                "status": 404
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/notification-buttons",
+                "json": {
+                    "component": "unship",
+                    "form": "order",
+                    "method": "filament:notificationAction"
+                }
+            },
+            "response": {
+                "status": 404
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/notification-buttons",
+                "json": {
+                    "component": "restricted",
+                    "method": "filament:notificationAction"
+                }
+            },
+            "response": {
+                "status": 404
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/notification-buttons",
+                "json": {
+                    "component": "missing",
+                    "method": "filament:notificationAction"
+                }
+            },
+            "response": {
+                "status": 404
+            }
+        },
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/notification-buttons",
+                "headers": {
+                    "X-Inertia": "true"
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "key": "archive",
+                                    "props": {
+                                        "$etc": true,
+                                        "hiddenTrigger": true
+                                    }
+                                },
+                                {
+                                    "$etc": true,
+                                    "key": "order"
+                                },
+                                {
+                                    "$etc": true
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        }
+    ]
+}

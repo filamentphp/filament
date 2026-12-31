@@ -61,6 +61,12 @@
                 },
                 "color": {
                     "$ref": "#/definitions/Color"
+                },
+                "actions": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/NotificationAction"
+                    }
                 }
             },
             "required": [
@@ -97,6 +103,191 @@
             "description": "A semantic, Tailwind or custom stylesheet color name.",
             "pattern": "^[a-z][a-z0-9-]*$"
         },
+        "NotificationAction": {
+            "type": "object",
+            "properties": {
+                "label": {
+                    "type": "string"
+                },
+                "extraAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes"
+                },
+                "trigger": {
+                    "$ref": "#/definitions/TriggerKind"
+                },
+                "icon": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "color": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/Color"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "disabled": {
+                    "type": "boolean"
+                },
+                "size": {
+                    "type": "string",
+                    "enum": [
+                        "xs",
+                        "sm",
+                        "md",
+                        "lg",
+                        "xl"
+                    ]
+                },
+                "outlined": {
+                    "type": "boolean"
+                },
+                "hiddenLabel": {
+                    "type": "boolean"
+                },
+                "iconPosition": {
+                    "type": "string",
+                    "enum": [
+                        "before",
+                        "after"
+                    ]
+                },
+                "iconSize": {
+                    "type": "string",
+                    "enum": [
+                        "sm",
+                        "md",
+                        "lg"
+                    ]
+                },
+                "labeledFrom": {
+                    "type": "string",
+                    "enum": [
+                        "sm",
+                        "md",
+                        "lg",
+                        "xl",
+                        "2xl"
+                    ]
+                },
+                "tooltip": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "badge": {
+                    "type": [
+                        "string",
+                        "number",
+                        "null"
+                    ]
+                },
+                "badgeColor": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/Color"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "name": {
+                    "type": "string"
+                },
+                "url": {
+                    "type": "string"
+                },
+                "openUrlInNewTab": {
+                    "type": "boolean"
+                },
+                "postToUrl": {
+                    "type": "boolean"
+                },
+                "page": {
+                    "type": "object",
+                    "properties": {
+                        "url": {
+                            "type": "string"
+                        },
+                        "action": {
+                            "type": "string"
+                        }
+                    },
+                    "required": [
+                        "url",
+                        "action"
+                    ],
+                    "additionalProperties": false,
+                    "description": "Runs the action with this local or full key on the page at `url`, on the same origin."
+                },
+                "dispatch": {
+                    "type": "object",
+                    "properties": {
+                        "event": {
+                            "type": "string"
+                        },
+                        "data": {
+                            "type": "object",
+                            "additionalProperties": {}
+                        }
+                    },
+                    "required": [
+                        "event"
+                    ],
+                    "additionalProperties": false,
+                    "description": "Dispatched on `window` as a `CustomEvent` with `data` as its `detail`."
+                },
+                "close": {
+                    "type": "boolean",
+                    "description": "Closes a popup, or removes a stored notification, after the button succeeds."
+                },
+                "markAsRead": {
+                    "type": "boolean"
+                },
+                "markAsUnread": {
+                    "type": "boolean"
+                }
+            },
+            "required": [
+                "label",
+                "name"
+            ],
+            "additionalProperties": false,
+            "description": "A button below a notification's content. It opens a URL, dispatches a browser event or runs an action on a page. Neither carries code, and the destination or the page checks access when the button is used."
+        },
+        "ExtraAttributes": {
+            "type": "object",
+            "additionalProperties": {
+                "anyOf": [
+                    {
+                        "type": "string"
+                    },
+                    {
+                        "type": "boolean",
+                        "const": true
+                    }
+                ]
+            },
+            "description": "HTML attributes by name, sent only when there are some. `true` adds an attribute without a value. A component's own attributes win, except `class`, which joins them, and event handler attributes are ignored."
+        },
+        "TriggerKind": {
+            "type": "string",
+            "enum": [
+                "button",
+                "link",
+                "iconButton",
+                "badge",
+                "dropdownItem"
+            ],
+            "description": "How an action or an action group is drawn. Inside a group's dropdown, actions are always dropdown items."
+        },
         "Notification": {
             "type": "object",
             "properties": {
@@ -123,6 +314,12 @@
                 },
                 "color": {
                     "$ref": "#/definitions/Color"
+                },
+                "actions": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/NotificationAction"
+                    }
                 },
                 "id": {
                     "type": "string"
@@ -7344,21 +7541,6 @@
             ],
             "description": "A maximum width on Tailwind's scale."
         },
-        "ExtraAttributes": {
-            "type": "object",
-            "additionalProperties": {
-                "anyOf": [
-                    {
-                        "type": "string"
-                    },
-                    {
-                        "type": "boolean",
-                        "const": true
-                    }
-                ]
-            },
-            "description": "HTML attributes by name, sent only when there are some. `true` adds an attribute without a value. A component's own attributes win, except `class`, which joins them, and event handler attributes are ignored."
-        },
         "ModalSurfaceDefinition": {
             "type": "object",
             "properties": {
@@ -9562,7 +9744,7 @@
                 "hiddenTrigger": {
                     "type": "boolean",
                     "const": true,
-                    "description": "Register the dialog without rendering a control."
+                    "description": "Register the action without rendering a control, for a dialog opened from a URL or a notification button."
                 },
                 "arguments": {
                     "type": "object",
@@ -9793,17 +9975,6 @@
                 "label"
             ],
             "description": "A schema button, styled independently of whether it navigates or runs a method."
-        },
-        "TriggerKind": {
-            "type": "string",
-            "enum": [
-                "button",
-                "link",
-                "iconButton",
-                "badge",
-                "dropdownItem"
-            ],
-            "description": "How an action or an action group is drawn. Inside a group's dropdown, actions are always dropdown items."
         },
         "ActionGroupProps": {
             "type": "object",
@@ -19858,6 +20029,57 @@
                 "replacement": {
                     "$ref": "#/definitions/ActionReplacement"
                 },
+                "feedback": {
+                    "type": "object",
+                    "properties": {
+                        "successNotification": {
+                            "anyOf": [
+                                {
+                                    "$ref": "#/definitions/Notification"
+                                },
+                                {
+                                    "type": "null"
+                                }
+                            ]
+                        },
+                        "successNotificationTitle": {
+                            "type": [
+                                "string",
+                                "null"
+                            ]
+                        },
+                        "successRedirectUrl": {
+                            "type": [
+                                "string",
+                                "null"
+                            ]
+                        },
+                        "failureNotification": {
+                            "anyOf": [
+                                {
+                                    "$ref": "#/definitions/Notification"
+                                },
+                                {
+                                    "type": "null"
+                                }
+                            ]
+                        },
+                        "failureNotificationTitle": {
+                            "type": [
+                                "string",
+                                "null"
+                            ]
+                        },
+                        "failureRedirectUrl": {
+                            "type": [
+                                "string",
+                                "null"
+                            ]
+                        }
+                    },
+                    "additionalProperties": false,
+                    "description": "The feedback the action configures, for a notification button that ran it from another page."
+                },
                 "state": {
                     "type": "object",
                     "additionalProperties": {
@@ -20747,6 +20969,57 @@
                 },
                 "replacement": {
                     "$ref": "#/definitions/ActionReplacement"
+                },
+                "feedback": {
+                    "type": "object",
+                    "properties": {
+                        "successNotification": {
+                            "anyOf": [
+                                {
+                                    "$ref": "#/definitions/Notification"
+                                },
+                                {
+                                    "type": "null"
+                                }
+                            ]
+                        },
+                        "successNotificationTitle": {
+                            "type": [
+                                "string",
+                                "null"
+                            ]
+                        },
+                        "successRedirectUrl": {
+                            "type": [
+                                "string",
+                                "null"
+                            ]
+                        },
+                        "failureNotification": {
+                            "anyOf": [
+                                {
+                                    "$ref": "#/definitions/Notification"
+                                },
+                                {
+                                    "type": "null"
+                                }
+                            ]
+                        },
+                        "failureNotificationTitle": {
+                            "type": [
+                                "string",
+                                "null"
+                            ]
+                        },
+                        "failureRedirectUrl": {
+                            "type": [
+                                "string",
+                                "null"
+                            ]
+                        }
+                    },
+                    "additionalProperties": false,
+                    "description": "The feedback the action configures, for a notification button that ran it from another page."
                 },
                 "state": {
                     "type": "object",

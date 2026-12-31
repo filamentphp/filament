@@ -869,6 +869,28 @@ impl Tree {
         self.by_key.get(key).copied()
     }
 
+    /// The only action with the absolute key `name` or, failing that, the local key `name`.
+    pub(crate) fn find_action(&self, name: &str) -> Option<(usize, &CustomComponent)> {
+        let action = |index: usize| match self.entries[index]
+            .component
+            .as_ref()
+            .map(|component| &*component.0)
+        {
+            Some(Inner::Node(node)) if node.is_action && node.kind == "button" => {
+                Some((index, node))
+            }
+            _ => None,
+        };
+        if let Some(index) = self.index_of(name) {
+            return action(index);
+        }
+        let mut matches = (0..self.entries.len())
+            .filter_map(action)
+            .filter(|(_, node)| node.key.as_deref() == Some(name));
+        let found = matches.next()?;
+        matches.next().is_none().then_some(found)
+    }
+
     /// The fields, each with its index and state path, in definition order.
     pub(crate) fn fields(&self) -> impl DoubleEndedIterator<Item = (usize, &dyn Field, &str)> {
         self.entries

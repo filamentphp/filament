@@ -399,7 +399,7 @@ impl<User: Authenticatable + Model> ProfileColumns<User> {
                             return Ok(());
                         }
                         return email_change::requested_notification(new_email)
-                            .send(context.request());
+                            .send(context.request()).await;
                     }
                     if let Some(reservation) = changes.reservation.get()
                         && !reservation.publish(user, columns.email, None).await?
@@ -415,7 +415,7 @@ impl<User: Authenticatable + Model> ProfileColumns<User> {
                     Notification::new()
                         .title(crate::localization::get("filament-panels::auth/pages/edit-profile.notifications.saved.title"))
                         .success()
-                        .send(context.request())
+                        .send(context.request()).await
                 }
             })
     }

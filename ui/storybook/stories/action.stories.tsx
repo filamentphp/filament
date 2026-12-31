@@ -11,7 +11,7 @@ import {
     row,
     SchemaStory,
 } from './support/schema'
-import { delay, type MethodRequest } from './support/server'
+import { delay, type MethodRequest, methodsUrl } from './support/server'
 
 const triggers = ['button', 'link', 'iconButton', 'badge'] as const
 const sizes = ['xs', 'sm', 'md', 'lg', 'xl'] as const
@@ -97,6 +97,72 @@ export const Notifications: Story = {
                         status: 'warning',
                         color: 'warning',
                         persistent: true,
+                    },
+                }),
+            ]}
+        />
+    ),
+}
+
+/**
+ * A notification's buttons open a URL, dispatch a browser event or run an
+ * action on a page. Unship succeeds and closes the popup; Refund fails and
+ * keeps it open.
+ */
+export const NotificationButtons: Story = {
+    parameters: {
+        server: async ({ method, component }: MethodRequest) => {
+            await delay()
+            if (method !== 'filament:notificationAction')
+                return { result: null }
+            return component === 'refund'
+                ? {
+                      result: null,
+                      outcome: 'failure',
+                      message: 'Refunds are closed for this order.',
+                  }
+                : {
+                      result: null,
+                      feedback: { successNotificationTitle: 'Order unshipped' },
+                  }
+        },
+    },
+    render: () => (
+        <SchemaStory
+            layout={inline}
+            schema={[
+                methodButton('Ship', 'ship', {
+                    successNotification: {
+                        title: 'Order shipped',
+                        body: 'Ada Lovelace ordered 3 products.',
+                        status: 'success',
+                        persistent: true,
+                        actions: [
+                            {
+                                name: 'view',
+                                label: 'View order',
+                                trigger: 'button',
+                                size: 'sm',
+                                url: '#order',
+                            },
+                            {
+                                name: 'unship',
+                                label: 'Unship',
+                                trigger: 'link',
+                                size: 'sm',
+                                color: 'gray',
+                                page: { url: methodsUrl, action: 'unship' },
+                                close: true,
+                            },
+                            {
+                                name: 'refund',
+                                label: 'Refund',
+                                trigger: 'link',
+                                size: 'sm',
+                                color: 'danger',
+                                page: { url: methodsUrl, action: 'refund' },
+                            },
+                        ],
                     },
                 }),
             ]}

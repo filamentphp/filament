@@ -3123,7 +3123,8 @@ impl ApprovalBinding {
                         "filament-actions::approval.notifications.requested.title",
                     ))
                     .success()
-                    .send(context.request())?;
+                    .send(context.request())
+                    .await?;
                 // The action hasn't run, so close the modal without its success feedback or redirect.
                 Err(ActionStop::Cancel.into())
             })

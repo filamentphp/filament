@@ -103,6 +103,7 @@ async fn reset_password<User: Authenticatable>(
         ))
         .success()
         .send(context.request())
+        .await
 }
 
 #[derive(Deserialize)]

@@ -351,16 +351,22 @@ impl<M: Model + Serialize, A: Model + Authenticatable> Edit<M, A> {
             })
             .await?;
         match result {
-            Ok(_) => Notification::new()
-                .title(crate::localization::get(
-                    "filament-actions::approval.notifications.applied.title",
-                ))
-                .success()
-                .send(context.request()),
-            Err(error) if error.is::<ActionFailed>() => Notification::new()
-                .title(error.to_string())
-                .danger()
-                .send(context.request()),
+            Ok(_) => {
+                Notification::new()
+                    .title(crate::localization::get(
+                        "filament-actions::approval.notifications.applied.title",
+                    ))
+                    .success()
+                    .send(context.request())
+                    .await
+            }
+            Err(error) if error.is::<ActionFailed>() => {
+                Notification::new()
+                    .title(error.to_string())
+                    .danger()
+                    .send(context.request())
+                    .await
+            }
             Err(error) => Err(error),
         }
     }

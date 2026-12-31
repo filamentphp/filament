@@ -29,6 +29,25 @@ export const Inbox = {
                     title: 'Import finished',
                     status: 'success',
                     body: 'Added 48 products to the catalog.',
+                    actions: [
+                        {
+                            name: 'view',
+                            label: 'View products',
+                            trigger: 'button',
+                            size: 'sm',
+                            url: '#products',
+                            markAsRead: true,
+                        },
+                        {
+                            name: 'undo',
+                            label: 'Undo import',
+                            trigger: 'link',
+                            size: 'sm',
+                            color: 'gray',
+                            page: { url: methodsUrl, action: 'undoImport' },
+                            close: true,
+                        },
+                    ],
                 },
             },
             {
@@ -45,6 +64,11 @@ export const Inbox = {
     },
     parameters: {
         server: (({ method, arguments: { id } }) => {
+            if (method === 'filament:notificationAction')
+                return {
+                    result: null,
+                    feedback: { successNotificationTitle: 'Import undone' },
+                }
             if (method === 'clearNotifications') items = []
             if (method === 'removeNotification')
                 items = items.filter((item) => item.id !== id)

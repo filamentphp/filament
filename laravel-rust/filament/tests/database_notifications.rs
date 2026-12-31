@@ -6,6 +6,7 @@ mod common;
 use std::future::ready;
 use std::time::Duration;
 
+use filament::actions::Action;
 use filament::notifications::Notification;
 use filament::pages::tenancy::EditTenantProfile;
 use filament::schemas::{CustomComponent, Text};
@@ -174,6 +175,43 @@ async fn only_committed_deliveries_signal_the_recipient_in_the_shared_broadcast_
         Ok(())
     })
     .await
+}
+
+#[laravel::test]
+async fn stored_notifications_keep_the_buttons_they_were_sent_with() -> laravel::Result<()> {
+    let app = common::configure([])
+        .with_migrations(migrations())
+        .with_providers(|providers| {
+            providers.add(panel("admin"));
+        })
+        .create();
+    app.scope(async || {
+        Notification::new()
+            .title("New order")
+            .actions([Action::new("view")
+                .url("/admin/orders/5")
+                .mark_as_read(true)])
+            .send_to_database(&user(1), "admin")
+            .await
+    })
+    .await?;
+    let page = app
+        .get(DASHBOARD)
+        .acting_as(&user(1))
+        .await
+        .assert_inertia();
+    let scope = page.prop("panel.databaseNotifications.scope").unwrap();
+
+    app.post(DASHBOARD)
+        .acting_as(&user(1))
+        .json(call("getNotifications", scope, &Value::Null))
+        .await
+        .assert_ok()
+        .assert_json_path(
+            "result.items.0.content.actions",
+            json!([{"name": "view", "label": "View", "disabled": false, "trigger": "link", "size": "sm", "url": "/admin/orders/5", "markAsRead": true}]),
+        );
+    Ok(())
 }
 
 #[laravel::test]
@@ -590,7 +628,7 @@ async fn background_and_request_deliveries_share_the_verified_tenant_but_popups_
                                 notification
                                     .send_to_database_and_dispatch(&user(1), &context)
                                     .await?;
-                                notification.send(context.request())
+                                notification.send(context.request()).await
                             })]),
                     ]),
             );

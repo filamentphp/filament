@@ -587,6 +587,20 @@ class Tree
         return null;
     }
 
+    /** Finds the only action with this full key or, failing that, this local key. */
+    public function findAction(string $name): ?ResolvedComponent
+    {
+        $entry = $this->find($name);
+
+        if ($entry !== null) {
+            return $entry->component instanceof Action ? $entry : null;
+        }
+
+        $matches = array_filter($this->entries, static fn (ResolvedComponent $entry): bool => $entry->component instanceof Action && $entry->component->getKey() === $name);
+
+        return count($matches) === 1 ? reset($matches) : null;
+    }
+
     public function findMethodOwner(string $key, Context $context, FormState $state): ?ResolvedComponent
     {
         $entry = $this->find($key);

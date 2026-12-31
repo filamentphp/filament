@@ -112,6 +112,32 @@ func assignProject(ctx *filament.Context, user *models.User) error {
 
 `SendToDatabase()` stores the notification without signaling open pages. The list and unread count refresh on reconnect, so recipients can still read notifications they missed while offline or with the page closed.
 
+## Marking notifications as read from actions
+
+Use `MarkAsRead(true)` on a notification [action](overview#adding-actions-to-notifications) to mark the notification as read after its action is used from the list, or `MarkAsUnread(true)` to mark it as unread:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+
+	"app/models"
+)
+
+func notifyImported(ctx *filament.Context, user *models.User) error {
+	return filament.NewNotification().
+		Title("Import finished").
+		Actions(
+			actions.NewAction("view").
+				URL("/admin/imports/12").
+				MarkAsRead(true),
+		).
+		SendToDatabase(ctx, user)
+}
+```
+
+Stored actions keep the URLs and page actions they were sent with. The destination page or action checks the recipient's access again when the action is used.
+
 ## Sending notifications from a background job
 
 Outside a panel request, pass the configured panel to `Panel()` and, for a [tenant panel](../02-panels/tenancy), the tenant model to `Tenant()`.

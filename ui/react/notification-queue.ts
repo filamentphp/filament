@@ -15,6 +15,11 @@ function plain(content?: TextContent) {
     return typeof content === 'string' ? content : content?.plain
 }
 
+/** How long a popup shows before it closes by itself. */
+export function notificationDuration(notification: Notification) {
+    return notification.persistent ? Infinity : duration
+}
+
 /** Shows a popup or replaces the one with the same ID. */
 export function sendNotification(notification: Notification) {
     return toaster({
@@ -29,7 +34,7 @@ export function sendNotification(notification: Notification) {
             notification.status === 'danger'
                 ? 'error'
                 : (notification.status ?? 'default'),
-        duration: notification.persistent ? Infinity : duration,
+        duration: notificationDuration(notification),
     })
 }
 

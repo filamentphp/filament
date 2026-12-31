@@ -78,7 +78,12 @@ impl Notification {
     ) -> laravel::Result<()> {
         destination
             .into()
-            .store(users.recipients(), "notification", self, false)
+            .store(
+                users.recipients(),
+                "notification",
+                self.content(&Context::current()).await?,
+                false,
+            )
             .await
     }
 
@@ -93,7 +98,12 @@ impl Notification {
     ) -> laravel::Result<()> {
         destination
             .into()
-            .store(users.recipients(), "notification", self, true)
+            .store(
+                users.recipients(),
+                "notification",
+                self.content(&Context::current()).await?,
+                true,
+            )
             .await
     }
 
@@ -108,7 +118,12 @@ impl Notification {
     ) -> laravel::Result<()> {
         destination
             .into()
-            .store(slice::from_ref(user), "popup", self.popup()?, false)
+            .store(
+                slice::from_ref(user),
+                "popup",
+                self.popup(&Context::current()).await?,
+                false,
+            )
             .await
     }
 }
@@ -353,7 +368,7 @@ impl<'a> Mailbox<'a> {
         let mut items = Vec::new();
         for row in rows.iter().take(50) {
             let content = match references.get(&row.id) {
-                Some(notification) => serde_json::to_value(notification)?,
+                Some(notification) => notification.content(self.context).await?,
                 None => serde_json::from_str(&row.data)?,
             };
             items.push(json!({ "id": row.id, "read": row.read_at.is_some(), "createdAt": row.created_at, "content": content }));

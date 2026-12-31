@@ -15,6 +15,27 @@ export interface NotificationContentProps {
     icon?: string
     iconColor?: Color
     color?: Color
+    actions?: NotificationAction[]
+}
+
+/**
+ * A button below a notification's content. It opens a URL, dispatches a
+ * browser event or runs an action on a page. Neither carries code, and the
+ * destination or the page checks access when the button is used.
+ */
+export interface NotificationAction extends ActionTriggerProps {
+    name: string
+    url?: string
+    openUrlInNewTab?: boolean
+    postToUrl?: boolean
+    /** Runs the action with this local or full key on the page at `url`, on the same origin. */
+    page?: { url: string; action: string }
+    /** Dispatched on `window` as a `CustomEvent` with `data` as its `detail`. */
+    dispatch?: { event: string; data?: Record<string, unknown> }
+    /** Closes a popup, or removes a stored notification, after the button succeeds. */
+    close?: boolean
+    markAsRead?: boolean
+    markAsUnread?: boolean
 }
 
 export interface Notification extends NotificationContentProps {
@@ -847,6 +868,16 @@ export interface MethodResponse<Result = unknown> {
         preserve?: Record<string, unknown>
     }
     replacement?: ActionReplacement
+    /** The feedback the action configures, for a notification button that ran it from another page. */
+    feedback?: Pick<
+        ActionProps,
+        | 'successNotification'
+        | 'successNotificationTitle'
+        | 'successRedirectUrl'
+        | 'failureNotification'
+        | 'failureNotificationTitle'
+        | 'failureRedirectUrl'
+    >
     /** The values the hooks changed in the form. */
     state?: Record<string, FormValue>
     /** Extends the comparison for newly revealed paths or replaces it after a form refresh. */
@@ -1300,7 +1331,7 @@ export interface ActionProps extends ActionTriggerProps {
     bulk?: true
     /** Check the saved outcome if a write loses its response. */
     retryable?: true
-    /** Register the dialog without rendering a control. */
+    /** Register the action without rendering a control, for a dialog opened from a URL or a notification button. */
     hiddenTrigger?: true
     arguments?: Record<string, unknown>
     keyBindings?: string[]

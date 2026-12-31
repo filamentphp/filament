@@ -1218,7 +1218,7 @@ func (p *Panel) callMethod(page *Page, afterSubmit web.Handler) web.Handler {
 		// A late hook, render or encoding failure must not invite a retry
 		// after a save or an action that may already have written data.
 		var notifications []popup
-		if body.Method == submit || body.Method == "action" || body.Method == "surface" || body.Method == "readSurface" || body.Method == "applySurface" {
+		if body.Method == submit || body.Method == "action" || body.Method == "filament:notificationAction" || body.Method == "surface" || body.Method == "readSurface" || body.Method == "applySurface" {
 			defer func() {
 				request, depth := body.innermost()
 				if !request.saved && !request.applied && request.terminal == nil {

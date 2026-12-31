@@ -2019,6 +2019,23 @@ pub(crate) struct MethodRequest {
 }
 
 impl MethodRequest {
+    /// A request that runs the action at `component` without any browser input.
+    pub(crate) fn action_without_input(component: String) -> Self {
+        Self {
+            component,
+            form: None,
+            table: None,
+            method: "action".to_owned(),
+            arguments: None,
+            state: None,
+            loaded_schemas: None,
+            edit_baseline: None,
+            resolutions: None,
+            updated: None,
+            old: None,
+        }
+    }
+
     /// Checks addresses and loaded schema limits for both page and surface requests.
     pub(crate) fn require(&self) -> laravel::Result<()> {
         let mut invalid = InvalidInput::new();

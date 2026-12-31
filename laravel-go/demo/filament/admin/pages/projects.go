@@ -78,6 +78,17 @@ func projectForm(ctx *filament.Context, shared int, projectResource *filament.Re
 			ctx.Request().Session().Put("project-id", project.ID)
 
 			return nil
+		}).
+		AfterCreate(func(ctx *filament.Context, _ map[string]any, project *models.Project) error {
+			return filament.NewNotification().
+				Title("New project").
+				Icon(filament.HeroiconOutlinedFolder).
+				Body(project.Name+" is ready for its tasks.").
+				Actions(
+					actions.NewAction("view").
+						URL("/admin/projects"),
+				).
+				SendToDatabase(ctx, models.CurrentUser(ctx))
 		})
 	selected := session.Get("project-id")
 	owned := model.Query[models.Project]().WhereNull("organization_id").WhereEq("owner", owner)

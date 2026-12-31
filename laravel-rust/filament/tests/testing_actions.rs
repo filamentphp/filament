@@ -237,6 +237,7 @@ async fn a_nested_dialog_uses_live_edits_and_applies_changes_to_its_parent_draft
                 .title("Renamed")
                 .info()
                 .send(context.request())
+                .await
         }));
     let edit = Action::new("edit")
         .modal(Modal::new().lazy(false))
@@ -293,7 +294,8 @@ async fn dotted_names_are_literal_and_confirmation_arguments_reach_the_real_meth
             Notification::new()
                 .title(context.arguments()["title"].as_str().unwrap())
                 .info()
-                .send(context.request())?;
+                .send(context.request())
+                .await?;
             Ok(json!({"outcome":"failure"}))
         }));
     let app =
@@ -450,6 +452,7 @@ async fn page_submitters_use_the_enclosing_or_named_form_and_pass_their_argument
                 Notification::new()
                     .title(context.arguments()["source"].as_str().unwrap())
                     .send(context.request())
+                    .await
             })
     };
     let confirm = Action::new("saveTeam")
@@ -513,6 +516,7 @@ async fn confirmed_secondary_submitters_never_apply_or_close_the_primary_draft()
             Notification::new()
                 .title("Previewed")
                 .send(context.request())
+                .await
         });
     let editor = Form::new("editor").schema([TextInput::new("title")]);
     let edit = Action::new("edit")

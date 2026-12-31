@@ -10,11 +10,12 @@ Call `send()` during a request with a session, including in a controller before 
 use filament::notifications::Notification;
 use laravel::http::Request;
 
-fn saved(request: &Request) -> laravel::Result<()> {
+async fn saved(request: &Request) -> laravel::Result<()> {
     Notification::new()
         .title("Saved")
         .success()
         .send(request)
+        .await
 }
 ```
 
@@ -39,6 +40,108 @@ Notification::new()
 ```
 
 Use `success()`, `info()`, `warning()` or `danger()` to set the default icon and icon color, or pass a `filament::notifications::Status` to `status()`. `color()` sets the background separately.
+
+## Adding actions to notifications
+
+Notifications support [actions](../actions/overview), which render as small links below the content. Use `button()` or other [trigger styles](../actions/overview#choosing-a-trigger-style) to change how they look:
+
+```rust
+use filament::Color;
+use filament::actions::Action;
+use filament::notifications::Notification;
+use laravel::http::Request;
+
+async fn shipped(request: &Request) -> laravel::Result<()> {
+    Notification::new()
+        .title("Order shipped")
+        .success()
+        .actions([
+            Action::new("view")
+                .button()
+                .url("/admin/orders/5"),
+            Action::new("unship")
+                .color(Color::Gray)
+                .page("/admin/orders/5"),
+        ])
+        .send(request)
+        .await
+}
+```
+
+A notification action opens a URL, runs an action on a page or dispatches a browser event. It can't run its own `action()` handler or open a modal. Actions hidden with `hidden()` or `visible()` are left out when the notification is sent, so a condition on the current user describes the sender, not the recipient. Showing an action is never permission: the destination page or action checks access when it's used.
+
+### Opening URLs from notification actions
+
+Pass a URL to `url()`, and use `open_url_in_new_tab(true)` to open it in a new tab. Use `post_to_url(true)` to send a POST request to a URL on the same origin:
+
+```rust
+use filament::actions::Action;
+
+Action::new("view")
+    .url("/admin/orders/5")
+    .open_url_in_new_tab(true)
+```
+
+Filament only follows `http`, `https`, `mailto` and `tel` URLs. Authorize the destination route.
+
+### Running a page action from a notification
+
+Use `page()` with a page's URL to run that page's action with the same key when the button is used. The page resolves its action for the current user and checks visibility, authorization and the record as its own button would, then shows the action's success notification and follows its redirect:
+
+```rust
+use filament::Context;
+use filament::actions::Action;
+use filament::notifications::Notification;
+use filament::resources::Resource;
+use crate::models::{Order, User};
+
+async fn notify_shipped(
+    context: &Context,
+    orders: &Resource<Order, User>,
+    user: &User,
+    order: &Order,
+) -> laravel::Result<()> {
+    let url = orders
+        .url()
+        .context(context)
+        .page("edit")
+        .record(order)
+        .build()?;
+
+    Notification::new()
+        .title("Order shipped")
+        .actions([Action::new("unship").page(url)])
+        .send_to_database(user, context)
+        .await
+}
+```
+
+The page action must not need a modal or a form. If more than one action on the page uses the key, pass the full key, such as `Action::new("headerActions.unship")`. To keep an action off the page itself, call `hidden_trigger(true)` on it. A stored action stops working if the page or its action is removed; using it then shows an error.
+
+### Dispatching browser events from notification actions
+
+Use `dispatch()` to dispatch a browser event on `window`, and `dispatch_data()` to set the event's `detail`. Listen for it in your [frontend code](../../../ui/docs/notifications#handling-notification-events):
+
+```rust
+use filament::actions::Action;
+use serde_json::json;
+
+Action::new("track")
+    .dispatch("trackOrder")
+    .dispatch_data(json!({"order": 5}))
+```
+
+### Closing notifications from actions
+
+Use `close()` to close the pop-up after its action succeeds. For a [database notification](database-notifications), `close()` removes it from the list. A failed action keeps the notification open:
+
+```rust
+use filament::actions::Action;
+
+Action::new("unship")
+    .page("/admin/orders/5")
+    .close()
+```
 
 ## Keeping a notification open
 

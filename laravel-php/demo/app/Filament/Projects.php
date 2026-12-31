@@ -12,6 +12,7 @@ use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\TextInput;
 use Filament\Heroicon;
 use Filament\History;
+use Filament\Notifications\Notification;
 use Filament\Page;
 use Filament\Persistence\ModelPersistence;
 use Filament\Persistence\Operation;
@@ -53,7 +54,16 @@ class Projects extends Page
                     $mapping = ModelPersistence::make()
                         ->authorizeUsing(static fn (?Project $subject): bool => $subject === null || ($subject->organization_id === null && $subject->owner === $owner))
                         ->value('owner', $owner)
-                        ->afterSave(static fn (Project $subject) => $request->session()->put('project-id', $subject->getKey()));
+                        ->afterSave(static fn (Project $subject) => $request->session()->put('project-id', $subject->getKey()))
+                        ->afterCreate(static fn (Project $subject) => Notification::make()
+                            ->title('New project')
+                            ->icon(Heroicon::OutlinedFolder)
+                            ->body("{$subject->name} is ready for its tasks.")
+                            ->actions([
+                                Action::make('view')
+                                    ->url('/admin/projects'),
+                            ])
+                            ->sendToDatabase($request->user()));
                     $selected = $request->session()->get('project-id');
                     $projects = Project::onWriteConnection()->where('organization_id', null)->where('owner', $owner);
 

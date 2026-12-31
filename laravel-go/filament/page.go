@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/filamentphp/filament-laravel-go/internal/localization"
@@ -643,6 +644,7 @@ type methodResponse struct {
 	Message            string                     `json:"message,omitempty"`
 	ActionSuccess      *actionSuccess             `json:"actionSuccess,omitempty"`
 	Replacement        *actionReplacement         `json:"replacement,omitempty"`
+	Feedback           map[string]any             `json:"feedback,omitempty"`
 	Surfaces           map[string]modalDefinition `json:"surfaces,omitempty"`
 	Completion         *completion                `json:"completion,omitempty"`
 	Result             any                        `json:"result"`
@@ -738,7 +740,7 @@ func (t *tree) requestOwner(component, form string) int {
 func (p *Page) call(ctx context.Context, request *methodRequest) (response methodResponse, ok bool, err error) {
 	if p.embedded {
 		switch request.Method {
-		case "action", "prepareSurface", "readSurface", "surface", "applySurface":
+		case "action", "filament:notificationAction", "prepareSurface", "readSurface", "surface", "applySurface":
 			return response, true, web.Errorf(http.StatusForbidden, "%s", localization.Get(ctx, "filament::errors.http.403"))
 		}
 	}
@@ -753,8 +755,80 @@ func (p *Page) call(ctx context.Context, request *methodRequest) (response metho
 	if request.Method == "filament:authorizeRealtime" || request.Method == "filament:refreshSubject" {
 		return resolved.callRealtime(ctx, request)
 	}
+	if request.Method == "filament:notificationAction" {
+		return resolved.callNotificationAction(ctx, request)
+	}
 
 	return resolved.dispatch(ctx, request, nil)
+}
+
+// feedbackProps are the action props a notification button receives after
+// running the action from another page.
+var feedbackProps = []string{"successNotification", "successNotificationTitle", "successRedirectUrl", "failureNotification", "failureNotificationTitle", "failureRedirectUrl"}
+
+// callNotificationAction runs the action a notification button names, as its
+// own button on this page would. The button only names the action, so the
+// page decides who may run it now.
+func (t *tree) callNotificationAction(ctx context.Context, request *methodRequest) (response methodResponse, ok bool, err error) {
+	index := t.findAction(request.Component)
+	if index < 0 || request.Form != nil && *request.Form != "" {
+		return response, false, nil
+	}
+	if slices.ContainsFunc(t.ancestors(index), func(ancestor int) bool { return t.entries[ancestor].form() != nil }) {
+		return response, false, nil
+	}
+	action, _ := t.entries[index].component.(interface{ opensModal() bool })
+	if _, runs := t.entries[index].method("action"); !runs || action == nil || action.opensModal() {
+		return response, false, nil
+	}
+	state := NewFormState(nil)
+	if hidden, _, _, err := t.hiddenDisabled(ctx, index, state); err != nil || hidden {
+		return response, err != nil, err
+	}
+
+	node, err := t.render(ctx, index, state, nil)
+	if err != nil {
+		return response, true, err
+	}
+	props, _ := node.Props.(map[string]any)
+	feedback := map[string]any{}
+	for _, name := range feedbackProps {
+		if value := props[name]; value != nil {
+			feedback[name] = value
+		}
+	}
+
+	request.Component, request.Method = t.entries[index].key, "action"
+	request.Arguments, request.State, request.Updated, request.Old, request.Table = map[string]any{}, map[string]any{}, nil, map[string]any{}, nil
+	response, ok, err = t.dispatch(ctx, request, nil)
+	if ok && err == nil && len(feedback) > 0 {
+		response.Feedback = feedback
+	}
+
+	return response, ok, err
+}
+
+// findAction returns the only action with this full key or, failing that,
+// this local key, or -1.
+func (t *tree) findAction(name string) int {
+	if index := t.indexOf(name); index >= 0 {
+		if _, isAction := t.entries[index].component.(actionComponent); isAction {
+			return index
+		}
+
+		return -1
+	}
+	found := -1
+	for index, entry := range t.entries {
+		if action, isAction := entry.component.(actionComponent); isAction && action.componentBase().key == name {
+			if found >= 0 {
+				return -1
+			}
+			found = index
+		}
+	}
+
+	return found
 }
 
 func (t *tree) dispatch(ctx context.Context, request *methodRequest, surface *surfaceCall) (response methodResponse, ok bool, err error) {

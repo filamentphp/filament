@@ -1,8 +1,11 @@
 package filament
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"slices"
 	"strings"
 
 	"go.laravel.com/str"
@@ -24,6 +27,8 @@ type notificationContent struct {
 	Icon      string `json:"icon,omitempty"`
 	IconColor Color  `json:"iconColor,omitempty"`
 	Color     Color  `json:"color,omitempty"`
+	// Actions are the resolved buttons, as `NotificationAction` in `ui/core/contract.ts` types them.
+	Actions []map[string]any `json:"actions,omitempty"`
 }
 
 type popup struct {
@@ -35,6 +40,7 @@ type popup struct {
 // Notification describes a message independently of where it is delivered.
 type Notification struct {
 	message popup
+	actions []*Action
 	panel   *Panel
 	tenant  any
 }
@@ -116,24 +122,39 @@ func (n *Notification) Persistent(persistent bool) *Notification {
 // IsPersistent reports whether the popup stays open until dismissed.
 func (n *Notification) IsPersistent() bool { return n.message.Persistent }
 
-// MarshalJSON encodes only the reusable content, without popup state.
+// Actions replaces the buttons below the content, which render as small links
+// by default. A button opens a URL, runs an action on a page or dispatches a
+// browser event, and never runs code of its own. Hidden buttons are left out
+// when the notification is sent.
+func (n *Notification) Actions(actions ...*Action) *Notification {
+	if slices.Contains(actions, nil) {
+		panic("filament: a notification button cannot be nil")
+	}
+	n.actions = slices.Clone(actions)
+
+	return n
+}
+
+// MarshalJSON encodes only the reusable content, without popup state. Button
+// callbacks run without a request; sending the notification resolves them for one.
 func (n *Notification) MarshalJSON() ([]byte, error) {
-	if err := n.validate(); err != nil {
+	message, err := n.resolve(context.Background())
+	if err != nil {
 		return nil, err
 	}
 
-	return json.Marshal(n.message.notificationContent)
+	return json.Marshal(message.notificationContent)
 }
 
 // Send queues a popup for the method response or next panel page.
 func (n *Notification) Send(request *web.Request) error {
-	if err := n.validate(); err != nil {
+	message, err := n.resolve(request)
+	if err != nil {
 		return err
 	}
 	if !request.HasSession() {
 		return errors.New("filament: notifications require a session")
 	}
-	message := n.message
 	if message.ID == "" {
 		message.ID = str.Random(32)
 	}
@@ -162,6 +183,105 @@ func (n *Notification) validate() error {
 	return nil
 }
 
+// resolve validates the notification and resolves its buttons for ctx.
+// Visibility is checked once, when sending. Using a button checks access again.
+func (n *Notification) resolve(ctx context.Context) (popup, error) {
+	if err := n.validate(); err != nil {
+		return popup{}, err
+	}
+	message := n.message
+	if len(n.actions) == 0 {
+		return message, nil
+	}
+
+	here := at(ctx, where{triggers: slotTriggers{action: (&Link{}).Size(SizeSmall)}}, copyState(nil))
+	names := map[string]bool{}
+	for _, action := range n.actions {
+		hidden, err := action.hidden.Resolve(here)
+		if err != nil {
+			return popup{}, err
+		}
+		if authorize := action.authorizer(); !hidden && authorize != nil {
+			allowed, err := resourceAllowed(authorize(here.Clone()))
+			if err != nil {
+				return popup{}, err
+			}
+			hidden = !allowed
+		}
+		if hidden {
+			continue
+		}
+		if names[action.key] {
+			return popup{}, fmt.Errorf("filament: a notification has more than one button named %q", action.key)
+		}
+		names[action.key] = true
+		props, err := action.notificationProps(here)
+		if err != nil {
+			return popup{}, err
+		}
+		message.Actions = append(message.Actions, props)
+	}
+
+	return message, nil
+}
+
+// notificationProps resolves a notification button, which only names where it leads.
+func (a *ActionBase[Self]) notificationProps(ctx *Context) (map[string]any, error) {
+	if a.handler.call != nil || a.submit != nil || a.refreshForm != nil || a.opensModal() || len(a.surfaces) > 0 || a.resourceAction != nil || a.recordBinding != nil {
+		return nil, fmt.Errorf("filament: notification button %q can open a URL, dispatch a browser event or run an action on a page, but can't run its own handler or open a modal", a.key)
+	}
+	if a.markAsRead && a.markAsUnread {
+		return nil, fmt.Errorf("filament: notification button %q can't mark the notification as both read and unread", a.key)
+	}
+	if len(a.dispatchData) > 0 && a.dispatch == "" {
+		return nil, fmt.Errorf("filament: notification button %q sets event data without Dispatch", a.key)
+	}
+
+	settings, err := a.triggerPresentation(ctx)
+	if err != nil {
+		return nil, err
+	}
+	settings["label"], settings["disabled"], settings["url"], settings["page"] = a.label, a.disabled, a.url, a.page
+	for _, name := range []string{"openUrlInNewTab", "postToUrl"} {
+		if option, ok := a.options[name]; ok {
+			settings[name] = option
+		}
+	}
+	props, expressions, err := resolveProps(ctx, settings)
+	if err != nil {
+		return nil, err
+	}
+	if len(expressions) > 0 {
+		return nil, fmt.Errorf("filament: notification button %q can't use expressions", a.key)
+	}
+
+	props["name"] = a.key
+	if props["url"] == "" {
+		delete(props, "url")
+	}
+	if page := props["page"]; page == "" {
+		delete(props, "page")
+	} else {
+		props["page"] = map[string]string{"url": page.(string), "action": a.key}
+	}
+	if a.dispatch != "" {
+		dispatch := map[string]any{"event": a.dispatch}
+		if len(a.dispatchData) > 0 {
+			dispatch["data"] = a.dispatchData
+		}
+		props["dispatch"] = dispatch
+	}
+	for name, enabled := range map[string]bool{"close": a.close, "markAsRead": a.markAsRead, "markAsUnread": a.markAsUnread, "openUrlInNewTab": props["openUrlInNewTab"] == true, "postToUrl": props["postToUrl"] == true} {
+		if enabled {
+			props[name] = true
+		} else {
+			delete(props, name)
+		}
+	}
+
+	return props, nil
+}
+
 func pullNotifications(request *web.Request) []popup {
 	if !request.HasSession() {
 		return nil
@@ -183,10 +303,7 @@ func notificationProp[V notificationSetting](setting V) Prop[popup] {
 		if err != nil {
 			return popup{}, err
 		}
-		if err := value.validate(); err != nil {
-			return popup{}, err
-		}
 
-		return value.message, nil
+		return value.resolve(ctx)
 	})
 }

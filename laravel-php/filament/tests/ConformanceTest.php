@@ -1362,6 +1362,49 @@ class ConformanceFixture
                     ->afterLabel(TextInput::make('code')->required()),
             ])]),
             static::actionsPage(),
+            Page::make('notification-buttons')
+                ->headerActions([
+                    Action::make('unship')
+                        ->action(static fn (): string => 'Unshipped')
+                        ->successNotificationTitle('Order unshipped')
+                        ->successRedirectUrl('/admin/orders/5'),
+                    Action::make('cancel')
+                        ->requiresConfirmation()
+                        ->action(static fn (): null => null),
+                    Action::make('restricted')
+                        ->hidden()
+                        ->action(static fn (): null => null),
+                ])
+                ->content([
+                    Action::make('archive')
+                        ->hiddenTrigger()
+                        ->action(static fn (): string => 'Archived'),
+                    Form::make('order')->schema([
+                        Action::make('refund')->action(static fn (): string => 'Refunded'),
+                    ]),
+                    Action::make('ship')->action(static function (): void {
+                        Notification::make()
+                            ->title('Order shipped')
+                            ->actions([
+                                Action::make('view')
+                                    ->label('View order')
+                                    ->button()
+                                    ->url('/admin/orders/5', shouldOpenInNewTab: true)
+                                    ->markAsRead(),
+                                Action::make('unship')
+                                    ->color('gray')
+                                    ->page('/admin/notification-buttons')
+                                    ->close(),
+                                Action::make('track')
+                                    ->dispatch('trackOrder', ['order' => 5])
+                                    ->close(),
+                                Action::make('audit')
+                                    ->url('/admin/audit')
+                                    ->hidden(),
+                            ])
+                            ->send();
+                    }),
+                ]),
             Page::make('notifications')->content([
                 Action::make('publish')
                     ->successNotificationTitle('Old')

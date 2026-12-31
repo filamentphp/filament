@@ -1040,7 +1040,7 @@ impl Form {
                 Feedback::Without => None,
                 Feedback::Title(title) => Some(title.resolve(&root).await?),
                 Feedback::Message(message) => {
-                    props.insert(name.to_owned(), message.resolve(&root).await?.popup()?);
+                    props.insert(name.to_owned(), message.popup(&root).await?);
                     continue;
                 }
             };
