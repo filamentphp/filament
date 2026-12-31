@@ -229,6 +229,7 @@ func (g *Group) format(ctx context.Context, value any, title bool) (string, erro
 		if !title {
 			return moment.Format(time.DateOnly), nil
 		}
+
 		return shortDate(ctx, moment, ""), nil
 	}
 	switch typed := value.(type) {

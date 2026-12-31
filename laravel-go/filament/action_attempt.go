@@ -173,6 +173,7 @@ func (h *recordHandler[T, Input, Result]) checkedBinding(resource *Resource[T], 
 				if approved != nil {
 					ctx = approved.mark(ctx)
 				}
+
 				return h.invoke(ctx, &record, *request.Input)
 			}, nil
 		},

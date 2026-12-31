@@ -101,6 +101,7 @@ func (a API) writeRoutes(resource ResourceReader) []apiWriteRoute {
 	if a.delete {
 		routes = append(routes, apiWriteRoute{http.MethodDelete, path + "/{key}", "delete", abilityDelete, resource.action("delete")})
 	}
+
 	return routes
 }
 

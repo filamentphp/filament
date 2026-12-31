@@ -469,6 +469,7 @@ func (r *modelRecords[T]) bindResourceAction(template *Action, policy func(conte
 					if db.IsNotFound(err) {
 						return auth.DenyAsNotFound()
 					}
+
 					return err
 				}
 				// The page or table may share the original subject with other actions.

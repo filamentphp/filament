@@ -185,6 +185,7 @@ func (f *formSettings) fillMissing(ctx context.Context, key string, values *Form
 					if resolved.entries[other].itemSchema() != nil {
 						index = resolved.collectionSource(other)
 						entry = &resolved.entries[index]
+
 						break
 					}
 				}
@@ -956,6 +957,7 @@ func argumentSource(ctx context.Context, input map[string]any) fieldSource {
 		if key, _ := field.MapItem(); value != nil && !list && (key == "" || !object) {
 			return &argumentValue{value: Items{}, err: badSurfaceArguments(ctx)}, true, nil
 		}
+
 		return &argumentValue{value: value, items: func() (Items, error) {
 			rows, err := field.FilledItems(value)
 			if err != nil {
@@ -1238,6 +1240,7 @@ type initialValues struct {
 // A schema callback can select even a literal default from the browser's draft.
 func (e *entry) hasFixedDefault(ctx context.Context) bool {
 	memo := memoOf(ctx)
+
 	return (memo == nil || !memo.dynamicSurfaceSchema) && !e.fromDynamicSchema && e.field.fillUsing == nil &&
 		(e.field.hasFixedItemDefaults || e.field.hasDefault && !e.field.fieldDefault.dynamic())
 }

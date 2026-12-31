@@ -72,6 +72,7 @@ func (s *resolvedList) resolveSearch(ctx context.Context, read listRead) error {
 			if !enabled {
 				delete(search.individual, name)
 				search.global.columns = slices.DeleteFunc(search.global.columns, func(target string) bool { return target == name })
+
 				continue
 			}
 			if len(requested.columns) != 0 || requested.global && !slices.Contains(search.global.columns, name) {

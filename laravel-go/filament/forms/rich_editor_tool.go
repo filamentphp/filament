@@ -199,7 +199,7 @@ func (t *RichEditorTool) props(ctx *filament.Context) (map[string]any, error) {
 		if item.name == "action" && value == "" {
 			value = t.name
 		}
-		if value != "" && !(item.name == "activeKey" && value == t.name) {
+		if value != "" && (item.name != "activeKey" || value != t.name) {
 			props[item.name] = value
 		}
 	}
@@ -215,8 +215,10 @@ func (t *RichEditorTool) props(ctx *filament.Context) (map[string]any, error) {
 		setting  filament.Prop[bool]
 		fallback bool
 	}{
-		{"toggle", t.toggle, false}, {"disabledWhenNotActive", t.disabledWhenNotActive, false},
-		{"activeStyling", t.activeStyling, true}, {"hiddenLabel", t.hiddenLabel, true},
+		{"toggle", t.toggle, false},
+		{"disabledWhenNotActive", t.disabledWhenNotActive, false},
+		{"activeStyling", t.activeStyling, true},
+		{"hiddenLabel", t.hiddenLabel, true},
 	} {
 		value, err := flag.setting.Resolve(ctx)
 		if err != nil {
@@ -238,6 +240,7 @@ func (r *RichEditor) Tools[V []*RichEditorTool | func(*filament.Context) ([]*Ric
 			if err != nil || tool == nil {
 				return nil, err
 			}
+
 			return []*RichEditorTool{tool}, nil
 		})
 	}

@@ -1025,6 +1025,7 @@ func (a *ActionBase[Self]) configuredSurfaces() (surfaceSet, error) {
 		if a.resourceAction != nil && (a.url.dynamic() || a.url.value != "") {
 			return nil, nil
 		}
+
 		return a.surfaces, nil
 	}
 	if slices.Contains(browserOperations, a.handler.repeaterOperation) {

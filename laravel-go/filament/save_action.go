@@ -519,6 +519,7 @@ func (a *Action) prepareSave(ctx *Context, form *formSettings, declared []Compon
 					return nil, err
 				}
 			}
+
 			return checkRelationshipOwnership(func() error {
 				owner, err := parent.resolve(writing, true)
 				if err != nil {

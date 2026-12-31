@@ -271,6 +271,7 @@ func (a *Action) canUsePageDestination() bool {
 func (a *Action) linkToResourcePage(resource ResourceReader, destination string) *Action {
 	a.cancelParentActions = nil
 	authorize := a.authorize
+
 	return a.AuthorizeUsing(func(ctx *Context) error {
 		if authorize != nil {
 			if err := authorize(ctx); err != nil {

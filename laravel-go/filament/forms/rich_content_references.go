@@ -168,6 +168,7 @@ func (r *RichContentRenderer) replaceMergeTags(document map[string]any) {
 			for child := range richObjects(node["content"]) {
 				visit(child)
 			}
+
 			return
 		}
 		id := node["attrs"].(map[string]any)["id"].(string)

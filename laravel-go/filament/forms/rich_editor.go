@@ -282,6 +282,7 @@ func (r *RichEditor) SubmittedState(ctx *filament.Context, value any) (any, erro
 	}
 
 	parser.forStorage = true
+
 	return parser.render(document, true), nil
 }
 
@@ -307,6 +308,7 @@ func (r *RichEditor) ValidateState(ctx *filament.Context, value any, field filam
 		return message, err
 	}
 	text := parser.render(document, false)
+
 	return r.lengths.Validate(ctx, field.ValidationMessage, utf8.RuneCountInString(text), true, false)
 }
 
