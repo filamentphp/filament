@@ -200,8 +200,10 @@ async fn owned_morph_records_follow_the_shared_cases() -> laravel::Result<()> {
                 input["contacts"] = (0..contacts.len()).map(|index| index.to_string()).collect();
                 for (index, contact) in contacts.iter().enumerate() {
                     if let Some(record) = contact.get("record") {
-                        let index_in_fixture = usize::try_from(record.as_u64().unwrap() - 1).unwrap();
-                        input[format!("contacts.{index}._record")] = json!(contact_ids[index_in_fixture]);
+                        let index_in_fixture =
+                            usize::try_from(record.as_u64().unwrap() - 1).unwrap();
+                        input[format!("contacts.{index}._record")] =
+                            json!(contact_ids[index_in_fixture]);
                     }
                     input[format!("contacts.{index}.name")] = contact["name"].clone();
                     if submitted["forgeParent"] == true {
@@ -242,7 +244,8 @@ async fn owned_morph_records_follow_the_shared_cases() -> laravel::Result<()> {
                     .iter()
                     .all(|address| address.addressable_type.is::<Supplier>()
                         || (address.addressable_type.is::<Order>()
-                            && Some(address.addressable_id) == order.as_ref().map(|order| order.id))),
+                            && Some(address.addressable_id)
+                                == order.as_ref().map(|order| order.id))),
                 "{case}"
             );
             let contacts = Contact::query().get().await?;
@@ -260,7 +263,8 @@ async fn owned_morph_records_follow_the_shared_cases() -> laravel::Result<()> {
                     .iter()
                     .all(|contact| contact.contactable_type.is::<Supplier>()
                         || (contact.contactable_type.is::<Order>()
-                            && Some(contact.contactable_id) == order.as_ref().map(|order| order.id))),
+                            && Some(contact.contactable_id)
+                                == order.as_ref().map(|order| order.id))),
                 "{case}"
             );
 

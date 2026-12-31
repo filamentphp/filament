@@ -17,6 +17,17 @@ pub async fn migrate(connection: &Connection) -> laravel::Result<()> {
         .await?;
     connection
         .schema()
+        .create("view_projects", |table| {
+            table.id();
+            table.big_integer("organization_id");
+            table.string("name");
+            table.string("notes");
+            table.string("cost");
+            table.big_integer("owner_id");
+        })
+        .await?;
+    connection
+        .schema()
         .create("organizations", |table| {
             table.id();
             table.string("name");

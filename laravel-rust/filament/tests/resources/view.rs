@@ -110,17 +110,6 @@ fn stale() -> Subject {
 async fn seed() -> laravel::Result<Value> {
     let fixture: Value =
         serde_json::from_str(include_str!("../../../../conformance/view-action.json"))?;
-    db::default_connection()?
-        .schema()
-        .create("view_projects", |table| {
-            table.id();
-            table.big_integer("organization_id");
-            table.string("name");
-            table.string("notes");
-            table.string("cost");
-            table.big_integer("owner_id");
-        })
-        .await?;
     let project = &fixture["project"];
     db::table("view_projects")
         .insert(values! {
