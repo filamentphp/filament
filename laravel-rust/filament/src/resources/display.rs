@@ -975,21 +975,7 @@ impl<'a, M: Model + Serialize> DisplayPlan<'a, M> {
                 plan.searchable.insert(field.name.to_owned());
             }
         }
-        let pivot = table.relationship_pivot();
-        let pivot_columns: Vec<_> = table
-            .columns
-            .iter()
-            .filter(|column| column.cell.is_pivot())
-            .map(|column| column.cell.name.name)
-            .collect();
-        // A pivot column the owner doesn't allow is never read, sorted or searched.
-        requested.retain(|name, _| !pivot_columns.contains(name));
-        let pivot_names = pivot_columns.into_iter().filter(|name| {
-            pivot.is_some_and(|pivot| {
-                name.strip_prefix("pivot.")
-                    .is_some_and(|name| pivot.names.contains(name))
-            })
-        });
+        let pivot_names = table.take_pivot_columns(&mut requested);
         let mut allowed: BTreeSet<_> = plan
             .readable(registered, access, requested, &aggregates)?
             .into_iter()
@@ -1003,7 +989,7 @@ impl<'a, M: Model + Serialize> DisplayPlan<'a, M> {
             Some(source) => source.resource.allowed_relationships(access),
             None => table.query_relationships(access)?,
         };
-        if let Some(pivot) = pivot {
+        if let Some(pivot) = table.relationship_pivot() {
             plan.relationships
                 .0
                 .insert("pivot", Relationship::pivot(Arc::clone(pivot)));

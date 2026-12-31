@@ -1,5 +1,5 @@
 use std::any::Any;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
 use laravel::db::{self, Builder, Condition, Expr, FromRow, IntoExpr, Row, col};
@@ -305,6 +305,27 @@ impl<A> Table<A> {
 
     pub(crate) fn relationship_pivot(&self) -> Option<&Arc<TablePivot>> {
         self.relationship.as_ref()?.pivot.as_ref()
+    }
+
+    /// Removes the pivot columns from `requested`, since the table reads them from each row's
+    /// link, and returns those the owner allows. A denied one is never read, sorted or searched.
+    pub(crate) fn take_pivot_columns<V>(
+        &self,
+        requested: &mut BTreeMap<&'static str, V>,
+    ) -> Vec<&'static str> {
+        let pivot = self.relationship_pivot();
+        let mut allowed = Vec::new();
+        for column in self.columns.iter().filter(|column| column.cell.is_pivot()) {
+            let name = column.cell.name.name;
+            requested.remove(name);
+            if pivot.is_some_and(|pivot| {
+                name.strip_prefix("pivot.")
+                    .is_some_and(|name| pivot.names.contains(name))
+            }) {
+                allowed.push(name);
+            }
+        }
+        allowed
     }
 
     pub(crate) fn relationship_query<M: Model>(

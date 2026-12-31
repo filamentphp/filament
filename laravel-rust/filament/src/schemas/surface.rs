@@ -256,17 +256,7 @@ impl Surfaces {
                         serde_json::from_value(request).map_err(|_| invalid_arguments())?;
                     let mut request = MethodRequest::from(request);
                     request.require()?;
-                    #[cfg(feature = "database")]
-                    let owner = if mode == MethodMode::Apply {
-                        let mut owner = owner;
-                        owner.submitted_fields = request
-                            .state
-                            .as_ref()
-                            .map(|state| Arc::new(state.keys().cloned().collect()));
-                        owner
-                    } else {
-                        owner
-                    };
+                    let owner = submitting(owner, mode, &request);
                     let mut mounted = owner.mounted(name);
                     // Resolving an action schema turns argument-dependent defaults into literals.
                     mounted.from_dynamic_schema |=
@@ -288,6 +278,27 @@ impl Surfaces {
             }),
         })
     }
+}
+
+/// The caller with the state paths an applied request sent, so a forged value for a hidden pivot
+/// field is still refused after the form drops it.
+#[cfg_attr(
+    not(feature = "database"),
+    expect(
+        unused_mut,
+        unused_variables,
+        reason = "only pivot fields read the sent paths"
+    )
+)]
+fn submitting(mut owner: Context, mode: MethodMode, request: &MethodRequest) -> Context {
+    #[cfg(feature = "database")]
+    if mode == MethodMode::Apply {
+        owner.submitted_fields = request
+            .state
+            .as_ref()
+            .map(|state| Arc::new(state.keys().cloned().collect()));
+    }
+    owner
 }
 
 fn validate_surface(name: &str, modal: &Modal) -> laravel::Result<()> {

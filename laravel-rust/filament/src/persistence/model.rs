@@ -1689,7 +1689,11 @@ impl<M: Model> ModelPersistence<M> {
                     .plans
                     .first()
                     .map_or(&[][..], |plan| plan.pivot_fields.as_slice());
-                with_direct_pivot(values.remove("pivot"), parent.direct_pivot.as_deref(), fields)
+                with_direct_pivot(
+                    values.remove("pivot"),
+                    parent.direct_pivot.as_deref(),
+                    fields,
+                )
             } else {
                 None
             };
@@ -1764,28 +1768,24 @@ impl<M: Model> ModelPersistence<M> {
                 .plans
                 .first()
                 .map_or(&[][..], |plan| plan.pivot_fields.as_slice());
-            let pivot = match &membership {
-                Some(member) => {
-                    mapping
-                        .pivot
-                        .for_save(
-                            &context.for_action_parent(Arc::clone(&member.owner)),
-                            member.pivot.as_ref().map(|link| link.table),
-                            fields,
-                            pivot_input,
-                            operation == Operation::Update,
-                        )
-                        .await?
-                }
+            let pivot = if let Some(member) = &membership {
+                mapping
+                    .pivot
+                    .for_save(
+                        &context.for_action_parent(Arc::clone(&member.owner)),
+                        member.pivot.as_ref().map(|link| link.table),
+                        fields,
+                        pivot_input,
+                        operation == Operation::Update,
+                    )
+                    .await?
+            } else if let Some(name) = fields.first() {
                 // Outside a related record action, nothing could save a pivot field's value.
-                None => {
-                    if let Some(name) = fields.first() {
-                        return Err(laravel::Error::msg(format!(
-                            "allow pivot attribute [pivot.{name}] on the action using `allow_pivot_attributes()`"
-                        )));
-                    }
-                    Map::new()
-                }
+                return Err(laravel::Error::msg(format!(
+                    "allow pivot attribute [pivot.{name}] on the action using `allow_pivot_attributes()`"
+                )));
+            } else {
+                Map::new()
             };
             let parent_key = membership
                 .as_ref()
@@ -2829,6 +2829,15 @@ struct Plan {
     pivot_fields: Vec<String>,
 }
 
+/// The attribute name of a field built with `from_pivot_attribute()`.
+fn pivot_field_name(entry: &tree::Entry) -> Option<String> {
+    entry
+        .field()
+        .and_then(|field| field.base().attribute_case())
+        .filter(|attribute| attribute.pivot)
+        .map(|attribute| attribute.name().to_owned())
+}
+
 impl Plan {
     fn check_paths(tree: &Tree) -> laravel::Result<()> {
         let mut relationships = HashSet::new();
@@ -2883,12 +2892,8 @@ impl Plan {
             }
             // The related record action saves a pivot value on the link, not on the record. A
             // hidden field is listed too, so an attribute the action doesn't allow still fails.
-            if let Some(attribute) = entry
-                .field()
-                .and_then(|field| field.base().attribute_case())
-                .filter(|attribute| attribute.pivot)
-            {
-                pivot_fields.push(attribute.name().to_owned());
+            if let Some(name) = pivot_field_name(entry) {
+                pivot_fields.push(name);
                 continue;
             }
             if entry.field().is_some()

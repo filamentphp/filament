@@ -289,11 +289,11 @@ impl<M: Model> Clone for PivotLink<M> {
 impl<M: Model> PivotLink<M> {
     pub(crate) fn new<P: Model>(native: &'static dyn AnyRelation<P, M>, owner: &P) -> Self {
         let table = native.join_table().expect("a many-to-many relationship");
-        let owned = links(native, owner);
+        let owner_links = links(native, owner);
         Self {
             table,
             links: Arc::new(move |key, link| {
-                let links = owned
+                let links = owner_links
                     .clone()
                     .filter(col(format!("{}.{}", table.table, table.related_column)).eq(key));
                 match link {
@@ -398,7 +398,11 @@ pub(crate) fn with_direct_input(context: &Context, input: &Map<String, Value>) -
     }
     let mut context = context.clone();
     if !pivot.is_empty() {
-        let mut sent = context.submitted_fields.as_deref().cloned().unwrap_or_default();
+        let mut sent = context
+            .submitted_fields
+            .as_deref()
+            .cloned()
+            .unwrap_or_default();
         sent.extend(pivot.keys().map(|name| format!("pivot.{name}")));
         context.submitted_fields = Some(Arc::new(sent));
         context.direct_pivot = Some(Arc::new(Value::Object(pivot)));
