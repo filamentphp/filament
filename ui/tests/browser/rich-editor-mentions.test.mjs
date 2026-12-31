@@ -371,21 +371,12 @@ test('empty mention labels remain empty locally, after a read and on a cache hit
     )
     const body = page.getByRole('textbox', { name: 'Body' })
     await expect(body).toHaveText('@##Loaded')
-    await body.press('End')
-    await body.evaluate((editor) => {
-        const clipboardData = new DataTransfer()
-        clipboardData.setData(
-            'text/html',
-            '<span data-type="mention" data-char="#" data-id="1">Ignore</span>',
-        )
-        editor.dispatchEvent(
-            new ClipboardEvent('paste', {
-                clipboardData,
-                bubbles: true,
-                cancelable: true,
-            }),
-        )
-    })
+    await body.press('Control+Home')
+    await body.press('ArrowRight')
+    await body.press('Shift+ArrowRight')
+    await body.press('Control+c')
+    await body.press('Control+End')
+    await body.press('Control+v')
     await expect(body).toHaveText('@##Loaded#')
     expect(requests).toHaveLength(1)
     expect(requests[0]).toHaveLength(2)
