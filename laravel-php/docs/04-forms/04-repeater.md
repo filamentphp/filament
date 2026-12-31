@@ -293,7 +293,7 @@ Like `deletable()`, `cloneable()` is evaluated for each item. It works independe
 
 ## Saving related records
 
-You may use the `relationship()` method to load and save the items through a `HasMany` relationship when the form uses [persistence](persistence#saving-owned-relationships). If you don't pass a relationship name, Filament uses the field name:
+You may use the `relationship()` method to load and save the items through a `HasMany` or `MorphMany` relationship when the form uses [persistence](persistence#saving-owned-relationships). If you don't pass a relationship name, Filament uses the field name:
 
 ```php
 use Filament\Forms\Components\Repeater;

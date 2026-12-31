@@ -45,7 +45,7 @@ impl<M: Model> Fill<M> for LinkValues<'_, M> {
     }
 }
 
-/// A native `#[has_one]`, `#[belongs_to]` or `#[morph_to]` relationship method.
+/// A native `#[has_one]`, `#[morph_one]`, `#[belongs_to]` or `#[morph_to]` relationship method.
 pub trait LayoutRelationship<M, Q> {
     #[doc(hidden)]
     fn bind(self, component: &mut CustomComponent);

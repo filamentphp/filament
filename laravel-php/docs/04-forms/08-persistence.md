@@ -190,7 +190,7 @@ Filament always edits an existing customer using its stored type. Without `relat
 
 ## Saving owned relationships
 
-You may load and save a has-many relationship's records using a repeater's `relationship()` method. It uses the relationship with the repeater's name, or the name you pass:
+You may load and save a has-many or morph-many relationship's records using a repeater's `relationship()` method. It uses the relationship with the repeater's name, or the name you pass:
 
 ```php
 use Filament\Forms\Components\Repeater;
@@ -204,9 +204,11 @@ Repeater::make('comments')
     ]);
 ```
 
-For a has-one relationship, call `relationship('metadata')` on a section. Its fields read and write the related record's attributes, and its state path defaults to the relationship's name. A form has no `relationship()` of its own: it starts a fresh state boundary, so put the relationship on a section inside it.
+For a has-one or morph-one relationship, call `relationship('metadata')` on a section. Its fields read and write the related record's attributes, and its state path defaults to the relationship's name. A form has no `relationship()` of its own: it starts a fresh state boundary, so put the relationship on a section inside it.
 
-The relationship method must be public, take no arguments and declare a `HasOne` or `HasMany` return type. The form around it needs root persistence, or the relationship only gives callbacks the related records without saving them.
+The relationship method must be public, take no arguments and declare a `HasOne`, `HasMany`, `MorphOne` or `MorphMany` return type. The form around it needs root persistence, or the relationship only gives callbacks the related records without saving them.
+
+For a morph-one or morph-many relationship, Filament sets the related record's type and key columns, such as `addressable_type` and `addressable_id`, when it creates the record, and refuses a save that would move the record to another parent.
 
 > [!WARNING]
 > Submitting an empty repeater deletes all its records.

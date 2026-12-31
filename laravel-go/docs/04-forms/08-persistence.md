@@ -256,7 +256,7 @@ Filament always edits an existing customer using its stored type. To leave a mis
 
 ## Saving owned relationships
 
-You may load and save a has-many relationship's records using a repeater's `Relationship()` method. Pass the owning model and the related model as type parameters, and the relationship's name:
+You may load and save a has-many or morph-many relationship's records using a repeater's `Relationship()` method. Pass the owning model and the related model as type parameters, and the relationship's name:
 
 ```go
 import (
@@ -274,9 +274,11 @@ forms.NewRepeater("comments").
 	})
 ```
 
-For a has-one relationship, call `Relationship[models.Post, models.PostMetadata]("Metadata")` on a section. Its fields read and write the related record's attributes, and its state path defaults to the relationship's name, such as `metadata`. A form has no `Relationship()` of its own: it starts a fresh state boundary, so put the relationship on a section inside it.
+For a has-one or morph-one relationship, call `Relationship[models.Post, models.PostMetadata]("Metadata")` on a section. Its fields read and write the related record's attributes, and its state path defaults to the relationship's name, such as `metadata`. A form has no `Relationship()` of its own: it starts a fresh state boundary, so put the relationship on a section inside it.
 
-The relationship must be a `has_one` or `has_many` field declared with the `model` tag on the owning model. The form around it needs root persistence, or the relationship only gives callbacks the related records without saving them.
+The relationship must be a `has_one`, `has_many`, `morph_one` or `morph_many` field declared with the `model` tag on the owning model. The form around it needs root persistence, or the relationship only gives callbacks the related records without saving them.
+
+For a morph-one or morph-many relationship, Filament sets the related record's type and key columns, such as `addressable_type` and `addressable_id`, when it creates the record, and refuses a save that would move the record to another parent.
 
 > [!WARNING]
 > Submitting an empty repeater deletes all its records.

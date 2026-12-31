@@ -352,7 +352,7 @@ Like `Deletable()`, `Cloneable()` is evaluated for each item. It works independe
 
 ## Saving related records
 
-You may use the `Relationship()` method to load and save the items through a has-many relationship when the form uses [persistence](persistence#saving-owned-relationships). Pass the owning model and the related model as type parameters, and the relationship's name:
+You may use the `Relationship()` method to load and save the items through a has-many or morph-many relationship when the form uses [persistence](persistence#saving-owned-relationships). Pass the owning model and the related model as type parameters, and the relationship's name:
 
 ```go
 import (

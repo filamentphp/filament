@@ -10,7 +10,8 @@ use std::sync::{Arc, OnceLock};
 
 use laravel::db::{self, Builder, IntoExpr};
 use laravel::model::{
-    Column, CreateBuilder, Model, ModelNotFound, Morph, MorphType, Relation, UpdateBuilder,
+    AnyRelation, Column, CreateBuilder, Model, ModelNotFound, Morph, MorphType, Relation,
+    UpdateBuilder,
 };
 use laravel::validation::InvalidInput;
 use serde::Serialize;
@@ -103,6 +104,8 @@ impl RelationshipBinding {
                         ),
                     },
                 };
+                let problem =
+                    unsupported_relationship(relation.__relation(), collection).or(problem);
                 let problem = problem.or_else(|| {
                     binding.related_model.as_ref().map(|_| {
                         "relationship_related_model() requires a morph_to relationship".to_owned()
@@ -508,14 +511,8 @@ impl<M: Model> ModelPersistence<M> {
             connection: N::META.connection,
             check: Arc::new(move || {
                 check.check_child()?;
-                let native = relation.__relation();
-                if !native.holds_one()
-                    || native.parent_setter().is_some()
-                    || native.join_table().is_some()
-                {
-                    return Err(laravel::Error::msg(
-                        "has_one persistence requires an owned singular relationship",
-                    ));
+                if let Some(problem) = unsupported_relationship(relation.__relation(), false) {
+                    return Err(laravel::Error::msg(problem));
                 }
                 Ok(())
             }),
@@ -646,14 +643,8 @@ impl<M: Model> ModelPersistence<M> {
             connection: N::META.connection,
             check: Arc::new(move || {
                 check.check_child()?;
-                let native = relation.__relation();
-                if native.holds_one()
-                    || native.parent_setter().is_some()
-                    || native.join_table().is_some()
-                {
-                    return Err(laravel::Error::msg(
-                        "has_many persistence requires an owned collection relationship",
-                    ));
+                if let Some(problem) = unsupported_relationship(relation.__relation(), true) {
+                    return Err(laravel::Error::msg(problem));
                 }
                 Ok(())
             }),
@@ -3183,14 +3174,9 @@ impl RelationshipSubject {
         let subject = Subject::of::<N>().optional_resolve_using(move |context: Context| {
             let reading = Arc::clone(&reading);
             async move {
-                let native = relation.__relation();
-                if native.holds_one() == collection
-                    || native.parent_setter().is_some()
-                    || native.join_table().is_some()
+                if let Some(problem) = unsupported_relationship(relation.__relation(), collection)
                 {
-                    return Err(laravel::Error::msg(
-                        "persistence requires an owned relationship of the component's cardinality",
-                    ));
+                    return Err(laravel::Error::msg(problem));
                 }
                 if M::META.connection != N::META.connection {
                     return Err(laravel::Error::msg(
@@ -3287,13 +3273,10 @@ impl RelationshipSubject {
                 let Some(parent) = context.subject::<M>()? else {
                     return Ok(Vec::new());
                 };
-                let native = relation.__relation();
-                if !collection
-                    || native.holds_one()
-                    || native.parent_setter().is_some()
-                    || native.join_table().is_some()
-                    || M::META.connection != N::META.connection
-                {
+                if let Some(problem) = unsupported_relationship(relation.__relation(), true) {
+                    return Err(laravel::Error::msg(problem));
+                }
+                if !collection || M::META.connection != N::META.connection {
                     return Err(laravel::Error::msg(
                         "a repeater requires an owned collection relationship on the parent connection",
                     ));
@@ -3394,6 +3377,23 @@ impl<M: Model, T: Serialize + DeserializeOwned + IntoExpr + Clone + Send + Sync 
 // The database names a relation `Article::details`; its state path is `details`.
 fn relationship_name(name: &str) -> &str {
     name.rsplit("::").next().unwrap_or(name)
+}
+
+/// Why a component can't own the records of `native`, naming the kinds it accepts. Through
+/// relationships aren't distinguishable here; creating through one fails.
+fn unsupported_relationship<M: Model, N: Model>(
+    native: &dyn AnyRelation<M, N>,
+    collection: bool,
+) -> Option<String> {
+    (native.holds_one() == collection
+        || native.parent_setter().is_some()
+        || native.join_table().is_some())
+    .then(|| {
+        format!(
+            "`{}` isn't a relationship the component can save: a collection requires has_many or morph_many, and a layout requires has_one, morph_one, belongs_to or morph_to",
+            native.name()
+        )
+    })
 }
 
 async fn authorize_record<M: Model>(

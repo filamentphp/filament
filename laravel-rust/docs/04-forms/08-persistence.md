@@ -245,7 +245,7 @@ Filament always edits an existing customer using its stored type. To leave a mis
 
 ## Saving owned relationships
 
-You may load and save a has-many relationship's records using a repeater's `relationship()` method, passing the model's relationship:
+You may load and save a has-many or morph-many relationship's records using a repeater's `relationship()` method, passing the model's relationship:
 
 ```rust
 use filament::forms::{Repeater, TextInput};
@@ -258,9 +258,11 @@ Repeater::new("comments")
         .required(true)])
 ```
 
-For a has-one relationship, call `relationship(Post::metadata)` on a section. Its fields read and write the related record's attributes, and its state path defaults to the relationship's name. A form has no `relationship()` of its own: it starts a fresh state boundary, so put the relationship on a section inside it.
+For a has-one or morph-one relationship, call `relationship(Post::metadata)` on a section. Its fields read and write the related record's attributes, and its state path defaults to the relationship's name. A form has no `relationship()` of its own: it starts a fresh state boundary, so put the relationship on a section inside it.
 
-The relationship must be a `#[has_one]` or `#[has_many]` field of the model. The form around it needs root persistence, or the relationship only gives callbacks the related records without saving them.
+The relationship must be a `#[has_one]`, `#[has_many]`, `#[morph_one]` or `#[morph_many]` field of the model. The form around it needs root persistence, or the relationship only gives callbacks the related records without saving them.
+
+For a morph-one or morph-many relationship, Filament sets the related record's type and key columns, such as `addressable_type` and `addressable_id`, when it creates the record, and refuses a save that would move the record to another parent.
 
 > [!WARNING]
 > Submitting an empty repeater deletes all its records.
