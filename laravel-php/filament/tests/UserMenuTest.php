@@ -51,7 +51,7 @@ it('groups, sorts and hides user menu items around the profile and sign-out link
 
 it('lets the user choose their name and avatar, and falls back to initials without one', function (): void {
     Panel::make('staff')->canAccessPanel(true)->register();
-    expect(($this->menu)('/staff/dashboard'))->toBe(['name' => 'Asha', 'before' => [], 'groups' => []]);
+    expect(($this->menu)('/staff/dashboard'))->toBe(['name' => 'Asha', 'before' => [], 'groups' => [], 'themeSwitcher' => ['defaultThemeMode' => 'system']]);
 
     $this->member->forceFill(['avatar_url' => '/avatars/asha.png'])->save();
     expect(($this->menu)('/staff/dashboard'))->toMatchArray(['name' => 'Asha', 'avatarUrl' => '/avatars/asha.png']);

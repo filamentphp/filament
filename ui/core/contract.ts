@@ -238,6 +238,9 @@ export interface TenantMenuProps {
     groups: SchemaComponent[][]
 }
 
+/** A panel's appearance, or `system` to follow the operating system. */
+export type ThemeMode = 'light' | 'dark' | 'system'
+
 /** The signed-in user's name, avatar and URL actions. */
 export interface UserMenuProps {
     /** Plain-text name, shown with the avatar or its initials. */
@@ -245,8 +248,10 @@ export interface UserMenuProps {
     avatarUrl?: string
     /** At the foot of the sidebar when it's shown, instead of the topbar. */
     position?: 'sidebar'
-    /** Actions with a negative sort, such as the profile link. */
+    /** Actions with a negative sort, such as the profile link, shown before the theme switcher. */
     before: SchemaComponent[]
+    /** Present when people may choose the panel's appearance, starting from its default. */
+    themeSwitcher?: { defaultThemeMode: ThemeMode }
     /** The other action groups, divided from each other. */
     groups: SchemaComponent[][]
 }

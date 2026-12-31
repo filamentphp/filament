@@ -5,7 +5,7 @@ mod common;
 
 use filament::actions::Action;
 use filament::schemas::Method;
-use filament::{Context, Panel, UserMenuPosition};
+use filament::{Context, Panel, ThemeMode, UserMenuPosition};
 use laravel::auth::{Authenticatable, RememberToken};
 use laravel::foundation::ApplicationBuilder;
 use laravel::hash::PasswordHash;
@@ -142,7 +142,7 @@ async fn the_user_menu_names_the_user_from_their_model_or_a_chosen_name_and_avat
     assert!(staff.get("avatarUrl").is_none());
     assert_eq!(
         menu(&app, "/plain/dashboard", &member).await,
-        json!({"name":"1", "before":[], "groups":[]})
+        json!({"name":"1", "before":[], "themeSwitcher":{"defaultThemeMode":"system"}, "groups":[]})
     );
 
     member.avatar_url = Some("/avatars/asha.png".to_owned());
@@ -232,5 +232,57 @@ async fn the_user_menu_only_accepts_url_actions_without_a_modal_at_boot() {
                 "{error}"
             );
         }
+    }
+}
+
+#[laravel::test]
+async fn the_user_menu_offers_the_theme_switcher_only_for_a_choice() {
+    let cases: Value =
+        serde_json::from_str(include_str!("../../../conformance/theme-mode.json")).unwrap();
+    let cases = cases.as_array().unwrap();
+    let app = app(cases
+        .iter()
+        .enumerate()
+        .map(|(index, case)| {
+            let settings = &case["panel"];
+            let mut panel = Panel::new(format!("case{index}"))
+                .can_access_panel::<Member>(true)
+                .dark_mode(settings["darkMode"].as_bool().unwrap_or(true))
+                .dark_mode_forced(settings["darkModeForced"].as_bool().unwrap_or(false))
+                .theme_switcher(settings["themeSwitcher"].as_bool().unwrap_or(true))
+                .user_menu(settings["userMenu"].as_bool().unwrap_or(true));
+            if let Some(mode) = settings.get("defaultThemeMode") {
+                panel = panel
+                    .default_theme_mode(serde_json::from_value::<ThemeMode>(mode.clone()).unwrap());
+            }
+            panel
+        })
+        .collect::<Vec<_>>());
+
+    for (index, case) in cases.iter().enumerate() {
+        let path = format!("/case{index}/dashboard");
+        let menu = menu(&app, &path, &asha()).await;
+        let expected = case["themeMode"]["switcher"]
+            .as_bool()
+            .unwrap()
+            .then(|| json!({"defaultThemeMode": case["themeMode"]["mode"]}));
+        assert_eq!(
+            menu.get("themeSwitcher").cloned(),
+            expected,
+            "{}",
+            case["name"]
+        );
+
+        // What the `<head>` script applies, which the shared test root view writes out.
+        let response = app.get(&path).acting_as(&asha()).await;
+        response.assert_ok();
+        let view_data = common::view_data(&response);
+        let mut expected = case["themeMode"].clone();
+        expected["panel"] = json!(format!("case{index}"));
+        assert_eq!(
+            view_data["filament"]["theme_mode"], expected,
+            "{}",
+            case["name"]
+        );
     }
 }

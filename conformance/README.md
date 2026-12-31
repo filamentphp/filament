@@ -50,6 +50,8 @@ The [tenant menu cases](tenant-menu.json) use the same memberships. The current 
 
 The [user menu cases](user-menu.json) sign in Asha on a panel with sign-in and a profile page. The panel registers two groups: help, a hidden item and terms sorted after help, then settings sorted before zero. It then adds a POST action to the last group and relabels the sign-out item to `Leave` through its `logout` key. The profile link and settings come first, then help and terms, then the POST action and sign-out in the last group. The profile link leaves the menu on the profile page itself.
 
+The [theme mode cases](theme-mode.json) configure one signed-in panel and give the appearance its page applies before the first paint, and whether it offers the theme switcher. Without dark mode the panel stays light, forcing dark mode wins over the default, and a hidden switcher or user menu leaves only the default. The switcher appears only when it is offered, carrying the default.
+
 `eagerLoads` groups projects by their owning organization in ID order, but scopes projects by sponsor. The same parent organizations appear on every request. Only the shared panel loads all three projects.
 
 `modifierMatches` lists the keys that match `id = 11 OR id = 12` on the builder passed to the resource's query modifier. Check that builder independently of the final results: Filament also restricts the outer query after the callback. For new model-backed features, exercise the same operation in both tenants and include a deliberately shared control.

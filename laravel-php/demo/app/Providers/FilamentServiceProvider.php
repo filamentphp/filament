@@ -207,6 +207,7 @@ class FilamentServiceProvider extends ServiceProvider
 
         Panel::make('app')
             ->brandName('App')
+            ->darkMode(isForced: true)
             ->sidebarFullyCollapsibleOnDesktop()
             ->userMenu(position: UserMenuPosition::Sidebar)
             ->middleware(['auth'])

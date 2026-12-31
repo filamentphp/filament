@@ -173,6 +173,7 @@ pub fn panel(workspace: Panel<User, Organization>) -> Panel<User> {
         ]);
     Panel::new("app")
         .brand_name("App")
+        .dark_mode_forced(true)
         .sidebar_fully_collapsible_on_desktop(true)
         .middleware(Authenticate)
         .can_access_panel::<User>(true)

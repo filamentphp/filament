@@ -19,6 +19,7 @@ pub struct User {
     pub editor: bool,
     pub can_view_orders: bool,
     pub can_change_totals: bool,
+    pub prefers_dark: bool,
     #[serde(skip)]
     pub password: PasswordHash,
     #[serde(skip)]

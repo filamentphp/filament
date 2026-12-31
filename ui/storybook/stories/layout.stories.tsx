@@ -163,6 +163,7 @@ const userMenu = {
             { key: 'profile' },
         ),
     ],
+    themeSwitcher: { defaultThemeMode: 'system' as const },
     groups: [
         [
             button(

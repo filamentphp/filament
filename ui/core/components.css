@@ -40,6 +40,7 @@
 @import './navigation-item.css' layer(filament.components);
 @import './sub-navigation.css' layer(filament.components);
 @import './panel-menu.css' layer(filament.components);
+@import './theme-switcher.css' layer(filament.components);
 @import './simple-layout.css' layer(filament.components);
 @import './center.css' layer(filament.components);
 @import './schema.css' layer(filament.components);

@@ -4,7 +4,7 @@ title: User menu
 
 ## Introduction
 
-The user menu shows the signed-in user's name and avatar in the topbar. It holds a link to their [profile](authentication#enabling-a-profile-page) and, when the panel has [sign-in](authentication), the sign-out action. Panels show it once they know their user type, through `login::<User>()` or `can_access_panel::<User>()`.
+The user menu shows the signed-in user's name and avatar in the topbar. It holds a link to their [profile](authentication#enabling-a-profile-page), the [theme switcher](themes#dark-mode) and, when the panel has [sign-in](authentication), the sign-out action. Panels show it once they know their user type, through `login::<User>()` or `can_access_panel::<User>()`.
 
 Each menu item is an [action](../actions/overview). To add items, pass actions to `user_menu_items()`:
 

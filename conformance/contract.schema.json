@@ -1271,7 +1271,20 @@
                     "items": {
                         "$ref": "#/definitions/SchemaComponent"
                     },
-                    "description": "Actions with a negative sort, such as the profile link."
+                    "description": "Actions with a negative sort, such as the profile link, shown before the theme switcher."
+                },
+                "themeSwitcher": {
+                    "type": "object",
+                    "properties": {
+                        "defaultThemeMode": {
+                            "$ref": "#/definitions/ThemeMode"
+                        }
+                    },
+                    "required": [
+                        "defaultThemeMode"
+                    ],
+                    "additionalProperties": false,
+                    "description": "Present when people may choose the panel's appearance, starting from its default."
                 },
                 "groups": {
                     "type": "array",
@@ -18678,6 +18691,15 @@
             ],
             "additionalProperties": false,
             "description": "The label a deferred entry shows around its loading state."
+        },
+        "ThemeMode": {
+            "type": "string",
+            "enum": [
+                "light",
+                "dark",
+                "system"
+            ],
+            "description": "A panel's appearance, or `system` to follow the operating system."
         },
         "TenantMenuProps": {
             "type": "object",

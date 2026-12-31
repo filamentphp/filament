@@ -22,6 +22,7 @@ use Filament\Navigation\NavigationItem;
 use Filament\Notifications\Notification;
 use Filament\Panel\Concerns\CanBeInspected;
 use Filament\Panel\Concerns\HasAuth;
+use Filament\Panel\Concerns\HasDarkMode;
 use Filament\Panel\Concerns\HasDataSources;
 use Filament\Panel\Concerns\HasErrorNotifications;
 use Filament\Panel\Concerns\HasGlobalSearch;
@@ -64,6 +65,7 @@ class Panel
     use HasActions;
     use HasAgent;
     use HasAuth;
+    use HasDarkMode;
     use HasDataSources;
     use HasErrorNotifications;
     use HasGlobalSearch;
@@ -790,6 +792,12 @@ class Panel
             $panel['agent'] = $conversations->props();
         }
 
+        $themeMode = $this->resolveThemeMode();
+
+        if ($themeMode['switcher'] && isset($panel['userMenu']) && is_array($panel['userMenu'])) {
+            $panel['userMenu']['themeSwitcher'] = ['defaultThemeMode' => $themeMode['mode']->value];
+        }
+
         $response = Inertia::render('filament/Page', [
             'localization' => Inertia::always(Localization::getProps()),
             'panel' => $panel,
@@ -797,6 +805,7 @@ class Panel
         ])->withViewData('filament', [
             'theme' => $this->viteTheme,
             'page' => 'node_modules/@filament-hq/ui/react/pages/page.tsx',
+            'themeMode' => ['panel' => $this->id, 'mode' => $themeMode['mode']->value, 'switcher' => $themeMode['switcher']],
         ]);
 
         $notifications = Notification::pull($request);

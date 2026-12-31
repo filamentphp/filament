@@ -99,6 +99,7 @@ type Panel struct {
 	collapsibleNavigationGroups      Prop[bool]
 	unsavedChangesAlerts             Prop[bool]
 	subNavigationPosition            Prop[SubNavigationPosition]
+	darkMode                         darkModeSettings
 }
 
 // NewPanel returns a panel served at /{id}, with the app's name as its brand
@@ -607,7 +608,7 @@ func isPanelURLAction(action *Action) bool {
 
 func (p *Panel) assets() web.Middleware {
 	return web.MiddlewareFunc(func(r *web.Request, next web.Next) *web.Response {
-		return next(r.WithContext(context.WithValue(r.Context(), panelThemeKey{}, cmp.Or(p.viteTheme, defaultTheme))))
+		return next(r.WithContext(context.WithValue(r.Context(), panelAssetsKey{}, &panelAssets{theme: cmp.Or(p.viteTheme, defaultTheme)})))
 	})
 }
 
@@ -798,7 +799,14 @@ func (p *Panel) renderPage(r *web.Request, page *Page, view pageView) *web.Respo
 			}
 		}
 	}
-	panel.UserMenu, err = p.userMenuProps(newContext(ctx, nil), view.current)
+	mode, err := p.themeMode(newContext(ctx, nil))
+	if err != nil {
+		return web.Fail(err)
+	}
+	if assets, ok := ctx.Value(panelAssetsKey{}).(*panelAssets); ok {
+		assets.themeMode = &mode
+	}
+	panel.UserMenu, err = p.userMenuProps(newContext(ctx, nil), view.current, mode)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -882,7 +890,14 @@ func (p *Panel) redirectToFirstPage(r *web.Request) *web.Response {
 	return web.Redirect(destination)
 }
 
-type panelThemeKey struct{}
+type panelAssetsKey struct{}
+
+// panelAssets is what the root view loads on a panel page. The page fills in
+// its appearance once it resolves it.
+type panelAssets struct {
+	theme     string
+	themeMode *themeMode
+}
 
 // requireJSON fails a request whose body isn't JSON. A JSON body that isn't
 // an object, or an empty one, reads as an empty object.

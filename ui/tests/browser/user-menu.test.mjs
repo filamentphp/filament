@@ -29,6 +29,7 @@ const userMenu = {
             props: { label: 'Profile', url: '/profile' },
         },
     ],
+    themeSwitcher: { defaultThemeMode: 'light' },
     groups: [
         [
             {
@@ -79,9 +80,42 @@ async function start(context, menu) {
     return page
 }
 
-test('the menu holds its links and signs out with a POST', async (context) => {
+test('the theme switcher announces the current appearance and remembers a keyboard choice for its panel', async (context) => {
     const page = await start(context, userMenu)
+    const trigger = page.getByRole('button', { name: 'User menu' })
+    await expect(trigger.locator('[data-initials]')).toHaveAttribute(
+        'data-initials',
+        'AH',
+    )
+    await trigger.press('Enter')
+    await expect(page.getByRole('menuitem', { name: 'Profile' })).toBeFocused()
+    const light = page.getByRole('menuitemradio', {
+        name: 'Enable light theme',
+    })
+    const dark = page.getByRole('menuitemradio', { name: 'Enable dark theme' })
+    await expect(light).toHaveAttribute('aria-checked', 'true')
+    await expect(page.getByRole('group', { name: 'Theme' })).toBeVisible()
+    await assertAccessible(page)
+
+    await page.keyboard.press('ArrowDown')
+    await expect(light).toBeFocused()
+    await page.keyboard.press('ArrowDown')
+    await expect(dark).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(dark).toHaveAttribute('aria-checked', 'true')
+    await expect(light).toHaveAttribute('aria-checked', 'false')
+    await expect(page.locator('html')).toHaveClass('dark')
+    expect(
+        await page.evaluate(() =>
+            localStorage.getItem('filament:theme:["admin"]'),
+        ),
+    ).toBe('dark')
+})
+
+test('without the switcher, the menu holds only its links', async (context) => {
+    const page = await start(context, { ...userMenu, themeSwitcher: undefined })
     await page.getByRole('button', { name: 'User menu' }).press('Enter')
+    await expect(page.getByRole('menuitemradio')).toHaveCount(0)
     await expect(page.getByRole('menuitem')).toHaveCount(2)
     await page.route('**/logout', (route) => route.fulfill({ status: 204 }))
     const request = page.waitForRequest('**/logout', { timeout: 5000 })

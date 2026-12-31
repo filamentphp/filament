@@ -31,6 +31,7 @@ type userMenuProps struct {
 	AvatarURL     string              `json:"avatarUrl,omitempty"`
 	Position      UserMenuPosition    `json:"position,omitempty"`
 	Before        []wireNode          `json:"before"`
+	ThemeSwitcher *themeSwitcherProps `json:"themeSwitcher,omitempty"`
 	Groups        [][]wireNode        `json:"groups"`
 }
 
@@ -90,7 +91,7 @@ func (p *Panel) bootUserMenu() error {
 	return err
 }
 
-func (p *Panel) userMenuProps(ctx *Context, current *Page) (*userMenuProps, error) {
+func (p *Panel) userMenuProps(ctx *Context, current *Page, mode themeMode) (*userMenuProps, error) {
 	if p.auth == nil {
 		return nil, nil
 	}
@@ -149,6 +150,9 @@ func (p *Panel) userMenuProps(ctx *Context, current *Page) (*userMenuProps, erro
 				groups[index] = append(groups[index], menuItem{action, order})
 			}
 		}
+	}
+	if mode.Switcher {
+		menu.ThemeSwitcher = &themeSwitcherProps{DefaultThemeMode: mode.Mode}
 	}
 	var err error
 	menu.Before, menu.Groups, err = renderMenuItems(ctx, before, groups)

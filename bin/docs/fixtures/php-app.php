@@ -10,6 +10,7 @@ namespace App\Models {
      * @property int $id
      * @property string $name
      * @property string $email
+     * @property bool $prefers_dark
      */
     class User extends \Illuminate\Foundation\Auth\User
     {

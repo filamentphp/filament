@@ -126,6 +126,7 @@ type User struct {
 	Email           string
 	EmailVerifiedAt *time.Time
 	IsAdmin         bool
+	PrefersDark     bool
 	Password        string
 	RememberToken   *string
 	TwoFactor       *crypt.Encrypted[auth.TwoFactorCredentials] `json:"-"`

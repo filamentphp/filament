@@ -26,6 +26,18 @@ return [
                 'label' => 'فتح قائمة التنقل',
             ],
         ],
+        'theme_switcher' => [
+            'dark' => [
+                'label' => 'تفعيل الوضع الليلي',
+            ],
+            'label' => 'السمة',
+            'light' => [
+                'label' => 'تفعيل الوضع النهاري',
+            ],
+            'system' => [
+                'label' => 'تفعيل سمة النظام',
+            ],
+        ],
     ],
     'direction' => 'rtl',
     'navigation' => [

@@ -1,6 +1,7 @@
 import type { UserMenuProps } from '../core/contract'
 import { Icon } from './icon'
 import { Avatar, PanelMenu } from './panel-menu'
+import { ThemeSwitcher } from './theme-switcher'
 import { useTranslations } from './translations'
 
 /** The signed-in user's menu, in the topbar or at the foot of the sidebar. */
@@ -12,6 +13,7 @@ export function UserMenu({
     sidebar = false,
     collapsed = false,
     container,
+    themeSwitcher,
 }: UserMenuProps & {
     sidebar?: boolean
     collapsed?: boolean
@@ -72,7 +74,9 @@ export function UserMenu({
                 }
                 before={before}
                 groups={groups}
-            />
+            >
+                {themeSwitcher && <ThemeSwitcher {...themeSwitcher} />}
+            </PanelMenu>
         </div>
     )
 }

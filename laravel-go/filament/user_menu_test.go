@@ -113,13 +113,14 @@ func TestUserMenuShowsTheUsersNameAndAvatarAndFallsBackToInitials(t *testing.T) 
 	avatars := filament.NewPanel("avatars").CanAccessPanel[avatarUser](true)
 	branded := filament.NewPanel("branded").CanAccessPanel[brandedUser](true)
 	client := newClient(t, staff, avatars, branded)
+	switcher := map[string]any{"defaultThemeMode": "system"}
 	for _, test := range []struct {
 		user panelUser
 		want map[string]any
 	}{
-		{panelUser{ID: 7, Name: "Asha", Email: "asha@example.com"}, map[string]any{"name": "Asha", "before": []any{}, "groups": []any{}}},
-		{panelUser{ID: 7, Email: "asha@example.com"}, map[string]any{"name": "asha@example.com", "before": []any{}, "groups": []any{}}},
-		{panelUser{ID: 7}, map[string]any{"name": "7", "before": []any{}, "groups": []any{}}},
+		{panelUser{ID: 7, Name: "Asha", Email: "asha@example.com"}, map[string]any{"name": "Asha", "before": []any{}, "themeSwitcher": switcher, "groups": []any{}}},
+		{panelUser{ID: 7, Email: "asha@example.com"}, map[string]any{"name": "asha@example.com", "before": []any{}, "themeSwitcher": switcher, "groups": []any{}}},
+		{panelUser{ID: 7}, map[string]any{"name": "7", "before": []any{}, "themeSwitcher": switcher, "groups": []any{}}},
 	} {
 		client.ActingAs(&test.user).Get("/staff/dashboard").AssertOK().AssertProp("panel.userMenu", test.want)
 	}

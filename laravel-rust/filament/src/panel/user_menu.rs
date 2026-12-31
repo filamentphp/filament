@@ -10,6 +10,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 use super::auth::PROFILE;
+use super::dark_mode::ResolvedThemeMode;
 use super::menu::{self, MenuItems};
 use super::{Panel, Settings};
 use crate::actions::Action;
@@ -18,7 +19,7 @@ use crate::props::Prop;
 #[cfg(feature = "database")]
 use crate::resources::attribute_value;
 use crate::schemas::Node;
-use crate::{Context, Heroicon, Page, UserMenuPosition};
+use crate::{Context, Heroicon, Page, ThemeMode, UserMenuPosition};
 
 const LOGOUT: &str = "logout";
 
@@ -112,6 +113,10 @@ pub(super) struct Menu {
 }
 
 impl Menu {
+    pub(super) fn visible(&self) -> &Prop<bool> {
+        &self.visible
+    }
+
     async fn groups(
         &self,
         account: &Account,
@@ -161,6 +166,7 @@ impl Menu {
         &self,
         context: &Context,
         current: Option<&Page>,
+        theme_mode: ResolvedThemeMode,
     ) -> laravel::Result<Option<UserMenuProps>> {
         let Some(account) = self.account.get() else {
             return Ok(None);
@@ -207,6 +213,9 @@ impl Menu {
             avatar_url,
             position: sidebar.then_some(UserMenuPosition::Sidebar),
             before: menu::render_items(before, context).await?,
+            theme_switcher: theme_mode.switcher.then_some(ThemeSwitcherProps {
+                default_theme_mode: theme_mode.mode,
+            }),
             groups,
         }))
     }
@@ -344,5 +353,13 @@ pub(crate) struct UserMenuProps {
     #[serde(skip_serializing_if = "Option::is_none")]
     position: Option<UserMenuPosition>,
     before: Vec<Node>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    theme_switcher: Option<ThemeSwitcherProps>,
     groups: Vec<Vec<Node>>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ThemeSwitcherProps {
+    default_theme_mode: ThemeMode,
 }

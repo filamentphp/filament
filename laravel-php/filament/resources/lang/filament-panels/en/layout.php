@@ -26,6 +26,18 @@ return [
                 'label' => 'Open navigation',
             ],
         ],
+        'theme_switcher' => [
+            'dark' => [
+                'label' => 'Enable dark theme',
+            ],
+            'label' => 'Theme',
+            'light' => [
+                'label' => 'Enable light theme',
+            ],
+            'system' => [
+                'label' => 'Enable system theme',
+            ],
+        ],
     ],
     'direction' => 'ltr',
     'navigation' => [

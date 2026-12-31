@@ -1,6 +1,7 @@
 #[cfg(feature = "agents")]
 pub(crate) mod agent_tools;
 pub mod auth;
+mod dark_mode;
 mod embedding;
 #[cfg(feature = "database")]
 mod global_search;
@@ -196,6 +197,7 @@ impl Panel {
                 navigation_groups: Vec::new(),
                 navigation_items: Vec::new(),
                 user_menu: user_menu::Menu::default(),
+                dark_mode: dark_mode::DarkMode::default(),
                 shared_actions: Actions::default(),
                 plugins: Vec::new(),
                 registering_plugin: None,
@@ -702,6 +704,7 @@ pub(crate) struct Settings {
     navigation_groups: Vec<NavigationGroup>,
     navigation_items: Vec<NavigationItem>,
     user_menu: user_menu::Menu,
+    dark_mode: dark_mode::DarkMode,
     pub(crate) shared_actions: Actions,
     plugins: Vec<RegisteredPlugin>,
     /// The index in `plugins` of the plugin whose registration is running.
@@ -853,6 +856,13 @@ impl Settings {
             .unwrap_or_else(|| laravel::config().app.name.clone())
     }
 
+    #[cfg_attr(
+        feature = "database",
+        expect(
+            clippy::too_many_lines,
+            reason = "the page resolves panel props and drains eligible notifications in one request"
+        )
+    )]
     async fn render_page(
         &self,
         context: &Context,
@@ -870,6 +880,10 @@ impl Settings {
         #[cfg(feature = "database")]
         let mailbox = Mailbox::current(context).await?;
         let show_navigation = current.is_some_and(|page| !page.is_simple);
+        let theme_mode = self
+            .dark_mode
+            .resolve(context, self.user_menu.visible())
+            .await?;
         let panel = PanelProps {
             id: self.id.clone(),
             path: path.to_owned(),
@@ -919,7 +933,7 @@ impl Settings {
             unsaved_changes_alerts: current.is_some()
                 && self.unsaved_changes_alerts.resolve(context).await?,
             user_menu: if protected {
-                self.user_menu.render(context, current).await?
+                self.user_menu.render(context, current, theme_mode).await?
             } else {
                 None
             },
@@ -935,7 +949,7 @@ impl Settings {
             "filament/Page",
             props! { panel, page, localization => inertia::always(crate::localization::props()) },
         )
-        .with_view_data("filament", self.view_data());
+        .with_view_data("filament", self.view_data(theme_mode));
         let request = context.request();
         if request.method() == "GET"
             && !request.prefetch()
@@ -957,13 +971,18 @@ impl Settings {
         Ok(response.into_response())
     }
 
-    fn view_data(&self) -> ViewData {
+    fn view_data(&self, theme_mode: dark_mode::ResolvedThemeMode) -> ViewData {
         ViewData {
             theme: self
                 .vite_theme
                 .clone()
                 .unwrap_or_else(|| DEFAULT_THEME.to_owned()),
             page: PAGE_COMPONENT,
+            theme_mode: ThemeModeData {
+                panel: self.id.clone(),
+                mode: theme_mode.mode,
+                switcher: theme_mode.switcher,
+            },
         }
     }
 
@@ -971,10 +990,6 @@ impl Settings {
     /// location, such as `panel "admin", page "settings", form "settings", field "owner": ...`.
     /// Every page and form is checked, even a duplicate, and each line appears once, in
     /// definition order.
-    #[expect(
-        clippy::too_many_lines,
-        reason = "every startup check reports through one ordered list"
-    )]
     async fn problems<User: 'static>(
         &self,
         filesystems: &Filesystems,
@@ -1911,6 +1926,15 @@ struct PanelProps {
 struct ViewData {
     theme: String,
     page: &'static str,
+    theme_mode: ThemeModeData,
+}
+
+/// What the `<head>` script needs to apply the panel's appearance before the first paint.
+#[derive(Serialize)]
+struct ThemeModeData {
+    panel: String,
+    mode: crate::ThemeMode,
+    switcher: bool,
 }
 
 /// Fails with a `413` when `body`, a method request's, holds more values than the app's

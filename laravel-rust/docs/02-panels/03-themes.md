@@ -46,20 +46,76 @@ Load panel CSS through the theme, never through React imports. See the [shared t
 
 To replace Filament's default icons, pass `iconAliases` to the Filament Vite plugin, as the [Icons UI documentation](../../../ui/docs/10-icons.md#replacing-the-default-icons) describes.
 
-## Supporting dark mode
+## Dark mode
 
-Filament's components follow the `dark` class on `<html>`. To follow the user's operating system, add this script to your root view's `<head>`:
+By default, people can choose a light, dark or system appearance for each panel from the theme switcher in the [user menu](user-menu). Their browser remembers the choice for that panel, and `filament_vite()` applies it before the first paint. Pages outside a panel keep their own appearance.
 
-```html
-<script>
-    (() => {
-        const query = matchMedia('(prefers-color-scheme: dark)')
-        const apply = () => document.documentElement.classList.toggle('dark', query.matches)
+Filament's components follow the `dark` class on `<html>`, so your own styles and components can use it too.
 
-        apply()
-        query.addEventListener('change', apply)
-    })()
-</script>
+### Disabling dark mode
+
+To always show a panel in light mode, pass `false` to `dark_mode()`:
+
+```rust
+use filament::Panel;
+
+Panel::new("admin")
+    .dark_mode(false)
 ```
 
-If your application manages its own preference, use it to set the `dark` class instead.
+<DynamicSetting language="rust" methods="dark_mode() dark_mode_forced()" expressions="none" />
+
+### Hiding the theme switcher
+
+To keep dark mode but stop people choosing, pass `false` to `theme_switcher()`. The panel then always uses the [default theme mode](#changing-the-default-theme-mode), ignoring any choice made earlier:
+
+```rust
+use filament::Panel;
+
+Panel::new("admin")
+    .theme_switcher(false)
+```
+
+<DynamicSetting language="rust" methods="theme_switcher()" expressions="none" />
+
+### Forcing dark mode
+
+To always show a panel in dark mode, use `dark_mode_forced()`. This also hides the theme switcher:
+
+```rust
+use filament::Panel;
+
+Panel::new("admin")
+    .dark_mode_forced(true)
+```
+
+### Changing the default theme mode
+
+The panel follows the operating system's appearance until someone chooses one. To start in light or dark mode instead, pass `ThemeMode::Light` or `ThemeMode::Dark` to `default_theme_mode()`:
+
+```rust
+use filament::{Panel, ThemeMode};
+
+Panel::new("admin")
+    .default_theme_mode(ThemeMode::Light)
+```
+
+<DynamicSetting language="rust" methods="default_theme_mode()" expressions="none" />
+
+If your application stores each user's preference, hide the theme switcher and return the preference from a callback:
+
+```rust
+use crate::models::User;
+use filament::{Context, Panel, ThemeMode};
+
+Panel::new("admin")
+    .theme_switcher(false)
+    .default_theme_mode(|context: Context| async move {
+        let user = context.request().user::<User>().await?;
+        Ok(if user.is_some_and(|user| user.prefers_dark) {
+            ThemeMode::Dark
+        } else {
+            ThemeMode::Light
+        })
+    })
+```

@@ -952,10 +952,6 @@ async fn login_requires_an_explicit_access_policy_and_its_own_routes() {
 }
 
 #[laravel::test]
-#[expect(
-    clippy::large_stack_arrays,
-    reason = "the test builds each panel once"
-)]
 async fn access_only_panels_still_require_login_for_registration_and_password_resets() {
     let panel = || Panel::new("staff").can_access_panel::<User>(true);
     for configured in [
