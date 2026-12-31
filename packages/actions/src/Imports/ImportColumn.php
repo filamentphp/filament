@@ -932,18 +932,17 @@ class ImportColumn extends Component
     }
 
     /**
-     * Accounting formats write negative numbers as `(1,234.50)` or `1,234.50-`,
-     * and some locales use the Unicode minus sign instead of a hyphen.
-     *
      * @internal Never call or override this method. It is not part of the public API and may change in minor and patch releases.
      */
     protected function normalizeNegativeNumber(string $state): string
     {
+        // Some locales, such as `sv_SE`, use the Unicode minus sign instead of a hyphen.
         $state = str_replace("\u{2212}", '-', $state);
 
+        // Accounting formats write negative numbers as `(1,234.50)` or `1,234.50-`.
         if (
             preg_match('/^[^0-9-]*\([^0-9-]*?(\.?[0-9][^()-]*)\)[^0-9-]*$/', $state, $matches) ||
-            preg_match('/^([^-]*[0-9])-$/', $state, $matches)
+            preg_match('/^([^-]*[0-9])\s*-(?:\s[^0-9-]*)?$/', $state, $matches)
         ) {
             return "-{$matches[1]}";
         }
