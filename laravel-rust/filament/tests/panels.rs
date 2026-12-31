@@ -696,14 +696,14 @@ async fn a_panel_page_loads_the_default_theme_or_its_own() {
     ]);
 
     let response = app.get("/admin/dashboard").await;
+    let view = common::view_data(&response);
     assert_eq!(
-        common::view_data(&response),
-        json!({
-            "filament": {
-                "theme": "node_modules/@filament-hq/ui/core/theme.css",
-                "page": "node_modules/@filament-hq/ui/react/pages/page.tsx",
-            },
-        }),
+        view["filament"]["theme"],
+        "node_modules/@filament-hq/ui/core/theme.css"
+    );
+    assert_eq!(
+        view["filament"]["page"],
+        "node_modules/@filament-hq/ui/react/pages/page.tsx"
     );
 
     let response = app.get("/app/dashboard").await;

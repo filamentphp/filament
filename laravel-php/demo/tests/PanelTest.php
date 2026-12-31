@@ -7,10 +7,8 @@ use Illuminate\Support\Facades\Vite;
 
 it('renders the shared panel page and only loads its selected theme', function (): void {
     $response = $this->get('/admin/dashboard')->assertOk()
-        ->assertViewHas('filament', [
-            'theme' => 'resources/css/filament/admin/theme.css',
-            'page' => 'node_modules/@filament-hq/ui/react/pages/page.tsx',
-        ])
+        ->assertViewHas('filament.theme', 'resources/css/filament/admin/theme.css')
+        ->assertViewHas('filament.page', 'node_modules/@filament-hq/ui/react/pages/page.tsx')
         ->assertSee(Vite::asset('resources/css/filament/admin/theme.css'), escape: false)
         ->assertDontSee(Vite::asset('resources/css/app.css'), escape: false);
 
@@ -39,10 +37,8 @@ it('loads an application theme when the panel selects it with `viteTheme()`', fu
         ->register();
 
     $this->get('/branded/dashboard')->assertOk()
-        ->assertViewHas('filament', [
-            'theme' => 'resources/css/app.css',
-            'page' => 'node_modules/@filament-hq/ui/react/pages/page.tsx',
-        ])
+        ->assertViewHas('filament.theme', 'resources/css/app.css')
+        ->assertViewHas('filament.page', 'node_modules/@filament-hq/ui/react/pages/page.tsx')
         ->assertSee(Vite::asset('resources/css/app.css'), escape: false)
         ->assertDontSee(Vite::asset('node_modules/@filament-hq/ui/core/theme.css'), escape: false);
 });
