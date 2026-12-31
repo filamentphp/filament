@@ -1514,7 +1514,7 @@ const dateOperators: RuleBuilderProps['constraints'][number]['operators'] = [
  * windows in days or weeks; the hosts resolve every preset and unit.
  */
 function datePoint(settings: Record<string, FormValue>): string {
-    if (settings.mode !== 'relative') return String(settings.date ?? today)
+    if (settings.mode !== 'relative') return String((settings.date as string | undefined) ?? today)
     const days =
         Number(settings.relative_value ?? 1) *
         (settings.relative_unit === 'week' ? 7 : 1) *
@@ -1629,7 +1629,7 @@ function projectQuery(rule: ProjectRule): {
             name === 'isMonth'
                 ? months[Number(settings.month) - 1]
                 : name === 'isYear'
-                  ? String(settings.year)
+                  ? String(settings.year as string)
                   : formatDate(point)
         return {
             // Matches the hosts' summaries, such as "Updated is after Dec 1, 2026" or "Updated is March".
@@ -1641,13 +1641,13 @@ function projectQuery(rule: ProjectRule): {
                     isDate: updated === point,
                     isMonth:
                         Number(updated.slice(5, 7)) === Number(settings.month),
-                    isYear: updated.slice(0, 4) === String(settings.year),
+                    isYear: updated.slice(0, 4) === String(settings.year as string),
                 }[name]
                 return inverse ? !matches : !!matches
             },
         }
     }
-    const text = String(rule.settings?.text ?? '')
+    const text = String((rule.settings?.text as string | undefined) ?? '')
     return {
         label: `${constraint.label} ${label.toLowerCase()}${text ? ` ${text}` : ''}`,
         matches(project) {
