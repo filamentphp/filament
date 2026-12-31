@@ -362,6 +362,9 @@ impl tracing::Subscriber for Logs {
 async fn a_methods_invalid_arguments_are_logged_without_their_values() {
     let app =
         common::app([Panel::new("admin").pages([Page::new("settings").content([greeter()])])]);
+    // A second registered subscriber prevents other test threads from caching this callsite as disabled.
+    let other = tracing::Dispatch::new(tracing::subscriber::NoSubscriber::default());
+    drop(tracing::dispatcher::set_default(&other));
     let logs = Logs::default();
 
     async {
