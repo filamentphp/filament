@@ -125,8 +125,11 @@ func TestRichEditorRechecksExactTriggersAndReauthorizesMentionsOnSubmit(t *testi
 		map[string]any{"id": "22", "label": "Ada Smith"}, map[string]any{"id": "1", "label": "Ada Adams"},
 	})
 	labels := map[string]any{"mentions": []map[string]string{
-		{"triggerCharacter": "@@", "id": "00"}, {"triggerCharacter": "@@", "id": "0"}, {"triggerCharacter": "@@", "id": "00"},
-		{"triggerCharacter": "@", "id": "22"}, {"triggerCharacter": "#", "id": "0"},
+		{"triggerCharacter": "@@", "id": "00"},
+		{"triggerCharacter": "@@", "id": "0"},
+		{"triggerCharacter": "@@", "id": "00"},
+		{"triggerCharacter": "@", "id": "22"},
+		{"triggerCharacter": "#", "id": "0"},
 	}}
 	client.PostJSON(methodsURL, call("form.body", "getMentionLabelsForJs", labels, state)).AssertOK().AssertJSONPath("result", map[string]any{
 		"@@": map[string]any{"00": "Double zero", "0": "Zero"}, "#": map[string]any{"0": "Issue"},
@@ -358,6 +361,7 @@ func TestRichContentBatchesDistinctMentionIDsAndLinksOnlyResolvedLabels(t *testi
 		if id == "01" {
 			return "javascript:bad", nil
 		}
+
 		return "/people/" + id, nil
 	})
 	content := forms.NewRichContent().Mentions([]*forms.MentionProvider{people, forms.NewMentionProvider("#").Items([]forms.MentionItem{{ID: "0", Label: "News"}})})

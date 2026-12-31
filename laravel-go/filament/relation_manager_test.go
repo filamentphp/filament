@@ -82,6 +82,7 @@ var relationManagerMigration = db.Migration{Name: "2026_12_30_000001_create_rela
 	}); err != nil {
 		return err
 	}
+
 	return schema.Create(ctx, "relation_links", func(table *schema.Blueprint) {
 		table.ID()
 		table.BigInteger("project_id")
@@ -114,6 +115,7 @@ func relationClient(t *testing.T, panel *filament.Panel) (*laraveltest.Client, r
 			t.Fatal(err)
 		}
 	}
+
 	return client, fixture
 }
 
@@ -125,6 +127,7 @@ func relationResources() (*filament.Resource[relationProject], *filament.Resourc
 		if err != nil {
 			return 0, err
 		}
+
 		return task.ID, nil
 	}))
 	inspect := actions.NewAction("inspect").Action(filament.NewMethod(func(ctx *filament.Context, _ struct{}) (string, error) {
@@ -132,6 +135,7 @@ func relationResources() (*filament.Resource[relationProject], *filament.Resourc
 		if err != nil {
 			return "", err
 		}
+
 		return task.Name, nil
 	}))
 	tasks := filament.NewResource[relationTask]().Slug("tasks").PluralModelLabel("tasks").
@@ -142,12 +146,14 @@ func relationResources() (*filament.Resource[relationProject], *filament.Resourc
 		Table(tables.NewTable().Columns(tables.NewTextColumn("name").Sortable(true), tables.NewTextColumn("project_id").Toggleable(true)).
 			Filters([]filament.ListFilter{filters.NewTextFilter("name")}).PersistFiltersInSession(true).
 			RecordActions(change, inspect))
+
 	return projects, tasks
 }
 
 func relationAction(component, key, action string) map[string]any {
 	request := call(fmt.Sprintf("%s.recordActions-%x.%s", component, key, action), "action", nil, nil)
 	request["table"] = map[string]any{"component": component, "key": key}
+
 	return request
 }
 
@@ -162,6 +168,7 @@ func TestRelationManagersLoadOnlyAuthorizedGroupsAndRecheckBothResources(t *test
 				if err != nil || owner.Name != "Atlas" {
 					t.Fatalf("got owner %v, %v, want Atlas", owner, err)
 				}
+
 				return query.WhereEq("name", "Review").OrWhereEq("name", "Release")
 			})
 		})
@@ -302,6 +309,7 @@ func TestRelationManagersKeepTheEditFormAndItsRefreshTargetOnTheContentTab(t *te
 				if ctx.SubjectType() != nil {
 					t.Fatal("table header inherited the owner as its record")
 				}
+
 				return "Task summary", nil
 			}),
 		))
@@ -791,6 +799,7 @@ func TestRelationManagersPageThroughTiedLinksOnceInEitherDirection(t *testing.T)
 						keys = append(keys, row.Key)
 					}
 					response.AssertJSONPath("result.summaries.page.columns.name.0.state", fmt.Sprint(len(keys)))
+
 					return keys, result.NextCursor, result.PreviousCursor
 				}
 				first, next, _ := read(1, "")

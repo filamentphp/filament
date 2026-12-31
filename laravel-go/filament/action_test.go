@@ -1234,6 +1234,7 @@ func TestAnActionOpensNestedArgumentsAsEditsAndRestoresServerValuesOnSubmit(t *t
 			if value == "Stored" {
 				t.Fatal("passed an argument to the trusted fill callback")
 			}
+
 			return value, nil
 		}),
 		forms.NewTextInput("owner").Default("staff").Disabled(true).SubmittedWhenDisabled(true),
@@ -1415,6 +1416,7 @@ func TestAnActionAppliesTheItemLimitOfTheSettledDraft(t *testing.T) {
 			if format == "limited" {
 				open.AssertUnprocessable()
 				apply.AssertUnprocessable()
+
 				return
 			}
 			open.AssertOK().AssertJSONPath("result.schema.0.props.state", state)

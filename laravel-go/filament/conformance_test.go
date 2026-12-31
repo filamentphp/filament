@@ -652,6 +652,7 @@ func conformanceFixture() *filament.Panel {
 			if options.Direction == "desc" {
 				slices.Reverse(rows)
 			}
+
 			return slices.DeleteFunc(rows, func(row filament.Record) bool {
 				return options.ListOptions.Search != nil && !strings.Contains(row.Attributes["name"].(string), *options.ListOptions.Search)
 			}), nil

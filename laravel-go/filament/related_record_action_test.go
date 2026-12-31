@@ -277,6 +277,7 @@ func TestRelatedRecordActionsRollBackUnmatchedLinksAndRejectedInserts(t *testing
 			member.ID = 42
 			return nil
 		}
+
 		return model.Create(ctx, member)
 	}).After(func(ctx *filament.Context) error {
 		parent, err := ctx.ParentSubject[linkTeam]()

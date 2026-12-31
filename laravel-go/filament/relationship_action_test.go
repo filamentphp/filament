@@ -274,6 +274,7 @@ func TestRelationshipActionRechecksPivotAccessAndInputBeforeAnyCustomWrite(t *te
 		Multiple(true).AllowPivotAttributes(role).Before(func(ctx *filament.Context) error {
 		update = revoke
 		ctx.Set("role", "owner")
+
 		return nil
 	}).Using(func(ctx *filament.Context, member *linkMember) error {
 		if ctx.Get("role") != "manager" || ctx.Get("note") != "invited" {
@@ -281,6 +282,7 @@ func TestRelationshipActionRechecksPivotAccessAndInputBeforeAnyCustomWrite(t *te
 		}
 		ctx.Set("role", "contributor")
 		written = append(written, member.ID)
+
 		return nil
 	})
 	// The action must enforce the attribute even with ordinary, unconstrained fields.

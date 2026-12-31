@@ -444,6 +444,7 @@ func TestAFormReleasesTheBudgetOfARepeaterReplacedByASelect(t *testing.T) {
 				if format == "rows" {
 					live.AssertUnprocessable().AssertInvalid("state")
 					response.AssertUnprocessable().AssertInvalid("state")
+
 					return
 				}
 				live.AssertOK().AssertJSONPath("schema.2.schema.0.props.multiple", true)
@@ -462,6 +463,7 @@ func TestAFormReleasesTheBudgetOfARepeaterReplacedByASelect(t *testing.T) {
 					live.AssertUnprocessable().AssertInvalid("state")
 					response.AssertUnprocessable().AssertInvalid("state")
 					client.AssertDatabaseCount("persisted_articles", 0)
+
 					return
 				}
 				live.AssertOK().AssertJSONPath("schema.2.schema.0.props.multiple", true)
@@ -484,6 +486,7 @@ func TestAFormReleasesTheBudgetOfARepeaterReplacedByASelect(t *testing.T) {
 				if format == "rows" {
 					open.AssertUnprocessable()
 					apply.AssertUnprocessable()
+
 					return
 				}
 				open.AssertOK().AssertJSONPath("result.schema.0.props.state.tags", state["tags"])
